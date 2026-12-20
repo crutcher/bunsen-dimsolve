@@ -1,0 +1,163 @@
+# Language Levels
+
+> **Status: draft proposal.** This page groups the expression features of
+> [#3](https://github.com/crutcher/bunsen-dimsolve/issues/3) and the solver families of
+> [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1) into levels that can be implemented one at a time. Each
+> open question it depends on is marked, with its issue.
+
+A **level** is a set of operators an implementation reads, plus the inversion rules it applies to them. Levels are
+cumulative: L*n* includes everything in L*n−1*. An **extension** is a named capability, outside the series, that
+an implementation may add on top of a level it requires.
+
+An implementation's **profile** is its level plus its extensions. For example: `L2 + latent`.
+
+## Principles
+
+- **One meaning.** Forward evaluation is total (apart from division by zero) and the same at every level. An
+  expression has the same value in every implementation whose profile admits it. A higher level adds operators
+  and solving power. It never changes an answer that a lower level gives.
+- **Solvability depends on the mode, not only on the syntax.** Within a profile, whether an expression can be
+  solved depends on what is bound when it is reached (#3). For example, `h * w * c` with `w` and `c` bound is
+  solvable at L1. So a level does not classify expressions. It sets which operators may appear, and which
+  inversions the solver must perform.
+- **Three outcomes, never mixed up.** For a contract, a mode and an input, an implementation returns one of:
+  - **accepted**: the witness and the evaluated shapes;
+  - **rejected**: the input fails a check, and the diagnostic names the origin term;
+  - **beyond profile**: the contract or the mode needs a level or an extension that the implementation lacks, and
+    it names which.
+
+  An unsatisfiable input is *rejected*. A solve the implementation can't perform is *beyond profile*.
+- **Static where possible.** At every level, whether a (contract, mode) pair is within the profile is decided
+  before any input is seen: when the schedule is compiled (#4).
+
+## The running example
+
+```
+for_some:  b, h_win, w_win, c in [1, ..)
+such_that: tile = 32
+accepts:   a: [b, (h_win * tile) + 2, (w_win * tile) + 2, c]
+yields:    b: [b, h_win, w_win, c * 8]
+```
+
+| Mode (what is bound) | Schedule | Needs |
+|----|----|----|
+| `b, h_win, w_win, c` | evaluate `a` and `b` forward, then check memberships | L0 |
+| `a`'s dims | `b := a₀`, `h_win := (a₁ − 2) / tile` with an integrality check, likewise `w_win`, `c := a₃` | L1 |
+| `b`'s dims (the output) | `c := b₃ / 8` with an integrality check, then read the rest directly | L1 |
+
+## Levels
+
+### L0: Ground evaluation
+
+The smallest complete solver. It runs the whole pipeline (parse, purify, evaluate, check, diagnose), with no
+inversion.
+
+- **Values and memberships:** exact rationals (#2). Memberships are ℤ, ℚ and intervals of either, with open
+  bounds allowed (`[1, ..)`). Dim positions are implicitly ℤ ∩ [1, ∞).
+- **Operators:** integer and rational literals; variable and sym names; `+`, binary and unary `−`, `*`, and exact
+  `/`, between any expressions; parentheses.
+- **Binding:** a variable is bound only by the mode, by a **direct read** (a dim position whose expression is that
+  variable alone, so `b := a₀`), or by a `such_that` definition whose right-hand side is ground.
+- **Solving:** none. Every other equation is evaluated forward and becomes a check.
+- **Rejections:** a failed membership, a failed equality, or division by zero. Each carries the origin term and
+  the values that reached it.
+- **Beyond profile:** an unknown that L0 cannot bind.
+
+### L1: Triangular inversion
+
+The committed *triangular / mode-directed* family: one unknown per equation.
+
+- **Operators:** as L0.
+- **Inversion:** for each operator, by the conditions in #3:
+  - `+` and `−`: always;
+  - `*`: when every other factor is bound and nonzero;
+  - `/`: when the unknown is in the numerator and the divisor is bound, or the unknown is the divisor and the
+    numerator is bound and nonzero.
+
+  An unknown that occurs more than once in an equation must normalize to an affine expression in that unknown.
+- **Scheduling** (#4): maximum matching on the admissible edges, then the Dulmage–Mendelsohn decomposition, then
+  block-lower-triangular order. Every block must be a single equation. Surplus equations become consistency
+  checks. Each assignment is followed by its exactness and membership checks.
+- **Beyond profile:** a block of more than one equation (needs L2). An under-determined part is an error that
+  names the free unknowns, unless an extension takes it.
+- **Open:** whether modes are declared or inferred, and the tie-break rule between matchings (#4).
+
+### L2: Simultaneous affine systems
+
+The committed *linear Diophantine* family.
+
+- **Operators:** as L0.
+- **Inversion:** blocks of several equations that are affine in their unknowns, with bound coefficients:
+  - ℚ-valued unknowns are eliminated first, by exact rational elimination;
+  - the integer residue is solved by Hermite normal form;
+  - congruences induced by integrality are reported (#2).
+- **Determinacy:** a determined variable needs a block of full column rank (#5).
+- **Runtime parameters:** a coefficient that is bound only at run time (`tile`, before it is fixed) adds a guard
+  to the schedule, or a small runtime solve of the block (#4).
+
+### L3: Quasi-affine
+
+Class B of #3: `div`, `mod`, `floor` and `ceil` by bound constants.
+
+- **Operators:** `e div c`, `e mod c`, `floor(e)` and `ceil(e)`, where `c` is bound and `> 0`, with the floored
+  convention.
+- **Forward:** always.
+- **Inversion:**
+  - a `div` and `mod` pair observed together (`[x div c, x mod c]`) is a bijection;
+  - `x mod c = r` as a side condition is a congruence;
+  - a lone `div` or `mod` in an inverted position leaves a stride family, which is under-determined unless something
+    else pins it, or `propagate` carries it.
+- **Open:** whether B is admitted in inverted positions at all (#3); the sign convention, which floored and
+  Euclidean division agree on only for `c > 0` (#3).
+
+### L4: Piecewise quasi-affine
+
+Class C of #3.
+
+- **Operators:** `min`, `max`, `abs`, and `if p then e₁ else e₂`, where `p` compares quasi-affine terms.
+  Comparisons and `∈` also appear as side conditions.
+- **Forward:** always.
+- **Inversion:** by case split into L3. Each branch's solution is checked against its guard. If more than one
+  branch yields a witness, the variable is not determined.
+
+### L5: Powers
+
+The exponent operators of #3, class F.
+
+- **Operators:**
+  - `e ^ k`, with `k` a bound integer;
+  - `c ^ e`, with `c` bound and `> 0`, and `e` integral.
+- **Forward:** always, within ℚ.
+- **Inversion:**
+  - `e ^ k` with `k ≠ 0`: by exact k-th root. An even `k` needs a known sign, which dim positions supply;
+  - `c ^ e` with `c ≠ 1`: by exact discrete log.
+
+## Extensions
+
+| Extension | Requires | Adds | Issue |
+|----|----|----|----|
+| `monomial` | L2 | Simultaneous systems of pure products, quotients and constant powers of unknowns (class D), solved as linear systems over prime valuations. Never mixed with `+` in one block. | #3 |
+| `latent` | L2 | Latent `for_some` variables: the non-escape check, and compile-time existence projection. A determined variable still needs L1 or L2 determinacy. | #5 |
+| `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts a mode does not determine: a sound, incomplete forward and backward sweep. | #6 |
+| `symbolic` | L2 | Observed shapes that are themselves expressions: affine unification over ℚ, and Hermite normal form with integrality. | #6 |
+
+**Open:**
+
+- whether `monomial` is worth committing to at all (#3);
+- which existence projections `latent` admits, since positivity-binding affine systems are hard (#5);
+- whether `propagate` needs a relational domain alongside stride-intervals (#6).
+
+## Outside every profile
+
+- **Products of unknowns against a ground value** (`h * w = 12`), outside `monomial`: these are ambiguous by
+  nature. They are forward-evaluable at every level, and their solve is always beyond profile.
+- **General polynomial and rational-function solving** (class E): forward evaluation and canonical-form identity
+  only. The integer case is undecidable.
+- **The non-goals of #1:** user-defined functions, lowering and code generation, and general SMT or CAS solving.
+
+## Conformance
+
+- Each conformance case states its profile: a minimum level and the extensions it needs.
+- A runner reports each case outside its own profile as skipped, with the reason, and gives the count.
+- A case whose expected outcome is *beyond profile* states which profile it was run under. A higher profile may
+  accept the same contract.
