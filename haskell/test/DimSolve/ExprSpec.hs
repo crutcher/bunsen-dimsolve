@@ -114,7 +114,8 @@ tests =
                 filter isReserved ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
                     @?= ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
             , testProperty "a name's text is a name" $
-                forAll genName $ \n -> mkName (nameText n) === Right n
+                forAll genName $
+                    \n -> mkName (nameText n) === Right n
             ]
         , testGroup
             "operators"

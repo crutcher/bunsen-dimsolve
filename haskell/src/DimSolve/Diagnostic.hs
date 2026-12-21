@@ -32,8 +32,9 @@ import Data.List (nubBy, sortOn)
 import Data.Text (Text)
 import DimSolve.Path
 
--- $setup
--- >>> import DimSolve.Path
+{- $setup
+>>> import DimSolve.Path
+-}
 
 -- | The problem codes of @spec/format.md@.
 data Code

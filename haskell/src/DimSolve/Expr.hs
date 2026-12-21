@@ -50,9 +50,10 @@ import DimSolve.Number (parseNumber, renderNumber)
 import DimSolve.Profile (Level (..))
 import DimSolve.SExpr (SExpr (..))
 
--- $setup
--- >>> import Data.Ratio ((%))
--- >>> import DimSolve.SExpr (SExpr (..), readSExpr, renderSExpr)
+{- $setup
+>>> import Data.Ratio ((%))
+>>> import DimSolve.SExpr (SExpr (..), readSExpr, renderSExpr)
+-}
 
 {- | A name: of a parameter, a variable, a sym, a shape, a rule, an instance, a
 mode or a case. It follows the @name@ grammar, and is not a reserved word.
