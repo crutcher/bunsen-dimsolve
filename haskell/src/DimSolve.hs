@@ -19,13 +19,21 @@ own, and its own types:
 
 * "DimSolve.Number": exact rational values, their number atoms, and floored
   division (@spec/format.md@, Numbers).
+* "DimSolve.Path": paths into a problem document, its expressions, and its
+  parameter values (@spec/format.md@, Paths).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
+* "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
+  (@spec/format.md@, Expressions).
 -}
 module DimSolve (
     module DimSolve.Number,
+    module DimSolve.Path,
     module DimSolve.Profile,
+    module DimSolve.SExpr,
 ) where
 
 import DimSolve.Number
+import DimSolve.Path
 import DimSolve.Profile
+import DimSolve.SExpr
