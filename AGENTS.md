@@ -44,7 +44,7 @@ settle on one implementation for bunsen. So:
 
 | Path | What | Status |
 |----|----|----|
-| `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md) only |
+| `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the problem and result format) |
 | `conformance/` | Shared cases and expected results, read by every implementation's runner | planned |
 | `rust/` | Rust trial implementation: a cargo workspace | planned |
 | `haskell/` | Haskell trial implementation: a cabal project | planned |
