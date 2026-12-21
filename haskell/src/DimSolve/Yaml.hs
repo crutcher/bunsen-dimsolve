@@ -45,8 +45,8 @@ module DimSolve.Yaml (
     maxInteger,
 ) where
 
-import Control.Exception (try)
 import Control.Applicative ((<|>))
+import Control.Exception (try)
 import Control.Monad (unless)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, get, gets, modify', put, runStateT)

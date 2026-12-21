@@ -232,17 +232,17 @@ tests =
                 reads' "[017, -017, 0o17]" (TSeq (map (TScalar . YInt) [17, -17, 15]))
             , testCase "decimals are floats" $
                 reads' "[1.5, 1e3, .5]" (TSeq (map (TScalar . YFloat) ["1.5", "1e3", ".5"]))
-            , testCase "a merge key is a plain key" $
-                reads' "a: &x {b: 1}\nc: {<<: *x}" $
-                    TMap
-                        [ (YStr "a", TMap [(YStr "b", TScalar (YInt 1))])
-                        , (YStr "c", TMap [(YStr "<<", TMap [(YStr "b", TScalar (YInt 1))])])
-                        ]
+            , testCase "a merge key is a plain key"
+                $ reads' "a: &x {b: 1}\nc: {<<: *x}"
+                $ TMap
+                    [ (YStr "a", TMap [(YStr "b", TScalar (YInt 1))])
+                    , (YStr "c", TMap [(YStr "<<", TMap [(YStr "b", TScalar (YInt 1))])])
+                    ]
             , testCase "an empty value is null" $
                 reads' "a:\nb: ''" (TMap [(YStr "a", TScalar YNull), (YStr "b", TScalar (YStr ""))])
-            , testCase "a block scalar is a string" $
-                reads' "a: |\n  10\nb: >-\n  true" $
-                    TMap [(YStr "a", TScalar (YStr "10\n")), (YStr "b", TScalar (YStr "true"))]
+            , testCase "a block scalar is a string"
+                $ reads' "a: |\n  10\nb: >-\n  true"
+                $ TMap [(YStr "a", TScalar (YStr "10\n")), (YStr "b", TScalar (YStr "true"))]
             ]
         , testGroup
             "tags"
@@ -304,9 +304,9 @@ tests =
                 failure "true: a\nTrue: b" @?= Just (DuplicateKey (YBool True))
                 failure "~: a\nnull: b" @?= Just (DuplicateKey YNull)
                 failure "a: 1\n'a': 2" @?= Just (DuplicateKey (YStr "a"))
-            , testCase "keys that differ only by type are different" $
-                reads' "1: a\n'1': b" $
-                    TMap [(YInt 1, TScalar (YStr "a")), (YStr "1", TScalar (YStr "b"))]
+            , testCase "keys that differ only by type are different"
+                $ reads' "1: a\n'1': b"
+                $ TMap [(YInt 1, TScalar (YStr "a")), (YStr "1", TScalar (YStr "b"))]
             , testCase "a key that is a collection" $
                 readYaml "? [1]\n: a" @?= Left (YamlError (Mark 1 3) CollectionKey)
             , testCase "an alias to an unknown anchor, or to itself" $ do
