@@ -11,8 +11,8 @@ import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Diagnostic
 import DimSolve.Expr
-import DimSolve.Membership (Written (..))
 import DimSolve.ExprSpec (genExpr, genName)
+import DimSolve.Membership (Written (..))
 import DimSolve.Number (renderNumber)
 import DimSolve.Path (DocPath, docRoot, inDocument, (.!), (./))
 import DimSolve.SExpr (renderSExpr)
