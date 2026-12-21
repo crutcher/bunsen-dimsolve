@@ -158,3 +158,8 @@ expression. A later stage, such as a call, consumes them.
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
 - Whether instantiation compiles a mode's concrete schedule eagerly, for the modes analyzed so far, or lazily, at
   the mode's first call. Either way, the errors it reports are instantiation's.
+- **Solve strategies** ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). A compile may also give each
+  mode a supplemental artifact: the cheapest schedule within a set of strategy families, which is an input to the
+  compile. The artifact never changes what a solve gives. It may be computed at analyze time, generic in the
+  parameters, after instantiation, once the parameters are known, or at both. Open: what a family is, the cost
+  model, and the outcome when no strategy exists.
