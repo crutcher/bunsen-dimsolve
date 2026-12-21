@@ -33,6 +33,7 @@ library
   exposed-modules:
     DimSolve
     DimSolve.Diagnostic
+    DimSolve.Eval
     DimSolve.Expr
     DimSolve.Membership
     DimSolve.Number
@@ -58,6 +59,7 @@ test-suite spec
   main-is:        Main.hs
   other-modules:
     DimSolve.DiagnosticSpec
+    DimSolve.EvalSpec
     DimSolve.ExprSpec
     DimSolve.MembershipSpec
     DimSolve.NumberSpec

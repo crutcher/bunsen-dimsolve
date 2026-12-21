@@ -19,6 +19,8 @@ own, and its own types:
 
 * "DimSolve.Diagnostic": problem codes, the stage that reports each, and the
   order results list them in (@spec/format.md@, Reading a problem).
+* "DimSolve.Eval": the operators' meaning over exact rationals, and forward
+  evaluation (@spec/levels.md@).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
   reading them from S-expressions (@spec/format.md@, Expressions).
 * "DimSolve.Membership": memberships, a class and a range in it, and the rules
@@ -40,6 +42,7 @@ generic, so it is not re-exported here: import it qualified.
 -}
 module DimSolve (
     module DimSolve.Diagnostic,
+    module DimSolve.Eval,
     module DimSolve.Expr,
     module DimSolve.Membership,
     module DimSolve.Number,
@@ -50,6 +53,7 @@ module DimSolve (
 ) where
 
 import DimSolve.Diagnostic
+import DimSolve.Eval
 import DimSolve.Expr
 import DimSolve.Membership
 import DimSolve.Number
