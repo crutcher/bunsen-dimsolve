@@ -3,9 +3,15 @@
 > **Status: draft.** This format is for exchange and conformance. It doesn't depend on any implementation's
 > internal representation, and it is not the surface syntax of bunsen's contracts.
 
-A **problem** is a contract, together with one or more **modes** and the **cases** to solve under each mode. A
-**result** is what an implementation gives for a problem under its profile. Both are YAML documents. Inside them,
-expressions are written as S-expression text.
+A **problem** is made of:
+
+- a contract;
+- the **instances** that give the contract's parameters their values;
+- one or more **modes**;
+- the **cases** to solve under each mode.
+
+A **result** is what an implementation gives for a problem under its profile, stage by stage
+([`stages.md`](stages.md)). Both are YAML documents. Inside them, expressions are written as S-expression text.
 
 The document structure is read by each language's YAML library. The only parser an implementation writes is the
 S-expression reader. It has no precedence rules, because every operation is a parenthesized list.
@@ -117,50 +123,59 @@ invalid problem.
 
 ## Problems
 
-The running example of [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1), under three modes:
+The running example of [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1), with `tile` as a template
+parameter, under two instances and three modes:
 
 ```yaml
 contract:
+  params:
+    tile:  {domain: int, ge: 1}
   for_some:
     b:     {domain: int, ge: 1}
     h_win: {domain: int, ge: 1}
     w_win: {domain: int, ge: 1}
     c:     {domain: int, ge: 1}
-  let:
-    tile: 32
   accepts:
     a: [b, (+ (* h_win tile) 2), (+ (* w_win tile) 2), c]
   yields:
     b: [b, h_win, w_win, (* c 8)]
+instances:
+  tile_32: {tile: 32}
+  tile_0:  {tile: 0}
 modes:
   forward:
     bound: {shapes: [a]}
     cases:
-      tiles_evenly:     {shapes: {a: [10, 130, 66, 3]}}
-      height_not_tiled: {shapes: {a: [10, 131, 66, 3]}}
+      tiles_evenly:     {instance: tile_32, shapes: {a: [10, 130, 66, 3]}}
+      height_not_tiled: {instance: tile_32, shapes: {a: [10, 131, 66, 3]}}
+      no_tile:          {instance: tile_0,  shapes: {a: [10, 130, 66, 3]}}
   backward:
     bound: {shapes: [b]}
     cases:
-      channels_divide:  {shapes: {b: [10, 4, 2, 24]}}
-      channels_split:   {shapes: {b: [10, 4, 2, 20]}}
+      channels_divide:  {instance: tile_32, shapes: {b: [10, 4, 2, 24]}}
+      channels_split:   {instance: tile_32, shapes: {b: [10, 4, 2, 20]}}
   variables_known:
     bound: {variables: [b, h_win, w_win, c]}
     cases:
-      small: {variables: {b: 1, h_win: 1, w_win: 1, c: 1}}
+      small: {instance: tile_32, variables: {b: 1, h_win: 1, w_win: 1, c: 1}}
 ```
+
+A contract with no parameters has no `instances`, and its cases have no `instance`. Writing `let: {tile: 32}` in
+place of the parameter gives the same solves, with `tile` fixed in the contract.
 
 ### `contract`
 
 | Key | Holds |
 |----|----|
+| `params` | Optional. A map from each template parameter's name to its membership. A parameter is bound by instantiation, never by a mode. |
 | `for_some` | A map from each variable's name to its membership. Required. |
-| `let` | Optional. An ordered map from a sym's name to its expression. Each expression uses only variables and earlier syms. |
+| `let` | Optional. An ordered map from a sym's name to its expression. Each expression uses only parameters, variables and earlier syms. |
 | `such_that` | Optional. A list of relations, each a side condition. |
 | `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both. |
 
 **Namespaces.**
 
-- Variables and syms share one namespace, which expressions refer to.
+- Parameters, variables and syms share one namespace, which expressions refer to.
 - Shape names form a second namespace, never referred to by an expression. A shape and a variable may share a
   name, as `b` does in the example.
 - A shape name is used once, across `accepts` and `yields`.
@@ -177,18 +192,29 @@ expression.
 | `le`, `lt` | Optional, at most one of the two: an upper bound, inclusive or exclusive. A number. |
 | `latent` | Optional, default `false`. With `true`, the variable is latent ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)), which needs the `latent` extension. |
 
+### `instances`
+
+A map from an instance's name to its parameter values: `{name: number}`, giving every parameter, and nothing
+else. It is present exactly when the contract has `params`.
+
 ### `modes`
 
-A map from a mode's name to:
+A mode is not part of the contract: it is the binding pattern of a use ([`stages.md`](stages.md), rule 3). A
+problem names the modes it exercises, in a map from a mode's name to:
 
 | Key | Holds |
 |----|----|
-| `bound` | `{shapes?: [names], variables?: [names]}`: what the mode binds from outside. Whole shapes only. |
-| `cases` | Optional. A map from a case's id (snake_case) to its given values: `{shapes?: {name: [numbers]}, variables?: {name: number}}`. |
+| `bound` | `{shapes?: [names], variables?: [names]}`: what the mode binds at call time. Whole shapes only, and never a parameter. |
+| `cases` | Optional. A map from a case's id (snake_case) to its given values: `{instance?: name, shapes?: {name: [numbers]}, variables?: {name: number}}`. |
 
-A case's given values bind exactly the mode's `bound` names. A shape is given with as many dims as the contract
-declares for it. A mode with no cases asks only the static question: whether the contract can be solved under that
-mode.
+**Given values.**
+
+- A case's given values bind exactly the mode's `bound` names.
+- A shape is given with as many dims as the contract declares for it.
+- A case names its `instance` exactly when the problem has `instances`.
+
+A mode with no cases asks only the static questions: whether the contract can be solved under that mode, and
+whether each instance can be instantiated under it.
 
 ### Paths
 
@@ -196,6 +222,8 @@ A problem's diagnostics point into it by **path**.
 
 - **Document path.** Keys joined by `.`, and list items as `[i]`. For example, `contract.accepts.a[1]` and
   `contract.for_some.h_win`.
+- **Parameter value path.** `$values.<name>` is a parameter's value, in the instance whose result reports it, as
+  fdl writes a caller's values.
 - **Term path.** A path to a sub-expression adds `/i` for each step into a list. `i` is the index of an
   argument, counted from 0, with the operator not counted. In `contract.accepts.a[1]`, which holds
   `(+ (* h_win tile) 2)`:
@@ -204,14 +232,38 @@ A problem's diagnostics point into it by **path**.
 
 ## Results
 
+A result follows the stages ([`stages.md`](stages.md)):
+
+| Part | Stage |
+|----|----|
+| `outcome`, `problems` | read and resolve |
+| `signature` | resolve |
+| `instances` | instantiate: the checks shared by every mode |
+| a mode's `outcome`, `guards`, `free`, `needs` | analyze |
+| a mode's `instances` | instantiate: that mode's checks |
+| a mode's `cases` | solve |
+
 The result of the problem above, under `L1`:
 
 ```yaml
 profile: {level: L1, extensions: []}
 outcome: valid
+signature:
+  params: {tile: {domain: int, ge: 1}}
+  guards: []
+instances:
+  tile_32: {outcome: instantiated}
+  tile_0:
+    outcome: refused
+    check: membership
+    at: $values.tile
+    value: 0
 modes:
   forward:
     outcome: solvable
+    guards: []
+    instances:
+      tile_32: {outcome: instantiated}
     cases:
       tiles_evenly:
         outcome: accepted
@@ -222,8 +274,13 @@ modes:
         check: membership
         at: contract.for_some.h_win
         value: 129/32
+      no_tile:
+        outcome: not_run
   backward:
     outcome: solvable
+    guards: []
+    instances:
+      tile_32: {outcome: instantiated}
     cases:
       channels_divide:
         outcome: accepted
@@ -236,6 +293,9 @@ modes:
         value: 5/2
   variables_known:
     outcome: solvable
+    guards: []
+    instances:
+      tile_32: {outcome: instantiated}
     cases:
       small:
         outcome: accepted
@@ -243,8 +303,15 @@ modes:
         shapes: {a: [1, 34, 34, 1], b: [1, 1, 1, 8]}
 ```
 
-Under `L0`, `forward` and `backward` would both be `beyond_profile`, because each one needs an inversion. Only
-`variables_known` would be `solvable`.
+**Notes on this result.**
+
+- `tile_0` is refused once, when it is instantiated, against `tile`'s membership. No mode sees it, and its case is
+  not run.
+- `forward`'s inversion of `(* h_win tile)` needs `tile ≠ 0`. `tile`'s membership already implies that guard, so
+  `guards` is empty. With `tile: {domain: int}`, `forward` and `backward` would publish the guard, and
+  `variables_known`, which only evaluates forward, would not.
+- Under `L0`, `forward` and `backward` would both be `beyond_profile`, because each one needs an inversion. Only
+  `variables_known` would be `solvable`.
 
 ### The document
 
@@ -253,7 +320,12 @@ Under `L0`, `forward` and `backward` would both be `beyond_profile`, because eac
 | `profile` | `{level, extensions}`: the profile the result was made under. |
 | `outcome` | `valid`, or `invalid`: the problem breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
+| `signature` | Present only when `valid`. `params`: each parameter's membership, as declared. `guards`: the contract guards, as relations. |
+| `instances` | Present only when `valid` and the problem has instances. One instance outcome for each instance. |
 | `modes` | Present only when `valid`. One entry for each of the problem's modes. |
+
+`guards` are for information only, and are not compared, until guards have a canonical form
+([`stages.md`](stages.md), Open).
 
 **Problem codes:**
 
@@ -265,18 +337,34 @@ Under `L0`, `forward` and `backward` would both be `beyond_profile`, because eac
 | `syntax` | Malformed S-expression text. |
 | `not_a_number` | A number position holds something else. |
 | `reserved_name` | A name that may not be used. |
-| `unknown_name` | A name that is never defined. |
+| `unknown_name` | A name that is never defined, including a case's unknown `instance`. |
 | `duplicate_name` | A name defined more than once in its namespace. |
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
-| `given_mismatch` | A case that doesn't bind exactly its mode's names, or gives a shape the wrong number of dims. |
+| `parameter_in_mode` | A mode's `bound` names a parameter. |
+| `given_mismatch` | Given values that don't match what they give: an instance that doesn't give exactly the parameters; a case that doesn't bind exactly its mode's names, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
+| `division_by_zero` | A division by zero among constants alone. |
+
+### An instance's outcome
+
+The instance outcomes are the same at both places they appear: the top-level `instances`, for the checks shared by
+every mode, and a mode's `instances`, for that mode's own checks.
+
+| Outcome | Holds |
+|----|----|
+| `instantiated` | Nothing more. |
+| `refused` | `check` (`membership` or `guard`), `at` (a `$values.<name>` path) and `value`. For a guard over several parameters, `at` names the first of them, in name order, and `guard` gives the relation, for information only. |
+| `singular` | Only in a mode's `instances`: a block that is structurally full rank is singular for these values. `at?`, the block's first equation, is for information only. |
+| `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
+
+A mode's `instances` lists every instance that is `instantiated` at the top level.
 
 ### A mode's outcome
 
 | Outcome | Holds |
 |----|----|
-| `solvable` | `cases`: one result for each of the mode's cases. |
+| `solvable` | `guards`: the mode guards. `instances`: an instance outcome for each instance. `cases`: one result for each of the mode's cases. |
 | `undetermined` | `free`: the determined variables that the mode leaves free, sorted. |
 | `beyond_profile` | `needs?` (`{level, extensions}`) and `at?` (a path). Both are for information only, and are not compared. |
 
@@ -289,6 +377,7 @@ An L0 implementation can't tell an undetermined mode from one that needs inversi
 |----|----|
 | `accepted` | `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
 | `rejected` | `check`, `at` and `value`, below. |
+| `not_run` | Nothing more. The case's instance was not `instantiated`, either at the top level or for this mode. |
 
 A rejection reports a single failure:
 
