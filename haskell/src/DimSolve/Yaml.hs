@@ -2,7 +2,7 @@
 Module      : DimSolve.Yaml
 Description : Reading a YAML document, by the YAML 1.2 core schema, into a located tree
 
-Problem and result documents are YAML (@spec/format.md@, Reading YAML). This
+Case and result documents are YAML (@spec/format.md@, Reading YAML). This
 module reads one into a 'Node' tree in which every node and every key carries
 its position, so that later stages can point at what they refuse.
 

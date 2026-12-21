@@ -18,7 +18,7 @@ Processing follows the stages of @spec/stages.md@. Each stage has a module of it
 own, and its own types:
 
 * "DimSolve.Diagnostic": problem codes, the stage that reports each, and the
-  order results list them in (@spec/format.md@, Reading a problem).
+  order results list them in (@spec/format.md@, Reading a case).
 * "DimSolve.Eval": the operators' meaning over exact rationals, and forward
   evaluation (@spec/levels.md@).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
@@ -27,17 +27,17 @@ own, and its own types:
   of their form (@spec/format.md@, Membership).
 * "DimSolve.Number": exact rational values, their number atoms, and floored
   division (@spec/format.md@, Numbers).
-* "DimSolve.Path": paths into a problem document, its expressions, and its
+* "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
-* "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' problem
-  they give (@spec/format.md@, Resolving a problem).
+* "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' case
+  they give (@spec/format.md@, Resolving a case).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
 * "DimSolve.Signature": binding times, implied rules, and the parameter domain
   a template publishes (@spec/stages.md@, resolve).
-* "DimSolve.Syntax": the read stage: a problem document, read into its parts,
+* "DimSolve.Syntax": the read stage: a conformance case, read into its parts,
   or its problems (@spec/stages.md@, read).
 
 "DimSolve.Yaml" reads a YAML document, by the core schema, into a located tree

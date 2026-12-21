@@ -6,7 +6,7 @@ An implementation's __profile__ is the language level it implements, plus the
 extensions it adds (@spec/levels.md@). Levels are cumulative. An extension is a
 named capability outside the series of levels, and needs at least some level.
 
-A profile is also how a requirement is stated: the profile a problem needs. A
+A profile is also how a requirement is stated: the profile a case needs. A
 profile 'covers' a requirement when it implements everything the requirement
 names.
 

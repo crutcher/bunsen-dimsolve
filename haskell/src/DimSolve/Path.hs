@@ -1,6 +1,6 @@
 {- |
 Module      : DimSolve.Path
-Description : Paths into a problem document, its expressions, and its parameter values
+Description : Paths into a conformance case, its expressions, and its parameter values
 
 Every diagnostic points at the place it is about by a __path__
 (@spec/format.md@, Paths). A path is one of:
@@ -83,7 +83,7 @@ DocPath ss ./ k = DocPath (ss <> [Key k])
 (.!) :: DocPath -> Int -> DocPath
 DocPath ss .! i = DocPath (ss <> [Index i])
 
-{- | A path to a place in the problem, or to a parameter's value.
+{- | A path to a place in the case, or to a parameter's value.
 
 A term path only ever follows a document path, and a parameter value path has
 no steps below the name, so neither can be built the wrong way round.
