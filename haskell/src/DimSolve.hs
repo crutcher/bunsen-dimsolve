@@ -17,11 +17,15 @@ disagree, one of them is wrong, and the fix starts in the specification.
 Processing follows the stages of @spec/stages.md@. Each stage has a module of its
 own, and its own types:
 
+* "DimSolve.Number": exact rational values, their number atoms, and floored
+  division (@spec/format.md@, Numbers).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
 -}
 module DimSolve (
+    module DimSolve.Number,
     module DimSolve.Profile,
 ) where
 
+import DimSolve.Number
 import DimSolve.Profile
