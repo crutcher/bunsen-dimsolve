@@ -1,6 +1,7 @@
 -- | The unit and property tests, one group for each library module.
 module Main (main) where
 
+import DimSolve.NumberSpec qualified
 import DimSolve.ProfileSpec qualified
 import Test.Tasty (defaultMain, testGroup)
 
@@ -10,5 +11,6 @@ main =
     defaultMain $
         testGroup
             "dimsolve"
-            [ DimSolve.ProfileSpec.tests
+            [ DimSolve.NumberSpec.tests
+            , DimSolve.ProfileSpec.tests
             ]
