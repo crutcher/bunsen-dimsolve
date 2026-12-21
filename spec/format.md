@@ -301,6 +301,42 @@ that a YAML 1.1 reader reads the same keys.
 - Problems are ordered by `at`, compared as text by code point, and then by `code`. The same problem is reported
   once.
 
+### Resolving a problem
+
+Resolve runs on a problem that read has no problem with, and checks all of the following. Each problem is reported
+at the path given. The **expression namespace** is the names of `params`, `for_some` and `let`, taken in that
+order; the **shape namespace** is the names of `accepts` and then `yields`.
+
+| Code | Reported for | At |
+|----|----|----|
+| `duplicate_name` | a name already defined earlier in its namespace, in the order above; an item that repeats an earlier item of the same `bound` list | the later entry, or the later item |
+| `unknown_name` | a name in an expression that the expression namespace doesn't define | its term path |
+| | an item of `bound.shapes` that is not a shape; an item of `bound.variables` that is neither a variable nor a parameter (a sym is not a variable) | the item |
+| | a case's `instance` that is not an instance | the case's `instance` |
+| `let_order` | a name in a `let` expression that is its own sym or a later one | its term path |
+| `relation_position` | a rule whose expression is not a relation | the rule |
+| | a relation that is neither a rule's whole expression nor the first argument of an `if` | its term path |
+| | an `if` whose first argument is not a relation | the argument's term path |
+| `membership_form` | a `domain` other than `int` or `rat` | the `domain` key |
+| | `gt` with `ge`; `lt` with `le` | the `gt` or `lt` key |
+| | `mod` or `rem` with `domain: rat`; `mod` other than an integer ≥ 1; `rem` without `mod`, or other than an integer in [0, `mod`) | the `mod` or `rem` key |
+| | `latent` outside `for_some` | the `latent` key |
+| `parameter_in_mode` | an item of `bound.variables` that is a parameter | the item |
+| `given_mismatch` | `instances` without `params`, or `params` without `instances` | `instances` |
+| | an instance that lacks a parameter | the instance |
+| | an instance's value for a name that is not a parameter | the value |
+| | a case that names an `instance` when the problem has no instances | the case's `instance` |
+| | a case that names no `instance` when the problem has instances; a case that doesn't give a name its mode binds | the case |
+| | a case's given shape or variable that its mode doesn't bind; a given shape with a number of dims other than its declaration's | the given shape or variable |
+| `division_by_zero` | a `/`, `div` or `mod` whose divisor is constant and zero; a `^` whose base is constant and zero, and whose exponent is a constant negative integer | the operator's term path |
+
+- A name that is defined twice refers to its first definition.
+- A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A division
+  by zero among constants is reported wherever it is written, even in an `if` branch that no input takes, and
+  whatever the dividend.
+- A membership whose `domain` is not `int` or `rat` is not checked for the rules that depend on its domain: those
+  of `mod` and `rem`.
+
 ## Results
 
 A result follows the stages ([`stages.md`](stages.md)):
