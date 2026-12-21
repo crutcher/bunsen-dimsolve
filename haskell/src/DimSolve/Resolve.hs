@@ -39,6 +39,7 @@ module DimSolve.Resolve (
     caseGivenVariables,
     Kind (..),
     kindOf,
+    expressions,
 
     -- * Resolving
     resolve,
@@ -137,6 +138,21 @@ kindOf r n
     | isJust (lookup n (resolvedVariables r)) = Just Variable
     | isJust (lookup n (resolvedSyms r)) = Just LetSym
     | otherwise = Nothing
+
+{- | Every expression the contract writes, with where it is written, in the
+document's order: the syms, the rules, then the dims of @accepts@ and @yields@.
+-}
+expressions :: Resolved -> [(DocPath, Expr)]
+expressions r =
+    [(symAt s, symExpr s) | (_, s) <- resolvedSyms r]
+        <> [(contract ./ "rules" ./ nameText n, e) | (n, e) <- resolvedRules r]
+        <> [ (contract ./ section ./ nameText n .! i, e)
+           | (section, shapes) <- [("accepts", resolvedAccepts r), ("yields", resolvedYields r)]
+           , (n, dims) <- shapes
+           , (i, e) <- zip [0 ..] dims
+           ]
+  where
+    contract = docRoot ./ "contract"
 
 -- | What each name of the expression namespace first refers to; a sym, with its index in @let@.
 data Scoped = ScopedParam | ScopedVariable | ScopedSym Int

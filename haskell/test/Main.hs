@@ -10,6 +10,7 @@ import DimSolve.PathSpec qualified
 import DimSolve.ProfileSpec qualified
 import DimSolve.ResolveSpec qualified
 import DimSolve.SExprSpec qualified
+import DimSolve.SignatureSpec qualified
 import DimSolve.SyntaxSpec qualified
 import DimSolve.YamlSpec qualified
 import Test.Tasty (defaultMain, testGroup)
@@ -29,6 +30,7 @@ main =
             , DimSolve.ProfileSpec.tests
             , DimSolve.ResolveSpec.tests
             , DimSolve.SExprSpec.tests
+            , DimSolve.SignatureSpec.tests
             , DimSolve.SyntaxSpec.tests
             , DimSolve.YamlSpec.tests
             ]

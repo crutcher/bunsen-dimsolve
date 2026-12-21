@@ -35,6 +35,8 @@ own, and its own types:
   they give (@spec/format.md@, Resolving a problem).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
+* "DimSolve.Signature": binding times, implied rules, and the parameter domain
+  a template publishes (@spec/stages.md@, resolve).
 * "DimSolve.Syntax": the read stage: a problem document, read into its parts,
   or its problems (@spec/stages.md@, read).
 
@@ -52,6 +54,7 @@ module DimSolve (
     module DimSolve.Profile,
     module DimSolve.Resolve,
     module DimSolve.SExpr,
+    module DimSolve.Signature,
     module DimSolve.Syntax,
 ) where
 
@@ -64,4 +67,5 @@ import DimSolve.Path
 import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.SExpr
+import DimSolve.Signature
 import DimSolve.Syntax
