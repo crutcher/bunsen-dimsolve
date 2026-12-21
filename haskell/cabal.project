@@ -1,0 +1,5 @@
+packages: .
+tests: True
+
+-- doctest-parallel reads the package environment that cabal writes.
+write-ghc-environment-files: always

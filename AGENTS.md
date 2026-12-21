@@ -47,7 +47,7 @@ settle on one implementation for bunsen. So:
 | `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the problem and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
 | `conformance/` | Shared cases and expected results, read by every implementation's runner | planned |
 | `rust/` | Rust trial implementation: a cargo workspace | planned |
-| `haskell/` | Haskell trial implementation: a cabal project | planned |
+| `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
 | `typescript/` | TypeScript trial implementation: a pnpm workspace | planned |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
@@ -120,14 +120,34 @@ These are defaults until the first PR for each tree settles them. That PR update
   with nightly `rustfmt`.
 - **TypeScript.** Follow bunsen-fdl-dev's TypeScript setup: a pnpm workspace, strict `tsc`, Biome for lint and
   format, and vitest. Node ≥ 22.12.
-- **Haskell.** GHC 9.4 and cabal; `-Wall` with no warnings left. Tests use `tasty`, with `tasty-hunit` and
-  `tasty-quickcheck`. Use `newtype`s and ADTs for the domain types, `Data.Ratio` (`Rational`) for values, and
-  explicit export lists.
+- **Haskell** (the reference implementation, [#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)):
+  - **Toolchain:** GHC 9.4 and cabal, with `GHC2021`, `-Wall` and no warnings left (`-Werror` in CI), formatted by
+    fourmolu (`haskell/fourmolu.yaml`).
+  - **Tests are QuickCheck properties** wherever a law can be stated, run under `tasty` (`tasty-quickcheck`).
+    `tasty-hunit` unit tests pin only fixed examples, such as the spec's own.
+    - Give each domain type an `Arbitrary` instance, with `shrink`.
+    - Build a law's precondition into its generator (`forAll`), rather than discarding with `==>`.
+    - Use `cover` with `checkCoverage` to show that the interesting cases occur.
+  - **Doctests:** every Haddock `>>>` example runs as a doctest (`doctest-parallel`).
+  - **Types:** `newtype`s and ADTs for the domain types, `Rational` for values, and explicit export lists. A
+    constructor whose type has an invariant is not exported.
+  - **YAML:** read through `libyaml`'s events, with the YAML 1.2 core rules applied by our own code. Never
+    `HsYAML`, which is GPL.
 
 ## Checks
 
-Every change passes its tree's checks locally and in CI. There are none yet: each tree's first PR adds them here.
-For Rust, use the same commands as bunsen-fdl-dev:
+Every change passes its tree's checks locally and in CI. Each tree's first PR adds its checks here.
+
+**Haskell**, from `haskell/` (CI: `.github/workflows/haskell.yml`):
+
+```sh
+cabal build all --enable-tests --ghc-options=-Werror
+cabal test all --test-show-details=direct
+cabal haddock --haddock-all
+fourmolu --mode check src test
+```
+
+**Rust**, when it exists, uses the same commands as bunsen-fdl-dev:
 
 ```sh
 cargo +nightly fmt --check

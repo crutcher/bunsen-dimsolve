@@ -1,0 +1,52 @@
+name: Haskell
+
+on:
+  push:
+    branches: ["main"]
+  # Every pull request, whatever its base: a layer of a stack targets the
+  # layer below it, not main.
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: haskell
+
+jobs:
+  test:
+    name: Build, test and document
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: setup
+        uses: haskell-actions/setup@v2
+        with:
+          ghc-version: "9.4.8"
+          cabal-version: "3.12.1.0"
+      - name: Plan the build
+        run: cabal build all --enable-tests --dry-run
+      # The store holds compiled dependencies, keyed by the build plan, so a
+      # change of any dependency's version starts a new cache.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: cabal-store-${{ runner.os }}-ghc9.4.8-${{ hashFiles('haskell/dist-newstyle/cache/plan.json') }}
+          restore-keys: cabal-store-${{ runner.os }}-ghc9.4.8-
+      - run: cabal build all --enable-tests --ghc-options=-Werror
+      - run: cabal test all --test-show-details=direct
+      - run: cabal haddock --haddock-all
+
+  format:
+    name: Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: haskell-actions/run-fourmolu@v13
+        with:
+          version: "0.21.1.0"
+          pattern: |
+            haskell/src/**/*.hs
+            haskell/test/**/*.hs

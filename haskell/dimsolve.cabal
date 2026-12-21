@@ -1,0 +1,68 @@
+cabal-version:   3.0
+name:            dimsolve
+version:         0.1.0.0
+synopsis:        Reference implementation of dimsolve, the dimension-expression solver
+description:
+  The Haskell reference implementation of the specification in @spec/@: a plain
+  transcription of it, favouring obvious correctness over speed. See
+  "DimSolve" for the module map.
+
+license:         MIT
+author:          Crutcher Dunnavant
+maintainer:      Crutcher Dunnavant
+category:        Math
+build-type:      Simple
+tested-with:     GHC ==9.4.8
+extra-doc-files: README.md
+
+common language
+  default-language:   GHC2021
+  default-extensions:
+    DerivingStrategies
+    LambdaCase
+    OverloadedStrings
+
+  ghc-options:
+    -Wall -Wcompat -Widentities -Wincomplete-record-updates
+    -Wincomplete-uni-patterns -Wmissing-deriving-strategies
+    -Wredundant-constraints -Wunused-packages
+
+library
+  import:          language
+  hs-source-dirs:  src
+  exposed-modules:
+    DimSolve
+    DimSolve.Profile
+
+  build-depends:
+    , base        >=4.17 && <5
+    , containers  >=0.6  && <0.8
+
+test-suite spec
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  other-modules:  DimSolve.ProfileSpec
+  ghc-options:    -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+    , base
+    , containers
+    , dimsolve
+    , tasty             >=1.4  && <1.6
+    , tasty-hunit       >=0.10 && <0.11
+    , tasty-quickcheck  >=0.10 && <0.12
+
+test-suite doctests
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Doctests.hs
+
+  -- The suite reads the library through cabal, without importing it; the
+  -- dependency makes cabal build the library first.
+  ghc-options:    -threaded -Wno-unused-packages
+  build-depends:
+    , base
+    , dimsolve
+    , doctest-parallel  >=0.3 && <0.5
