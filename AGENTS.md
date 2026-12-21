@@ -123,8 +123,12 @@ These are defaults until the first PR for each tree settles them. That PR update
 - **Haskell** (the reference implementation, [#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)):
   - **Toolchain:** GHC 9.4 and cabal, with `GHC2021`, `-Wall` and no warnings left (`-Werror` in CI), formatted by
     fourmolu (`haskell/fourmolu.yaml`).
-  - **Tests:** `tasty`, with `tasty-hunit` and `tasty-quickcheck`. Every Haddock `>>>` example runs as a doctest
-    (`doctest-parallel`). Small finite domains are tested exhaustively, not by sampling.
+  - **Tests are QuickCheck properties** wherever a law can be stated, run under `tasty` (`tasty-quickcheck`).
+    `tasty-hunit` unit tests pin only fixed examples, such as the spec's own.
+    - Give each domain type an `Arbitrary` instance, with `shrink`.
+    - Build a law's precondition into its generator (`forAll`), rather than discarding with `==>`.
+    - Use `cover` with `checkCoverage` to show that the interesting cases occur.
+  - **Doctests:** every Haddock `>>>` example runs as a doctest (`doctest-parallel`).
   - **Types:** `newtype`s and ADTs for the domain types, `Rational` for values, and explicit export lists. A
     constructor whose type has an invariant is not exported.
   - **YAML:** read through `libyaml`'s events, with the YAML 1.2 core rules applied by our own code. Never
