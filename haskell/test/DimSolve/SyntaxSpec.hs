@@ -269,13 +269,17 @@ tests =
                     DRecord kvs -> Just (withExtra kvs, path ./ extra, UnknownKey)
                     _ -> Nothing
             , testProperty "a list in place of a map" $
-                injected isMap $ \path _ -> Just (DList [], path, WrongKind)
+                injected isMap $
+                    \path _ -> Just (DList [], path, WrongKind)
             , testProperty "malformed expression text" $
-                injected isExpr $ \path _ -> Just (DExpr "\"(+ a\"", path, Syntax)
+                injected isExpr $
+                    \path _ -> Just (DExpr "\"(+ a\"", path, Syntax)
             , testProperty "a number position holding something else" $
-                injected isNumber $ \path _ -> Just (DNumber "abc", path, NotANumber)
+                injected isNumber $
+                    \path _ -> Just (DNumber "abc", path, NotANumber)
             , testProperty "a name position holding no name" $
-                injected isName $ \path _ -> Just (DName "2x", path, Syntax)
+                injected isName $
+                    \path _ -> Just (DName "2x", path, Syntax)
             ]
         , testGroup
             "each code, at its path"

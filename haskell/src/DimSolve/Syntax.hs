@@ -207,9 +207,10 @@ keyText = \case
 data Fields = Fields DocPath [Entry]
 
 record :: [Text] -> (Fields -> Checked a) -> Reader a
-record keys k path node = mapping path node `andThen` \es ->
-    let unknown = [path ./ keyText key | Entry _ key _ <- es, key `notElem` map YStr keys]
-     in traverse (`problemAt` UnknownKey) unknown *> k (Fields path es)
+record keys k path node =
+    mapping path node `andThen` \es ->
+        let unknown = [path ./ keyText key | Entry _ key _ <- es, key `notElem` map YStr keys]
+         in traverse (`problemAt` UnknownKey) unknown *> k (Fields path es)
 
 field :: Text -> Fields -> Maybe (DocPath, Node)
 field k (Fields path es) = case [v | Entry _ key v <- es, key == YStr k] of
