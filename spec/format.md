@@ -174,7 +174,7 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 | `for_some` | A map from each variable's name to its membership. Required. |
 | `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
 | `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
-| `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both. |
+| `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both; with none, the problem is `missing_key`, at `contract.accepts`. |
 
 **Namespaces.**
 
@@ -229,12 +229,14 @@ bounds). Parameters, variables and syms all take one. For example, `{domain: int
 ### `instances`
 
 A map from an instance's name to its parameter values: `{name: number}`, giving every parameter, and nothing
-else. It is present exactly when the contract has `params`.
+else. It is present exactly when the contract has `params`; otherwise the problem is `given_mismatch`, at
+`instances`.
 
 ### `modes`
 
 A mode is not part of the contract: it is the binding pattern of a use ([`stages.md`](stages.md), rule 3). A
-problem names the modes it exercises, in a map from a mode's name to:
+problem names the modes it exercises, in a map from a mode's name to the keys below. `modes` is optional: a
+problem with none asks only whether the contract is valid, and whether its instances can be instantiated.
 
 | Key | Holds |
 |----|----|
@@ -263,6 +265,41 @@ A problem's diagnostics point into it by **path**.
   `(+ (* h_win tile) 2)`:
   - `contract.accepts.a[1]/0` is `(* h_win tile)`;
   - `contract.accepts.a[1]/0/1` is `tile`.
+- **The whole document** is `(root)`.
+
+### Reading a problem
+
+Every place in a problem is one of these **positions**, and what it may hold is fixed:
+
+| Position | Where | Holds | Otherwise |
+|----|----|----|----|
+| **expression** | a dim; a `let` entry's expression or its `be`; a rule | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
+| **number** | a membership's bounds, `mod` and `rem`; an instance's values; a case's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
+| **name** | the keys of `params`, `for_some`, `let`, `rules`, `accepts`, `yields`, `instances`, `modes`, `cases`, and of given values; the items of `bound`'s lists; a case's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
+| **word** | `domain`; `latent` | `int` or `rat`; a YAML bool | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
+| **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
+
+Every name, not only the names that expressions refer to, follows the `name` grammar and the reserved-word rule, so
+that a YAML 1.1 reader reads the same keys.
+
+**In an expression:**
+
+- Text that is not one S-expression is `syntax`, at the expression's path.
+- A token that is neither a number atom nor a name is `syntax`, at its term path.
+- A list whose first item is not an operator or a relation is `syntax`, at the list's term path.
+- An operator or a relation with the wrong number of arguments is `arity`, at the list's term path.
+- A reserved word as an argument is `reserved_name`, at its term path.
+
+**Which problems are reported.**
+
+- Read reports `yaml`, `wrong_kind`, `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name` and
+  `arity`. Resolve reports the other codes.
+- A problem is reported by the first stage that has any: when read reports problems, resolve does not run.
+- Read checks every position. It looks no further into a position that has a problem: there is no `unknown_key`
+  inside a list given in place of a map, and no `arity` inside text that is not an S-expression.
+- `yaml` is reported alone, at `(root)`. A YAML key written twice is `yaml`.
+- Problems are ordered by `at`, compared as text by code point, and then by `code`. The same problem is reported
+  once.
 
 ## Results
 
@@ -369,9 +406,10 @@ modes:
 | Code | Meaning |
 |----|----|
 | `yaml` | The document can't be read as YAML. |
+| `wrong_kind` | A YAML node of the wrong kind: a list, a map or a scalar where another is needed. |
 | `unknown_key` | A key that this page doesn't describe. |
 | `missing_key` | A required key is absent. |
-| `syntax` | Malformed S-expression text. |
+| `syntax` | Malformed S-expression text, or a name position that does not hold a name. |
 | `not_a_number` | A number position holds something else. |
 | `reserved_name` | A name that may not be used. |
 | `unknown_name` | A name that is never defined, including a case's unknown `instance`. |
@@ -379,9 +417,9 @@ modes:
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
-| `membership_form` | A membership that breaks its own rules: both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `rem` outside [0, `mod`). |
+| `membership_form` | A membership that breaks its own rules: a `domain` other than `int` or `rat`; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
 | `parameter_in_mode` | A mode's `bound` names a parameter. |
-| `given_mismatch` | Given values that don't match what they give: an instance that doesn't give exactly the parameters; a case that doesn't bind exactly its mode's names, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
+| `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; a case that doesn't bind exactly its mode's names, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `division_by_zero` | A division by zero among constants alone. |
 
 ### An instance's outcome
