@@ -31,6 +31,8 @@ own, and its own types:
   parameter values (@spec/format.md@, Paths).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
+* "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' problem
+  they give (@spec/format.md@, Resolving a problem).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
 * "DimSolve.Syntax": the read stage: a problem document, read into its parts,
@@ -48,6 +50,7 @@ module DimSolve (
     module DimSolve.Number,
     module DimSolve.Path,
     module DimSolve.Profile,
+    module DimSolve.Resolve,
     module DimSolve.SExpr,
     module DimSolve.Syntax,
 ) where
@@ -59,5 +62,6 @@ import DimSolve.Membership
 import DimSolve.Number
 import DimSolve.Path
 import DimSolve.Profile
+import DimSolve.Resolve
 import DimSolve.SExpr
 import DimSolve.Syntax
