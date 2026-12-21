@@ -48,9 +48,10 @@ import DimSolve.Path
 import DimSolve.SExpr (readSExpr)
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 
--- $setup
--- >>> import Data.Ratio ((%))
--- >>> import DimSolve.Diagnostic (renderDiagnostic)
+{- $setup
+>>> import Data.Ratio ((%))
+>>> import DimSolve.Diagnostic (renderDiagnostic)
+-}
 
 -- | Named things, in document order.
 type Named a = [(Name, a)]
