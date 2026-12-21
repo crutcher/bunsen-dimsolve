@@ -77,6 +77,8 @@ data Sym = Sym
     -- ^ Its expression, which names only parameters, variables and earlier syms.
     , symMembership :: Maybe Membership
     -- ^ Its membership, in the long form.
+    , symAt :: DocPath
+    -- ^ Where its expression is written: @contract.let.\<name\>@, or its @be@ key in the long form.
     }
     deriving stock (Eq, Show)
 
@@ -189,7 +191,7 @@ resolve (Problem c instances modes) =
                     <> [(n, contract ./ "yields" ./ nameText n) | (n, _) <- contractYields c]
                 )
             , concat
-                [ expression (Just i) AValue (letPath ./ nameText n) (definitionBe d)
+                [ expression (Just i) AValue (definitionAt n d) (definitionBe d)
                 | (i, (n, d)) <- zip [0 ..] (contractLet c)
                 ]
             , concat
@@ -214,8 +216,17 @@ resolve (Problem c instances modes) =
         Left keys -> failWith [problemAt (path ./ nameText n ./ k) MembershipForm | k <- keys]
 
     sym (n, Definition e w) = case w of
-        Nothing -> pure (n, Sym e Nothing)
-        Just w' -> (\(_, m) -> (n, Sym e (Just m))) <$> membershipAt InLet letPath (n, w')
+        Nothing -> pure (n, Sym e Nothing (definitionAt n d))
+        Just w' ->
+            (\(_, m) -> (n, Sym e (Just m) (definitionAt n d)))
+                <$> membershipAt InLet letPath (n, w')
+      where
+        d = Definition e w
+
+    -- Where a sym's expression is written: the entry itself, or its @be@ key in the long form.
+    definitionAt n d = case definitionMembership d of
+        Nothing -> letPath ./ nameText n
+        Just _ -> letPath ./ nameText n ./ "be"
 
     -- The names that a name list defines again, at their later paths.
     duplicates defs =

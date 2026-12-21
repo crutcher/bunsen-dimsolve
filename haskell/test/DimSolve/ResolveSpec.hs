@@ -138,7 +138,7 @@ data Position = Position
 -- | Every expression position of a problem: its @let@ entries, rules and accepted dims.
 positions :: Problem -> [Position]
 positions p@(Problem c _ _) =
-    [ Position (contract ./ "let" ./ nameText n) (Just n) e $ \e' ->
+    [ Position (beIf (contract ./ "let" ./ nameText n) w) (Just n) e $ \e' ->
         withContract c{contractLet = set i (n, Definition e' w) (contractLet c)}
     | (i, (n, Definition e w)) <- zip [0 ..] (contractLet c)
     ]
@@ -154,6 +154,8 @@ positions p@(Problem c _ _) =
   where
     contract = docRoot ./ "contract"
     withContract c' = p{problemContract = c'}
+    -- The long form writes the expression under @be@.
+    beIf path = maybe path (const (path ./ "be"))
     set i x xs = [if j == i then x else y | (j, y) <- zip [0 :: Int ..] xs]
 
 -- | The term paths of an expression's leaves: each a value's place.
@@ -346,12 +348,13 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {z: (- 2 2), h: (/ c z)}"
+                        , "let: {z: (- 2 2), h: (/ c z), g: {be: (div c z), domain: int}}"
                         , "accepts: {a: [(if (< c 0) (mod c 0) 1), (^ 0 -1), (^ 0 1/2), (div 1 c)]}"
                         ]
                     )
                     [ "contract.accepts.a[0]/1: division_by_zero"
                     , "contract.accepts.a[1]: division_by_zero"
+                    , "contract.let.g.be: division_by_zero"
                     , "contract.let.h: division_by_zero"
                     ]
             ]
