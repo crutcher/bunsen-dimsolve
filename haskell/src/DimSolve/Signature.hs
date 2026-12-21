@@ -2,8 +2,8 @@
 Module      : DimSolve.Signature
 Description : Binding times, implied rules, and the parameter domain a template publishes
 
-What resolve knows about a contract before any mode is chosen
-(@spec/stages.md@, resolve):
+What resolve knows about a contract before analysis (@spec/stages.md@,
+resolve):
 
 * the 'Time' at which each term's value is known: from the text, once the
   parameters are bound, or on each call;
@@ -64,7 +64,7 @@ data Time
       ConstantTime
     | -- | Once a template's parameters are bound.
       ParameterTime
-    | -- | On each call: bound by the mode, or solved.
+    | -- | On each call: read from the accepted shapes, or solved.
       CallTime
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 

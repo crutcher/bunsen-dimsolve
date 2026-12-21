@@ -251,7 +251,7 @@ tests =
                 Left ds -> assertFailure (show (map renderDiagnostic ds))
                 Right r -> do
                     let s = signature r
-                    map nameText (signatureRules s) @?= ["pad_fits"]
+                    map nameText (signatureRules s) @?= ["centred", "pad_fits"]
                     signatureImplied s @?= []
                     [rule | (rule, _, _) <- rendered (derivedRules r)]
                         @?= ["(> (abs stride) 0)", "(= (floor levels) levels)", "(> (abs tile) 0)"]

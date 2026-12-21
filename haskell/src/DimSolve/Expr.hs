@@ -56,7 +56,7 @@ import DimSolve.SExpr (SExpr (..))
 -}
 
 {- | A name: of a parameter, a variable, a sym, a shape, a rule, an instance, a
-mode or a case. It follows the @name@ grammar, and is not a reserved word.
+case. It follows the @name@ grammar, and is not a reserved word.
 -}
 newtype Name = Name Text
     deriving stock (Eq, Ord, Show)
