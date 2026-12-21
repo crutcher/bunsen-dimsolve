@@ -17,7 +17,7 @@ positions, and its sub-issues hold the open questions:
 |----|----|
 | [#2](https://github.com/crutcher/bunsen-dimsolve/issues/2) | Value domain: exact rationals, integrality as membership |
 | [#3](https://github.com/crutcher/bunsen-dimsolve/issues/3) | Expression language: operators, classes, restrictions |
-| [#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) | Mode scheduling: a binding pattern compiled to a straight-line solve |
+| [#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) | Scheduling: the forward solve compiled to a straight-line program |
 | [#5](https://github.com/crutcher/bunsen-dimsolve/issues/5) | Witness determinacy: determined vs latent variables |
 | [#6](https://github.com/crutcher/bunsen-dimsolve/issues/6) | Under-bound propagation and symbolic matching |
 | [#7](https://github.com/crutcher/bunsen-dimsolve/issues/7) | Rust building blocks, prior art, test oracles |
@@ -71,7 +71,7 @@ These apply in every language.
 ### Types
 
 - **Model the domain in types.** Each stage gets a distinct type: surface expressions, the purified system
-  (variables, syms, definitional equations), memberships, modes, schedules (assignments and checks), witnesses,
+  (variables, syms, definitional equations), memberships, schedules (assignments and checks), witnesses,
   and diagnostics. Use enums or sum types for closed sets: operators, membership forms, outcomes, levels. Don't
   use strings, flags or loose maps for them.
 - **Make invalid states unrepresentable** where it is cheap. For example: a schedule that cannot refer to an

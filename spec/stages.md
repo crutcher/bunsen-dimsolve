@@ -13,7 +13,7 @@ known.
 |----|----|----|
 | **constant** | from the text | `32`, `(* 8 4)` |
 | **parameter** | once a template is instantiated, then fixed | `tile`, and a `let` sym defined from parameters |
-| **call** | on each call: the values the mode binds | the dims of `a`, in the mode that binds `a` |
+| **call** | on each call: the values of the accepted shapes | the dims of `a` |
 | **solved** | when the schedule assigns it, on each call | `h_win`, solved from `a₁` |
 
 A node's binding time is the latest of its inputs' binding times. Any of a template's names may be a parameter: a
@@ -23,18 +23,18 @@ times. They are not tied to any one representation.
 ## The stages
 
 ```text
-text ──read──▶ tree ──resolve──▶ system ──analyze(mode)──▶ generic schedule ──instantiate(values)──▶ concrete schedule ──solve(call)──▶ witness
-                                    │                                                                     │
-                                    └──── implied rules (the signature)          fdl flow validation ─────┘ (a side stage)
+text ──read──▶ tree ──resolve──▶ system ──analyze──▶ generic schedule ──instantiate(values)──▶ concrete schedule ──solve(call)──▶ witness
+                                    │                                                               │
+                                    └──── implied rules (the signature)    fdl flow validation ─────┘ (a side stage)
 ```
 
 | # | Stage | Takes | Gives | Its errors are for |
 |----|----|----|----|----|
 | 1 | **read** | text | the tree of the document | the author |
 | 2 | **resolve** | the tree | the purified system, and the implied rules | the author |
-| 3 | **analyze** | the system, a mode | the mode's generic schedule, and its determinacy conditions | the template's author |
+| 3 | **analyze** | the system | the generic schedule, and its determinacy conditions | the template's author |
 | 4 | **instantiate** | a generic schedule, parameter values | a concrete schedule | whoever gives the parameter values |
-| 5 | **solve** | a concrete schedule, the call's values | a witness and shapes, or a rejection | the caller |
+| 5 | **solve** | a concrete schedule, the accepted shapes' values | a witness and shapes, or a rejection | the caller |
 
 Each stage's output is plain data that can be inspected and serialized. Each stage is also a conformance operation
 of its own, so a disagreement between implementations points to one stage.
@@ -56,11 +56,11 @@ This stage corresponds to fdl's `parse_template`.
   never compares them. Every problem, refusal and rejection is reported at a written term's path, or at a given
   value.
 - The binding time of each node.
-- The syntactic part of the profile check: an operator above the implementation's level is found here, before any
-  mode is analyzed.
+- The syntactic part of the profile check: an operator above the implementation's level is found here, before
+  analysis.
 
-Resolve also derives the **implied rules**. These are rules over parameters that forward evaluation needs, so
-every mode needs them too. A term is **parameter-time** when its binding time is constant or parameter. Each
+Resolve also derives the **implied rules**. These are rules over parameters that forward evaluation needs. A
+term is **parameter-time** when its binding time is constant or parameter. Each
 operator below, wherever it is written (in a `let`, a rule or a dim, and in either branch of an `if`), gives an
 implied rule when the terms named are parameter-time and not all constant:
 
@@ -91,29 +91,31 @@ This stage corresponds to fdl's `doc_to_ir` field rules, and to template validit
 
 ### 3. analyze (before parameter binding)
 
-Takes the system and a **mode**: the names bound at call time. Parameters count as *bound* here, because they are
-known before any call, but their values are not yet known. So `h_win * tile` is affine in `h_win`, and its
+Takes the system. A contract is solved in one direction (rule 3): the names bound at call time are the dims of its
+accepted shapes, and the solve gives its yields. Parameters count as *bound* here, because they are known before
+any call, but their values are not yet known. So `h_win * tile` is affine in `h_win`, and its
 inversion is admissible in L1.
 
 Analysis decides everything that depends only on structure ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)):
 
 - the admissible edges, the maximum matching, the Dulmage–Mendelsohn decomposition, and the block order;
-- whether the mode is within the implementation's profile;
-- whether every determined variable is determined;
+- whether the contract is within the implementation's profile;
+- whether the parameters and the accepted shapes determine every determined variable;
 - the non-escape rule for latent variables ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)).
 
-Analysis gives the **generic schedule**, and the mode's **determinacy conditions**.
+Analysis gives the **generic schedule**, and its **determinacy conditions**.
 
 An inversion is admitted on the assumption that its equation is one-to-one in the unknown. Where that depends on
 parameter values, analysis records the condition: for example, `tile ≠ 0` to solve `h_win` from
-`(* h_win tile)`; `c ≠ 1` in `c ^ e`; or a known sign under an even `k` in `e ^ k`. Evaluating forward needs none
-of these, so they belong to the mode, not to the contract. They are published with the mode's analysis result.
+`(* h_win tile)`; `c ≠ 1` in `c ^ e`; or a known sign under an even `k` in `e ^ k`. Evaluating an expression
+needs none of these: they come from solving for a variable, so they are not rules of the parameter domain. They
+are published with the analysis result.
 
-A determinacy condition is not a rule. When one fails, the parameter values are not wrong: with them, the contract
-still means something, but this mode doesn't determine every variable.
+A determinacy condition is not a rule. When one fails, the parameter values break no rule of the parameter domain,
+but with them the accepted shapes don't determine every variable.
 
-An error at this stage holds for every instantiation: "this mode never determines `h`", "`w` escapes", or "beyond
-profile".
+An error at this stage holds for every instantiation: "the accepted shapes never determine `h`", "`w` escapes", or
+"beyond profile".
 
 ### 4. instantiate (after parameter binding)
 
@@ -122,7 +124,7 @@ profile".
    each is reported at ([`format.md`](format.md), An instance's outcome). The first check that fails is
    reported.
 2. Substitute the values and fold constants.
-3. Check each mode's determinacy conditions.
+3. Check the determinacy conditions.
 4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank
    and Hermite normal form of each affine block, the congruences that integrality induces on observed nodes
    (`$1 ≡ 2 (mod 32)`), and the existence projections of latent variables.
@@ -133,10 +135,10 @@ it.
 **What can go wrong.** Each outcome points where whoever instantiates can act on it:
 
 - **Refused:** the values are outside the parameter domain: they break a membership, a written rule or an implied
-  rule. Every mode refuses them. The refusal is reported at `$values.<name>`, as fdl does, or at the written rule.
-- **Undetermined, for a mode:** a determinacy condition fails, or a block that is structurally full rank is
-  numerically singular. The values are not refused, and another mode may still be determined under them. The
-  outcome names the variables left free.
+  rule. The refusal is reported at `$values.<name>`, as fdl does, or at the written rule.
+- **Undetermined:** a determinacy condition fails, or a block that is structurally full rank is numerically
+  singular. The values are inside the parameter domain, but with them the accepted shapes don't determine every
+  variable. The outcome names the variables left free.
 - **Vacuous:** no input can be accepted under these values.
 
 An implementation reports vacuity whenever its own profile's machinery proves it: for example, a node whose
@@ -153,23 +155,25 @@ the cost is linear in the length of the schedule.
 
 fdl validates a flow after its contracts are instantiated, but before any call. One stage's `yields` feeds the
 next stage's `accepts` without concrete dims, so this is symbolic matching and propagation
-([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)), with the `symbolic` and `propagate` extensions. Its
-results are intermediate structures, such as the stride-interval of each node, or a dim known as a symbolic
-expression. A later stage, such as a call, consumes them.
+([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)), with the `symbolic` and `propagate` extensions. It is
+still a forward solve: each stage's accepted shapes are bound, only less concretely. Its results are intermediate
+structures, such as the stride-interval of each node, or a dim known as a symbolic expression. A later stage, such
+as a call, consumes them.
 
 ## Rules
 
 1. **Earliest stage.** A check runs, and its error is reported, at the first stage at which every value it reads is
    known. It never runs again after that. A check over constants alone runs at resolve. A check over parameters runs
    at instantiate, never per call.
-2. **Refuse, never rescue.** A mode's profile, and whether its variables are determined, are decided at analysis,
-   from structure. Instantiation may refuse a mode (the values break a rule, or leave it undetermined), but it never makes
-   solvable a mode that analysis rejected. This holds even where a parameter's value would decouple a block. A
-   template's author therefore knows its profile without knowing its parameter values.
-3. **Modes come from use.** A mode is not declared on the contract. It is the binding pattern of a use, whether
-   that use is a call or an intermediate result such as flow validation. Analysis runs on demand, once for each
-   (contract, mode). Instantiation runs once for each (instance, mode). Both are cached by those keys. Only the modes
-   that are used are ever compiled.
+2. **Refuse, never rescue.** A contract's profile, and whether the accepted shapes determine its variables, are
+   decided at analysis, from structure. Instantiation may refuse values, or find them undetermined, but it never
+   makes solvable a contract that analysis rejected. This holds even where a parameter's value would decouple a
+   block. A template's author therefore knows its profile without knowing its parameter values.
+3. **Forward only.** A contract is solved from its parameters and the values of its accepted shapes to its
+   yields, never the reverse. Those are its only inputs: every variable that is not latent is determined by them,
+   and a later kind of input, such as a numeric field of an input column, will be read from the accepted values
+   too. A use whose inputs are only partly known, such as flow validation, is still forward. Analysis runs once for
+   each contract, and instantiation once for each instance.
 4. **Errors go to their audience.** A stage reports an error to whoever can fix it:
    - a path into the contract, for its author;
    - `$values.<name>`, for whoever instantiates;
@@ -180,5 +184,5 @@ expression. A later stage, such as a call, consumes them.
 - What each level must prove when it checks for vacuity.
 - A canonical form for relations, so that published implied rules and determinacy conditions can be compared
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
-- Whether instantiation compiles a mode's concrete schedule eagerly, for the modes analyzed so far, or lazily, at
-  the mode's first call. Either way, the errors it reports are instantiation's.
+- Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first call. Either way, the
+  errors it reports are instantiation's.
