@@ -143,11 +143,11 @@ positions p@(Problem c _ _) =
     | (i, (n, Definition e w)) <- zip [0 ..] (contractLet c)
     ]
         <> [ Position (contract ./ "rules" ./ nameText n) Nothing e $ \e' ->
-            withContract c{contractRules = set i (n, e') (contractRules c)}
+                withContract c{contractRules = set i (n, e') (contractRules c)}
            | (i, (n, e)) <- zip [0 ..] (contractRules c)
            ]
         <> [ Position (contract ./ "accepts" ./ nameText n .! j) Nothing e $ \e' ->
-            withContract c{contractAccepts = set i (n, set j e' dims) (contractAccepts c)}
+                withContract c{contractAccepts = set i (n, set j e' dims) (contractAccepts c)}
            | (i, (n, dims)) <- zip [0 ..] (contractAccepts c)
            , (j, e) <- zip [0 ..] dims
            ]
