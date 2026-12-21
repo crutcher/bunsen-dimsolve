@@ -108,10 +108,11 @@ environment r values = (`Map.lookup` known)
 subTerms :: Resolved -> [Expr]
 subTerms r = concatMap (go . snd) (expressions r)
   where
-    go e = e : case e of
-        Apply _ args -> concatMap go args
-        Compare _ a b -> go a <> go b
-        _ -> []
+    go e =
+        e : case e of
+            Apply _ args -> concatMap go args
+            Compare _ a b -> go a <> go b
+            _ -> []
 
 {- | Whether a term faults as forward evaluation would: a division by zero, or an
 exponent that isn't an integer.
