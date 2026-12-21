@@ -25,6 +25,10 @@ own, and its own types:
   (@spec/levels.md@).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
+
+"DimSolve.Yaml" reads a YAML document, by the core schema, into a located tree
+(@spec/format.md@, Reading YAML). Its names, such as 'DimSolve.Yaml.Node', are
+generic, so it is not re-exported here: import it qualified.
 -}
 module DimSolve (
     module DimSolve.Number,
