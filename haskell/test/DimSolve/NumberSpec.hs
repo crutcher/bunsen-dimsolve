@@ -61,9 +61,11 @@ tests =
         [ testGroup
             "atoms"
             [ testProperty "parseNumber reads what renderNumber writes" $
-                forAll genRational $ \q -> parseNumber (renderNumber q) === Just q
+                forAll genRational $
+                    \q -> parseNumber (renderNumber q) === Just q
             , testProperty "renderNumber writes a denominator exactly when the value is not whole" $
-                forAll genRational $ \q -> T.isInfixOf "/" (renderNumber q) === not (isIntegral q)
+                forAll genRational $
+                    \q -> T.isInfixOf "/" (renderNumber q) === not (isIntegral q)
             , testProperty "every atom of the grammar reads" atomsRead
             , testCase "the spec's examples" $
                 map parseNumber ["0", "12", "-3", "3/2", "-129/32", "6/4", "-0"]
