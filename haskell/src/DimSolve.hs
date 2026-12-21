@@ -21,6 +21,8 @@ own, and its own types:
   order results list them in (@spec/format.md@, Reading a problem).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
   reading them from S-expressions (@spec/format.md@, Expressions).
+* "DimSolve.Membership": memberships, a class and a range in it, and the rules
+  of their form (@spec/format.md@, Membership).
 * "DimSolve.Number": exact rational values, their number atoms, and floored
   division (@spec/format.md@, Numbers).
 * "DimSolve.Path": paths into a problem document, its expressions, and its
@@ -39,6 +41,7 @@ generic, so it is not re-exported here: import it qualified.
 module DimSolve (
     module DimSolve.Diagnostic,
     module DimSolve.Expr,
+    module DimSolve.Membership,
     module DimSolve.Number,
     module DimSolve.Path,
     module DimSolve.Profile,
@@ -48,6 +51,7 @@ module DimSolve (
 
 import DimSolve.Diagnostic
 import DimSolve.Expr
+import DimSolve.Membership
 import DimSolve.Number
 import DimSolve.Path
 import DimSolve.Profile
