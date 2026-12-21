@@ -1,0 +1,292 @@
+{- |
+Module      : DimSolve.Expr
+Description : Surface expressions: names, operators, relations, and reading them from S-expressions
+
+An expression, as a problem writes it (@spec/format.md@, Expressions): a
+number, a name, an operator applied to its arguments, or a relation between two
+expressions. This is the read stage's view. It knows each operator's spelling,
+arity and level, but not what a name refers to, nor whether a relation stands
+where a relation may stand: those are the resolve stage's.
+
+'readExpr' turns the plain tree of "DimSolve.SExpr" into an 'Expr', and reports
+every malformed term by its term path (@spec/format.md@, Reading a problem).
+
+>>> let e = either (error . show) id (readSExpr "(+ (* h_win tile) 2)")
+>>> readExpr e
+Right (Apply Add [Apply Mul [Ref (Name "h_win"),Ref (Name "tile")],Number (2 % 1)])
+>>> renderSExpr . exprSExpr <$> readExpr e
+Right "(+ (* h_win tile) 2)"
+-}
+module DimSolve.Expr (
+    -- * Names
+    Name,
+    nameText,
+    mkName,
+    NameError (..),
+    isReserved,
+
+    -- * Operators and relations
+    Operator (..),
+    operatorWord,
+    Relation (..),
+    relationWord,
+    Arity (..),
+    operatorArity,
+    operatorLevel,
+    relationLevel,
+
+    -- * Expressions
+    Expr (..),
+    readExpr,
+    exprSExpr,
+) where
+
+import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Data.Either (partitionEithers)
+import Data.Text (Text)
+import Data.Text qualified as T
+import DimSolve.Diagnostic (Code (..))
+import DimSolve.Number (parseNumber, renderNumber)
+import DimSolve.Profile (Level (..))
+import DimSolve.SExpr (SExpr (..))
+
+-- $setup
+-- >>> import Data.Ratio ((%))
+-- >>> import DimSolve.SExpr (SExpr (..), readSExpr, renderSExpr)
+
+{- | A name: of a parameter, a variable, a sym, a shape, a rule, an instance, a
+mode or a case. It follows the @name@ grammar, and is not a reserved word.
+-}
+newtype Name = Name Text
+    deriving stock (Eq, Ord, Show)
+
+-- | A name's text.
+nameText :: Name -> Text
+nameText (Name t) = t
+
+-- | Why a text is not a name.
+data NameError
+    = -- | It does not follow the @name@ grammar: @[A-Za-z_] [A-Za-z0-9_]*@.
+      NotAName
+    | -- | It is a reserved word ('isReserved').
+      ReservedWord
+    deriving stock (Eq, Show)
+
+{- | A name, if the text is one.
+
+>>> map (fmap nameText . mkName) ["h_win", "_", "DIV"]
+[Right "h_win",Right "_",Right "DIV"]
+>>> map mkName ["2x", "a-b", "div", "Off"]
+[Left NotAName,Left NotAName,Left ReservedWord,Left ReservedWord]
+-}
+mkName :: Text -> Either NameError Name
+mkName t = case T.uncons t of
+    Just (c, rest)
+        | first c && T.all (\x -> first x || isDigit x) rest ->
+            if isReserved t then Left ReservedWord else Right (Name t)
+    _ -> Left NotAName
+  where
+    first c = isAsciiLower c || isAsciiUpper c || c == '_'
+
+{- | Whether a word is reserved: an operator word, exactly as spelled; or, in any
+letter case, a word that a YAML reader may read as other than a string.
+-}
+isReserved :: Text -> Bool
+isReserved t =
+    t `elem` map operatorWord [Neg, Div, Mod, Floor, Ceil, Min, Max, Abs, If]
+        || T.toLower t `elem` ["true", "false", "null", "yes", "no", "on", "off"]
+
+-- | The operators.
+data Operator
+    = -- | @+@: the sum of all its arguments.
+      Add
+    | -- | @*@: the product of all its arguments.
+      Mul
+    | -- | @-@: the difference.
+      Sub
+    | -- | @neg@: negation.
+      Neg
+    | -- | @/@: exact division.
+      Quot
+    | -- | @div@: the floored quotient.
+      Div
+    | -- | @mod@: the floored remainder.
+      Mod
+    | -- | @floor@: rounding down to an integer.
+      Floor
+    | -- | @ceil@: rounding up to an integer.
+      Ceil
+    | -- | @min@: the least of its arguments.
+      Min
+    | -- | @max@: the greatest of its arguments.
+      Max
+    | -- | @abs@: the absolute value.
+      Abs
+    | -- | @if@: @(if relation then else)@.
+      If
+    | -- | @^@: power.
+      Pow
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | An operator's spelling.
+operatorWord :: Operator -> Text
+operatorWord = \case
+    Add -> "+"
+    Mul -> "*"
+    Sub -> "-"
+    Neg -> "neg"
+    Quot -> "/"
+    Div -> "div"
+    Mod -> "mod"
+    Floor -> "floor"
+    Ceil -> "ceil"
+    Min -> "min"
+    Max -> "max"
+    Abs -> "abs"
+    If -> "if"
+    Pow -> "^"
+
+-- | The relations, which compare two expressions.
+data Relation
+    = -- | @=@
+      Eq
+    | -- | @<@
+      Lt
+    | -- | @<=@
+      Le
+    | -- | @>@
+      Gt
+    | -- | @>=@
+      Ge
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | A relation's spelling.
+relationWord :: Relation -> Text
+relationWord = \case
+    Eq -> "="
+    Lt -> "<"
+    Le -> "<="
+    Gt -> ">"
+    Ge -> ">="
+
+-- | How many arguments an operator takes.
+data Arity
+    = -- | Exactly this many.
+      Exactly Int
+    | -- | This many or more.
+      AtLeast Int
+    deriving stock (Eq, Show)
+
+-- | An operator's arity. A relation takes exactly two.
+operatorArity :: Operator -> Arity
+operatorArity = \case
+    Add -> AtLeast 2
+    Mul -> AtLeast 2
+    Min -> AtLeast 2
+    Max -> AtLeast 2
+    Neg -> Exactly 1
+    Floor -> Exactly 1
+    Ceil -> Exactly 1
+    Abs -> Exactly 1
+    If -> Exactly 3
+    _ -> Exactly 2
+
+-- | The level that admits an operator (@spec/levels.md@).
+operatorLevel :: Operator -> Level
+operatorLevel = \case
+    Div -> L3
+    Mod -> L3
+    Floor -> L3
+    Ceil -> L3
+    Min -> L4
+    Max -> L4
+    Abs -> L4
+    If -> L4
+    Pow -> L5
+    _ -> L0
+
+-- | The level that admits a relation.
+relationLevel :: Relation -> Level
+relationLevel = \case
+    Eq -> L0
+    _ -> L4
+
+-- | An expression, as written.
+data Expr
+    = -- | A number.
+      Number Rational
+    | -- | A name.
+      Ref Name
+    | -- | An operator and its arguments, in order.
+      Apply Operator [Expr]
+    | -- | A relation and its two sides.
+      Compare Relation Expr Expr
+    deriving stock (Eq, Show)
+
+{- | Reads an S-expression as an expression. Gives every problem in it, each with
+its term path: one argument index for each step into a list, the operator not
+counted.
+
+* A token that is neither a number atom nor a name: 'Syntax', at its path.
+* A reserved word as an argument: 'ReservedName', at its path.
+* A list whose first item is not an operator or a relation: 'Syntax', at the
+  list's path.
+* An operator or a relation with the wrong number of arguments: 'Arity', at the
+  list's path.
+
+>>> readExpr (List [Atom "+", Atom "a"])
+Left [([],Arity)]
+>>> readExpr (List [Atom "*", Atom "1.5", List [Atom "neg", Atom "off"], List [Atom "f", Atom "x"]])
+Left [([0],Syntax),([1,0],ReservedName),([2],Syntax)]
+-}
+readExpr :: SExpr -> Either [([Int], Code)] Expr
+readExpr = go
+  where
+    go = \case
+        Atom t -> atom t
+        List [] -> Left [([], Syntax)]
+        List (headItem : args) ->
+            let read' = arguments args
+             in case headItem of
+                    Atom w
+                        | Just op <- lookup w operators ->
+                            withArity (operatorArity op) args (Apply op <$> read')
+                        | Just rel <- lookup w relations ->
+                            withArity (Exactly 2) args $
+                                read' >>= \case
+                                    [l, r] -> Right (Compare rel l r)
+                                    -- Not reached: withArity has refused any other count.
+                                    _ -> Left []
+                    _ -> Left (([], Syntax) : problems read')
+    arguments args = case partitionEithers (zipWith argument [0 :: Int ..] args) of
+        ([], es) -> Right es
+        (ps, _) -> Left (concat ps)
+    argument i e = either (Left . map (\(p, c) -> (i : p, c))) Right (go e)
+    withArity a args r
+        | fits a (length args) = r
+        | otherwise = Left (([], Arity) : problems r)
+    problems = either id (const [])
+    fits a n = case a of
+        Exactly k -> n == k
+        AtLeast k -> n >= k
+    atom t
+        | Just q <- parseNumber t = Right (Number q)
+        | otherwise = case mkName t of
+            Right n -> Right (Ref n)
+            Left ReservedWord -> Left [([], ReservedName)]
+            Left NotAName -> Left [([], Syntax)]
+    operators = [(operatorWord o, o) | o <- [minBound ..]]
+    relations = [(relationWord r, r) | r <- [minBound ..]]
+
+{- | Writes an expression back as an S-expression. Reading the result gives the
+expression back.
+
+>>> renderSExpr (exprSExpr (Compare Le (Apply Mul [Number 3, Number (-1/2)]) (Number 0)))
+"(<= (* 3 -1/2) 0)"
+-}
+exprSExpr :: Expr -> SExpr
+exprSExpr = \case
+    Number q -> Atom (renderNumber q)
+    Ref n -> Atom (nameText n)
+    Apply op args -> List (Atom (operatorWord op) : map exprSExpr args)
+    Compare rel l r -> List [Atom (relationWord rel), exprSExpr l, exprSExpr r]

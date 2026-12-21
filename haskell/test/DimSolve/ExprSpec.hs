@@ -1,0 +1,222 @@
+-- | Tests of "DimSolve.Expr".
+module DimSolve.ExprSpec (tests, genExpr, genName) where
+
+import Data.Either (isRight)
+import Data.Ratio ((%))
+import Data.Text (Text)
+import Data.Text qualified as T
+import DimSolve.Diagnostic (Code (..))
+import DimSolve.Expr
+import DimSolve.Profile (Level (..))
+import DimSolve.SExpr
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (testCase, (@?=))
+import Test.Tasty.QuickCheck (
+    Gen,
+    Property,
+    arbitrary,
+    checkCoverage,
+    chooseInt,
+    chooseInteger,
+    cover,
+    elements,
+    forAll,
+    frequency,
+    listOf,
+    oneof,
+    sized,
+    suchThat,
+    testProperty,
+    vectorOf,
+    (.&&.),
+    (===),
+ )
+
+-- | Any name.
+genName :: Gen Name
+genName =
+    frequency
+        [ (3, elements [n | Right n <- map mkName ["a", "b", "h_win", "tile", "DIV", "y", "n"]])
+        , (1, genFresh)
+        ]
+  where
+    genFresh = do
+        c <- elements ('_' : ['a' .. 'z'] <> ['A' .. 'Z'])
+        cs <- take 6 <$> listOf (elements ('_' : ['a' .. 'z'] <> ['0' .. '9']))
+        either (const genFresh) pure (mkName (T.pack (c : cs)))
+
+-- | Any expression, every operator with an arity it takes.
+genExpr :: Gen Expr
+genExpr = sized go
+  where
+    go n
+        | n <= 1 = leaf
+        | otherwise = frequency [(1, leaf), (3, node n)]
+    leaf =
+        oneof
+            [ Number <$> ((%) <$> chooseInteger (-50, 50) <*> chooseInteger (1, 4))
+            , Number . fromInteger <$> arbitrary
+            , Ref <$> genName
+            ]
+    node n =
+        oneof
+            [ do
+                op <- elements [minBound ..]
+                k <- case operatorArity op of
+                    Exactly k -> pure k
+                    AtLeast k -> chooseInt (k, k + 2)
+                Apply op <$> vectorOf k (go (n `div` (k + 1)))
+            , Compare <$> elements [minBound ..] <*> go (n `div` 3) <*> go (n `div` 3)
+            ]
+
+-- | Any expression with at least one operator or relation in it.
+genApplied :: Gen Expr
+genApplied = genExpr `suchThat` (not . null . listPaths . exprSExpr)
+
+-- | The term path of every sub-term, the whole included.
+termPaths :: SExpr -> [[Int]]
+termPaths = \case
+    Atom _ -> [[]]
+    List [] -> [[]]
+    List (_ : args) -> [] : [i : p | (i, a) <- zip [0 ..] args, p <- termPaths a]
+
+-- | The paths of the atoms that are arguments: every leaf but the operators.
+leafPaths :: SExpr -> [[Int]]
+leafPaths e = [p | p <- termPaths e, Just (Atom _) <- [subTerm p e]]
+
+-- | The paths of the lists.
+listPaths :: SExpr -> [[Int]]
+listPaths e = [p | p <- termPaths e, Just (List _) <- [subTerm p e]]
+
+-- | Changes the sub-term at a term path.
+modifyAt :: [Int] -> (SExpr -> SExpr) -> SExpr -> SExpr
+modifyAt [] f e = f e
+modifyAt (i : is) f e = case e of
+    List (h : args) -> List (h : zipWith at [0 ..] args)
+      where
+        at j a = if j == i then modifyAt is f a else a
+    _ -> e
+
+-- | The tests.
+tests :: TestTree
+tests =
+    testGroup
+        "DimSolve.Expr"
+        [ testGroup
+            "names"
+            [ testCase "the name grammar, and the reserved words" $
+                map (fmap nameText . mkName) ["h_win", "_", "x1", "2x", "a-b", "", "$1", "λ"]
+                    @?= map Right ["h_win", "_", "x1"] <> replicate 5 (Left NotAName)
+            , testCase "YAML's words are reserved in any case, operator words as spelled" $ do
+                filter isReserved ["true", "TRUE", "tRuE", "Null", "yes", "On", "OFF", "no"]
+                    @?= ["true", "TRUE", "tRuE", "Null", "yes", "On", "OFF", "no"]
+                filter isReserved ["y", "n", "Y", "N", "DIV", "Mod", "IF"] @?= []
+                filter isReserved ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
+                    @?= ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
+            , testProperty "a name's text is a name" $
+                forAll genName $ \n -> mkName (nameText n) === Right n
+            ]
+        , testGroup
+            "operators"
+            [ testCase "the spec's table: spelling, arity and level" $
+                [(operatorWord o, operatorArity o, operatorLevel o) | o <- [minBound ..]]
+                    @?= [ ("+", AtLeast 2, L0)
+                        , ("*", AtLeast 2, L0)
+                        , ("-", Exactly 2, L0)
+                        , ("neg", Exactly 1, L0)
+                        , ("/", Exactly 2, L0)
+                        , ("div", Exactly 2, L3)
+                        , ("mod", Exactly 2, L3)
+                        , ("floor", Exactly 1, L3)
+                        , ("ceil", Exactly 1, L3)
+                        , ("min", AtLeast 2, L4)
+                        , ("max", AtLeast 2, L4)
+                        , ("abs", Exactly 1, L4)
+                        , ("if", Exactly 3, L4)
+                        , ("^", Exactly 2, L5)
+                        ]
+            , testCase "the relations" $
+                [(relationWord r, relationLevel r) | r <- [minBound ..]]
+                    @?= [("=", L0), ("<", L4), ("<=", L4), (">", L4), (">=", L4)]
+            ]
+        , testGroup
+            "reading"
+            [ testProperty "readExpr reads what exprSExpr writes" roundTrip
+            , testProperty "and so does the text" $
+                forAll genExpr $ \e ->
+                    let text = renderSExpr (exprSExpr e)
+                     in (readExpr =<< either (const (Left [])) Right (readSExpr text)) === Right e
+            , testProperty "a reserved word as an argument is reserved_name, at its path" $
+                replaced (elements ["div", "true", "Off", "NULL"]) ReservedName
+            , testProperty "a token that is no atom is syntax, at its path" $
+                replaced (elements ["1.5", "007", "a-b", "+", "3/0", "λ"]) Syntax
+            , testProperty "a wrong number of arguments is arity, at the list's path" wrongArity
+            , testProperty "a list headed by no operator is syntax, at its path" $
+                forAll genApplied $ \e ->
+                    let s = exprSExpr e
+                     in forAll (elements (listPaths s)) $ \p ->
+                            readExpr (modifyAt p unhead s) === Left [(p, Syntax)]
+            , testCase "the spec's examples" $ do
+                let read' t = either (const (Left [])) readExpr (readSExpr t)
+                read' "(<= (* area c) 1048576)"
+                    @?= Right (Compare Le (Apply Mul [ref "area", ref "c"]) (Number 1048576))
+                read' "(if (< offset 0) (+ pad (neg offset)) pad)"
+                    @?= Right
+                        ( Apply
+                            If
+                            [ Compare Lt (ref "offset") (Number 0)
+                            , Apply Add [ref "pad", Apply Neg [ref "offset"]]
+                            , ref "pad"
+                            ]
+                        )
+                read' "-129/32" @?= Right (Number (-129 % 32))
+                read' "(= a)" @?= Left [([], Arity)]
+                read' "(+ (= a b) c)"
+                    @?= Right (Apply Add [Compare Eq (ref "a") (ref "b"), ref "c"])
+            ]
+        ]
+  where
+    ref t = either (error . show) Ref (mkName t)
+    unhead = \case
+        List (_ : args) -> List (Atom "f" : args)
+        other -> other
+
+roundTrip :: Property
+roundTrip = forAll genExpr $ \e ->
+    checkCoverage
+        . cover 30 (isApply e) "an operator"
+        . cover 10 (hasCompare e) "a relation"
+        $ readExpr (exprSExpr e) === Right e
+  where
+    isApply = \case
+        Apply _ _ -> True
+        _ -> False
+    hasCompare = \case
+        Compare{} -> True
+        Apply _ args -> any hasCompare args
+        _ -> False
+
+-- | Replacing one argument by a bad token is reported at that argument's path, and only there.
+replaced :: Gen Text -> Code -> Property
+replaced token code = forAll genExpr $ \e ->
+    let s = exprSExpr e
+     in forAll (elements (leafPaths s)) $ \p -> forAll token $ \t ->
+            readExpr (modifyAt p (const (Atom t)) s) === Left [(p, code)]
+
+-- | One argument too many for an exact arity, or too few for a least one.
+wrongArity :: Property
+wrongArity = forAll genApplied $ \e ->
+    let s = exprSExpr e
+     in forAll (elements (listPaths s)) $ \p ->
+            let s' = modifyAt p breakArity s
+             in isRight (readExpr s) .&&. readExpr s' === Left [(p, Arity)]
+  where
+    breakArity = \case
+        List (h@(Atom w) : args)
+            | Just (AtLeast _) <- arityOf w, a : _ <- args -> List [h, a]
+            | otherwise -> List (h : args <> [Atom "1"])
+        other -> other
+    arityOf w =
+        lookup w $
+            [(operatorWord o, operatorArity o) | o <- [minBound ..]]
+                <> [(relationWord r, Exactly 2) | r <- [minBound ..]]

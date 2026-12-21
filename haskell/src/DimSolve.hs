@@ -17,6 +17,10 @@ disagree, one of them is wrong, and the fix starts in the specification.
 Processing follows the stages of @spec/stages.md@. Each stage has a module of its
 own, and its own types:
 
+* "DimSolve.Diagnostic": problem codes, the stage that reports each, and the
+  order results list them in (@spec/format.md@, Reading a problem).
+* "DimSolve.Expr": surface expressions, their operators and relations, and
+  reading them from S-expressions (@spec/format.md@, Expressions).
 * "DimSolve.Number": exact rational values, their number atoms, and floored
   division (@spec/format.md@, Numbers).
 * "DimSolve.Path": paths into a problem document, its expressions, and its
@@ -31,12 +35,16 @@ own, and its own types:
 generic, so it is not re-exported here: import it qualified.
 -}
 module DimSolve (
+    module DimSolve.Diagnostic,
+    module DimSolve.Expr,
     module DimSolve.Number,
     module DimSolve.Path,
     module DimSolve.Profile,
     module DimSolve.SExpr,
 ) where
 
+import DimSolve.Diagnostic
+import DimSolve.Expr
 import DimSolve.Number
 import DimSolve.Path
 import DimSolve.Profile
