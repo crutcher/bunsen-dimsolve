@@ -28,7 +28,7 @@ An implementation's **profile** is its level plus its extensions. For example: `
 
   An unsatisfiable input is *rejected*. A solve the implementation can't perform is *beyond profile*.
 - **Static where possible.** At every level, whether a (contract, mode) pair is within the profile is decided
-  before any input is seen: when the schedule is compiled (#4).
+  before any input or parameter value is seen, at the *analyze* stage ([`stages.md`](stages.md)).
 
 ## The running example
 
