@@ -2,7 +2,9 @@
 module Main (main) where
 
 import DimSolve.NumberSpec qualified
+import DimSolve.PathSpec qualified
 import DimSolve.ProfileSpec qualified
+import DimSolve.SExprSpec qualified
 import Test.Tasty (defaultMain, testGroup)
 
 -- | Runs every test group.
@@ -12,5 +14,7 @@ main =
         testGroup
             "dimsolve"
             [ DimSolve.NumberSpec.tests
+            , DimSolve.PathSpec.tests
             , DimSolve.ProfileSpec.tests
+            , DimSolve.SExprSpec.tests
             ]
