@@ -166,8 +166,9 @@ expression. A later stage, such as a call, consumes them.
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
 - Whether instantiation compiles a mode's concrete schedule eagerly, for the modes analyzed so far, or lazily, at
   the mode's first call. Either way, the errors it reports are instantiation's.
-- **Solve strategies** ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). A compile may also give each
-  mode a supplemental artifact: a published plan (rule 5), the cheapest within a set of strategy families, which is
-  an input to the compile. The artifact never changes what a solve gives. It may be computed at analyze time, generic in the
-  parameters, after instantiation, once the parameters are known, or at both. Open: what a family is, the cost
-  model, and the outcome when no strategy exists.
+- **Solve strategies** ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). A compile takes a **target
+  config**: the strategies it may use, and their restrictions, so that one compiler can serve runtimes with different
+  limits. Each strategy that accepts a template adds its plan (rule 5) as a section of the template, and of each
+  instance, named by the strategy. A section's contents are the implementation's own: a planner and its solve library
+  are built together, and conformance compares only results and errors. A template that every permitted strategy
+  declines is beyond profile. Open: what the shared, specified part of a template and an instance holds.

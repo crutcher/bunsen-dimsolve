@@ -21,7 +21,7 @@ positions, and its sub-issues hold the open questions:
 | [#5](https://github.com/crutcher/bunsen-dimsolve/issues/5) | Witness determinacy: determined vs latent variables |
 | [#6](https://github.com/crutcher/bunsen-dimsolve/issues/6) | Under-bound propagation and symbolic matching |
 | [#7](https://github.com/crutcher/bunsen-dimsolve/issues/7) | Rust building blocks, prior art, test oracles |
-| [#23](https://github.com/crutcher/bunsen-dimsolve/issues/23) | Solve strategies: the cheapest compiled plan per mode, within a given set of families |
+| [#23](https://github.com/crutcher/bunsen-dimsolve/issues/23) | Solve strategies: compiled plans, each implementation's own, within a target's permitted set |
 
 ## Goal: a spec, not just an implementation
 
