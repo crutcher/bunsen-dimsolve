@@ -123,7 +123,7 @@ order to find vacuity. What each level is required to prove is open.
 
 Runs the concrete schedule on the call's values: assignments, then checks. The outcome is **accepted** (a witness
 and the evaluated shapes) or **rejected** (the failed check, its origin and the value). There is no search, and
-the cost is linear in the length of the schedule.
+the cost is linear in the length of the schedule (rule 5).
 
 ### The side stage: flow validation
 
@@ -150,6 +150,14 @@ expression. A later stage, such as a call, consumes them.
    - a path into the contract, for its author;
    - `$values.<name>`, for whoever instantiates;
    - the call's given values, for the caller.
+5. **Plan, then run.** Planning, at analyze and instantiate, is where the complexity of solving lives. A solve only
+   runs a plan, and is kept as simple and as fast as possible:
+   - It runs assignments and checks. Where a level inverts by case split, it tries a fixed set of branches, each
+     planned ahead, against their guards.
+   - It never searches, never factors a block, and never chooses a method.
+   - An implementation always takes the two phases, even when no plan was built ahead of time: it plans first,
+     then runs the plan. A solve strategy ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)) is a
+     published plan, and replaces only the planning. The outcome is the same either way.
 
 ## Open
 
@@ -159,7 +167,7 @@ expression. A later stage, such as a call, consumes them.
 - Whether instantiation compiles a mode's concrete schedule eagerly, for the modes analyzed so far, or lazily, at
   the mode's first call. Either way, the errors it reports are instantiation's.
 - **Solve strategies** ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). A compile may also give each
-  mode a supplemental artifact: the cheapest schedule within a set of strategy families, which is an input to the
-  compile. The artifact never changes what a solve gives. It may be computed at analyze time, generic in the
+  mode a supplemental artifact: a published plan (rule 5), the cheapest within a set of strategy families, which is
+  an input to the compile. The artifact never changes what a solve gives. It may be computed at analyze time, generic in the
   parameters, after instantiation, once the parameters are known, or at both. Open: what a family is, the cost
   model, and the outcome when no strategy exists.
