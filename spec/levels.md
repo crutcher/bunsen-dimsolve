@@ -57,7 +57,7 @@ inversion.
 - **Operators:** integer and rational literals; variable and sym names; `+`, binary and unary `−`, `*`, and exact
   `/`, between any expressions; parentheses.
 - **Binding:** a variable is bound only by the mode, by a **direct read** (a dim position whose expression is that
-  variable alone, so `b := a₀`), or by a `such_that` definition whose right-hand side is ground.
+  variable alone, so `b := a₀`), or by an equality rule `(= x e)` whose `e` is ground.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, a failed equality, or division by zero. Each carries the origin term and
   the values that reached it.
@@ -92,8 +92,10 @@ The committed *linear Diophantine* family.
   - the integer residue is solved by Hermite normal form;
   - congruences induced by integrality are reported (#2).
 - **Determinacy:** a determined variable needs a block of full column rank (#5).
-- **Runtime parameters:** a coefficient that is bound only at run time (`tile`, before it is fixed) adds a guard
-  to the schedule, or a small runtime solve of the block (#4).
+- **Parameters:** a coefficient that is a parameter (`tile`) is not known at analysis. A block's numeric rank then
+  depends on the parameter's values, and is settled at instantiation, where a singular block leaves the mode
+  undetermined for that instance ([`stages.md`](stages.md)). A coefficient bound only at call time needs a small
+  runtime solve of the block (#4).
 
 ### L3: Quasi-affine
 

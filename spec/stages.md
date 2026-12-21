@@ -25,14 +25,14 @@ times. They are not tied to any one representation.
 ```text
 text ──read──▶ tree ──resolve──▶ system ──analyze(mode)──▶ generic schedule ──instantiate(values)──▶ concrete schedule ──solve(call)──▶ witness
                                     │                                                                     │
-                                    └──── contract guards (the signature)        fdl flow validation ─────┘ (a side stage)
+                                    └──── implied rules (the signature)          fdl flow validation ─────┘ (a side stage)
 ```
 
 | # | Stage | Takes | Gives | Its errors are for |
 |----|----|----|----|----|
 | 1 | **read** | text | the tree of the document | the author |
-| 2 | **resolve** | the tree | the purified system, and the contract guards | the author |
-| 3 | **analyze** | the system, a mode | the mode's generic schedule, and its mode guards | the template's author |
+| 2 | **resolve** | the tree | the purified system, and the implied rules | the author |
+| 3 | **analyze** | the system, a mode | the mode's generic schedule, and its determinacy conditions | the template's author |
 | 4 | **instantiate** | a generic schedule, parameter values | a concrete schedule | whoever gives the parameter values |
 | 5 | **solve** | a concrete schedule, the call's values | a witness and shapes, or a rejection | the caller |
 
@@ -48,17 +48,23 @@ This stage corresponds to fdl's `parse_template`.
 
 ### 2. resolve
 
-- Name resolution, namespaces, `let` order, and the placement of relations.
+- Name resolution, namespaces, `let` order, membership forms, and the placement of relations.
 - Purification: each sub-expression gets its implicit `$n` sym, which turns the contract into a system of
-  definitional equations.
+  definitional equations. The dims, the `let` definitions and the equality rules all become equations of the
+  system. Memberships, ordering rules, and any equality rule that analysis does not use to assign a value become
+  checks.
 - The binding time of each node.
 - The syntactic part of the profile check: an operator above the implementation's level is found here, before any
   mode is analyzed.
 
-Resolve also derives the **contract guards**. These are conditions on parameters that every mode needs, because
-forward evaluation needs them: for example, a divisor in a `let` that is not zero, or a `div` constant that is
-greater than 0. A guard that a declared membership already implies is dropped. The contract guards, with the
-parameters' memberships, are published in the template's signature, so a caller sees them before instantiating.
+Resolve also derives the **implied rules**. These are rules over parameters that forward evaluation needs, so
+every mode needs them too: for example, a divisor in a `let` that is not zero, or a `div` constant that is greater
+than 0. An implied rule that a declared membership already implies is dropped. Together, these make up the
+**parameter domain** that the template's signature publishes, so a caller sees it before instantiating:
+
+- the parameters' memberships;
+- the written rules over parameters alone;
+- the implied rules.
 
 This stage corresponds to fdl's `doc_to_ir` field rules, and to template validity.
 
@@ -75,18 +81,24 @@ Analysis decides everything that depends only on structure ([#4](https://github.
 - whether every determined variable is determined;
 - the non-escape rule for latent variables ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)).
 
-Analysis gives the **generic schedule**, and the **mode guards**: conditions on parameters that this mode's
-inversions need. For example, solving `h_win` from `(* h_win tile)` needs `tile ≠ 0`, while evaluating it forward
-does not. The mode guards are published with the mode's analysis result.
+Analysis gives the **generic schedule**, and the mode's **determinacy conditions**.
+
+An inversion is admitted on the assumption that its equation is one-to-one in the unknown. Where that depends on
+parameter values, analysis records the condition: for example, `tile ≠ 0` to solve `h_win` from
+`(* h_win tile)`; `c ≠ 1` in `c ^ e`; or a known sign under an even `k` in `e ^ k`. Evaluating forward needs none
+of these, so they belong to the mode, not to the contract. They are published with the mode's analysis result.
+
+A determinacy condition is not a rule. When one fails, the parameter values are not wrong: with them, the contract
+still means something, but this mode doesn't determine every variable.
 
 An error at this stage holds for every instantiation: "this mode never determines `h`", "`w` escapes", or "beyond
 profile".
 
 ### 4. instantiate (after parameter binding)
 
-1. Check each parameter value against its membership, then the contract guards.
+1. Check the parameter values against the parameter domain: memberships, written rules, then implied rules.
 2. Substitute the values and fold constants.
-3. Check the mode guards.
+3. Check each mode's determinacy conditions.
 4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank
    and Hermite normal form of each affine block, the congruences that integrality induces on observed nodes
    (`$1 ≡ 2 (mod 32)`), and the existence projections of latent variables.
@@ -94,14 +106,17 @@ profile".
 The result is the **concrete schedule**: a straight-line program of assignments and checks, with no solver left in
 it.
 
-**Errors.** Each error names the parameter value it is about, at `$values.<name>`, as fdl does:
+**What can go wrong.** Each outcome points where whoever instantiates can act on it:
 
-- **Refused:** a value fails its membership or a guard.
-- **Singular:** a block that is structurally full rank is numerically singular for these values.
+- **Refused:** the values are outside the parameter domain: they break a membership, a written rule or an implied
+  rule. Every mode refuses them. The refusal is reported at `$values.<name>`, as fdl does, or at the written rule.
+- **Undetermined, for a mode:** a determinacy condition fails, or a block that is structurally full rank is
+  numerically singular. The values are not refused, and another mode may still be determined under them. The
+  outcome names the variables left free.
 - **Vacuous:** no input can be accepted under these values.
 
-An implementation reports vacuity whenever its own profile's machinery proves it: for example, a check over
-parameters alone that always fails, or a node whose congruence and bounds leave no value. It never searches in
+An implementation reports vacuity whenever its own profile's machinery proves it: for example, a node whose
+residue class and bounds leave it no value once the parameters are known. It never searches in
 order to find vacuity. What each level is required to prove is open.
 
 ### 5. solve (per call)
@@ -124,7 +139,7 @@ expression. A later stage, such as a call, consumes them.
    known. It never runs again after that. A check over constants alone runs at resolve. A check over parameters runs
    at instantiate, never per call.
 2. **Refuse, never rescue.** A mode's profile, and whether its variables are determined, are decided at analysis,
-   from structure. Instantiation may refuse a mode (a guard fails, or a block is singular), but it never makes
+   from structure. Instantiation may refuse a mode (the values break a rule, or leave it undetermined), but it never makes
    solvable a mode that analysis rejected. This holds even where a parameter's value would decouple a block. A
    template's author therefore knows its profile without knowing its parameter values.
 3. **Modes come from use.** A mode is not declared on the contract. It is the binding pattern of a use, whether
@@ -139,7 +154,7 @@ expression. A later stage, such as a call, consumes them.
 ## Open
 
 - What each level must prove when it checks for vacuity.
-- A canonical form for guards, so that published signatures can be compared
+- A canonical form for relations, so that published implied rules and determinacy conditions can be compared
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
 - Whether instantiation compiles a mode's concrete schedule eagerly, for the modes analyzed so far, or lazily, at
   the mode's first call. Either way, the errors it reports are instantiation's.

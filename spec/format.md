@@ -110,8 +110,8 @@ Each operator's meaning, and the conditions under which it can be inverted, are 
 `+` and `*` are the group sum and the group product. `(+ a b c)` is one node with three arguments, not a chain of
 binary nodes. There is no empty or one-argument form.
 
-**Relations** compare two expressions. They are not values, so they may appear only as an item of `such_that`, or
-as the first argument of `if`:
+**Relations** compare two expressions. They are not values, so they may appear only as a rule (`rules`), or as the
+first argument of `if`:
 
 | Relation | Level |
 |----|----|
@@ -169,8 +169,8 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 |----|----|
 | `params` | Optional. A map from each template parameter's name to its membership. A parameter is bound by instantiation, never by a mode. |
 | `for_some` | A map from each variable's name to its membership. Required. |
-| `let` | Optional. An ordered map from a sym's name to its expression. Each expression uses only parameters, variables and earlier syms. |
-| `such_that` | Optional. A list of relations, each a side condition. |
+| `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
+| `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
 | `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both. |
 
 **Namespaces.**
@@ -183,6 +183,32 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 **Dims.** Each dim is an expression. A dim position is implicitly a member of ℤ ∩ [1, ∞), whatever its
 expression.
 
+**Definitions.** A `let` entry names an internal node of the system. It is written in one of two ways:
+
+- as its expression alone: `tile2: (* tile 2)`;
+- as a map with `be`, its expression, together with the keys of a membership (below), which constrain the sym's
+  value to a class and a range: `window: {be: (* h_win w_win), domain: int, le: 4096}`.
+
+A sym's membership must hold, like a variable's. Where a variable's membership is a check on a value the schedule
+assigns, a sym's membership is a check on a value the schedule evaluates. Both are checked at the earliest stage
+that has the value ([`stages.md`](stages.md), rule 1). The solver may also use a sym's membership as it uses a
+variable's: as an integrality or congruence condition on the nodes the sym is defined from.
+
+**Rules.** A rule is a named relation between two expressions, which must hold:
+
+```yaml
+rules:
+  square_windows: (= h_win w_win)
+  fits_cache:     (<= (* h_win w_win c) 65536)
+```
+
+- An **equality rule** is an equation of the system, like a dim's or a definition's. The schedule may use it to
+  determine an unknown, if analysis matches it to one. Otherwise, it is a check.
+- An **ordering rule** (`<`, `<=`, `>`, `>=`) is a check. Whether a level may use it to bound a solve is
+  [`levels.md`](levels.md)'s.
+- A rule is checked at the earliest stage that has the values it reads. A rule over parameters alone is checked when
+  the template is instantiated, and is part of the template's signature ([`stages.md`](stages.md)).
+
 **Membership.** A membership is a map:
 
 | Key | Holds |
@@ -190,7 +216,12 @@ expression.
 | `domain` | `int` or `rat`. Required. |
 | `ge`, `gt` | Optional, at most one of the two: a lower bound, inclusive or exclusive. A number. |
 | `le`, `lt` | Optional, at most one of the two: an upper bound, inclusive or exclusive. A number. |
-| `latent` | Optional, default `false`. With `true`, the variable is latent ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)), which needs the `latent` extension. |
+| `mod`, `rem` | Optional, only with `domain: int`: a residue class. The value is `rem` modulo `mod`. `mod` is an integer ≥ 1, and `rem` is an integer with 0 ≤ `rem` < `mod`, default 0. Together with the bounds, it gives a stride-interval ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). |
+| `latent` | Optional, `for_some` only, default `false`. With `true`, the variable is latent ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)), which needs the `latent` extension. |
+
+A membership holds a class (its `domain`, and its residue class if it has one) and a range in that class (its
+bounds). Parameters, variables and syms all take one. For example, `{domain: int, ge: 1, mod: 32, rem: 2}` is
+{2 + 32k : k ∈ ℤ} ∩ [1, ∞), so it is {2, 34, 66, …}.
 
 ### `instances`
 
@@ -239,8 +270,8 @@ A result follows the stages ([`stages.md`](stages.md)):
 | `outcome`, `problems` | read and resolve |
 | `signature` | resolve |
 | `instances` | instantiate: the checks shared by every mode |
-| a mode's `outcome`, `guards`, `free`, `needs` | analyze |
-| a mode's `instances` | instantiate: that mode's checks |
+| a mode's `outcome`, `determinacy`, `free`, `needs` | analyze |
+| a mode's `instances` | instantiate: that mode's determinacy |
 | a mode's `cases` | solve |
 
 The result of the problem above, under `L1`:
@@ -250,7 +281,8 @@ profile: {level: L1, extensions: []}
 outcome: valid
 signature:
   params: {tile: {domain: int, ge: 1}}
-  guards: []
+  rules: []
+  implied: []
 instances:
   tile_32: {outcome: instantiated}
   tile_0:
@@ -261,7 +293,7 @@ instances:
 modes:
   forward:
     outcome: solvable
-    guards: []
+    determinacy: []
     instances:
       tile_32: {outcome: instantiated}
     cases:
@@ -278,7 +310,7 @@ modes:
         outcome: not_run
   backward:
     outcome: solvable
-    guards: []
+    determinacy: []
     instances:
       tile_32: {outcome: instantiated}
     cases:
@@ -293,7 +325,7 @@ modes:
         value: 5/2
   variables_known:
     outcome: solvable
-    guards: []
+    determinacy: []
     instances:
       tile_32: {outcome: instantiated}
     cases:
@@ -307,9 +339,11 @@ modes:
 
 - `tile_0` is refused once, when it is instantiated, against `tile`'s membership. No mode sees it, and its case is
   not run.
-- `forward`'s inversion of `(* h_win tile)` needs `tile ≠ 0`. `tile`'s membership already implies that guard, so
-  `guards` is empty. With `tile: {domain: int}`, `forward` and `backward` would publish the guard, and
-  `variables_known`, which only evaluates forward, would not.
+- `forward`'s inversion of `(* h_win tile)` is one-to-one only when `tile ≠ 0`. `tile`'s membership already
+  implies that, so `determinacy` is empty. With `tile: {domain: int}`, `forward` would publish `tile ≠ 0` as a
+  determinacy condition, and `variables_known`, which only evaluates forward, would not. Under `tile_0` that
+  condition fails, and `forward` is `undetermined` for that instance, with `free: [h_win, w_win]`. The value `0` is
+  not refused: with it, the contract still means something, but this mode doesn't determine `h_win`.
 - Under `L0`, `forward` and `backward` would both be `beyond_profile`, because each one needs an inversion. Only
   `variables_known` would be `solvable`.
 
@@ -320,11 +354,11 @@ modes:
 | `profile` | `{level, extensions}`: the profile the result was made under. |
 | `outcome` | `valid`, or `invalid`: the problem breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
-| `signature` | Present only when `valid`. `params`: each parameter's membership, as declared. `guards`: the contract guards, as relations. |
+| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules, as relations ([`stages.md`](stages.md), resolve). |
 | `instances` | Present only when `valid` and the problem has instances. One instance outcome for each instance. |
 | `modes` | Present only when `valid`. One entry for each of the problem's modes. |
 
-`guards` are for information only, and are not compared, until guards have a canonical form
+`implied` and `determinacy` are for information only, and are not compared, until relations have a canonical form
 ([`stages.md`](stages.md), Open).
 
 **Problem codes:**
@@ -342,29 +376,33 @@ modes:
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
+| `membership_form` | A membership that breaks its own rules: both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `rem` outside [0, `mod`). |
 | `parameter_in_mode` | A mode's `bound` names a parameter. |
 | `given_mismatch` | Given values that don't match what they give: an instance that doesn't give exactly the parameters; a case that doesn't bind exactly its mode's names, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `division_by_zero` | A division by zero among constants alone. |
 
 ### An instance's outcome
 
-The instance outcomes are the same at both places they appear: the top-level `instances`, for the checks shared by
-every mode, and a mode's `instances`, for that mode's own checks.
+At the top level, `instances` holds the checks that every mode shares:
 
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check` (`membership` or `guard`), `at` (a `$values.<name>` path) and `value`. For a guard over several parameters, `at` names the first of them, in name order, and `guard` gives the relation, for information only. |
-| `singular` | Only in a mode's `instances`: a block that is structurally full rank is singular for these values. `at?`, the block's first equation, is for information only. |
+| `refused` | `check`, `at` and `value`. `check` is `membership`, at `$values.<name>`; `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`; or `implied`, at `$values.<name>` of the first parameter it reads, in name order, with `rule`, the relation, for information only. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
 
-A mode's `instances` lists every instance that is `instantiated` at the top level.
+A mode's `instances` holds one entry for each instance that is `instantiated` at the top level:
+
+| Outcome | Holds |
+|----|----|
+| `instantiated` | Nothing more. |
+| `undetermined` | `free`, sorted: the determined variables that this mode leaves free under these values. Either a determinacy condition fails, or a block that is structurally full rank is numerically singular. The values are not refused: another mode may still be determined under them. |
 
 ### A mode's outcome
 
 | Outcome | Holds |
 |----|----|
-| `solvable` | `guards`: the mode guards. `instances`: an instance outcome for each instance. `cases`: one result for each of the mode's cases. |
+| `solvable` | `determinacy`: the mode's determinacy conditions. `instances`: an instance outcome for each instance. `cases`: one result for each of the mode's cases. |
 | `undetermined` | `free`: the determined variables that the mode leaves free, sorted. |
 | `beyond_profile` | `needs?` (`{level, extensions}`) and `at?` (a path). Both are for information only, and are not compared. |
 
@@ -377,15 +415,15 @@ An L0 implementation can't tell an undetermined mode from one that needs inversi
 |----|----|
 | `accepted` | `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
 | `rejected` | `check`, `at` and `value`, below. |
-| `not_run` | Nothing more. The case's instance was not `instantiated`, either at the top level or for this mode. |
+| `not_run` | Nothing more. The case's instance was not `instantiated` at the top level, or is `undetermined` for this mode. |
 
 A rejection reports a single failure:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `relation` (a `such_that` item is false), or `division_by_zero`. |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the dim, or the `such_that` item. |
-| `value` | The value that failed it. It is absent for `relation`. |
+| `check` | `membership` (a variable's or a sym's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `rule` (a rule is false), or `division_by_zero`. |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, or the rule. |
+| `value` | The value that failed it. It is absent for `rule`. |
 
 Which failure is reported first depends on the schedule order, which
 [#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) has yet to fix. Until it does, write each case that
