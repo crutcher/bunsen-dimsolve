@@ -1,0 +1,147 @@
+# AGENTS.md
+
+Instructions for coding agents (and people) working in this repository.
+
+## What this is
+
+`dimsolve` is a research prototype of the satisfier for the dimension expressions in
+[bunsen](https://github.com/zspacelabs/bunsen)'s shape contracts (`bunsen::contracts`), and in the flow
+description language, [fdl](https://github.com/zspacelabs/bunsen-fdl-dev). Given a contract's `for_some`
+variables, `such_that` definitions and per-dimension expressions, and a set of observed values, it produces the
+witness and the evaluated shapes, or a rejection that names the constraint that failed.
+
+The entry point is [issue #1](https://github.com/crutcher/bunsen-dimsolve/issues/1). It holds the working
+positions, and its sub-issues hold the open questions:
+
+| Issue | Topic |
+|----|----|
+| [#2](https://github.com/crutcher/bunsen-dimsolve/issues/2) | Value domain: exact rationals, integrality as membership |
+| [#3](https://github.com/crutcher/bunsen-dimsolve/issues/3) | Expression language: operators, classes, restrictions |
+| [#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) | Mode scheduling: a binding pattern compiled to a straight-line solve |
+| [#5](https://github.com/crutcher/bunsen-dimsolve/issues/5) | Witness determinacy: determined vs latent variables |
+| [#6](https://github.com/crutcher/bunsen-dimsolve/issues/6) | Under-bound propagation and symbolic matching |
+| [#7](https://github.com/crutcher/bunsen-dimsolve/issues/7) | Rust building blocks, prior art, test oracles |
+
+## Goal: a spec, not just an implementation
+
+This is R&D. The aim is a **minimal specification and an implementation guide**, held in place by a
+**conformance suite**, with **trial implementations in Rust, Haskell and TypeScript**. Only after that do we
+settle on one implementation for bunsen. So:
+
+- **The spec and the conformance cases are the product.** The implementations exist to test the spec: to show it
+  can be built from its text alone, in three languages with different type systems, and to find where it is
+  ambiguous, too large or too hard.
+- **Meaning flows one way: issue → spec → conformance → implementations.** A change to what an expression means, or
+  to what a solve gives, starts as a change to `spec/` with the conformance cases that pin it. Implementations
+  follow. If two implementations disagree, one of them or the spec is wrong. Fix the wrong one; never let an
+  implementation's behaviour become the definition.
+- **Expect to change things.** Code is written to be revised. Prefer a clear structure that is easy to change
+  over a clever or fast one. Don't optimize before a conformance case or a benchmark asks for it.
+- **Record decisions where they belong.** An open question is settled in its sub-issue, then written into
+  `spec/`. Code comments and docs describe what is, not the history of how it got there.
+
+## Layout
+
+| Path | What | Status |
+|----|----|----|
+| `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md) only |
+| `conformance/` | Shared cases and expected results, read by every implementation's runner | planned |
+| `rust/` | Rust trial implementation: a cargo workspace | planned |
+| `haskell/` | Haskell trial implementation: a cabal project | planned |
+| `typescript/` | TypeScript trial implementation: a pnpm workspace | planned |
+
+Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
+
+## Language levels
+
+The expression language is split into cumulative **levels** (L0 ground evaluation to L5 powers), with optional
+**extensions** (`monomial`, `latent`, `propagate`, `symbolic`). They are defined in
+[`spec/levels.md`](spec/levels.md). Implementations are built up one level at a time:
+
+- Every conformance case states its minimum level and the extensions it needs.
+- A runner states its **profile**: the level and extensions it implements. It reports each case outside that
+  profile as **skipped**, with the reason, and gives the count. It never quietly passes one.
+- A solve that needs more than an implementation's profile is **beyond profile**. That is a different outcome from
+  a **rejection** of the input. Don't confuse the two in code, in diagnostics or in tests.
+
+## Engineering standards
+
+These apply in every language.
+
+### Types
+
+- **Model the domain in types.** Each stage gets a distinct type: surface expressions, the purified system
+  (variables, syms, definitional equations), memberships, modes, schedules (assignments and checks), witnesses,
+  and diagnostics. Use enums or sum types for closed sets: operators, membership forms, outcomes, levels. Don't
+  use strings, flags or loose maps for them.
+- **Make invalid states unrepresentable** where it is cheap. For example: a schedule that cannot refer to an
+  unbound node, or a reduced rational that cannot be unreduced. Where it isn't cheap, keep the invariant in one
+  constructor, and check it there.
+- **Exact arithmetic only.** Values are exact rationals (#2). Never use floating point for a value, a coefficient
+  or a bound. Pick integer widths on purpose: use bignums, or fixed width with checked overflow that fails with
+  a diagnostic, never wraps.
+- **Deterministic output.** Order schedules, witnesses and diagnostics in a specified order, never a hash order, so
+  that results reproduce across runs and across implementations.
+
+### Docs
+
+- **Every public item has usage docs**, with a runnable example where it has behaviour: rustdoc doctests in Rust,
+  Haddock with examples in Haskell, TSDoc in TypeScript.
+- **Module docs** say why the module exists and how its types fit together, with cross-links.
+- **Timeless docs.** A doc or comment describes the code as it is, and any contract for how it may change. It never
+  narrates a refactor, a fix or a plan. Those go in commit messages and issues.
+- **Citations.** The issues' references were cited from memory. Verify one before relying on it in `spec/` or in
+  code, and cite what you checked.
+
+### Tests
+
+- **Every module has unit tests**, next to the code, by each language's convention.
+- **Property tests for laws.** For example: normalization is idempotent and preserves meaning; a scheduled solve
+  agrees with forward evaluation of the witness it gives; the result does not depend on which maximum matching was
+  chosen; parsing a printed expression gives back the same expression.
+- **Conformance runner.** Each implementation runs the shared `conformance/` suite once it exists.
+- **Oracles are dev-only.** Z3 and isl may be used to check results in tests (#7). They are never a runtime
+  dependency of a core library.
+- **Diagnostics are compared by structure, never by message.** Compare the failed check, its origin term and the
+  values that reached it. Messages are each implementation's own.
+
+### Dependencies
+
+Keep each core library small and portable. The Rust core stays pure Rust and builds for wasm (no C or C++
+bindings). Add a dependency only when it is clearly worth more than the code it saves, and say why in the PR.
+
+## Per-language conventions
+
+These are defaults until the first PR for each tree settles them. That PR updates this section.
+
+- **Rust.** Follow [bunsen-fdl-dev's STYLE.md](https://github.com/zspacelabs/bunsen-fdl-dev/blob/main/STYLE.md),
+  adopted from bunsen's, so that a crate drafted here can move into bunsen unchanged. Its main rules: rustdoc on
+  every public item, `try_x` / `x` error pairs, and `use super::*;` at the top of test modules. Stable toolchain,
+  with nightly `rustfmt`.
+- **TypeScript.** Follow bunsen-fdl-dev's TypeScript setup: a pnpm workspace, strict `tsc`, Biome for lint and
+  format, and vitest. Node ≥ 22.12.
+- **Haskell.** GHC 9.4 and cabal; `-Wall` with no warnings left. Tests use `tasty`, with `tasty-hunit` and
+  `tasty-quickcheck`. Use `newtype`s and ADTs for the domain types, `Data.Ratio` (`Rational`) for values, and
+  explicit export lists.
+
+## Checks
+
+Every change passes its tree's checks locally and in CI. There are none yet: each tree's first PR adds them here.
+For Rust, use the same commands as bunsen-fdl-dev:
+
+```sh
+cargo +nightly fmt --check
+cargo clippy --workspace --all-targets --all-features
+cargo test --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+```
+
+## Workflow
+
+- **Changes land as stacks.** A change of more than one step lands as a stack of small pull requests (the
+  `gh stack` extension). Each passes on its own and is built on the one below. Layers are reviewed and merged
+  bottom-up.
+- **Commit messages** follow bunsen-fdl-dev's form: `type(scope): summary`, for example
+  `feat(levels): …`, `docs(spec): …`, `test(conformance): …`.
+- **Link the issue.** A PR names the issue it works on. When a PR settles an open question, it updates the issue,
+  as well as `spec/`.
