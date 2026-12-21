@@ -7,20 +7,20 @@ import Data.Set qualified as Set
 import DimSolve.Profile
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
-import Test.Tasty.QuickCheck
-    ( Arbitrary (..)
-    , Gen
-    , Property
-    , arbitraryBoundedEnum
-    , checkCoverage
-    , chooseEnum
-    , cover
-    , forAll
-    , sublistOf
-    , testProperty
-    , (===)
-    , (==>)
-    )
+import Test.Tasty.QuickCheck (
+    Arbitrary (..),
+    Gen,
+    Property,
+    arbitraryBoundedEnum,
+    checkCoverage,
+    chooseEnum,
+    cover,
+    forAll,
+    sublistOf,
+    testProperty,
+    (===),
+    (==>),
+ )
 
 instance Arbitrary Level where
     arbitrary = arbitraryBoundedEnum
@@ -49,7 +49,10 @@ raised l es = either (error . show) id (mkProfile (maximum (l : map extensionReq
 precondition draws from this, so that QuickCheck discards nothing.
 -}
 coveredBy :: Profile -> Gen Profile
-coveredBy p = raised <$> chooseEnum (minBound, profileLevel p) <*> sublistOf (Set.toList (profileExtensions p))
+coveredBy p =
+    raised
+        <$> chooseEnum (minBound, profileLevel p)
+        <*> sublistOf (Set.toList (profileExtensions p))
 
 -- | The tests.
 tests :: TestTree

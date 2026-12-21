@@ -16,33 +16,34 @@ True
 >>> p `covers` level L3
 False
 -}
-module DimSolve.Profile
-    ( -- * Levels
-      Level (..)
-    , levelName
-    , parseLevel
+module DimSolve.Profile (
+    -- * Levels
+    Level (..),
+    levelName,
+    parseLevel,
 
-      -- * Extensions
-    , Extension (..)
-    , extensionName
-    , parseExtension
-    , extensionRequires
+    -- * Extensions
+    Extension (..),
+    extensionName,
+    parseExtension,
+    extensionRequires,
 
-      -- * Profiles
-    , Profile
-    , profileLevel
-    , profileExtensions
-    , mkProfile
-    , level
-    , ProfileError (..)
-    , covers
-    ) where
+    -- * Profiles
+    Profile,
+    profileLevel,
+    profileExtensions,
+    mkProfile,
+    level,
+    ProfileError (..),
+    covers,
+) where
 
 import Data.Set (Set)
 import Data.Set qualified as Set
 
--- | A language level (@spec/levels.md@). Levels are cumulative, so their
--- order is the order of inclusion: 'L1' implements everything 'L0' does.
+{- | A language level (@spec/levels.md@). Levels are cumulative, so their
+order is the order of inclusion: 'L1' implements everything 'L0' does.
+-}
 data Level
     = -- | Ground evaluation: forward evaluation and checks, with no inversion.
       L0
@@ -58,24 +59,27 @@ data Level
       L5
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
--- | The name of a level, as the format writes it.
---
--- >>> levelName L3
--- "L3"
+{- | The name of a level, as the format writes it.
+
+>>> levelName L3
+"L3"
+-}
 levelName :: Level -> String
 levelName = show
 
--- | Reads a level from its name. This is the inverse of 'levelName'.
---
--- >>> parseLevel "L2"
--- Just L2
--- >>> parseLevel "L9"
--- Nothing
+{- | Reads a level from its name. This is the inverse of 'levelName'.
+
+>>> parseLevel "L2"
+Just L2
+>>> parseLevel "L9"
+Nothing
+-}
 parseLevel :: String -> Maybe Level
 parseLevel s = lookup s [(levelName l, l) | l <- [minBound .. maxBound]]
 
--- | An extension (@spec/levels.md@, Extensions): a capability outside the
--- series of levels.
+{- | An extension (@spec/levels.md@, Extensions): a capability outside the
+series of levels.
+-}
 data Extension
     = -- | Simultaneous systems of pure products, quotients and constant powers.
       Monomial
@@ -87,10 +91,11 @@ data Extension
       Symbolic
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
--- | The name of an extension, as the format writes it.
---
--- >>> extensionName Latent
--- "latent"
+{- | The name of an extension, as the format writes it.
+
+>>> extensionName Latent
+"latent"
+-}
 extensionName :: Extension -> String
 extensionName = \case
     Monomial -> "monomial"
@@ -98,17 +103,19 @@ extensionName = \case
     Propagate -> "propagate"
     Symbolic -> "symbolic"
 
--- | Reads an extension from its name. This is the inverse of 'extensionName'.
---
--- >>> parseExtension "propagate"
--- Just Propagate
+{- | Reads an extension from its name. This is the inverse of 'extensionName'.
+
+>>> parseExtension "propagate"
+Just Propagate
+-}
 parseExtension :: String -> Maybe Extension
 parseExtension s = lookup s [(extensionName e, e) | e <- [minBound .. maxBound]]
 
--- | The least level an extension needs.
---
--- >>> extensionRequires Propagate
--- L1
+{- | The least level an extension needs.
+
+>>> extensionRequires Propagate
+L1
+-}
 extensionRequires :: Extension -> Level
 extensionRequires = \case
     Monomial -> L2
@@ -132,8 +139,9 @@ data Profile = Profile
 
 -- | Why 'mkProfile' refused a level and extensions.
 data ProfileError
-    = -- | The extension needs at least the given level, which is higher than
-      -- the profile's.
+    = {- | The extension needs at least the given level, which is higher than
+      the profile's.
+      -}
       ExtensionNeedsLevel Extension Level
     deriving stock (Eq, Show)
 
@@ -157,15 +165,17 @@ mkProfile l es = case [e | e <- Set.toAscList set, extensionRequires e > l] of
   where
     set = Set.fromList es
 
--- | The profile of a level with no extensions.
---
--- >>> profileLevel (level L4)
--- L4
+{- | The profile of a level with no extensions.
+
+>>> profileLevel (level L4)
+L4
+-}
 level :: Level -> Profile
 level l = Profile l Set.empty
 
--- | Whether the first profile implements everything the second names: its
--- level and every one of its extensions.
+{- | Whether the first profile implements everything the second names: its
+level and every one of its extensions.
+-}
 covers :: Profile -> Profile -> Bool
 covers p q =
     profileLevel q <= profileLevel p

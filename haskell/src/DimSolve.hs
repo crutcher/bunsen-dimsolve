@@ -20,8 +20,8 @@ own, and its own types:
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
 -}
-module DimSolve
-    ( module DimSolve.Profile
-    ) where
+module DimSolve (
+    module DimSolve.Profile,
+) where
 
 import DimSolve.Profile
