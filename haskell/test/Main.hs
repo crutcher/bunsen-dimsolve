@@ -5,6 +5,7 @@ import DimSolve.NumberSpec qualified
 import DimSolve.PathSpec qualified
 import DimSolve.ProfileSpec qualified
 import DimSolve.SExprSpec qualified
+import DimSolve.YamlSpec qualified
 import Test.Tasty (defaultMain, testGroup)
 
 -- | Runs every test group.
@@ -17,4 +18,5 @@ main =
             , DimSolve.PathSpec.tests
             , DimSolve.ProfileSpec.tests
             , DimSolve.SExprSpec.tests
+            , DimSolve.YamlSpec.tests
             ]
