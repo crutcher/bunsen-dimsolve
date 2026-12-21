@@ -1,15 +1,19 @@
-# Problem and Result Format
+# Conformance Case and Result Format
 
 > **Status: draft.** This format is for exchange and conformance. It doesn't depend on any implementation's
 > internal representation, and it is not the surface syntax of bunsen's contracts.
 
-A **problem** is made of:
+A **conformance case**, or **case**, is made of:
 
 - a contract;
 - the **instances** that give the contract's parameters their values;
-- the **cases** to solve: each gives the values of the contract's accepted shapes, under one instance.
+- the **invocations**: each gives the values of the contract's accepted shapes, under one instance.
 
-A **result** is what an implementation gives for a problem under its profile, stage by stage
+These are written forms of the caller's objects ([`stages.md`](stages.md), The caller's operations): the contract
+is compiled into a `ProcessTemplate`, each instance gives a `ProcessInstance`, and each invocation is a
+`ProcessInvocation` of one of them.
+
+A **result** is what an implementation gives for a case under its profile, stage by stage
 ([`stages.md`](stages.md)). Both are YAML documents. Inside them, expressions are written as S-expression text.
 
 The document structure is read by each language's YAML library. The only parser an implementation writes is the
@@ -17,7 +21,7 @@ S-expression reader. It has no precedence rules, because every operation is a pa
 
 ## Reading YAML
 
-Problem and result documents follow the YAML rules of fdl's conformance corpus:
+Case and result documents follow the YAML rules of fdl's conformance corpus:
 
 - the YAML 1.2 core schema, and only the core tags;
 - a key written twice is refused;
@@ -85,7 +89,7 @@ relation := '(' relational expr expr ')'
 - an operator word: `neg`, `div`, `mod`, `floor`, `ceil`, `min`, `max`, `abs`, `if`;
 - a word that a YAML reader may read as something other than a string, in any letter case: `true`, `false`
   and `null`, which YAML 1.2 reads so, and `yes`, `no`, `on` and `off`, which YAML 1.1 readers do. The words
-  are reserved so that a problem reads the same with either. YAML 1.1 also lists `y` and `n`, but they are left
+  are reserved so that a case reads the same with either. YAML 1.1 also lists `y` and `n`, but they are left
   free, because `n` is a common dim name, and most YAML 1.1 readers in use treat both as strings;
 - a name starting with `$`, which is reserved for the implicit syms that purification introduces.
 
@@ -120,13 +124,13 @@ first argument of `if`:
 | `=` | L0 |
 | `<`, `<=`, `>`, `>=` | L4 |
 
-A problem that uses an operator or a relation above an implementation's level is *beyond profile*. It is not an
-invalid problem.
+A case that uses an operator or a relation above an implementation's level is *beyond profile*. It is not an
+invalid case.
 
-## Problems
+## Cases
 
-The running example of [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1), with `tile` as a template
-parameter, under two instances:
+The running example of [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1), with `tile` as a parameter,
+under two instances:
 
 ```yaml
 contract:
@@ -144,20 +148,20 @@ contract:
 instances:
   tile_32: {tile: 32}
   tile_0:  {tile: 0}
-cases:
+invocations:
   tiles_evenly:     {instance: tile_32, shapes: {a: [10, 130, 66, 3]}}
   height_not_tiled: {instance: tile_32, shapes: {a: [10, 131, 66, 3]}}
   no_tile:          {instance: tile_0,  shapes: {a: [10, 130, 66, 3]}}
 ```
 
-A contract with no parameters has no `instances`, and its cases have no `instance`. Writing `let: {tile: 32}` in
+A contract with no parameters has no `instances`, and its invocations have no `instance`. Writing `let: {tile: 32}` in
 place of the parameter gives the same solves, with `tile` fixed in the contract.
 
 ### `contract`
 
 | Key | Holds |
 |----|----|
-| `params` | Optional. A map from each template parameter's name to its membership. A parameter is bound by instantiation, never by a call. |
+| `params` | Optional. A map from each parameter's name to its membership. A parameter is bound by instantiation, never by a call. |
 | `for_some` | A map from each variable's name to its membership. Required. A variable is never given: the solve determines it from the parameters and the accepted shapes ([`stages.md`](stages.md), rule 3). |
 | `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
 | `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
@@ -197,7 +201,7 @@ rules:
 - An **ordering rule** (`<`, `<=`, `>`, `>=`) is a check. Whether a level may use it to bound a solve is
   [`levels.md`](levels.md)'s.
 - A rule is checked at the earliest stage that has the values it reads. A rule over parameters alone is checked when
-  the template is instantiated, and is part of the template's signature ([`stages.md`](stages.md)).
+  the process template is instantiated, and is part of its signature ([`stages.md`](stages.md)).
 
 **Membership.** A membership is a map:
 
@@ -219,24 +223,25 @@ A map from an instance's name to its parameter values: `{name: number}`, giving 
 else. It is present exactly when the contract has `params`; otherwise the problem is `given_mismatch`, at
 `instances`.
 
-### `cases`
+### `invocations`
 
 A contract is solved in one direction only: from its parameters and the values of its accepted shapes to its
-yields ([`stages.md`](stages.md), rule 3). A case gives those values. `cases` is a map from a case's id
-(snake_case) to `{instance?: name, shapes?: {name: [numbers]}}`. It is optional: a problem with none asks only the
+yields ([`stages.md`](stages.md), rule 3). An invocation gives those values. `invocations` is a map from an
+invocation's id (snake_case) to `{instance?: name, shapes?: {name: [numbers]}}`. It is optional: a case with none
+asks only the
 static questions, whether the contract is valid and solvable within the profile, and whether its instances can be
 instantiated.
 
 **Given values.**
 
-- A case gives every shape of `accepts`, and nothing else: no shape of `yields`, and no variable. Those are what
+- An invocation gives every shape of `accepts`, and nothing else: no shape of `yields`, and no variable. Those are what
   the solve gives. With no accepted shapes, `shapes` may be left out.
 - A shape is given with as many dims as the contract declares for it.
-- A case names its `instance` exactly when the problem has `instances`.
+- An invocation names its `instance` exactly when the case has `instances`.
 
 ### Paths
 
-A problem's diagnostics point into it by **path**.
+A case's diagnostics point into it by **path**.
 
 - **Document path.** Keys joined by `.`, and list items as `[i]`. For example, `contract.accepts.a[1]` and
   `contract.for_some.h_win`.
@@ -249,15 +254,15 @@ A problem's diagnostics point into it by **path**.
   - `contract.accepts.a[1]/0/1` is `tile`.
 - **The whole document** is `(root)`.
 
-### Reading a problem
+### Reading a case
 
-Every place in a problem is one of these **positions**, and what it may hold is fixed:
+Every place in a case is one of these **positions**, and what it may hold is fixed:
 
 | Position | Where | Holds | Otherwise |
 |----|----|----|----|
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
-| **number** | a membership's bounds, `mod` and `rem`; an instance's values; a case's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
-| **name** | the keys of `params`, `for_some`, `let`, `rules`, `accepts`, `yields`, `instances`, `cases`, and of given values; a case's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
+| **number** | a membership's bounds, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
+| **name** | the keys of `params`, `for_some`, `let`, `rules`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
 | **word** | `domain`; `latent` | `int` or `rat`; a YAML bool | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
@@ -283,9 +288,9 @@ that a YAML 1.1 reader reads the same keys.
 - Problems are ordered by `at`, compared as text by code point, and then by `code`. The same problem is reported
   once.
 
-### Resolving a problem
+### Resolving a case
 
-Resolve runs on a problem that read has no problem with, and checks all of the following. Each problem is reported
+Resolve runs on a case that read has no problem with, and checks all of the following. Each problem is reported
 at the path given. The **expression namespace** is the names of `params`, `for_some` and `let`, taken in that
 order; the **shape namespace** is the names of `accepts` and then `yields`.
 
@@ -293,8 +298,8 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 |----|----|----|
 | `duplicate_name` | a name already defined earlier in its namespace, in the order above | the later entry |
 | `unknown_name` | a name in an expression that the expression namespace doesn't define | its term path |
-| | a case's given shape that is not a shape | the given shape |
-| | a case's `instance` that is not an instance | the case's `instance` |
+| | an invocation's given shape that is not a shape | the given shape |
+| | an invocation's `instance` that is not an instance | the invocation's `instance` |
 | `let_order` | a name in a `let` expression that is its own sym or a later one | its term path |
 | `relation_position` | a rule whose expression is not a relation | the rule |
 | | a relation that is neither a rule's whole expression nor the first argument of an `if` | its term path |
@@ -306,9 +311,9 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | `given_mismatch` | `instances` without `params`, or `params` without `instances` | `instances` |
 | | an instance that lacks a parameter | the instance |
 | | an instance's value for a name that is not a parameter | the value |
-| | a case that names an `instance` when the problem has no instances | the case's `instance` |
-| | a case that names no `instance` when the problem has instances; a case that doesn't give a shape of `accepts` | the case |
-| | a case's given shape that is a shape of `yields`; a given shape with a number of dims other than its declaration's | the given shape |
+| | an invocation that names an `instance` when the case has no instances | the invocation's `instance` |
+| | an invocation that names no `instance` when the case has instances; an invocation that doesn't give a shape of `accepts` | the invocation |
+| | an invocation's given shape that is a shape of `yields`; a given shape with a number of dims other than its declaration's | the given shape |
 | `division_by_zero` | a `/`, `div` or `mod` whose divisor is constant and zero; a `^` whose base is constant and zero, and whose exponent is a constant negative integer | the operator's term path |
 
 - A name that is defined twice refers to its first definition.
@@ -328,9 +333,9 @@ A result follows the stages ([`stages.md`](stages.md)):
 | `signature` | resolve |
 | `analysis` | analyze |
 | `instances` | instantiate |
-| `cases` | solve |
+| `invocations` | invoke |
 
-The result of the problem above, under `L1`:
+The result of the case above, under `L1`:
 
 ```yaml
 profile: {level: L1, extensions: []}
@@ -349,7 +354,7 @@ instances:
     check: membership
     at: $values.tile
     value: 0
-cases:
+invocations:
   tiles_evenly:
     outcome: accepted
     witness: {b: 10, h_win: 4, w_win: 2, c: 3}
@@ -365,7 +370,7 @@ cases:
 
 **Notes on this result.**
 
-- `tile_0` is refused once, when it is instantiated, against `tile`'s membership. Its case is not run.
+- `tile_0` is refused once, when it is instantiated, against `tile`'s membership. Its invocation is not run.
 - Solving `h_win` from `a₁` inverts `(* h_win tile)`, which is one-to-one only when `tile ≠ 0`. `tile`'s
   membership already implies that, so `determinacy` is empty. With `tile: {domain: int}`, the analysis would
   publish `tile ≠ 0` as a determinacy condition. Under `tile_0` that condition fails, and the instance is
@@ -378,12 +383,12 @@ cases:
 | Key | Holds |
 |----|----|
 | `profile` | `{level, extensions}`: the profile the result was made under. |
-| `outcome` | `valid`, or `invalid`: the problem breaks a rule of this page. |
+| `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
 | `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules, as relations ([`stages.md`](stages.md), resolve). |
 | `analysis` | Present only when `valid`. The analysis's outcome. |
-| `instances` | Present only when `valid` and the problem has instances. One instance outcome for each instance. |
-| `cases` | Present only when `valid`, and the analysis is `solvable`. One case outcome for each case. |
+| `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
+| `invocations` | Present only when `valid`, and the analysis is `solvable`. One invocation outcome for each invocation. |
 
 `implied` and `determinacy` are for information only, and are not compared, until relations have a canonical form
 ([`stages.md`](stages.md), Open).
@@ -399,13 +404,13 @@ cases:
 | `syntax` | Malformed S-expression text, or a name position that does not hold a name. |
 | `not_a_number` | A number position holds something else. |
 | `reserved_name` | A name that may not be used. |
-| `unknown_name` | A name that is never defined, including a case's unknown `instance` or given shape. |
+| `unknown_name` | A name that is never defined, including an invocation's unknown `instance` or given shape. |
 | `duplicate_name` | A name defined more than once in its namespace. |
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
 | `membership_form` | A membership that breaks its own rules: a `domain` other than `int` or `rat`; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
-| `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; a case that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
+| `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `division_by_zero` | A division by zero among constants alone. |
 
 ### The analysis's outcome
@@ -428,13 +433,13 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the analysis is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
 
-### A case's outcome
+### An invocation's outcome
 
 | Outcome | Holds |
 |----|----|
-| `accepted` | `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
+| `accepted` | The process solution. `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
 | `rejected` | `check`, `at` and `value`, below. |
-| `not_run` | Nothing more. The case's instance was not `instantiated`. |
+| `not_run` | Nothing more. The invocation's instance was not `instantiated`. |
 
 A rejection reports a single failure:
 
@@ -445,8 +450,8 @@ A rejection reports a single failure:
 | `value` | The value that failed it. It is absent for `rule`. |
 
 Which failure is reported first depends on the schedule order, which
-[#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) has yet to fix. Until it does, write each case that
-expects a rejection so that only one check can fail.
+[#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) has yet to fix. Until it does, write each invocation
+that expects a rejection so that only one check can fail.
 
 ## Comparing results
 
@@ -462,7 +467,7 @@ detail under keys starting with `x_`. They are skipped too.
 
 ## Examples
 
-[`examples/all-features.yaml`](examples/all-features.yaml) uses every feature of this page in one problem, and
+[`examples/all-features.yaml`](examples/all-features.yaml) uses every feature of this page in one case, and
 [`examples/all-features.result.yaml`](examples/all-features.result.yaml) is its result under `L5 + latent`.
 
 ## Not covered yet

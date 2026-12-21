@@ -1,4 +1,4 @@
-# Every feature of spec/format.md in one problem: a padded, tiled feature map
+# Every feature of spec/format.md in one case: a padded, tiled feature map
 # `x`, with a token sequence `t` over latent groups. It yields a pooled,
 # rescaled pyramid `y`, and a shifted token map `z`. Its result under
 # L5 + latent is all-features.result.yaml.
@@ -52,7 +52,7 @@ instances:
   tight:    {tile: 2,  pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}   # refused: rule pad_fits
   far:      {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: 3,  r: 1/4}   # refused: offset's bound
 
-cases:                                             # each gives exactly the accepted shapes
-  fits:          {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}}
-  nothing_kept:  {instance: sparse,   shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}}
-  odd_tile_case: {instance: odd_tile, shapes: {x: [2, 126, 126, 16], t: [2, 12, 16]}}
+invocations:                                       # each gives exactly the accepted shapes
+  fits:           {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}}
+  nothing_kept:   {instance: sparse,   shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}}
+  under_odd_tile: {instance: odd_tile, shapes: {x: [2, 126, 126, 16], t: [2, 12, 16]}}
