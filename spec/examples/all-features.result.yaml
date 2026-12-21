@@ -1,0 +1,59 @@
+# The result of all-features.yaml under L5 + latent.
+profile: {level: L5, extensions: [latent]}
+outcome: valid
+signature:
+  params:
+    tile:   {domain: int, ge: 2, mod: 2}
+    pad:    {domain: int, ge: 0, lt: 4}
+    stride: {domain: int, ge: 1, le: 4}
+    levels: {domain: int, ge: 0, le: 6}
+    scale:  {domain: rat, gt: 0, lt: 4}
+  rules: [pad_fits]
+  implied: []                  # every divisor is a parameter whose membership already excludes 0
+instances:
+  base: {outcome: instantiated}
+  odd_tile:
+    outcome: refused
+    check: membership
+    at: $values.tile
+    value: 31
+  tight:
+    outcome: refused
+    check: rule
+    at: contract.rules.pad_fits
+modes:
+  forward:
+    outcome: solvable
+    determinacy: []            # tile ≠ 0, for h_win and w_win, is implied by tile's membership
+    instances:
+      base: {outcome: instantiated}
+    cases:
+      fits:
+        outcome: accepted
+        witness: {b: 2, h_win: 4, w_win: 4, c: 16, offset: -1, r: 1/4}
+        shapes:
+          x: [2, 130, 130, 16]
+          t: [2, 12, 16]
+          y: [2, 64, 195, 2, 8, 4]
+          z: [2, 12, 17, 2, 128]
+      nothing_kept:
+        outcome: rejected
+        check: membership
+        at: contract.yields.y[5]
+        value: 0
+      off_too_far:
+        outcome: rejected
+        check: membership
+        at: contract.for_some.offset
+        value: 3
+      odd_tile_case:
+        outcome: not_run
+  from_output:
+    # side := up_h / scale, then h_win := (side - 2 pad) / tile, w_win by the rule
+    # `square`, c := 8 y₃, and tokens := z₁. The dims behind min, ceil and floor
+    # become checks.
+    outcome: solvable
+    determinacy: []            # scale ≠ 0 and tile ≠ 0 are implied by their memberships
+    instances:
+      base: {outcome: instantiated}
+    cases: {}

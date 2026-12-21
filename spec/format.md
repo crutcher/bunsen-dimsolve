@@ -84,7 +84,10 @@ relation := '(' relational expr expr ')'
 **Reserved names.** A name may not be:
 
 - an operator word: `neg`, `div`, `mod`, `floor`, `ceil`, `min`, `max`, `abs`, `if`;
-- a word that YAML 1.2 reads as something other than a string: `true`, `false`, `null`;
+- a word that a YAML reader may read as something other than a string, in any letter case: `true`, `false`
+  and `null`, which YAML 1.2 reads so, and `yes`, `no`, `on` and `off`, which YAML 1.1 readers do. The words
+  are reserved so that a problem reads the same with either. YAML 1.1 also lists `y` and `n`, but they are left
+  free, because `n` is a common dim name, and most YAML 1.1 readers in use treat both as strings;
 - a name starting with `$`, which is reserved for the implicit syms that purification introduces.
 
 ### Operators
@@ -440,6 +443,11 @@ Two results are compared by structure:
 
 Fields that this page marks as for information only are skipped. An implementation may add its own messages or
 detail under keys starting with `x_`. They are skipped too.
+
+## Examples
+
+[`examples/all-features.yaml`](examples/all-features.yaml) uses every feature of this page in one problem, and
+[`examples/all-features.result.yaml`](examples/all-features.result.yaml) is its result under `L5 + latent`.
 
 ## Not covered yet
 
