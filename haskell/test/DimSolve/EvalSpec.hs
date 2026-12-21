@@ -106,7 +106,8 @@ tests =
         , testGroup
             "expressions"
             [ testProperty "an expression of safe operators has a value" $
-                forAll genSafe $ \e -> either (const False) (const True) (evalExpr env e) === True
+                forAll genSafe $
+                    \e -> either (const False) (const True) (evalExpr env e) === True
             , testProperty "a division by zero is reported at its path" zeroAtLeaf
             , testProperty "an unbound name is reported at its path" $
                 forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p ->
