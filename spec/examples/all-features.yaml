@@ -1,0 +1,62 @@
+# Every feature of spec/format.md in one problem: a padded, tiled feature map
+# `x`, with a token sequence `t` over latent groups. It yields a pooled,
+# rescaled pyramid `y`, and a shifted token map `z`. Its result under
+# L5 + latent is all-features.result.yaml.
+contract:
+  params:                                          # bound once, at instantiation
+    tile:   {domain: int, ge: 2, mod: 2}           # residue class: even (rem defaults to 0)
+    pad:    {domain: int, ge: 0, lt: 4}            # exclusive upper bound
+    stride: {domain: int, ge: 1, le: 4}
+    levels: {domain: int, ge: 0, le: 6}
+    scale:  {domain: rat, gt: 0, lt: 4}            # rational, exclusive on both sides
+  for_some:
+    b:     {domain: int, ge: 1}
+    h_win: {domain: int, ge: 1}
+    w_win: {domain: int, ge: 1}
+    c:     {domain: int, ge: 8, mod: 8}            # a multiple of 8
+    offset: {domain: int, ge: -2, le: 2}           # signed
+    r:     {domain: rat, ge: 0, le: 1}             # rational variable
+    gh:    {domain: int, ge: 1, latent: true}      # only their product is observable
+    gw:    {domain: int, ge: 1, latent: true}
+  let:                                             # ordered: each uses only earlier syms
+    side:    (+ (* h_win tile) (* 2 pad))          # short form: expression only
+    width:   {be: (+ (* w_win tile) (* 2 pad)), domain: int, mod: 4, rem: 2}
+    area:    {be: (* h_win w_win), domain: int, ge: 1, le: "9007199254740993"}  # > 2^53: quoted
+    tokens:  (* gh gw)                             # determined, though gh and gw are latent
+    pooled:  (ceil (/ side stride))
+    up_h:    {be: (* side scale), domain: int}     # a rational scale must land on an integer
+    pyramid: {be: (^ 2 levels), domain: int, ge: 1, le: 64}
+    kept:    (floor (* r c))
+    shift:   (abs offset)
+    margin:  (if (< offset 0) (+ pad (neg offset)) pad)
+    inner:   (max 1 (- side (* 2 pad)))
+  rules:
+    square:      (= h_win w_win)                   # equality: may determine w_win
+    square_area: (= area (^ h_win 2))              # equality, used as a check
+    edge:        (= (mod side tile) (* 2 pad))
+    whole:       (>= (div side tile) 1)
+    budget:      (<= (* area c) 1048576)
+    centred:     (> (+ offset 3) 0)
+    pad_fits:    (< (* 2 pad) tile)                # parameters only: part of the signature
+  accepts:
+    x: [b, side, width, c]
+    t: [b, tokens, c]
+  yields:
+    y: [b, (min pooled 64), up_h, (/ c 8), pyramid, kept]
+    z: [b, tokens, (+ c shift), margin, inner]
+
+instances:
+  base:     {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2}
+  odd_tile: {tile: 31, pad: 1, stride: 2, levels: 3, scale: 3/2}   # refused: tile's residue class
+  tight:    {tile: 2,  pad: 1, stride: 2, levels: 3, scale: 3/2}   # refused: rule pad_fits
+
+modes:
+  forward:
+    bound: {shapes: [x, t], variables: [offset, r]}
+    cases:
+      fits:          {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}, variables: {offset: -1, r: 1/4}}
+      nothing_kept:  {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}, variables: {offset: -1, r: 1/32}}
+      off_too_far:   {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}, variables: {offset: 3,  r: 1/4}}
+      odd_tile_case: {instance: odd_tile, shapes: {x: [2, 126, 126, 16], t: [2, 12, 16]}, variables: {offset: 0,  r: 1/4}}
+  from_output:                                     # no cases: static questions only
+    bound: {shapes: [y, z], variables: [offset, r]}
