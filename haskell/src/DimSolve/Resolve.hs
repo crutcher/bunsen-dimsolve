@@ -238,7 +238,7 @@ resolve (Case c instances invocations) =
 
     -- The problems of one expression: its names, its relations, and its constant divisions by zero.
     expression letIndex expected path e =
-        placement expected [] e <> names [] e <> zeroDivisions [] e
+        placement expected [] e <> names [] e <> divisorChecks [] e
       where
         at tp code = Diagnostic (inTerm path tp) code
         placement ex tp = \case
@@ -264,11 +264,12 @@ resolve (Case c instances invocations) =
                 Just (ScopedSym j) | Just i <- letIndex, j >= i -> [at tp LetOrder]
                 Just _ -> []
             sub -> concat [names (tp <> [i]) a | (i, a) <- zip [0 ..] (children sub)]
-        zeroDivisions tp = \case
+        divisorChecks tp = \case
             Apply op args ->
                 [at tp DivisionByZero | dividesByZero op (map constant args)]
-                    <> concat [zeroDivisions (tp <> [i]) a | (i, a) <- zip [0 ..] args]
-            Compare _ l r -> zeroDivisions (tp <> [0]) l <> zeroDivisions (tp <> [1]) r
+                    <> [at tp NegativeDivisor | dividesByNegative op (map constant args)]
+                    <> concat [divisorChecks (tp <> [i]) a | (i, a) <- zip [0 ..] args]
+            Compare _ l r -> divisorChecks (tp <> [0]) l <> divisorChecks (tp <> [1]) r
             _ -> []
 
     -- The constant syms' values, in order: a sym is constant if its definition is.
@@ -351,4 +352,11 @@ dividesByZero op args = case (op, args) of
     (Div, [_, Just 0]) -> True
     (Mod, [_, Just 0]) -> True
     (Pow, [Just 0, Just k]) -> k < 0 && denominator k == 1
+    _ -> False
+
+-- | Whether a @div@ or a @mod@ has a negative constant divisor.
+dividesByNegative :: Operator -> [Maybe Rational] -> Bool
+dividesByNegative op args = case (op, args) of
+    (Div, [_, Just d]) -> d < 0
+    (Mod, [_, Just d]) -> d < 0
     _ -> False
