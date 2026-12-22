@@ -1,0 +1,29 @@
+# What L2 adds: blocks of affine equations, solved together. Its result under
+# L2 is blocks.result.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+    n: {domain: int}
+    s: {domain: rat}
+    t: {domain: rat}
+  rules:
+    sum: (= n (+ h w))                         # binds n, at L0, once the block binds h and w
+  accepts:
+    a: [(+ h (* k w)), (- h w), (+ h w)]       # a block: a₀ and a₁ bind h and w; a₂ adds no rank, and is a check
+    p: [(+ s (* (- n 5) t)), (- s t)]          # a block over n, bound at the call: singular when n is 4
+  yields:
+    y: [n]
+
+instances:
+  base: {k: 2}
+  flat: {k: -1}                                # a₀ and a₁ are singular: undetermined
+
+invocations:
+  fits:     {instance: base, shapes: {a: [6, 3, 5], p: [4, 3]}}
+  apart:    {instance: base, shapes: {a: [6, 3, 6], p: [4, 3]}}   # a₂ differs from h + w
+  thirds:   {instance: base, shapes: {a: [7, 3, 6], p: [4, 3]}}   # h is 13/3, and w 4/3
+  singular: {instance: base, shapes: {a: [5, 2, 4], p: [3, 2]}}   # n is 4
+  unrun:    {instance: flat, shapes: {a: [6, 3, 5], p: [4, 3]}}

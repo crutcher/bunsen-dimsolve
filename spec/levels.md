@@ -133,19 +133,42 @@ The committed *triangular* family: each variable is defined by one equation, fro
 
 ### L2: Simultaneous affine systems
 
-The committed *linear Diophantine* family.
+The committed *linear* family: blocks of equations solved together, by exact rational elimination.
 
 - **Operators:** as L0.
-- **Inversion:** blocks of several equations that are affine in their unknowns, with bound coefficients:
-  - ℚ-valued unknowns are eliminated first, by exact rational elimination;
-  - the integer residue is solved by Hermite normal form;
-  - congruences induced by integrality are reported (#2).
-- **Determinacy:** a determined variable needs a block of full column rank (#5). A block of one equation, whose
-  unknown occurs more than once in it, is affine in that unknown, and its coefficient must be nonzero.
-- **Parameters:** a coefficient that is a parameter (`tile`) is not known at analysis. A block's numeric rank then
-  depends on the parameter's values, and is settled at instantiation, where a singular block leaves the instance
-  undetermined ([`stages.md`](stages.md)). A coefficient bound only at call time needs a small runtime solve of the
-  block (#4).
+- **Affine equations:** an equation is **affine** in the unbound variables when each occurs in it only under `+`,
+  `-`, `neg`, `*` with at most one factor that holds an unbound variable, and `/` with none in its divisor, counting
+  through syms. It is then `Σ cᵥ·v + d = 0`, its left side less its right. Each **coefficient** `cᵥ` and the rest
+  `d` read only constants, parameters, bound variables and accepted dims. A variable that occurs more than once has
+  the sum of its coefficients.
+- **Rank:** the rank of a set of affine equations, in the unbound variables, is taken over the values they read
+  treated as symbols: each coefficient is a rational function of the parameters and bound variables it reads, and
+  the rank is exact, by polynomial arithmetic. No values are guessed.
+- **A round of blocks.** When L1's round binds nothing, analysis takes the affine equations that define no
+  variable, in path order, and keeps each that raises their rank: the first **basis**. It takes the
+  Dulmage–Mendelsohn decomposition of the basis and the unbound variables, with an edge wherever a coefficient is
+  not 0, and the block-lower-triangular order of its well-determined part. Each **block** there that reads, among
+  the unbound variables, only its own, binds its variables, from its equations. Then L0's rounds run again, and so
+  on (L1, Reference determination). A block of one equation is an unknown that occurs more than once in it, or
+  that L1 can't invert.
+
+  For example, with `accepts: {a: [(+ h w), (+ h w), (- h w)]}`, the basis is `a₀` and `a₂`: `a₁` adds no rank. The
+  block `{a₀, a₂}` binds `h` and `w`, and `a₁` is a check.
+- **Solving a block** is exact rational elimination, given every value its equations read. Each variable it binds
+  reads all of them, so it is tainted when any is, and its membership checks its integrality.
+- **Determinacy:** a block is nonsingular over its coefficients as symbols. Whether it is nonsingular for given
+  values is decided at the earliest stage at which every coefficient is known ([`stages.md`](stages.md), rule 1):
+  - **constant:** it always is;
+  - **parameter:** unless its determinant is a nonzero constant, it is a **block condition**, a determinacy
+    condition that analysis publishes. Where instantiate finds the block singular, the instance is undetermined,
+    with the block's variables free, and those defined from them;
+  - **call:** invoke checks it. A singular block fails as `determinacy` at the first of its equations in path
+    order, with no value, and its variables are tainted.
+
+  A divisor inside a coefficient is nonzero by its operator's requirement, which is decided as one: over
+  parameters, it is an implied rule; at a call, a failure taints the block's variables too.
+- **Beyond profile:** unbound variables with no under-determined part, when no round binds more: products of unknowns,
+  which only `monomial` takes, or worse.
 
 ### L3: Quasi-affine
 
@@ -192,7 +215,7 @@ The exponent operators of #3, class F.
 | Extension | Requires | Adds | Issue |
 |----|----|----|----|
 | `monomial` | L2 | Simultaneous systems of pure products, quotients and constant powers of unknowns (class D), solved as linear systems over prime valuations. Never mixed with `+` in one block. | #3 |
-| `latent` | L2 | Latent `for_some` variables: the non-escape check, and compile-time existence projection. A determined variable still needs L1 or L2 determinacy. | #5 |
+| `latent` | L2 | Latent `for_some` variables: the non-escape check, and compile-time existence projection, by Hermite normal form over the integer variables, with the congruences that integrality induces on the accepted dims (#2). A determined variable still needs L1 or L2 determinacy. | #5 |
 | `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts the accepted shapes do not determine: a sound, incomplete forward and backward sweep. | #6 |
 | `symbolic` | L2 | Observed shapes that are themselves expressions: affine unification over ℚ, and Hermite normal form with integrality. | #6 |
 

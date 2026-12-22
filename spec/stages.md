@@ -232,17 +232,18 @@ it names outnumber the equations that read them ([`levels.md`](levels.md), L1).
    reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
    implied rule inside them fails, and is reported.
 2. Substitute the values and fold constants.
-3. Check the determinacy conditions, none left out by pruning. When some fail, the instance is undetermined: the
-   variables left free are those whose defining equation needs a condition that fails, and those defined from
-   them, directly or not.
-4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank
-   and Hermite normal form of each affine block, the congruences that integrality induces on observed nodes
-   (`$1 ≡ 2 (mod 32)`), and the existence projections of latent variables. At L1, this is the value that a
-   quotient must take when its divisor is solved for, where that value is known here: if it is 0, the instance is
-   vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.
+3. Check the determinacy conditions, none left out by pruning: the requirements of inversions, and the blocks over
+   parameters, which must be nonsingular ([`levels.md`](levels.md), L2). When some fail, the instance is
+   undetermined: the variables left free are those whose defining equation or block needs a condition that fails,
+   and those defined from them, directly or not.
+4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
+   - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
+     the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported;
+   - with `latent`, the existence projections of latent variables, by Hermite normal form, with the congruences that
+     integrality induces on observed nodes (`$1 ≡ 2 (mod 32)`).
 
-The result is the **concrete schedule**: a straight-line program of assignments and checks, with no solver left in
-it.
+The result is the **concrete schedule**: assignments and checks, with every block's solve planned. A strategy may
+factor a block here, or at each call.
 
 **What can go wrong.** Each outcome points where whoever instantiates can act on it:
 
@@ -323,7 +324,9 @@ as an invocation, consumes them.
    runs a plan, and is kept as simple and as fast as possible:
    - It runs assignments and checks. Where a level inverts by case split, it tries a fixed set of branches, each
      planned ahead, against their guards.
-   - It never searches, never factors a block, and never chooses a method.
+   - It never searches. Where a block is factored, once at instantiate or at each call, is the strategy's choice
+     ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)): a plain elimination at each call is a
+     reference for faster strategies, and gives the same outcomes.
    - An implementation always takes the two phases, even when it keeps no strategy section: it plans first, then
      runs the plan. A strategy section is a plan made ahead of time, and replaces only the planning. The outcome is
      the same either way.
