@@ -1,0 +1,27 @@
+# The result of logs.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.accepts.x[0]/1", membership: {domain: int}, pruned: true}
+    - {at: "contract.accepts.x[1]/1", membership: {domain: int}, pruned: true}
+    - {at: "contract.accepts.x[2]/1", membership: {domain: int}}
+invocations:
+  logs:
+    outcome: accepted
+    witness: {k: 2, m: -2, n: 3}
+    shapes:
+      x: [8, 4, 27]
+  none:
+    outcome: rejected
+    failures:
+      - {check: inverse, at: "contract.accepts.x[2]", value: 6}
+  ones:
+    outcome: accepted
+    witness: {k: 0, m: 0, n: 0}
+    shapes:
+      x: [1, 1, 3]

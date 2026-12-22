@@ -1,0 +1,31 @@
+# The result of coefficients.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature:
+  params:
+    t: {domain: int}
+    k: {domain: int}
+  rules: []
+  requires: []
+determination: {outcome: solvable}
+template:
+  implied:
+    - {at: "contract.accepts.b[0]/0/0/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+    - {at: "contract.accepts.b[0]/0/0/1", membership: {domain: int}, pruned: true}
+    - {at: "contract.accepts.b[1]/0/0/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"], pruned: true}
+    - {at: "contract.accepts.b[1]/0/0/1", membership: {domain: int}, pruned: true}
+  determinacy:
+    - {block: ["contract.accepts.a[0]", "contract.accepts.b[0]"], variables: [h, w]}
+  call: []
+instances:
+  cube: {outcome: instantiated}
+  square:
+    outcome: undetermined
+    free: [h, w]
+invocations:
+  solved:
+    outcome: accepted
+    witness: {h: 1, w: 1}
+    shapes:
+      a: [5, 5]
+      b: [9, 9]

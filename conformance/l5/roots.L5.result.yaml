@@ -1,0 +1,26 @@
+# The result of roots.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.accepts.x[3]/0/0", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: contract.let.s, membership: {domain: int, ge: 0}}
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+invocations:
+  solved:
+    outcome: accepted
+    witness: {c: -2, f: "2/3", h: -3, r: "1/2", w: 3}
+    shapes:
+      x: [10, 16, 2, 5, 4]
+      y: [3, 1, 2]
+  none:
+    outcome: rejected
+    failures:
+      - {check: inverse, at: "contract.accepts.x[1]", value: 15}
+      - {check: inverse, at: "contract.accepts.x[3]/0", value: 0}

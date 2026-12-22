@@ -1,0 +1,12 @@
+# The result of powers.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs: {level: L5, extensions: []}
+  at: "contract.accepts.a[0]"
+template:
+  implied: []
+  call:
+    - {at: "contract.accepts.a[1]/1", membership: {domain: int}, pruned: true}
