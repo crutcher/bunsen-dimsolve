@@ -32,3 +32,9 @@ debug-assertions = true
 
 [workspace.dependencies]
 dimsolve = { path = "crates/dimsolve" }
+num-bigint = "0.4.6"
+num-integer = "0.1.46"
+num-rational = "0.4.2"
+num-traits = "0.2.19"
+saphyr-parser = "0.2.2"
+proptest = "1.5"

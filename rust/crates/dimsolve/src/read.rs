@@ -1,0 +1,839 @@
+//! Stage 1, read: from a case's text to its [`Case`] tree.
+//!
+//! Read applies the YAML rules ([`yaml`](crate::yaml::read)), then checks every position of the case
+//! (`spec/format.md`, Reading a case): maps and lists, their keys, numbers,
+//! names, words and expressions. It reports `yaml`, `wrong_kind`,
+//! `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name` and
+//! `arity`, and looks no further into a position that has a problem. `yaml` is
+//! reported alone, at `(root)`.
+
+use crate::{
+    case::{
+        Case,
+        Contract,
+        Entry,
+        Instance,
+        Invocation,
+        LatentWord,
+        LetDecl,
+        Located,
+        MembershipDecl,
+        RequireDecl,
+    },
+    path::Path,
+    problem::{
+        ProblemCode,
+        Problems,
+    },
+    rational::Rat,
+    sexp::{
+        self,
+        Expr,
+        is_name,
+        is_reserved,
+    },
+    yaml::{
+        self,
+        Node,
+        Scalar,
+        ScalarValue,
+    },
+};
+
+/// Reads a case document.
+///
+/// # Errors
+///
+/// The case's problems, when it has any.
+///
+/// ```
+/// use dimsolve::read::read_case;
+///
+/// let case = read_case(
+///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}",
+/// )
+/// .unwrap();
+/// assert_eq!(case.contract.accepts[0].name, "a");
+///
+/// let problems = read_case(
+///     "contract: {for_some: {h: [int]}, accepts: {a: [(neg h h)]}}",
+/// )
+/// .unwrap_err();
+/// let found: Vec<String> = problems
+///     .iter()
+///     .map(|p| format!("{} {}", p.at, p.code))
+///     .collect();
+/// assert_eq!(
+///     found,
+///     [
+///         "contract.accepts.a[0] arity",
+///         "contract.for_some.h wrong_kind"
+///     ]
+/// );
+/// ```
+pub fn read_case(text: &str) -> Result<Case, Problems> {
+    let node = match yaml::read(text) {
+        Ok(node) => node,
+        Err(_) => {
+            let mut problems = Problems::default();
+            problems.add(Path::root(), ProblemCode::Yaml);
+            return Err(problems);
+        }
+    };
+    let mut reader = Reader::default();
+    let case = reader.case(&node);
+    match case {
+        Some(case) if reader.problems.is_empty() => Ok(case),
+        _ => Err(reader.problems),
+    }
+}
+
+/// The keys of a membership.
+const MEMBERSHIP_KEYS: [&str; 9] = [
+    "domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent",
+];
+
+#[derive(Default)]
+struct Reader {
+    problems: Problems,
+}
+
+impl Reader {
+    fn problem(
+        &mut self,
+        at: &Path,
+        code: ProblemCode,
+    ) {
+        self.problems.add(at.clone(), code);
+    }
+
+    /// A map with fixed keys: reports each key it doesn't allow, and each
+    /// required key absent.
+    fn fields<'n>(
+        &mut self,
+        node: &'n Node,
+        at: &Path,
+        allowed: &[&str],
+        required: &[&str],
+    ) -> Option<Vec<(&'n str, Path, &'n Node)>> {
+        let Node::Map(entries) = node else {
+            self.problem(at, ProblemCode::WrongKind);
+            return None;
+        };
+        let mut out = Vec::new();
+        for (key, value) in entries {
+            let path = at.key(&key.text);
+            match key.as_str().filter(|k| allowed.contains(k)) {
+                Some(k) => out.push((k, path, value)),
+                None => self.problem(&path, ProblemCode::UnknownKey),
+            }
+        }
+        for r in required {
+            if !out.iter().any(|(k, _, _)| k == r) {
+                self.problem(&at.key(r), ProblemCode::MissingKey);
+            }
+        }
+        Some(out)
+    }
+
+    /// A map keyed by names: each key is checked as a name position.
+    fn named<'n>(
+        &mut self,
+        node: &'n Node,
+        at: &Path,
+    ) -> Option<Vec<(Option<String>, Path, &'n Node)>> {
+        let Node::Map(entries) = node else {
+            self.problem(at, ProblemCode::WrongKind);
+            return None;
+        };
+        Some(
+            entries
+                .iter()
+                .map(|(key, value)| {
+                    let path = at.key(&key.text);
+                    let name = self.name_scalar(key, &path);
+                    (name, path, value)
+                })
+                .collect(),
+        )
+    }
+
+    /// A name position: a string that is a `name`, and not reserved.
+    fn name_scalar(
+        &mut self,
+        scalar: &Scalar,
+        at: &Path,
+    ) -> Option<String> {
+        match scalar.value {
+            ScalarValue::Str if is_name(&scalar.text) => {
+                if is_reserved(&scalar.text) {
+                    self.problem(at, ProblemCode::ReservedName);
+                    None
+                } else {
+                    Some(scalar.text.clone())
+                }
+            }
+            ScalarValue::Bool(_) | ScalarValue::Null => {
+                self.problem(at, ProblemCode::ReservedName);
+                None
+            }
+            _ => {
+                self.problem(at, ProblemCode::Syntax);
+                None
+            }
+        }
+    }
+
+    fn name_value(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<String> {
+        match node {
+            Node::Scalar(s) => self.name_scalar(s, at),
+            _ => {
+                self.problem(at, ProblemCode::Syntax);
+                None
+            }
+        }
+    }
+
+    /// A number position: a YAML integer, or a number atom in a string.
+    fn number(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Rat> {
+        let n = match node {
+            Node::Scalar(Scalar {
+                value: ScalarValue::Int(i),
+                ..
+            }) => Some(Rat::from(*i)),
+            Node::Scalar(Scalar {
+                value: ScalarValue::Str,
+                text,
+            }) => text.parse().ok(),
+            _ => None,
+        };
+        if n.is_none() {
+            self.problem(at, ProblemCode::NotANumber);
+        }
+        n
+    }
+
+    /// An expression position: S-expression text in a string, or a YAML
+    /// integer.
+    fn expr(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Expr> {
+        match node {
+            Node::Scalar(s) => match s.value {
+                ScalarValue::Str => match sexp::parse(&s.text, at) {
+                    Ok(e) => Some(e),
+                    Err(ps) => {
+                        self.problems.extend(ps);
+                        None
+                    }
+                },
+                ScalarValue::Int(i) => Some(Expr::Num(Rat::from(i))),
+                ScalarValue::Bool(_) | ScalarValue::Null => {
+                    self.problem(at, ProblemCode::ReservedName);
+                    None
+                }
+                ScalarValue::Float => {
+                    self.problem(at, ProblemCode::Syntax);
+                    None
+                }
+            },
+            Node::Seq(_) | Node::Map(_) => {
+                self.problem(at, ProblemCode::WrongKind);
+                None
+            }
+        }
+    }
+
+    fn located_expr(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Located<Expr>> {
+        self.expr(node, at).map(|value| Located {
+            at: at.clone(),
+            value,
+        })
+    }
+
+    fn list<'n>(
+        &mut self,
+        node: &'n Node,
+        at: &Path,
+    ) -> Option<&'n [Node]> {
+        match node {
+            Node::Seq(items) => Some(items),
+            _ => {
+                self.problem(at, ProblemCode::WrongKind);
+                None
+            }
+        }
+    }
+
+    fn case(
+        &mut self,
+        node: &Node,
+    ) -> Option<Case> {
+        let root = Path::root();
+        let fields = self.fields(
+            node,
+            &root,
+            &["contract", "instances", "invocations"],
+            &["contract"],
+        )?;
+        let mut contract = None;
+        let mut instances = None;
+        let mut invocations = Some(Vec::new());
+        for (key, at, value) in fields {
+            match key {
+                "contract" => contract = self.contract(value, &at),
+                "instances" => instances = Some(self.instances(value, &at)),
+                _ => invocations = self.invocations(value, &at),
+            }
+        }
+        Some(Case {
+            contract: contract?,
+            instances: match instances {
+                None => None,
+                Some(i) => Some(i?),
+            },
+            invocations: invocations?,
+        })
+    }
+
+    fn contract(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Contract> {
+        let fields = self.fields(
+            node,
+            at,
+            &[
+                "params", "for_some", "let", "rules", "requires", "accepts", "yields",
+            ],
+            &["for_some"],
+        )?;
+        let mut ok = true;
+        let mut c = Contract::default();
+        let mut shapes_known = true;
+        for (key, path, value) in fields {
+            match key {
+                "params" => match self.memberships(value, &path) {
+                    Some(p) => c.params = Some(p),
+                    None => ok = false,
+                },
+                "for_some" => match self.memberships(value, &path) {
+                    Some(v) => c.for_some = v,
+                    None => ok = false,
+                },
+                "let" => match self.lets(value, &path) {
+                    Some(l) => c.lets = l,
+                    None => ok = false,
+                },
+                "rules" => match self.rules(value, &path) {
+                    Some(r) => c.rules = r,
+                    None => ok = false,
+                },
+                "requires" => match self.requires(value, &path) {
+                    Some(r) => c.requires = r,
+                    None => ok = false,
+                },
+                "accepts" => match self.shapes(value, &path) {
+                    Some(s) => c.accepts = s,
+                    None => {
+                        ok = false;
+                        shapes_known = false;
+                    }
+                },
+                _ => match self.shapes(value, &path) {
+                    Some(s) => c.yields = s,
+                    None => {
+                        ok = false;
+                        shapes_known = false;
+                    }
+                },
+            }
+        }
+        if shapes_known && c.accepts.is_empty() && c.yields.is_empty() {
+            self.problem(&at.key("accepts"), ProblemCode::MissingKey);
+            ok = false;
+        }
+        ok.then_some(c)
+    }
+
+    /// A map from names to memberships: `params` or `for_some`.
+    fn memberships(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<MembershipDecl>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let m = self
+                .fields(value, &path, &MEMBERSHIP_KEYS, &["domain"])
+                .and_then(|fields| self.membership(fields));
+            match (name, m, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    /// A membership's keys, from fields already checked against the keys
+    /// allowed. Other fields are ignored.
+    fn membership(
+        &mut self,
+        fields: Vec<(&str, Path, &Node)>,
+    ) -> Option<MembershipDecl> {
+        let mut m = MembershipDecl::default();
+        let mut ok = true;
+        for (key, at, value) in fields {
+            let number = |reader: &mut Reader| {
+                reader.number(value, &at).map(|n| Located {
+                    at: at.clone(),
+                    value: n,
+                })
+            };
+            let slot = match key {
+                "domain" => {
+                    match value {
+                        Node::Scalar(s) if s.value == ScalarValue::Str => {
+                            m.domain = Some(Located {
+                                at: at.clone(),
+                                value: s.text.clone(),
+                            })
+                        }
+                        _ => {
+                            self.problem(&at, ProblemCode::WrongKind);
+                            ok = false;
+                        }
+                    }
+                    continue;
+                }
+                "latent" => {
+                    match value {
+                        Node::Scalar(Scalar {
+                            value: ScalarValue::Bool(b),
+                            ..
+                        }) => {
+                            m.latent = Some(Located {
+                                at: at.clone(),
+                                value: LatentWord::Bool(*b),
+                            })
+                        }
+                        Node::Scalar(s) if s.value == ScalarValue::Str => {
+                            m.latent = Some(Located {
+                                at: at.clone(),
+                                value: LatentWord::Other(s.text.clone()),
+                            })
+                        }
+                        _ => {
+                            self.problem(&at, ProblemCode::WrongKind);
+                            ok = false;
+                        }
+                    }
+                    continue;
+                }
+                "ge" => &mut m.ge,
+                "gt" => &mut m.gt,
+                "le" => &mut m.le,
+                "lt" => &mut m.lt,
+                "ne" => &mut m.ne,
+                "mod" => &mut m.modulus,
+                "rem" => &mut m.rem,
+                _ => continue,
+            };
+            match number(self) {
+                Some(n) => *slot = Some(n),
+                None => ok = false,
+            }
+        }
+        ok.then_some(m)
+    }
+
+    fn lets(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<LetDecl>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let decl = match value {
+                Node::Map(_) => {
+                    let mut allowed = vec!["be"];
+                    allowed.extend(MEMBERSHIP_KEYS);
+                    self.fields(value, &path, &allowed, &["be", "domain"])
+                        .and_then(|fields| {
+                            let be = fields
+                                .iter()
+                                .find(|(k, _, _)| *k == "be")
+                                .map(|(_, p, v)| (p.clone(), *v));
+                            let be = match be {
+                                Some((p, v)) => self.located_expr(v, &p),
+                                None => None,
+                            };
+                            let membership = self.membership(fields);
+                            Some(LetDecl {
+                                be: be?,
+                                membership: Some(membership?),
+                            })
+                        })
+                }
+                _ => self.located_expr(value, &path).map(|be| LetDecl {
+                    be,
+                    membership: None,
+                }),
+            };
+            match (name, decl, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    fn rules(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<Expr>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let e = self.expr(value, &path);
+            match (name, e, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    fn requires(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<RequireDecl>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let mut allowed = vec!["term", "when"];
+            allowed.extend(MEMBERSHIP_KEYS);
+            let decl = self
+                .fields(value, &path, &allowed, &["term", "domain"])
+                .and_then(|fields| {
+                    let mut term = None;
+                    let mut when = Some(Vec::new());
+                    for (key, p, v) in &fields {
+                        match *key {
+                            "term" => term = self.located_expr(v, p),
+                            "when" => {
+                                when = self.list(v, p).and_then(|items| {
+                                    let guards: Vec<_> = items
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, g)| self.located_expr(g, &p.index(i)))
+                                        .collect();
+                                    guards.into_iter().collect()
+                                })
+                            }
+                            _ => {}
+                        }
+                    }
+                    let membership = self.membership(fields);
+                    Some(RequireDecl {
+                        term: term?,
+                        when: when?,
+                        membership: membership?,
+                    })
+                });
+            match (name, decl, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    fn shapes(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<Vec<Located<Expr>>>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let dims = self.list(value, &path).and_then(|items| {
+                let dims: Vec<_> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, d)| self.located_expr(d, &path.index(i)))
+                    .collect();
+                dims.into_iter().collect::<Option<Vec<_>>>()
+            });
+            match (name, dims, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    fn instances(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<Instance>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let values = self.named(value, &path).and_then(|vals| {
+                let vals: Vec<_> = vals
+                    .into_iter()
+                    .map(|(n, p, v)| {
+                        let num = self.number(v, &p);
+                        Some(Entry {
+                            name: n?,
+                            at: p,
+                            value: num?,
+                        })
+                    })
+                    .collect();
+                vals.into_iter().collect::<Option<Vec<_>>>()
+            });
+            match (name, values, out.as_mut()) {
+                (Some(name), Some(values), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value: Instance { values },
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    fn invocations(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<Invocation>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let inv = self
+                .fields(value, &path, &["instance", "shapes"], &[])
+                .and_then(|fields| {
+                    let mut instance = Some(None);
+                    let mut shapes = Some(Vec::new());
+                    for (key, p, v) in fields {
+                        if key == "instance" {
+                            instance = self
+                                .name_value(v, &p)
+                                .map(|value| Some(Located { at: p, value }));
+                        } else {
+                            shapes = self.given_shapes(v, &p);
+                        }
+                    }
+                    Some(Invocation {
+                        instance: instance?,
+                        shapes: shapes?,
+                    })
+                });
+            match (name, inv, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+
+    fn given_shapes(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<Vec<Rat>>>> {
+        let entries = self.named(node, at)?;
+        let mut out = Some(Vec::new());
+        for (name, path, value) in entries {
+            let dims = self.list(value, &path).and_then(|items| {
+                let dims: Vec<_> = items
+                    .iter()
+                    .enumerate()
+                    .map(|(i, d)| self.number(d, &path.index(i)))
+                    .collect();
+                dims.into_iter().collect::<Option<Vec<_>>>()
+            });
+            match (name, dims, out.as_mut()) {
+                (Some(name), Some(value), Some(out)) => out.push(Entry {
+                    name,
+                    at: path,
+                    value,
+                }),
+                _ => out = None,
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn problems(text: &str) -> Vec<String> {
+        match read_case(text) {
+            Ok(_) => vec![],
+            Err(ps) => ps.iter().map(|p| format!("{} {}", p.at, p.code)).collect(),
+        }
+    }
+
+    #[test]
+    fn a_yaml_problem_is_reported_alone() {
+        assert_eq!(
+            problems("contract: {accepts: {a: [h]}, accepts: {b: [h]}, colour: red}"),
+            ["(root) yaml"]
+        );
+        assert_eq!(problems("a: [1"), ["(root) yaml"]);
+        assert_eq!(problems("a: 9007199254740992"), ["(root) yaml"]);
+    }
+
+    #[test]
+    fn the_root_and_the_contract() {
+        assert_eq!(problems("[]"), ["(root) wrong_kind"]);
+        assert_eq!(problems(""), ["(root) wrong_kind"]);
+        assert_eq!(problems("{}"), ["contract missing_key"]);
+        assert_eq!(
+            problems("contract: {for_some: {}}"),
+            ["contract.accepts missing_key"]
+        );
+        assert_eq!(
+            problems("contract: {accepts: {a: [1]}, extra: 1}"),
+            [
+                "contract.extra unknown_key",
+                "contract.for_some missing_key"
+            ]
+        );
+    }
+
+    #[test]
+    fn positions() {
+        let text = "
+contract:
+  params:
+    k: {domain: int, ge: two, le: 1.5, ne: 007}
+  for_some:
+    h: {domain: 3, latent: 1}
+    true: {domain: int}
+    1x: {domain: int}
+  let:
+    s: [h]
+    t: {be: h, domain: int, colour: red}
+    u: {domain: int}
+  rules:
+    r: 1.5
+  requires:
+    q: {term: h, when: (= h 1), domain: int}
+  accepts:
+    a: [h, true, ~, {x: 1}]
+instances:
+  i: {k: x}
+invocations:
+  v: {instance: 1, shapes: {a: [1, 1.5]}}
+";
+        assert_eq!(
+            problems(text),
+            [
+                "contract.accepts.a[1] reserved_name",
+                "contract.accepts.a[2] reserved_name",
+                "contract.accepts.a[3] wrong_kind",
+                "contract.for_some.1x syntax",
+                "contract.for_some.h.domain wrong_kind",
+                "contract.for_some.h.latent wrong_kind",
+                "contract.for_some.true reserved_name",
+                "contract.let.s wrong_kind",
+                "contract.let.t.colour unknown_key",
+                "contract.let.u.be missing_key",
+                "contract.params.k.ge not_a_number",
+                "contract.params.k.le not_a_number",
+                "contract.requires.q.when wrong_kind",
+                "contract.rules.r syntax",
+                "instances.i.k not_a_number",
+                "invocations.v.instance syntax",
+                "invocations.v.shapes.a[1] not_a_number",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_valid_case_reads_whole() {
+        let case = read_case(
+            "
+contract:
+  params: {tile: {domain: int_ge_1}}
+  for_some: {b: {domain: int, ge: 1, latent: false}}
+  let:
+    half: {be: (/ b 2), domain: int}
+    t2: (* tile 2)
+  rules: {r: (= b 2)}
+  requires: {q: {term: b, when: [(= b 2)], domain: int}}
+  accepts: {x: [b, 3/2]}
+  yields: {y: [half]}
+instances: {i: {tile: 0x10}}
+invocations: {v: {instance: i, shapes: {x: [1, \"3/2\"]}}}
+",
+        )
+        .unwrap();
+        let c = &case.contract;
+        assert_eq!(c.lets[0].value.be.at.to_string(), "contract.let.half.be");
+        assert_eq!(c.lets[1].value.be.at.to_string(), "contract.let.t2");
+        assert_eq!(
+            c.requires[0].value.when[0].at.to_string(),
+            "contract.requires.q.when[0]"
+        );
+        assert_eq!(c.accepts[0].value[1].value.to_string(), "3/2");
+        let inst = &case.instances.as_ref().unwrap()[0].value;
+        assert_eq!(inst.values[0].value, Rat::from(16));
+        assert_eq!(
+            case.invocations[0].value.shapes[0].value[1],
+            "3/2".parse().unwrap()
+        );
+    }
+}

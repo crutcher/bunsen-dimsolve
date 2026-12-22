@@ -1,0 +1,536 @@
+//! Expressions as written: the S-expression reader and printer.
+//!
+//! An expression is S-expression text (`spec/format.md`, Expressions).
+//! [`parse`] reads it into an [`Expr`], reporting read's problems at term
+//! paths: `syntax`, `arity` and `reserved_name`. [`Expr`]'s `Display` is the
+//! spec's printed form, which results write and the cover rule compares.
+//!
+//! Nothing here knows what a name refers to, or where a relation may appear:
+//! that is resolve's.
+
+use std::fmt;
+
+use crate::{
+    path::Path,
+    problem::{
+        ProblemCode,
+        Problems,
+    },
+    profile::Level,
+    rational::Rat,
+};
+
+/// A value operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Op {
+    /// `+`: the sum of two or more arguments.
+    Add,
+    /// `*`: the product of two or more arguments.
+    Mul,
+    /// `-`: the difference of two.
+    Sub,
+    /// `neg`: negation.
+    Neg,
+    /// `/`: exact division.
+    Div,
+    /// `div`: the floored quotient, by a positive divisor.
+    Quot,
+    /// `mod`: the floored remainder, by a positive divisor.
+    Rem,
+    /// `floor`.
+    Floor,
+    /// `ceil`.
+    Ceil,
+    /// `min` of two or more.
+    Min,
+    /// `max` of two or more.
+    Max,
+    /// `abs`.
+    Abs,
+    /// `if`: a relation, then up to two branches.
+    If,
+    /// `^`: a power.
+    Pow,
+}
+
+/// The number of arguments an operator takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arity {
+    /// Exactly this many.
+    Exactly(usize),
+    /// This many or more.
+    AtLeast(usize),
+    /// Between the two, inclusive.
+    Between(usize, usize),
+}
+
+impl Arity {
+    /// Whether `n` arguments fit.
+    pub fn admits(
+        self,
+        n: usize,
+    ) -> bool {
+        match self {
+            Arity::Exactly(k) => n == k,
+            Arity::AtLeast(k) => n >= k,
+            Arity::Between(lo, hi) => (lo..=hi).contains(&n),
+        }
+    }
+}
+
+impl Op {
+    /// Every operator.
+    pub const ALL: [Op; 14] = [
+        Op::Add,
+        Op::Mul,
+        Op::Sub,
+        Op::Neg,
+        Op::Div,
+        Op::Quot,
+        Op::Rem,
+        Op::Floor,
+        Op::Ceil,
+        Op::Min,
+        Op::Max,
+        Op::Abs,
+        Op::If,
+        Op::Pow,
+    ];
+
+    /// The operator's spelling.
+    pub fn word(self) -> &'static str {
+        match self {
+            Op::Add => "+",
+            Op::Mul => "*",
+            Op::Sub => "-",
+            Op::Neg => "neg",
+            Op::Div => "/",
+            Op::Quot => "div",
+            Op::Rem => "mod",
+            Op::Floor => "floor",
+            Op::Ceil => "ceil",
+            Op::Min => "min",
+            Op::Max => "max",
+            Op::Abs => "abs",
+            Op::If => "if",
+            Op::Pow => "^",
+        }
+    }
+
+    /// The operator spelled `word`, if any.
+    pub fn parse(word: &str) -> Option<Op> {
+        Op::ALL.into_iter().find(|op| op.word() == word)
+    }
+
+    /// The number of arguments it takes.
+    pub fn arity(self) -> Arity {
+        match self {
+            Op::Add | Op::Mul | Op::Min | Op::Max => Arity::AtLeast(2),
+            Op::Sub | Op::Div | Op::Quot | Op::Rem | Op::Pow => Arity::Exactly(2),
+            Op::Neg | Op::Floor | Op::Ceil | Op::Abs => Arity::Exactly(1),
+            Op::If => Arity::Between(1, 3),
+        }
+    }
+
+    /// The lowest level that admits it.
+    pub fn level(self) -> Level {
+        match self {
+            Op::Add | Op::Mul | Op::Sub | Op::Neg | Op::Div => Level::L0,
+            Op::Quot | Op::Rem | Op::Floor | Op::Ceil => Level::L3,
+            Op::Min | Op::Max | Op::Abs | Op::If => Level::L4,
+            Op::Pow => Level::L5,
+        }
+    }
+}
+
+/// A relation between two expressions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Rel {
+    /// `=`.
+    Eq,
+    /// `<`.
+    Lt,
+    /// `<=`.
+    Le,
+    /// `>`.
+    Gt,
+    /// `>=`.
+    Ge,
+    /// `!=`.
+    Ne,
+}
+
+impl Rel {
+    /// Every relation.
+    pub const ALL: [Rel; 6] = [Rel::Eq, Rel::Lt, Rel::Le, Rel::Gt, Rel::Ge, Rel::Ne];
+
+    /// The relation's spelling.
+    pub fn word(self) -> &'static str {
+        match self {
+            Rel::Eq => "=",
+            Rel::Lt => "<",
+            Rel::Le => "<=",
+            Rel::Gt => ">",
+            Rel::Ge => ">=",
+            Rel::Ne => "!=",
+        }
+    }
+
+    /// The relation spelled `word`, if any.
+    pub fn parse(word: &str) -> Option<Rel> {
+        Rel::ALL.into_iter().find(|r| r.word() == word)
+    }
+
+    /// The lowest level that admits it.
+    pub fn level(self) -> Level {
+        match self {
+            Rel::Eq => Level::L0,
+            _ => Level::L4,
+        }
+    }
+
+    /// Its negation: `=` and `!=`, `<` and `>=`, and `>` and `<=` swap.
+    ///
+    /// ```
+    /// use dimsolve::sexp::Rel;
+    ///
+    /// assert_eq!(Rel::Lt.negated(), Rel::Ge);
+    /// assert_eq!(Rel::Ge.negated(), Rel::Lt);
+    /// ```
+    pub fn negated(self) -> Rel {
+        match self {
+            Rel::Eq => Rel::Ne,
+            Rel::Ne => Rel::Eq,
+            Rel::Lt => Rel::Ge,
+            Rel::Ge => Rel::Lt,
+            Rel::Gt => Rel::Le,
+            Rel::Le => Rel::Gt,
+        }
+    }
+
+    /// Whether it holds between two values.
+    pub fn holds(
+        self,
+        a: &Rat,
+        b: &Rat,
+    ) -> bool {
+        match self {
+            Rel::Eq => a == b,
+            Rel::Ne => a != b,
+            Rel::Lt => a < b,
+            Rel::Le => a <= b,
+            Rel::Gt => a > b,
+            Rel::Ge => a >= b,
+        }
+    }
+}
+
+/// An expression as written, read but not resolved.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Expr {
+    /// A number.
+    Num(Rat),
+    /// A name, not yet resolved.
+    Name(String),
+    /// An operator applied to its arguments.
+    Op(Op, Vec<Expr>),
+    /// A relation between two expressions.
+    Rel(Rel, Box<Expr>, Box<Expr>),
+}
+
+impl fmt::Display for Expr {
+    /// The printed form: tokens separated by one space, none after `(` or
+    /// before `)`, numbers reduced.
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        match self {
+            Expr::Num(n) => write!(f, "{n}"),
+            Expr::Name(n) => f.write_str(n),
+            Expr::Op(op, args) => {
+                write!(f, "({}", op.word())?;
+                for a in args {
+                    write!(f, " {a}")?;
+                }
+                f.write_str(")")
+            }
+            Expr::Rel(rel, a, b) => write!(f, "({} {a} {b})", rel.word()),
+        }
+    }
+}
+
+/// Whether `text` is a `name`: `[A-Za-z_][A-Za-z0-9_]*`.
+///
+/// ```
+/// use dimsolve::sexp::is_name;
+///
+/// assert!(is_name("h_win"));
+/// assert!(is_name("_x1"));
+/// assert!(!is_name("1x"));
+/// assert!(!is_name("$1"));
+/// ```
+pub fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Whether `text` is a reserved word: an operator word, or, in any letter case,
+/// a word that a YAML reader may read as something other than a string
+/// (`spec/format.md`, Reserved names).
+///
+/// The spec reserves names starting with `$` too, but no `name` starts with
+/// `$`, so such text is `syntax` wherever a name is read, as the corpus pins
+/// it.
+///
+/// ```
+/// use dimsolve::sexp::is_reserved;
+///
+/// assert!(is_reserved("neg"));
+/// assert!(is_reserved("Off"));
+/// assert!(is_reserved("NULL"));
+/// assert!(!is_reserved("n"));
+/// assert!(!is_reserved("y"));
+/// ```
+pub fn is_reserved(text: &str) -> bool {
+    const OPERATOR_WORDS: [&str; 9] = [
+        "neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if",
+    ];
+    const YAML_WORDS: [&str; 7] = ["true", "false", "null", "yes", "no", "on", "off"];
+    OPERATOR_WORDS.contains(&text) || YAML_WORDS.iter().any(|w| w.eq_ignore_ascii_case(text))
+}
+
+/// A token tree: atoms and balanced lists.
+enum Raw<'a> {
+    Atom(&'a str),
+    List(Vec<Raw<'a>>),
+}
+
+/// Reads S-expression text into an expression, with its problems reported at
+/// term paths under `path`.
+///
+/// # Errors
+///
+/// The problems, when there are any: `syntax` at `path` for text that is not
+/// one S-expression, or at a term path for a bad token or a list whose first
+/// item is not an operator or a relation; `arity` at a list's term
+/// path; `reserved_name` at an argument's term path. A list with a problem is
+/// not looked into.
+///
+/// ```
+/// use dimsolve::{
+///     path::Path,
+///     sexp::parse,
+/// };
+///
+/// let at = Path::root().key("e");
+/// let e = parse("(+ (* h_win  tile) 6/4)", &at).unwrap();
+/// assert_eq!(e.to_string(), "(+ (* h_win tile) 3/2)");
+///
+/// let problems = parse("(+ h true $x)", &at).unwrap_err();
+/// let found: Vec<String> = problems
+///     .iter()
+///     .map(|p| format!("{} {}", p.at, p.code))
+///     .collect();
+/// assert_eq!(found, ["e/1 reserved_name", "e/2 syntax"]);
+/// ```
+pub fn parse(
+    text: &str,
+    path: &Path,
+) -> Result<Expr, Problems> {
+    let mut problems = Problems::default();
+    let Some(raw) = structure(text) else {
+        problems.add(path.clone(), ProblemCode::Syntax);
+        return Err(problems);
+    };
+    let expr = convert(&raw, path, &mut problems);
+    match expr {
+        Some(e) if problems.is_empty() => Ok(e),
+        _ => Err(problems),
+    }
+}
+
+/// Splits text into tokens, and the tokens into exactly one balanced tree;
+/// `None` when it is not one.
+fn structure(text: &str) -> Option<Raw<'_>> {
+    let mut stack: Vec<Vec<Raw<'_>>> = vec![Vec::new()];
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        let Some(c) = rest.chars().next() else { break };
+        match c {
+            '(' => {
+                stack.push(Vec::new());
+                rest = &rest[1..];
+            }
+            ')' => {
+                let items = stack.pop()?;
+                stack.last_mut()?.push(Raw::List(items));
+                rest = &rest[1..];
+            }
+            _ => {
+                let end = rest
+                    .find(|c: char| c.is_whitespace() || c == '(' || c == ')')
+                    .unwrap_or(rest.len());
+                stack.last_mut()?.push(Raw::Atom(&rest[..end]));
+                rest = &rest[end..];
+            }
+        }
+    }
+    let mut top = stack.pop()?;
+    if !stack.is_empty() || top.len() != 1 {
+        return None;
+    }
+    top.pop()
+}
+
+fn convert(
+    raw: &Raw<'_>,
+    path: &Path,
+    problems: &mut Problems,
+) -> Option<Expr> {
+    match raw {
+        Raw::Atom(token) => atom(token, path, problems),
+        Raw::List(items) => {
+            let head = match items.first() {
+                Some(Raw::Atom(word)) => {
+                    if let Some(op) = Op::parse(word) {
+                        Ok(op)
+                    } else if let Some(rel) = Rel::parse(word) {
+                        Err(rel)
+                    } else {
+                        problems.add(path.clone(), ProblemCode::Syntax);
+                        return None;
+                    }
+                }
+                _ => {
+                    problems.add(path.clone(), ProblemCode::Syntax);
+                    return None;
+                }
+            };
+            let args = &items[1..];
+            let arity = match head {
+                Ok(op) => op.arity(),
+                Err(_) => Arity::Exactly(2),
+            };
+            if !arity.admits(args.len()) {
+                problems.add(path.clone(), ProblemCode::Arity);
+                return None;
+            }
+            let args: Vec<Option<Expr>> = args
+                .iter()
+                .enumerate()
+                .map(|(i, a)| convert(a, &path.arg(i), problems))
+                .collect();
+            let args: Vec<Expr> = args.into_iter().collect::<Option<_>>()?;
+            Some(match head {
+                Ok(op) => Expr::Op(op, args),
+                Err(rel) => {
+                    let [a, b]: [Expr; 2] = args.try_into().ok()?;
+                    Expr::Rel(rel, Box::new(a), Box::new(b))
+                }
+            })
+        }
+    }
+}
+
+fn atom(
+    token: &str,
+    path: &Path,
+    problems: &mut Problems,
+) -> Option<Expr> {
+    if let Ok(n) = token.parse::<Rat>() {
+        Some(Expr::Num(n))
+    } else if is_name(token) {
+        if is_reserved(token) {
+            problems.add(path.clone(), ProblemCode::ReservedName);
+            None
+        } else {
+            Some(Expr::Name(token.to_string()))
+        }
+    } else {
+        problems.add(path.clone(), ProblemCode::Syntax);
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn problems_of(text: &str) -> Vec<String> {
+        match parse(text, &Path::root().key("e")) {
+            Ok(_) => vec![],
+            Err(ps) => ps.iter().map(|p| format!("{} {}", p.at, p.code)).collect(),
+        }
+    }
+
+    #[test]
+    fn read_problems() {
+        assert_eq!(problems_of("(+ h"), ["e syntax"]);
+        assert_eq!(problems_of("a b"), ["e syntax"]);
+        assert_eq!(problems_of(""), ["e syntax"]);
+        assert_eq!(problems_of(")"), ["e syntax"]);
+        assert_eq!(problems_of("()"), ["e syntax"]);
+        assert_eq!(problems_of("(h 1 2)"), ["e syntax"]);
+        assert_eq!(problems_of("((+ 1 2) 3)"), ["e syntax"]);
+        assert_eq!(problems_of("(+ h w $x)"), ["e/2 syntax"]);
+        assert_eq!(problems_of("(neg h w)"), ["e arity"]);
+        assert_eq!(problems_of("(if)"), ["e arity"]);
+        assert_eq!(problems_of("(+ h true)"), ["e/1 reserved_name"]);
+        assert_eq!(problems_of("off"), ["e reserved_name"]);
+        assert_eq!(problems_of("(+ 007 1)"), ["e/0 syntax"]);
+        assert_eq!(problems_of("(+ 1.5 1)"), ["e/0 syntax"]);
+        assert!(problems_of("(if (< 1 0) (/ 1 0) 2)").is_empty());
+        assert!(problems_of("  (+\n h\t1)  ").is_empty());
+    }
+
+    #[test]
+    fn printing_normalizes_space_and_numbers() {
+        let e = parse("( <  (* 2 pad)   6/4 )", &Path::root()).unwrap();
+        assert_eq!(e.to_string(), "(< (* 2 pad) 3/2)");
+    }
+
+    fn name() -> impl Strategy<Value = String> {
+        "[a-z_][a-z0-9_]{0,4}".prop_filter("not reserved", |n| !is_reserved(n))
+    }
+
+    fn number() -> impl Strategy<Value = Rat> {
+        (-50i64..50, 1i64..9)
+            .prop_map(|(n, d)| Rat::ratio(n.into(), d.into()).expect("nonzero denominator"))
+    }
+
+    fn expr() -> impl Strategy<Value = Expr> {
+        let leaf = prop_oneof![number().prop_map(Expr::Num), name().prop_map(Expr::Name)];
+        leaf.prop_recursive(4, 32, 4, |inner| {
+            prop_oneof![
+                (
+                    prop::sample::select(Op::ALL.to_vec()),
+                    prop::collection::vec(inner.clone(), 1..5)
+                )
+                    .prop_filter_map("arity", |(op, args)| {
+                        op.arity().admits(args.len()).then_some(Expr::Op(op, args))
+                    }),
+                (
+                    prop::sample::select(Rel::ALL.to_vec()),
+                    inner.clone(),
+                    inner
+                )
+                    .prop_map(|(r, a, b)| Expr::Rel(r, Box::new(a), Box::new(b))),
+            ]
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn parsing_a_printed_expression_gives_it_back(e in expr()) {
+            let printed = e.to_string();
+            prop_assert_eq!(parse(&printed, &Path::root()), Ok(e));
+        }
+    }
+}
