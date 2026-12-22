@@ -9,7 +9,7 @@ signature:
     levels: {domain: int, ge: 0, le: 6}
     scale:  {domain: rat, gt: 0, lt: 4}
   rules: [pad_fits]
-  implied: []                  # every divisor is a parameter whose membership already excludes 0
+  implied: []                  # each divisor, and the exponent levels, is a parameter whose membership implies its rule
 instances:
   base: {outcome: instantiated}
   odd_tile:

@@ -52,15 +52,36 @@ This stage corresponds to fdl's `parse_template`.
 - Purification: each sub-expression gets its implicit `$n` sym, which turns the contract into a system of
   definitional equations. The dims, the `let` definitions and the equality rules all become equations of the
   system. Memberships, ordering rules, and any equality rule that analysis does not use to assign a value become
-  checks.
+  checks. The `$n` syms and their numbering are each implementation's own: no result names one, and conformance
+  never compares them. Every problem, refusal and rejection is reported at a written term's path, or at a given
+  value.
 - The binding time of each node.
 - The syntactic part of the profile check: an operator above the implementation's level is found here, before any
   mode is analyzed.
 
 Resolve also derives the **implied rules**. These are rules over parameters that forward evaluation needs, so
-every mode needs them too: for example, a divisor in a `let` that is not zero, or a `div` constant that is greater
-than 0. An implied rule that a declared membership already implies is dropped. Together, these make up the
-**parameter domain** that the template's signature publishes, so a caller sees it before instantiating:
+every mode needs them too. A term is **parameter-time** when its binding time is constant or parameter. Each
+operator below, wherever it is written (in a `let`, a rule or a dim, and in either branch of an `if`), gives an
+implied rule when the terms named are parameter-time and not all constant:
+
+| Operator | Term | Implied rule | Written |
+|----|----|----|----|
+| `/`, `div`, `mod` | the divisor `d` | `d` is not 0 | `(> (abs d) 0)` |
+| `^` | the exponent `k` | `k` is an integer | `(= (floor k) k)` |
+| `^` | the base `b`, and `k` | `b` is not 0 when `k` is negative | `(> (abs b) 0)` when `k` is a constant, `(> (if (< k 0) (abs b) 1) 0)` otherwise |
+
+- A rule that holds whatever the parameters are is not one: there is no rule on a constant divisor that is not 0,
+  on a constant exponent that is an integer, or on a base when the exponent is a constant ≥ 0 or the base a
+  constant other than 0. A constant divisor of 0 is resolve's `division_by_zero` ([`format.md`](format.md)).
+- The condition of an `if` does not exempt its branches. The rule is derived even where the condition excludes the
+  case, as `division_by_zero` is.
+- A rule is written over the terms as written, so it may name syms. The parameters it **reads** are those its terms
+  read, through the syms they name.
+- An implied rule that the parameters' memberships already imply may be dropped. Memberships are checked first
+  (instantiate), so dropping one never changes an outcome, and which ones an implementation finds is its own.
+
+Together, these make up the **parameter domain** that the template's signature publishes, so a caller sees it
+before instantiating:
 
 - the parameters' memberships;
 - the written rules over parameters alone;
@@ -96,7 +117,10 @@ profile".
 
 ### 4. instantiate (after parameter binding)
 
-1. Check the parameter values against the parameter domain: memberships, written rules, then implied rules.
+1. Check the parameter values against the parameter domain: the memberships, in the parameters' name order; the
+   written rules over parameters alone, in name order; then the implied rules, in the name order of the parameter
+   each is reported at ([`format.md`](format.md), An instance's outcome). The first check that fails is
+   reported.
 2. Substitute the values and fold constants.
 3. Check each mode's determinacy conditions.
 4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank
