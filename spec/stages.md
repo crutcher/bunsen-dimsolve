@@ -101,37 +101,49 @@ This stage corresponds to fdl's `parse_template`.
 - Name resolution, namespaces, `let` order, membership forms, and the placement of relations.
 - Purification: each sub-expression gets its implicit `$n` sym, which turns the contract into a system of
   definitional equations. The dims, the `let` definitions and the equality rules all become equations of the
-  system. Memberships, comparison rules, and any equality rule that analysis does not use to assign a value become
-  checks. The `$n` syms and their numbering are each implementation's own: no result names one, and conformance
-  never compares them. Every problem, refusal and rejection is reported at a written term's path, or at a given
-  value.
+  system. Memberships, the operators' requirements (below), comparison rules, and any equality rule that analysis
+  does not use to assign a value become checks. The `$n` syms and their numbering are each implementation's own:
+  no result names one, and conformance never compares them. Every problem, refusal and rejection is reported at a
+  written term's path, or at a given value.
 - The binding time of each node.
 - The syntactic part of the profile check: an operator above the implementation's level is found here, before
   analysis.
 
-Resolve also derives the **implied rules**. These are rules over parameters that forward evaluation needs. A
-term is **parameter-time** when its binding time is constant or parameter. Each
-operator below, wherever it is written (in a `let`, a rule or a dim, and in either branch of an `if`), gives an
-implied rule when the terms named are parameter-time and not all constant:
+Resolve also finds the operators' **requirements**. Some operators put a membership on an operand, such as
+`rat_ne_0` on the divisor of `/` ([`format.md`](format.md), Operand memberships). Each such operand, wherever it is
+written, gives a requirement:
 
-| Operator | Term | Implied rule | Written |
-|----|----|----|----|
-| `/` | the divisor `d` | `d` is not 0 | `(> (abs d) 0)` |
-| `div`, `mod` | the divisor `d` | `d` is positive | `(> d 0)` |
-| `^` | the exponent `k` | `k` is an integer | `(= (floor k) k)` |
-| `^` | the base `b`, and `k` | `b` is not 0 when `k` is negative | `(> (abs b) 0)` when `k` is a constant, `(> (if (< k 0) (abs b) 1) 0)` otherwise |
+- **at:** the operand's term path;
+- **membership:** the membership the operator puts on it;
+- **guards:** the relations under which forward evaluation evaluates the operand for this operator, outermost
+  first:
+  - each `if` the operand is inside a branch of gives its condition, for the then branch, or its condition negated,
+    for the else branch. Negating swaps `=` and `!=`, `<` and `>=`, and `>` and `<=`;
+  - the base of `^` is last guarded by `(< k 0)`, with `k` the exponent as written.
 
-- A rule that holds whatever the parameters are is not one: there is no rule on a constant divisor of `/` that is
-  not 0, on a constant divisor of `div` or `mod` that is positive, on a constant exponent that is an integer, or on
-  a base when the exponent is a constant ≥ 0 or the base a constant other than 0. A constant divisor of 0 is
-  resolve's `division_by_zero`, and a negative constant divisor of `div` or `mod` its `negative_divisor`
-  ([`format.md`](format.md)).
-- The condition of an `if` does not exempt its branches. The rule is derived even where the condition excludes the
-  case, as `division_by_zero` and `negative_divisor` are.
-- A rule is written over the terms as written, so it may name syms. The parameters it **reads** are those its terms
-  read, through the syms they name.
-- An implied rule that the parameters' memberships already imply may be dropped. Memberships are checked first
-  (instantiate), so dropping one never changes an outcome, and which ones an implementation finds is its own.
+A requirement **applies** when all its guards hold: exactly when forward evaluation evaluates the operand for its
+operator. The operand's value must then be in the membership, or the operator has no value. Each requirement is
+checked at the latest binding time of its operand and its guards (rule 1). A term is **parameter-time** when its
+binding time is constant or parameter.
+
+- **A constant guard** (every term it reads is constant) is decided here, when it has a value: a requirement under
+  a false one never applies, and a true one is left out of its guards.
+- **Constant:** a requirement whose operand and guards are all constant is checked here. A failure is
+  `operand_domain`, at the operand's term path ([`format.md`](format.md)).
+- **Parameter-time:** a requirement whose operand and guards are parameter-time, and not all constant, is an
+  **implied rule**, checked at instantiate. One whose operand is a constant in its membership holds whatever the
+  parameters are, and is not one.
+- **Call-time:** any other requirement is checked at invoke, when its operand is evaluated.
+
+A requirement is checked only when its operand and its guards have values. When one has none, a requirement inside
+it fails, and that is the one reported.
+
+Requirements are written over the terms as written, so a guard may name syms. The parameters an implied rule
+**reads** are those its operand and its guards read, through the syms they name.
+
+For example, in `(if (> t 0) (/ 1 t) 0)` with `t` a parameter, the divisor's requirement is `rat_ne_0` at its term
+path, under the guard `(> t 0)`. It always holds, so no value of `t` is refused. Under `(if (> t 0) 0 (/ 1 t))` it
+is guarded by `(<= t 0)`, and `t = 0` is refused.
 
 Together, these make up the **parameter domain** that the process template's signature publishes, so a caller sees
 it before instantiating:
@@ -159,10 +171,11 @@ Analysis decides everything that depends only on structure ([#4](https://github.
 Analysis gives the **generic schedule**, and its **determinacy conditions**.
 
 An inversion is admitted on the assumption that its equation is one-to-one in the unknown. Where that depends on
-parameter values, analysis records the condition: for example, `tile ≠ 0` to solve `h_win` from
-`(* h_win tile)`; `c ≠ 1` in `c ^ e`; or a known sign under an even `k` in `e ^ k`. Evaluating an expression
-needs none of these: they come from solving for a variable, so they are not rules of the parameter domain. They
-are published with the analysis result.
+parameter values, analysis records the condition, in the form of a requirement (resolve): a membership at a term
+path, with its guards. For example, `rat_ne_0` at `tile` to solve `h_win` from `(* h_win tile)`;
+`{domain: rat, ne: 1}` at `c` in `c ^ e`; or, when `e`'s sign is not known, `{domain: int, mod: 2, rem: 1}` at `k`
+in `e ^ k`. Evaluating an expression needs none of these: they come from solving for a variable, so they are not
+rules of the parameter domain. They are published with the analysis result.
 
 A determinacy condition is not a rule. When one fails, the parameter values break no rule of the parameter domain,
 but with them the accepted shapes don't determine every variable.
@@ -173,9 +186,9 @@ An error at this stage holds for every instantiation: "the accepted shapes never
 ### 4. instantiate (after parameter binding)
 
 1. Check the parameter values against the parameter domain: the memberships, in the parameters' name order; the
-   written rules over parameters alone, in name order; then the implied rules, in the name order of the parameter
-   each is reported at ([`format.md`](format.md), An instance's outcome). The first check that fails is
-   reported.
+   written rules over parameters alone, in name order; then the implied rules, in the order of their term paths
+   ([`format.md`](format.md), An instance's outcome). The first check that fails is reported. A check whose terms
+   have no value is passed over: an implied rule inside them fails, and is reported.
 2. Substitute the values and fold constants.
 3. Check the determinacy conditions.
 4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank
@@ -188,7 +201,8 @@ it.
 **What can go wrong.** Each outcome points where whoever instantiates can act on it:
 
 - **Refused:** the values are outside the parameter domain: they break a membership, a written rule or an implied
-  rule. The refusal is reported at `$values.<name>`, as fdl does, or at the written rule.
+  rule. The refusal is reported at `$values.<name>`, as fdl does, at the written rule, or at the implied rule's
+  operand, with its value.
 - **Undetermined:** a determinacy condition fails, or a block that is structurally full rank is numerically
   singular. The values are inside the parameter domain, but with them the accepted shapes don't determine every
   variable. The outcome names the variables left free.
@@ -215,9 +229,9 @@ definition, a yielded dim from its expression, and a sub-expression from its arg
 inputs.
 
 - A value is **tainted** when it fails its own membership (a variable's, a sym's, or a dim's implicit one), when
-  it can't be evaluated (`division_by_zero`, or `negative_divisor` for a `div` or `mod` by a negative value, at
-  the operator's term path), or when it reads a tainted value. Otherwise it is **clean**. An `equality` check or a
-  rule taints nothing: no value is computed from it.
+  an operand of its operator fails a requirement (a `membership` failure at the operand's term path), or when it
+  reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
+  operand's. An `equality` check or a rule taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
   boundary, and no other: a failure that reads a tainted value follows from one already reported.
 
@@ -255,7 +269,7 @@ as an invocation, consumes them.
    each contract, and instantiation once for each instance.
 4. **Errors go to their audience.** A stage reports an error to whoever can fix it:
    - a path into the contract, for its author;
-   - `$values.<name>`, for whoever instantiates;
+   - `$values.<name>`, or an implied rule's term path with the value that reached it, for whoever instantiates;
    - the call's given values, for the caller.
 5. **Plan, then run.** Planning, at analyze and instantiate, is where the complexity of solving lives. Invoke only
    runs a plan, and is kept as simple and as fast as possible:
@@ -269,10 +283,8 @@ as an invocation, consumes them.
 ## Open
 
 - What each level must prove when it checks for vacuity.
-- A canonical form for relations, so that published implied rules and determinacy conditions can be compared
-  ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
-- The reference determination above L0: which equation defines a variable when several could
-  ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
+- The reference determination above L0: which equation defines a variable when several could, and so which
+  determinacy conditions analysis publishes ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
 - The shared part's serialized form, for shipping a template or an instance between platforms.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
   errors it reports are instantiation's.

@@ -84,6 +84,9 @@ relation := '(' relational expr expr ')'
   or `}`, and they start with `(`, a name or a number.
 - Quote an expression that contains `#` or `: `.
 
+**Printing.** A result writes an expression in one form: its tokens separated by one space, with none after `(` or
+before `)`, and each number reduced, as `(< (* 2 pad) 3/2)`. Printed expressions are compared as text.
+
 **Reserved names.** A name may not be:
 
 - an operator word: `neg`, `div`, `mod`, `floor`, `ceil`, `min`, `max`, `abs`, `if`;
@@ -115,6 +118,20 @@ Each operator's meaning, and the conditions under which it can be inverted, are 
 
 `+` and `*` are the group sum and the group product. `(+ a b c)` is one node with three arguments, not a chain of
 binary nodes. There is no empty or one-argument form.
+
+**Operand memberships.** Some operators take only some values of an operand, as a dim position takes only
+`int_ge_1`. Each puts a membership (below) on that operand:
+
+| Operator | Operand | Membership | When |
+|----|----|----|----|
+| `/` | the divisor | `rat_ne_0` | always |
+| `div`, `mod` | the divisor | `rat_gt_0` | always |
+| `^` | the exponent | `int` | always |
+| `^` | the base | `rat_ne_0` | when the exponent is negative |
+
+An operator has no value when an operand is outside its membership. Each such operand gives a **requirement**,
+checked at the stage that first has its value, and only where forward evaluation reaches it: a requirement in an
+`if` branch is guarded by the `if`'s condition ([`stages.md`](stages.md), resolve).
 
 **Relations** compare two expressions. They are not values, so they may appear only as a rule (`rules`), or as the
 first argument of `if`:
@@ -337,13 +354,12 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | an invocation that names an `instance` when the case has no instances | the invocation's `instance` |
 | | an invocation that names no `instance` when the case has instances; an invocation that doesn't give a shape of `accepts` | the invocation |
 | | an invocation's given shape that is a shape of `yields`; a given shape with a number of dims other than its declaration's | the given shape |
-| `division_by_zero` | a `/`, `div` or `mod` whose divisor is constant and zero; a `^` whose base is constant and zero, and whose exponent is a constant negative integer | the operator's term path |
-| `negative_divisor` | a `div` or `mod` whose divisor is constant and negative | the operator's term path |
+| `operand_domain` | a requirement whose operand and guards are all constant, whose guards hold, and whose operand is outside its membership ([`stages.md`](stages.md), resolve) | the operand's term path |
 
 - A name that is defined twice refers to its first definition.
-- A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A division
-  by zero among constants, or a negative constant divisor of `div` or `mod`, is reported wherever it is written,
-  even in an `if` branch that no input takes, and whatever the dividend.
+- A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A
+  constant operand outside its membership is reported only where its guards hold, whatever the other operands:
+  `(if (< 1 0) (/ 1 0) 2)` has no problem, and `(/ c 0)` has one, whatever `c` is.
 - A membership whose `domain` is not `int`, `rat` or a named class is not checked for the rules that depend on its domain: those
   of `mod` and `rem`.
 
@@ -408,12 +424,32 @@ invocations:
 | `profile` | `{level, extensions}`: the profile the result was made under. |
 | `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
-| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules, as relations ([`stages.md`](stages.md), resolve). |
+| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules ([`stages.md`](stages.md), resolve), each a requirement, below, ordered by `at`. |
 | `analysis` | Present only when `valid`. The analysis's outcome. |
 | `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
 | `invocations` | Present only when `valid`, and the analysis is `solvable`. One invocation outcome for each invocation. |
 
-`implied` and `determinacy` are for information only, and are not compared, until relations have a canonical form
+A **requirement**, an implied rule or a determinacy condition, is a map:
+
+| Key | Holds |
+|----|----|
+| `at` | The operand's term path. |
+| `membership` | The membership its value must be in, written expanded. |
+| `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. |
+
+For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, with `t` and `k` parameters, gives
+three implied rules:
+
+```yaml
+implied:
+  - {at: contract.yields.y[0]/1/1, membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+  - {at: contract.yields.y[0]/2/0, membership: {domain: rat, ne: 0}, when: ["(>= k 0)", "(< k 0)"]}
+  - {at: contract.yields.y[0]/2/1, membership: {domain: int}, when: ["(>= k 0)"]}
+```
+
+The second can never apply, since its guards can't both hold, but it is published: guards are not solved.
+
+`determinacy` is for information only, and is not compared, until the reference determination above L0 is fixed
 ([`stages.md`](stages.md), Open).
 
 **Problem codes:**
@@ -434,8 +470,7 @@ invocations:
 | `let_order` | A `let` expression that uses a later sym, or itself. |
 | `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
-| `division_by_zero` | A division by zero among constants alone. |
-| `negative_divisor` | A `div` or `mod` whose divisor is a negative constant. |
+| `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold. |
 
 ### The analysis's outcome
 
@@ -453,7 +488,7 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check`, `at` and `value`. `check` is `membership`, at `$values.<name>`; `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`; or `implied`, at `$values.<name>` of the first parameter it reads, in name order, with `rule`, the relation, for information only. |
+| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, or an implied rule's, at its operand's term path, with the operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the analysis is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
 
@@ -469,8 +504,8 @@ A failure is a map:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's or a sym's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `rule` (a rule is false), `division_by_zero`, or `negative_divisor` (a `div` or `mod` by a negative value). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, or the rule. |
+| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, or a requirement's), `equality` (two values of one node disagree), or `rule` (a rule is false). |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the requirement's operand, or the rule. |
 | `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from. It is absent for `rule`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
