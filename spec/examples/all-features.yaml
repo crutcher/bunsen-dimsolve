@@ -28,7 +28,7 @@ contract:
     pyramid: {be: (^ 2 levels), domain: int, ge: 1, le: 64}
     kept:    (floor (* r c))
     shift:   (abs offset)
-    margin:  (if (< offset 0) (+ pad (neg offset)) pad)
+    margin:  (+ pad (if (< offset 0) (neg offset)))  # short if: 0 when offset >= 0
     inner:   (max 1 (- side (* 2 pad)))
   rules:
     square:      (= h_win w_win)                   # equality: may determine w_win

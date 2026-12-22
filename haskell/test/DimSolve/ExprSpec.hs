@@ -65,6 +65,7 @@ genExpr = sized go
                 k <- case operatorArity op of
                     Exactly k -> pure k
                     AtLeast k -> chooseInt (k, k + 2)
+                    Between lo hi -> chooseInt (lo, hi)
                 Apply op <$> vectorOf k (go (n `div` (k + 1)))
             , Compare <$> elements [minBound ..] <*> go (n `div` 3) <*> go (n `div` 3)
             ]
@@ -133,7 +134,7 @@ tests =
                         , ("min", AtLeast 2, L4)
                         , ("max", AtLeast 2, L4)
                         , ("abs", Exactly 1, L4)
-                        , ("if", Exactly 3, L4)
+                        , ("if", Between 1 3, L4)
                         , ("^", Exactly 2, L5)
                         ]
             , testCase "the relations" $
@@ -172,6 +173,9 @@ tests =
                         )
                 read' "-129/32" @?= Right (Number (-129 % 32))
                 read' "(= a)" @?= Left [([], Arity)]
+                read' "(if (< a 0))" @?= Right (Apply If [Compare Lt (ref "a") (Number 0)])
+                read' "(if (< a 0) a)" @?= Right (Apply If [Compare Lt (ref "a") (Number 0), ref "a"])
+                map read' ["(if)", "(if (< a 0) 1 2 3)"] @?= [Left [([], Arity)], Left [([], Arity)]]
                 read' "(+ (= a b) c)"
                     @?= Right (Apply Add [Compare Eq (ref "a") (ref "b"), ref "c"])
             ]
@@ -204,7 +208,7 @@ replaced token code = forAll genExpr $ \e ->
      in forAll (elements (leafPaths s)) $ \p -> forAll token $ \t ->
             readExpr (modifyAt p (const (Atom t)) s) === Left [(p, code)]
 
--- | One argument too many for an exact arity, or too few for a least one.
+-- | One argument too many for an exact arity or a range, or too few for a least one.
 wrongArity :: Property
 wrongArity = forAll genApplied $ \e ->
     let s = exprSExpr e
@@ -215,6 +219,7 @@ wrongArity = forAll genApplied $ \e ->
     breakArity = \case
         List (h@(Atom w) : args)
             | Just (AtLeast _) <- arityOf w, a : _ <- args -> List [h, a]
+            | Just (Between _ hi) <- arityOf w -> List (h : args <> replicate (hi + 1 - length args) (Atom "1"))
             | otherwise -> List (h : args <> [Atom "1"])
         other -> other
     arityOf w =

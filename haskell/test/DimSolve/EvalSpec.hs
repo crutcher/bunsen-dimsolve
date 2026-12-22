@@ -54,6 +54,7 @@ genSafe = sized go
         k <- case operatorArity op of
             Exactly k -> pure k
             AtLeast k -> chooseInt (k, k + 2)
+            Between lo hi -> chooseInt (lo, hi)
         Apply op <$> vectorOf k (go (n `div` (k + 1)))
 
 -- | The term paths of an expression's leaves.
@@ -139,6 +140,14 @@ tests =
                     pick c = Apply If [Compare Lt (Number c) (Number 1), Number 7, bad]
                 evalExpr env (pick 0) @?= Right 7
                 evalExpr env (pick 2) @?= Left (EvalError [2, 1] (zeroOf ratNe0))
+            , testProperty "a short if is the long one, with then 1 and else 0" $
+                forAll genSafe $ \a -> forAll genSafe $ \b -> forAll genSafe $ \e ->
+                    let p = Compare Lt a b
+                     in (evalExpr env (Apply If [p]), evalExpr env (Apply If [p, e]))
+                            === (evalExpr env (Apply If [p, Number 1, Number 0]), evalExpr env (Apply If [p, e, Number 0]))
+            , testCase "a short if evaluates its then branch only when its condition holds" $
+                evalExpr env (Apply If [Compare Lt (Number 1) (Number 0), Apply Quot [Number 1, Number 0]])
+                    @?= Right 0
             , testCase "a != condition guards a division" $ do
                 let guarded t =
                         Apply

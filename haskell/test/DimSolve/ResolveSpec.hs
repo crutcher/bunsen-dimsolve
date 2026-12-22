@@ -359,6 +359,18 @@ tests =
                     , "contract.let.h/1: operand_domain"
                     , "contract.let.m/1: operand_domain"
                     ]
+            , testCase "the short forms of if are written out, and guard as the long ones" $ do
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "accepts: {a: [(+ c (if (< 1 0) (/ 1 0))), (if (> 1 0) (/ 1 0)), (if (< c 0))]}"
+                        ]
+                    )
+                    ["contract.accepts.a[1]/1/1: operand_domain"]
+                let text = contractOf ["for_some: {c: {domain: int}}", "accepts: {a: [(if (< c 0)), (if (< c 0) c)]}"]
+                    lessThan0 = Compare Lt (Ref (unsafeName "c")) (Number 0)
+                fmap (map snd . resolvedAccepts) (readCase text >>= resolve)
+                    @?= Right [[Apply If [lessThan0, Number 1, Number 0], Apply If [lessThan0, Ref (unsafeName "c"), Number 0]]]
             , testCase "operand_domain: only where the guards hold" $
                 hasProblems
                     ( contractOf

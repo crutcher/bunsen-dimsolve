@@ -98,7 +98,8 @@ This stage corresponds to fdl's `parse_template`.
 
 ### 2. resolve
 
-- Name resolution, namespaces, `let` order, membership forms, and the placement of relations.
+- Name resolution, namespaces, `let` order, membership forms, the short forms of `if`, and the placement of
+  relations.
 - Purification: each sub-expression gets its implicit `$n` sym, which turns the contract into a system of
   definitional equations. The dims, the `let` definitions and the equality rules all become equations of the
   system. Memberships, the operators' requirements (below), comparison rules, and any equality rule that analysis

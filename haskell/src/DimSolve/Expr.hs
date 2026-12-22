@@ -40,6 +40,7 @@ module DimSolve.Expr (
     Expr (..),
     readExpr,
     exprSExpr,
+    expandIf,
 ) where
 
 import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
@@ -195,6 +196,8 @@ data Arity
       Exactly Int
     | -- | This many or more.
       AtLeast Int
+    | -- | From the first number to the second, both included.
+      Between Int Int
     deriving stock (Eq, Show)
 
 -- | An operator's arity. A relation takes exactly two.
@@ -208,7 +211,7 @@ operatorArity = \case
     Floor -> Exactly 1
     Ceil -> Exactly 1
     Abs -> Exactly 1
-    If -> Exactly 3
+    If -> Between 1 3
     _ -> Exactly 2
 
 -- | The level that admits an operator (@spec/levels.md@).
@@ -289,6 +292,7 @@ readExpr = go
     fits a n = case a of
         Exactly k -> n == k
         AtLeast k -> n >= k
+        Between lo hi -> lo <= n && n <= hi
     atom t
         | Just q <- parseNumber t = Right (Number q)
         | otherwise = case mkName t of
@@ -310,3 +314,19 @@ exprSExpr = \case
     Ref n -> Atom (nameText n)
     Apply op args -> List (Atom (operatorWord op) : map exprSExpr args)
     Compare rel l r -> List [Atom (relationWord rel), exprSExpr l, exprSExpr r]
+
+{- | An expression with each short form of @if@ written out: @(if p e)@ is
+@(if p e 0)@, and @(if p)@ is @(if p 1 0)@ (@spec/format.md@, Operators).
+Resolve expands every expression, so no later stage sees a short form.
+
+>>> let p = Compare Lt (Number 0) (Number 1)
+>>> map (renderSExpr . exprSExpr . expandIf) [Apply If [p], Apply If [p, Number 7]]
+["(if (< 0 1) 1 0)","(if (< 0 1) 7 0)"]
+-}
+expandIf :: Expr -> Expr
+expandIf = \case
+    Apply If [c] -> Apply If [expandIf c, Number 1, Number 0]
+    Apply If [c, t] -> Apply If [expandIf c, expandIf t, Number 0]
+    Apply op args -> Apply op (map expandIf args)
+    Compare rel a b -> Compare rel (expandIf a) (expandIf b)
+    e -> e
