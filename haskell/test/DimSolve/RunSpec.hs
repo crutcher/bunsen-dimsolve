@@ -14,7 +14,14 @@ import DimSolve.Instantiate
 import DimSolve.Membership (dimMembership, member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Plan
-import DimSolve.PlanSpec (Planned (..), genDivided, genPiecewise, genPlannedWith, genPowered, withSyms)
+import DimSolve.PlanSpec (
+    Planned (..),
+    genDivided,
+    genPiecewise,
+    genPlannedWith,
+    genPowered,
+    withSyms,
+ )
 import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax

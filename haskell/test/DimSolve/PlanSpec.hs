@@ -758,9 +758,13 @@ tests =
             , testProperty "L4 agrees with L3 wherever L3 solves, with divisions" (lowestFirst genDivided SolveL4)
             , testProperty "at L4, contracts with piecewise terms are solvable, in cases" piecewiseSolve
             , testProperty "L5 agrees with L4 wherever L4 solves" (lowestFirst genPlanned SolveL5)
-            , testProperty "L5 agrees with L4 wherever L4 solves, with piecewise terms" (lowestFirst genPiecewise SolveL5)
+            , testProperty
+                "L5 agrees with L4 wherever L4 solves, with piecewise terms"
+                (lowestFirst genPiecewise SolveL5)
             , testProperty "at L5, contracts with powers are solvable, and give back the witness" poweredSolve
-            , testProperty "every equation binds or is checked, at L5, with powers" (partitionOf genPowered SolveL5)
+            , testProperty
+                "every equation binds or is checked, at L5, with powers"
+                (partitionOf genPowered SolveL5)
             , testProperty
                 "the order dims are written in doesn't matter, at L5, with powers"
                 (orderFreeOf genPowered SolveL5)
@@ -1172,8 +1176,18 @@ tests =
                     ]
                     @?= Right ([("h", 1, "contract.accepts.a[0]"), ("w", 1, "contract.accepts.a[1]")], [])
             , testCase "a log's base of 1, or an unknown in base and exponent, never defines it" $ do
-                beyondAt SolveL5 ["for_some: {n: {domain: int}}", "accepts: {a: [(^ 1 n)]}"] L5 [Monomial] "contract.for_some.n"
-                beyondAt SolveL5 ["for_some: {n: {domain: int}}", "accepts: {a: [(^ n n)]}"] L5 [Monomial] "contract.for_some.n"
+                beyondAt
+                    SolveL5
+                    ["for_some: {n: {domain: int}}", "accepts: {a: [(^ 1 n)]}"]
+                    L5
+                    [Monomial]
+                    "contract.for_some.n"
+                beyondAt
+                    SolveL5
+                    ["for_some: {n: {domain: int}}", "accepts: {a: [(^ n n)]}"]
+                    L5
+                    [Monomial]
+                    "contract.for_some.n"
             , testCase "the determinacy conditions over parameters, with their memberships" $ do
                 let memberships ls = case determine SolveL5 (systemOf ls) of
                         Solvable (SolveCase{caseSchedule = schedule} :| _) ->
@@ -1186,7 +1200,10 @@ tests =
                     ]
                     @?= [ ("contract.accepts.a[0]/1", Membership Integers Nothing Nothing Nothing (Just 0) False)
                         , ("contract.accepts.a[1]/1", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False)
-                        , ("contract.accepts.a[2]/0", Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1) False)
+                        ,
+                            ( "contract.accepts.a[2]/0"
+                            , Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1) False
+                            )
                         ]
             , testCase "in a coefficient, a power with a constant exponent is a product" $
                 analyzedAt
@@ -1205,7 +1222,12 @@ tests =
                     ]
                     @?= Left (Right ["h", "w"])
             , testCase "powers need L5" $
-                beyondAt SolveL4 ["for_some: {h: {domain: int}}", "accepts: {x: [(^ 2 h)]}"] L5 [] "contract.accepts.x[0]"
+                beyondAt
+                    SolveL4
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [(^ 2 h)]}"]
+                    L5
+                    []
+                    "contract.accepts.x[0]"
             ]
         ]
 

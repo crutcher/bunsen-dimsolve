@@ -627,7 +627,15 @@ stepsTo s x = \case
         (i, o) <- case [(i, o) | (i, o) <- zip [0 ..] (formulaOperands (definedBy d)), occurs s x o > 0] of
             [found] -> Just found
             _ -> Nothing
-        (Step d i (if i == 0 && isPower (definedBy d) then signOf s =<< listToMaybe (formulaOperands (definedBy d)) else Nothing) :)
+        ( Step
+                d
+                i
+                ( if i == 0 && isPower (definedBy d)
+                    then signOf s =<< listToMaybe (formulaOperands (definedBy d))
+                    else Nothing
+                )
+                :
+            )
             <$> stepsTo s x o
     Const _ -> Nothing
   where
@@ -1119,7 +1127,12 @@ descend value b = maybe Blocked (go 0 (bindingSteps b)) (value (bindingFrom b))
         Same _ -> go (k + 1) rest v
         Applied op os -> case traverse value [o | (j, o) <- zip [0 ..] os, j /= i] of
             Nothing -> Blocked
-            Just xs -> case [(n, x) | n <- bindingNeeds b, needStep n == k, Just x <- [valueOf v n], not (member (needMembership n) x)] of
+            Just xs -> case [ (n, x)
+                            | n <- bindingNeeds b
+                            , needStep n == k
+                            , Just x <- [valueOf v n]
+                            , not (member (needMembership n) x)
+                            ] of
                 [] -> maybe (NoInverse k (definedAt d) v) (go (k + 1) rest) (inverse op step v xs)
                 fs -> Failed fs
         Opened op _ _ -> go (k + 1) rest (if op == Ceil then negate v else v)
@@ -1219,7 +1232,9 @@ determinacy :: NonEmpty SolveCase -> [(Published, Maybe (Expr, [Expr], Membershi
 determinacy cases =
     sortOn
         (renderPath . publishedAt . fst)
-        ( [ (PublishedRequirement c w, (\e -> (e, w, conditionMembership c)) <$> operandExpr s (conditionOperand c))
+        ( [ ( PublishedRequirement c w
+            , (\e -> (e, w, conditionMembership c)) <$> operandExpr s (conditionOperand c)
+            )
           | (s, c, w) <- distinct
           ]
             <> distinctBy

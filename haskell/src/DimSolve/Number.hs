@@ -141,7 +141,10 @@ exactRoot :: Integer -> Rational -> Maybe Rational
 exactRoot k q
     | k < 1 = Nothing
     | q < 0 && even k = Nothing
-    | otherwise = (\a b -> signum q * fromInteger a / fromInteger b) <$> root (abs (numerator q)) <*> root (denominator q)
+    | otherwise =
+        (\a b -> signum q * fromInteger a / fromInteger b)
+            <$> root (abs (numerator q))
+            <*> root (denominator q)
   where
     root n = let r = floorRoot k n in if r ^ k == n then Just r else Nothing
 

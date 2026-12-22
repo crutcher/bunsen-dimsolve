@@ -115,7 +115,9 @@ tests =
             ]
         , testGroup
             "exact roots and logs"
-            [ testProperty "a power's root is its base, or its base's absolute value for an even exponent" rootOfPower
+            [ testProperty
+                "a power's root is its base, or its base's absolute value for an even exponent"
+                rootOfPower
             , testProperty "a value with a root is that root's power" rootIsExact
             , testProperty "a power's log is its exponent" logOfPower
             , testProperty "a value with a log is that power of the base" logIsExact
@@ -149,6 +151,10 @@ modRange = forAll genRational $ \e -> forAll genNonZero $ \c ->
 genExponent :: Gen Integer
 genExponent = frequency [(4, chooseInteger (1, 6)), (1, chooseInteger (7, 40))]
 
+-- | Any rational, or, half the time, one from a generator of powers: so that both a root or log and none occur.
+orPower :: Gen Rational -> Gen Rational
+orPower powers = oneof [genRational, powers]
+
 -- | A base for a log: positive, and not 1.
 genBase :: Gen Rational
 genBase = fmap abs genNonZero `suchThat` (/= 1)
@@ -156,16 +162,15 @@ genBase = fmap abs genNonZero `suchThat` (/= 1)
 -- | The root of a power gives back its base: up to sign, for an even exponent.
 rootOfPower :: Property
 rootOfPower = forAll genExponent $ \k -> forAll genRational $ \q ->
-    checkCoverage . cover 30 (even k) "even" . cover 30 (odd k) "odd" . cover 20 (q < 0) "negative" $
-        exactRoot k (q ^ k) === Just (if even k then abs q else q)
+    let sign = cover 30 (even k) "even" . cover 30 (odd k) "odd" . cover 20 (q < 0) "negative"
+     in checkCoverage . sign $ exactRoot k (q ^ k) === Just (if even k then abs q else q)
 
 -- | A root, where there is one, is exact: values are drawn half from powers, so that both outcomes occur.
 rootIsExact :: Property
-rootIsExact = forAll genExponent $ \k -> forAll (oneof [genRational, (^ k) <$> genRational]) $ \q ->
-    checkCoverage . cover 20 (isJust (exactRoot k q)) "has a root" . cover 20 (isNothing (exactRoot k q)) "has none" $
-        case exactRoot k q of
-            Just r -> r ^ k === q
-            Nothing -> (q /= 0) === True
+rootIsExact = forAll genExponent $ \k -> forAll (orPower ((^ k) <$> genRational)) $ \q ->
+    let r = exactRoot k q
+     in checkCoverage . cover 20 (isJust r) "has a root" . cover 20 (isNothing r) "has none" $
+            maybe ((q /= 0) === True) (\x -> x ^ k === q) r
 
 -- | The log of a power gives back its exponent.
 logOfPower :: Property
@@ -175,8 +180,7 @@ logOfPower = forAll genBase $ \c -> forAll (chooseInteger (-30, 30)) $ \n ->
 
 -- | A log, where there is one, is exact: values are drawn half from powers, so that both outcomes occur.
 logIsExact :: Property
-logIsExact = forAll genBase $ \c -> forAll (oneof [genRational, (c ^^) <$> chooseInteger (-30, 30)]) $ \v ->
-    checkCoverage . cover 20 (isJust (exactLog c v)) "has a log" . cover 20 (isNothing (exactLog c v)) "has none" $
-        case exactLog c v of
-            Just n -> c ^^ n === v
-            Nothing -> (v /= 1) === True
+logIsExact = forAll genBase $ \c -> forAll (orPower ((c ^^) <$> chooseInteger (-30, 30))) $ \v ->
+    let n = exactLog c v
+     in checkCoverage . cover 20 (isJust n) "has a log" . cover 20 (isNothing n) "has none" $
+            maybe ((v /= 1) === True) (\m -> c ^^ m === v) n

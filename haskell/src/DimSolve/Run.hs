@@ -383,11 +383,13 @@ runCase r concrete given =
             , concat
                 [ case descend (numberOf . operand) b of
                     Failed ns ->
-                        [(Failure MembershipKind (needAt n) (Just x), all (isClean . operand) (needReads b n)) | (n, x) <- ns]
+                        [ (Failure MembershipKind (needAt n) (Just x), all (isClean . operand) (needReads b n)) | (n, x) <- ns
+                        ]
                     NoInverse k at v ->
-                        [ ( Failure InverseKind at (Just v)
-                          , all (isClean . operand) (bindingReads b{bindingSteps = take (k + 1) (bindingSteps b)})
-                          )
+                        [
+                            ( Failure InverseKind at (Just v)
+                            , all (isClean . operand) (bindingReads b{bindingSteps = take (k + 1) (bindingSteps b)})
+                            )
                         ]
                     _ -> []
                 | b <- concreteBindings concrete

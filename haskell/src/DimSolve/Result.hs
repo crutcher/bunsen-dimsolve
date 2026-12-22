@@ -235,7 +235,8 @@ resultOut (Result l body) =
     names = OList . map (OText . nameText)
     publishedOut = \case
         PublishedRequirement c w ->
-            OMap ([("at", path (conditionAt c)), ("membership", membershipOut (conditionMembership c))] <> whenOut w)
+            OMap
+                ([("at", path (conditionAt c)), ("membership", membershipOut (conditionMembership c))] <> whenOut w)
         PublishedBlock b w ->
             OMap
                 ( [ ("block", OList [path (equationAt e) | e <- blockEquations b])
