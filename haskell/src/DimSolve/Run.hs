@@ -220,7 +220,8 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
             | Just (BlockSolved xs, c) <- Map.lookup n blockOf >>= (`Lazy.lookup` blockTable) ->
                 Value (Map.lookup n xs) c
             | Map.member n blockOf -> noValue
-            | Just (op, d) <- Map.lookup n divisionOf -> formula (Applied op [divisionDividend d, divisionDivisor d])
+            | Just (op, d) <- Map.lookup n divisionOf ->
+                formula (Applied op [divisionDividend d, divisionDivisor d])
             | otherwise -> maybe noValue (formula . definedBy) (Map.lookup n table)
     clean q = Value (Just q) True
 

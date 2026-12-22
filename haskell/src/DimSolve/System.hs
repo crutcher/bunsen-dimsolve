@@ -455,7 +455,8 @@ openDivisions s =
             Const _ : rest -> go seen rest
             Of n : rest
                 | n `Set.member` seen -> go seen rest
-                | otherwise -> go (Set.insert n seen) (maybe [] (operandsOf . definedBy) (Map.lookup n (systemIndex s)) <> rest)
+                | otherwise ->
+                    go (Set.insert n seen) (maybe [] (operandsOf . definedBy) (Map.lookup n (systemIndex s)) <> rest)
         operandsOf = \case
             Applied _ os -> os
             Chosen _ a b t e -> [a, b, t, e]
@@ -465,7 +466,8 @@ openDivisions s =
     groups =
         sortOn
             (renderPath . definedAt . firstTerm)
-            ( map snd
+            ( map
+                snd
                 ( foldl
                     group
                     []

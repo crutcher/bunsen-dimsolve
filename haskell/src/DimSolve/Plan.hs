@@ -362,7 +362,11 @@ reference l s = rounds 1 False (forward (Set.fromList (map bindingUnknown round0
         | l >= SolveL1, not (null inverted) = next inverted
         | l >= SolveL2
         , not (null blocks) =
-            rounds (k + 1) joined (forward (bound <> Set.fromList (concatMap blockUnknowns blocks))) (bs, ks <> blocks)
+            rounds
+                (k + 1)
+                joined
+                (forward (bound <> Set.fromList (concatMap blockUnknowns blocks)))
+                (bs, ks <> blocks)
         | l >= SolveL3, not joined = rounds k True bound acc
         | otherwise = (bs, ks, bound)
       where

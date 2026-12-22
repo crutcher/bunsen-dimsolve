@@ -242,16 +242,29 @@ genDivided = do
             let v = vs !! i
              in frequency $
                     [ (1, pure [v])
-                    , (4, pair <$> elements [v, "(+ " <> v <> " 1)", "(* 2 " <> v <> ")", "(+ (* 3 " <> v <> ") 2)"] <*> elements divisors <*> elements [False, True])
+                    ,
+                        ( 4
+                        , pair
+                            <$> elements [v, "(+ " <> v <> " 1)", "(* 2 " <> v <> ")", "(+ (* 3 " <> v <> ") 2)"]
+                            <*> elements divisors
+                            <*> elements [False, True]
+                        )
                     ]
-                        <> [ (1, (\j c -> ["(+ " <> v <> " (div " <> vs !! j <> " " <> c <> "))"]) <$> elements [0 .. i - 1] <*> elements divisors)
+                        <> [ ( 1
+                             , (\j c -> ["(+ " <> v <> " (div " <> vs !! j <> " " <> c <> "))"])
+                                <$> elements [0 .. i - 1]
+                                <*> elements divisors
+                             )
                            | i > 0
                            ]
                         <> [
                                ( 1
                                , ( \c ->
                                     let k = "(div " <> v <> " " <> c <> ")"
-                                     in ["(+ " <> k <> " (* 2 " <> v <> "))", "(+ " <> k <> " " <> v <> ")", "(mod " <> v <> " " <> c <> ")"]
+                                     in [ "(+ " <> k <> " (* 2 " <> v <> "))"
+                                        , "(+ " <> k <> " " <> v <> ")"
+                                        , "(mod " <> v <> " " <> c <> ")"
+                                        ]
                                  )
                                     <$> elements divisors
                                )
@@ -265,8 +278,14 @@ genDivided = do
                     <> ["  accepts: {x0: [" <> T.intercalate ", " dims <> "]}"]
                     <> ["instances: {i0: {tile: " <> renderNumber tile <> "}}" | withParam]
                 )
-        c = either (error . show . map renderDiagnostic) id (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
-        named = Map.fromList ([(name "v" i, x) | (i, x) <- zip [0 ..] values] <> [(unsafeName "tile", tile) | withParam])
+        c =
+            either
+                (error . show . map renderDiagnostic)
+                id
+                (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
+        named =
+            Map.fromList
+                ([(name "v" i, x) | (i, x) <- zip [0 ..] values] <> [(unsafeName "tile", tile) | withParam])
     pure (Planned c named)
   where
     unsafeName = either (error . show) id . mkName
@@ -434,7 +453,8 @@ divisionsSolve = forAll genDivided $ \(Planned c _) ->
     let s = purify (resolved c)
      in case analyze SolveL3 s of
             Solvable schedule ->
-                let unknowns = map bindingUnknown (scheduleBindings schedule) <> concatMap blockUnknowns (scheduleBlocks schedule)
+                let unknowns =
+                        map bindingUnknown (scheduleBindings schedule) <> concatMap blockUnknowns (scheduleBlocks schedule)
                     divisional = \case
                         Quotient _ -> True
                         Remainder _ -> True
@@ -573,9 +593,13 @@ tests =
             , testProperty "the order shapes and rules are written in doesn't matter, at L2" (orderFree SolveL2)
             , testProperty "L3 agrees with L2 wherever L2 solves" (lowestFirst genPlanned SolveL3)
             , testProperty "every equation binds or is checked, at L3" (partition SolveL3)
-            , testProperty "every equation binds or is checked, at L3, with divisions" (partitionOf genDivided SolveL3)
+            , testProperty
+                "every equation binds or is checked, at L3, with divisions"
+                (partitionOf genDivided SolveL3)
             , testProperty "at L3, contracts with divisions are solvable" divisionsSolve
-            , testProperty "the order dims are written in doesn't matter, at L3, with divisions" (orderFreeOf genDivided SolveL3)
+            , testProperty
+                "the order dims are written in doesn't matter, at L3, with divisions"
+                (orderFreeOf genDivided SolveL3)
             ]
         , testGroup
             "reference determination"
@@ -822,7 +846,11 @@ tests =
             [ testCase "levels.md: a div and mod pair, then the dividend by its defining equation" $
                 analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32), (mod h 32)]}"]
                     @?= Right
-                        ( [("k0", 1, "contract.accepts.a[0]"), ("m0", 1, "contract.accepts.a[1]"), ("h", 2, "contract.accepts.a[0]/0")]
+                        (
+                            [ ("k0", 1, "contract.accepts.a[0]")
+                            , ("m0", 1, "contract.accepts.a[1]")
+                            , ("h", 2, "contract.accepts.a[0]/0")
+                            ]
                         , []
                         )
             , testCase "levels.md: a division bound with its dividend, and checked" $
@@ -836,23 +864,40 @@ tests =
             , testCase "a block of a variable and its quotient" $
                 analyzedAt
                     SolveL3
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [(+ (div h 4) (* 2 h)), (+ (div h 4) h), (mod h 4)]}"]
+                    [ "for_some: {h: {domain: int}}"
+                    , "accepts: {a: [(+ (div h 4) (* 2 h)), (+ (div h 4) h), (mod h 4)]}"
+                    ]
                     @?= Right
-                        ( [("m0", 1, "contract.accepts.a[2]"), ("h", 2, "contract.accepts.a[0]"), ("k0", 2, "contract.accepts.a[0]")]
+                        (
+                            [ ("m0", 1, "contract.accepts.a[2]")
+                            , ("h", 2, "contract.accepts.a[0]")
+                            , ("k0", 2, "contract.accepts.a[0]")
+                            ]
                         , ["contract.accepts.a[1]"]
                         )
             , testCase "floor and div by 1 are one division" $
                 analyzedAt SolveL3 ["for_some: {h: {domain: rat}}", "accepts: {a: [(floor h), (+ (mod h 1) 1)]}"]
                     @?= Right
-                        ( [("k0", 1, "contract.accepts.a[0]"), ("m0", 1, "contract.accepts.a[1]"), ("h", 2, "contract.accepts.a[0]/0")]
+                        (
+                            [ ("k0", 1, "contract.accepts.a[0]")
+                            , ("m0", 1, "contract.accepts.a[1]")
+                            , ("h", 2, "contract.accepts.a[0]/0")
+                            ]
                         , []
                         )
             , testCase "a lone quotient leaves a stride family: beyond L3, with propagate" $
-                beyondAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32)]}"] L3 [Propagate] "contract.for_some.h"
+                beyondAt
+                    SolveL3
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32)]}"]
+                    L3
+                    [Propagate]
+                    "contract.for_some.h"
             , testCase "variables the shapes never read are undetermined, beside divisions" $
                 analyzedAt
                     SolveL3
-                    ["for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}", "accepts: {a: [(div h 4), (mod h 4), (+ w z)]}"]
+                    [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}"
+                    , "accepts: {a: [(div h 4), (mod h 4), (+ w z)]}"
+                    ]
                     @?= Left (Right ["w", "z"])
             , testCase "a divisor that reads a variable is not opened: beyond L3, with monomial" $
                 beyondAt
@@ -862,7 +907,12 @@ tests =
                     [Monomial]
                     "contract.for_some.h"
             , testCase "divisions need L3" $
-                beyondAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32), (mod h 32)]}"] L3 [] "contract.accepts.a[0]"
+                beyondAt
+                    SolveL2
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32), (mod h 32)]}"]
+                    L3
+                    []
+                    "contract.accepts.a[0]"
             ]
         ]
 
