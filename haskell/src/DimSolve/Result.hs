@@ -378,7 +378,11 @@ Just L3
 -}
 checkCase :: ByteString -> ByteString -> Either Text Comparison
 checkCase text expectedText = do
-    expected <- either (\e -> Left ("the expected result is not YAML: " <> T.pack (show e))) Right (readYaml expectedText)
+    expected <-
+        either
+            (\e -> Left ("the expected result is not YAML: " <> T.pack (show e)))
+            Right
+            (readYaml expectedText)
     (p, pruning) <- settingsOf expected
     case [l | l <- [minBound .. maxBound], solverProfile l == p] of
         [] -> Right (Skipped p)
@@ -393,7 +397,8 @@ YAML text: @profile@, and @prune@, which is 'Prune' unless it is @false@.
 Right (L1,NoPrune)
 -}
 expectedSettings :: ByteString -> Either Text (Profile, Pruning)
-expectedSettings t = either (\e -> Left ("the expected result is not YAML: " <> T.pack (show e))) settingsOf (readYaml t)
+expectedSettings t =
+    either (\e -> Left ("the expected result is not YAML: " <> T.pack (show e))) settingsOf (readYaml t)
 
 -- | The profile and the pruning of an expected result.
 settingsOf :: Node -> Either Text (Profile, Pruning)

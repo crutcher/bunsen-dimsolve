@@ -72,7 +72,9 @@ by @-@, then @-no-prune@ when it doesn't prune.
 -}
 resultLabel :: Profile -> Pruning -> Text
 resultLabel p pruning =
-    T.intercalate "-" (map T.pack (levelName (profileLevel p) : map extensionName (foldr (:) [] (profileExtensions p))))
+    T.intercalate
+        "-"
+        (map T.pack (levelName (profileLevel p) : map extensionName (foldr (:) [] (profileExtensions p))))
         <> case pruning of
             Prune -> ""
             NoPrune -> "-no-prune"
@@ -101,7 +103,9 @@ joined by @ + @.
 -}
 profileText :: Profile -> Text
 profileText p =
-    T.intercalate " + " (map T.pack (levelName (profileLevel p) : map extensionName (foldr (:) [] (profileExtensions p))))
+    T.intercalate
+        " + "
+        (map T.pack (levelName (profileLevel p) : map extensionName (foldr (:) [] (profileExtensions p))))
 
 -- | A file of the corpus that breaks its layout.
 data Malformed
@@ -139,7 +143,9 @@ corpusOf files = (sortOnPath (orphans <> bare <> bad), [(c, sort rs) | (c, rs@(_
     bad = [BadLabel f | (f, _, l) <- results, parseLabel l == Nothing]
     good = [(f, c, l) | (f, c, l) <- results, parseLabel l /= Nothing]
     paired =
-        Map.fromListWith (<>) ([(c, []) | c <- cases] <> [(c, [(f, l)]) | (f, c, l) <- good, c `elem` cases])
+        Map.fromListWith
+            (<>)
+            ([(c, []) | c <- cases] <> [(c, [(f, l)]) | (f, c, l) <- good, c `elem` cases])
     orphans = [NoCase f | (f, c, _) <- good, c `notElem` cases]
     bare = [NoResult c | (c, []) <- Map.toList paired]
     sortOnPath = sortOn pathOf

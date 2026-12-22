@@ -63,7 +63,8 @@ tests =
         [ testProperty "a label reads back as its profile and pruning" labels
         , testProperty "each file is a case, a paired result, or malformed" partitions
         , testCase "pairing: a result by its case's name, in the same directory" $
-            corpusOf ["b/x.L0.result.yaml", "a/x.yaml", "a/x.L1.result.yaml", "a/x.L0.result.yaml", "a/README.md"]
+            corpusOf
+                ["b/x.L0.result.yaml", "a/x.yaml", "a/x.L1.result.yaml", "a/x.L0.result.yaml", "a/README.md"]
                 @?= ( [NoCase "b/x.L0.result.yaml"]
                     , [("a/x.yaml", [("a/x.L0.result.yaml", "L0"), ("a/x.L1.result.yaml", "L1")])]
                     )
