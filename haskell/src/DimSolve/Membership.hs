@@ -4,18 +4,24 @@ Description : Memberships: a class, and a range in that class
 
 A __membership__ says which values a parameter, a variable, a sym or a dim may
 take (@spec/format.md@, Membership): a class, its domain and possibly a
-residue class, and a range in that class, its limits. Together they make a
-stride-interval (#6).
+residue class, and a range in that class, its limits, less an excluded value.
+Together they make a stride-interval (#6).
+
+A __named class__, such as @int_ge_1@, is short for a domain and some keys
+('namedClasses'). 'fromWritten' expands it, so a 'Membership' never holds a
+name, and 'resugar' gives a name back for printing.
 
 "DimSolve.Syntax" reads a membership as it is written. 'fromWritten' checks its
 form, the resolve stage's @membership_form@, and gives a 'Membership', in which
 a broken form can't be represented: one lower limit at most, a residue class
 only on the integers, and a remainder always in range.
 
->>> let written = Written "int" (Just 1) Nothing Nothing Nothing (Just 32) (Just 2) Nothing
+>>> let written = (onlyDomain "int"){writtenGe = Just 1, writtenMod = Just 32, writtenRem = Just 2}
 >>> let m = either (error . show) id (fromWritten InForSome written)
 >>> filter (member m) [0 .. 100]
 [2 % 1,34 % 1,66 % 1,98 % 1]
+>>> fromWritten InParams (onlyDomain "int_ne_0") >>= \n -> pure (filter (member n) [-1, 0, 1])
+Right [(-1) % 1,1 % 1]
 -}
 module DimSolve.Membership (
     -- * Memberships
@@ -31,12 +37,19 @@ module DimSolve.Membership (
 
     -- * As written
     Written (..),
+    onlyDomain,
     Owner (..),
     fromWritten,
     toWritten,
+
+    -- * Named classes
+    namedClasses,
+    resugar,
 ) where
 
-import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
+import Control.Applicative ((<|>))
+import Data.List (nub, sortOn)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ratio (denominator, numerator)
 import Data.Text (Text)
 
@@ -91,6 +104,8 @@ data Membership = Membership
     -- ^ The lower limit, if any.
     , membershipUpper :: Maybe Limit
     -- ^ The upper limit, if any.
+    , membershipExcluded :: Maybe Rational
+    -- ^ The excluded value, if any: @ne@.
     , membershipLatent :: Bool
     -- ^ Whether the variable is latent (#5). Only a variable's can be.
     }
@@ -102,7 +117,7 @@ data Membership = Membership
 [False,True,False,True]
 -}
 member :: Membership -> Rational -> Bool
-member (Membership d res lo hi _) q = inDomain && inResidue && above lo && below hi
+member (Membership d res lo hi ex _) q = inDomain && inResidue && above lo && below hi && ex /= Just q
   where
     integral = denominator q == 1
     inDomain = d == Rationals || integral
@@ -120,7 +135,7 @@ member (Membership d res lo hi _) q = inDomain && inResidue && above lo && below
 
 -- | The implicit membership of every dim position: ℤ ∩ [1, ∞).
 dimMembership :: Membership
-dimMembership = Membership Integers Nothing (Just (Inclusive 1)) Nothing False
+dimMembership = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing False
 
 -- | A membership as written, each key's value as read.
 data Written = Written
@@ -134,6 +149,8 @@ data Written = Written
     -- ^ @le@.
     , writtenLt :: Maybe Rational
     -- ^ @lt@.
+    , writtenNe :: Maybe Rational
+    -- ^ @ne@.
     , writtenMod :: Maybe Rational
     -- ^ @mod@.
     , writtenRem :: Maybe Rational
@@ -142,6 +159,10 @@ data Written = Written
     -- ^ @latent@.
     }
     deriving stock (Eq, Show)
+
+-- | A membership written with its domain alone.
+onlyDomain :: Text -> Written
+onlyDomain d = Written d Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
 
 -- | What a membership belongs to, which decides whether it may be latent.
 data Owner
@@ -153,11 +174,13 @@ data Owner
       InLet
     deriving stock (Eq, Show, Enum, Bounded)
 
-{- | Checks a membership's form. Gives the keys that break it, each once, in the
-order of @spec/format.md@'s membership table:
+{- | Checks a membership's form, after expanding a named class. Gives the keys
+that break it, each once, in the order of @spec/format.md@'s membership table:
 
-* @domain@, if it is not @int@ or @rat@; the rules of @mod@ and @rem@ are then
-  not checked;
+* @domain@, if it is not @int@, @rat@ or a named class; the rules of @mod@ and
+  @rem@ are then not checked;
+* a key that the named class sets, or that key's pair, if it is written beside
+  the class;
 * @gt@, if @ge@ is also given; @lt@, if @le@ is also given;
 * @mod@, if the domain is @rat@, or it is not an integer ≥ 1;
 * @rem@, if the domain is @rat@, or there is no @mod@, or it is not an integer,
@@ -165,21 +188,25 @@ order of @spec/format.md@'s membership table:
 * @latent@, if the owner is not 'InForSome'.
 
 >>> let both = Just 0
->>> fromWritten InLet (Written "rat" both both Nothing Nothing (Just 2) Nothing (Just False))
+>>> fromWritten InLet ((onlyDomain "rat"){writtenGe = both, writtenGt = both, writtenMod = Just 2, writtenLatent = Just False})
 Left ["gt","mod","latent"]
+>>> fromWritten InParams ((onlyDomain "int_ge_1"){writtenGt = Just 3, writtenLe = Just 9})
+Left ["gt"]
 -}
 fromWritten :: Owner -> Written -> Either [Text] Membership
-fromWritten owner (Written d ge gt le lt md rm lat) = case problems of
-    [] -> Right (Membership domain residue lower upper (lat == Just True))
+fromWritten owner w = case problems of
+    [] -> Right (Membership domain residue lower upper ne (lat == Just True))
     _ -> Left problems
   where
+    (clashes, Written d ge gt le lt ne md rm lat) = expand w
     domainOf = case d of
         "int" -> Just Integers
         "rat" -> Just Rationals
         _ -> Nothing
     domain = fromMaybe Integers domainOf
     problems =
-        catMaybes
+        sortOn keyIndex . nub $
+            clashes <> catMaybes
             [ "domain" `when'` isNothing domainOf
             , "gt" `when'` (isJust ge && isJust gt)
             , "lt" `when'` (isJust le && isJust lt)
@@ -204,12 +231,92 @@ fromWritten owner (Written d ge gt le lt md rm lat) = case problems of
     upper = (Inclusive <$> le) `orElse` (Exclusive <$> lt)
     orElse a b = maybe b Just a
     integer q = if denominator q == 1 then Just (numerator q) else Nothing
+    keyIndex k = length (takeWhile (/= k) keyOrder)
+
+-- | The keys of a membership, in the order of @spec/format.md@'s table.
+keyOrder :: [Text]
+keyOrder = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent"]
+
+{- | The named classes, in the order of @spec/format.md@'s table: each name, and
+what it is short for.
+
+>>> map fst namedClasses
+["int_ge_1","int_ge_0","int_ne_0","rat_gt_0","rat_ge_0","rat_ne_0"]
+-}
+namedClasses :: [(Text, Written)]
+namedClasses =
+    [ ("int_ge_1", (onlyDomain "int"){writtenGe = Just 1})
+    , ("int_ge_0", (onlyDomain "int"){writtenGe = Just 0})
+    , ("int_ne_0", (onlyDomain "int"){writtenNe = Just 0})
+    , ("rat_gt_0", (onlyDomain "rat"){writtenGt = Just 0})
+    , ("rat_ge_0", (onlyDomain "rat"){writtenGe = Just 0})
+    , ("rat_ne_0", (onlyDomain "rat"){writtenNe = Just 0})
+    ]
+
+{- | Each group of keys that may not be written twice: a class that sets one key
+of a group may not have any key of that group written beside it.
+-}
+keyGroups :: [[(Text, Written -> Maybe Rational)]]
+keyGroups =
+    [ [("ge", writtenGe), ("gt", writtenGt)]
+    , [("le", writtenLe), ("lt", writtenLt)]
+    , [("ne", writtenNe)]
+    ]
+
+{- | Expands a named class: the keys written beside it that clash with it, and
+the membership it stands for, with the other keys kept.
+-}
+expand :: Written -> ([Text], Written)
+expand w = case lookup (writtenDomain w) namedClasses of
+    Nothing -> ([], w)
+    Just c ->
+        ( [ k
+          | grp <- keyGroups
+          , any (isJust . ($ c) . snd) grp
+          , (k, f) <- grp
+          , isJust (f w)
+          ]
+        , w
+            { writtenDomain = writtenDomain c
+            , writtenGe = writtenGe w <|> writtenGe c
+            , writtenGt = writtenGt w <|> writtenGt c
+            , writtenLe = writtenLe w <|> writtenLe c
+            , writtenLt = writtenLt w <|> writtenLt c
+            , writtenNe = writtenNe w <|> writtenNe c
+            }
+        )
+
+{- | Writes a membership with a named class where one fits, for a reader: the
+first class in 'namedClasses' whose domain and keys the membership holds, with
+its other keys beside it. Expanding it gives back the same membership.
+
+>>> resugar ((onlyDomain "int"){writtenGe = Just 1, writtenLe = Just 64})
+Written {writtenDomain = "int_ge_1", writtenGe = Nothing, writtenGt = Nothing, writtenLe = Just (64 % 1), writtenLt = Nothing, writtenNe = Nothing, writtenMod = Nothing, writtenRem = Nothing, writtenLatent = Nothing}
+>>> writtenDomain (resugar ((onlyDomain "rat"){writtenGe = Just 2}))
+"rat"
+-}
+resugar :: Written -> Written
+resugar w = fromMaybe w (listToMaybe [named n c | (n, c) <- namedClasses, fits c])
+  where
+    numbers = [writtenGe, writtenGt, writtenLe, writtenLt, writtenNe]
+    fits c = writtenDomain c == writtenDomain w && and [maybe True ((== f w) . Just) (f c) | f <- numbers]
+    named n c =
+        w
+            { writtenDomain = n
+            , writtenGe = unlessSet writtenGe
+            , writtenGt = unlessSet writtenGt
+            , writtenLe = unlessSet writtenLe
+            , writtenLt = unlessSet writtenLt
+            , writtenNe = unlessSet writtenNe
+            }
+      where
+        unlessSet f = if isJust (f c) then Nothing else f w
 
 {- | Writes a membership as a form 'fromWritten' reads back: a residue class
 with its @rem@ only when it is not 0.
 -}
 toWritten :: Membership -> Written
-toWritten (Membership d res lo hi lat) =
+toWritten (Membership d res lo hi ex lat) =
     Written
         { writtenDomain = case d of
             Integers -> "int"
@@ -218,6 +325,7 @@ toWritten (Membership d res lo hi lat) =
         , writtenGt = exclusive lo
         , writtenLe = inclusive hi
         , writtenLt = exclusive hi
+        , writtenNe = ex
         , writtenMod = fromInteger . residueModulus <$> res
         , writtenRem = fromInteger <$> (res >>= nonZero . residueRemainder)
         , writtenLatent = if lat then Just True else Nothing

@@ -88,7 +88,7 @@ genCase = do
     either (const genCase) (const (pure candidate)) (resolve candidate)
   where
     notLatent m = m{membershipLatent = False}
-    unbounded = Membership minBound Nothing Nothing Nothing False
+    unbounded = Membership minBound Nothing Nothing Nothing Nothing False
 
 resolved :: Case -> Resolved
 resolved = either (error . show . map renderDiagnostic) id . resolve

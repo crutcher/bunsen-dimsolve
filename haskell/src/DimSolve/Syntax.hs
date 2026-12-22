@@ -231,7 +231,7 @@ latentWord path (Node _ v) = case v of
     _ -> problemAt path WrongKind
 
 membershipKeys :: [Text]
-membershipKeys = ["domain", "ge", "gt", "le", "lt", "mod", "rem", "latent"]
+membershipKeys = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent"]
 
 membershipFields :: Fields -> Checked Written
 membershipFields fs =
@@ -241,6 +241,7 @@ membershipFields fs =
         <*> optional "gt" number fs
         <*> optional "le" number fs
         <*> optional "lt" number fs
+        <*> optional "ne" number fs
         <*> optional "mod" number fs
         <*> optional "rem" number fs
         <*> optional "latent" latentWord fs

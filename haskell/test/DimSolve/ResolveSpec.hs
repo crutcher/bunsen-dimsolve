@@ -293,6 +293,16 @@ tests =
                     , "contract.let.s.latent: membership_form"
                     , "contract.params.t.domain: membership_form"
                     ]
+            , testCase "membership_form: a key beside a named class that sets it" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int_ge_1, gt: 2, le: 64}, d: {domain: rat_ne_0, ne: 1}}"
+                        , "accepts: {a: [c, d]}"
+                        ]
+                    )
+                    [ "contract.for_some.c.gt: membership_form"
+                    , "contract.for_some.d.ne: membership_form"
+                    ]
             , testCase "given_mismatch" $ do
                 hasProblems
                     (contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"])
