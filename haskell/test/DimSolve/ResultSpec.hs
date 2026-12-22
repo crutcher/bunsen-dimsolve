@@ -141,6 +141,8 @@ tests =
             golden "ground" >>= (@?= Right (Compared []))
         , testCase "golden: inversion.yaml gives inversion.result.yaml, at L1" $
             golden "inversion" >>= (@?= Right (Compared []))
+        , testCase "golden: blocks.yaml gives blocks.result.yaml, at L2" $
+            golden "blocks" >>= (@?= Right (Compared []))
         , testCase "golden: all-features.yaml is skipped, since its result is under L5 and latent" $
             golden "all-features" >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
         , testCase "format.md's running example, at L1: format.md's result" $

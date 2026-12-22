@@ -195,6 +195,39 @@ tests =
                         ]
             ]
         , testGroup
+            "L2"
+            [ testCase "a block at the call: solved, singular, or with a divisor of 0 in a coefficient" $
+                outcomesAt
+                    SolveL2
+                    [ "contract:"
+                    , "  for_some: {n: {domain: rat}, d: {domain: rat}, s: {domain: rat}, t: {domain: rat}}"
+                    , "  accepts: {m: [n, (+ d 1)], p: [(+ s (* (- n 5) t)), (- s (/ t d))]}"
+                    , "  yields: {y: [(+ s t)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {m: [6, 2], p: [4, 3]}}"
+                    , "  singular: {shapes: {m: [4, 2], p: [3, 2]}}"
+                    , "  zero: {shapes: {m: [6, 1], p: [4, 3]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        , ("singular", ["determinacy at contract.accepts.p[0]"])
+                        , ("zero", ["membership at contract.accepts.p[1]/1/1: 0"])
+                        ]
+            , testCase "a block's variables: integrality by their memberships, and what reads them tainted" $
+                outcomesAt
+                    SolveL2
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int}, w: {domain: int}}"
+                    , "  accepts: {a: [(+ h (* 2 w)), (- h w)]}"
+                    , "  yields: {y: [(+ h w)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [6, 3]}}"
+                    , "  thirds: {shapes: {a: [7, 3]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        , ("thirds", ["membership at contract.for_some.h: 13/3", "membership at contract.for_some.w: 4/3"])
+                        ]
+            ]
+        , testGroup
             "the spec's examples"
             [ testCase "levels.md: x₁ is a check" $
                 outcomes

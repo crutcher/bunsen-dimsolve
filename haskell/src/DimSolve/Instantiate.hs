@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Instantiate
-Description : The instantiate stage at L0 and L1: the parameter domain, determinacy, and the schedule an instance runs
+Description : The instantiate stage at L0 to L2: the parameter domain, determinacy, and the schedule an instance runs
 
-The instantiate stage of @spec/stages.md@, at level L0 or L1. It takes the
+The instantiate stage of @spec/stages.md@, at level L0, L1 or L2. It takes the
 parameter values of one instance.
 
 * 'refusal' checks them against the parameter domain, in the order the spec
@@ -13,12 +13,14 @@ parameter values of one instance.
   'Refusal'. A check whose terms have no value is passed over: an implied rule
   inside them fails, and is the one reported.
 * 'instantiate' then checks the determinacy conditions, none left out by
-  pruning ('conditions'): when some fail, the instance 'LeavesFree' the
-  variables whose inversion needs one, and those defined from them. Then it
+  pruning: the requirements of inversions ('conditions'), and the blocks whose
+  determinant reads parameters ('blockTime'), which must be nonsingular. When
+  some fail, the instance 'LeavesFree' the variables whose inversion or block
+  needs one, and those defined from them, directly or not. Then it
   checks the value each quotient over a variable must take, where the
   parameters give it: when one is 0, the instance is 'Vacuous', at the first
   such quotient in path order. Otherwise it gives the 'ConcreteSchedule' an
-  invocation runs: the generic schedule's bindings, with the equations and
+  invocation runs: the generic schedule's bindings and blocks, with the equations and
   checks that read a call-time value. Every other check has run, at resolve
   or here (rule 1).
 
@@ -48,6 +50,7 @@ module DimSolve.Instantiate (
     ConcreteSchedule,
     concreteValues,
     concreteBindings,
+    concreteBlocks,
     concreteEquations,
     concreteChecks,
     instantiate,
@@ -60,6 +63,7 @@ import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
+import DimSolve.Algebra (evalRatFun)
 import DimSolve.Eval (evalExpr, evalRelation)
 import DimSolve.Expr
 import DimSolve.Membership (member)
@@ -89,18 +93,21 @@ data CheckKind
       EqualityKind
     | -- | A rule that is false.
       RuleKind
+    | -- | A block that is singular at the call.
+      DeterminacyKind
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name the format writes a check kind with.
 
 >>> map checkKindName [minBound ..]
-["membership","equality","rule"]
+["membership","equality","rule","determinacy"]
 -}
 checkKindName :: CheckKind -> Text
 checkKindName = \case
     MembershipKind -> "membership"
     EqualityKind -> "equality"
     RuleKind -> "rule"
+    DeterminacyKind -> "determinacy"
 
 -- | The first check over parameters that an instance's values fail.
 data Refusal = Refusal
@@ -191,6 +198,8 @@ data ConcreteSchedule = ConcreteSchedule
     -- ^ The parameters' values.
     , concreteBindings :: [Binding]
     -- ^ The generic schedule's bindings.
+    , concreteBlocks :: [Block]
+    -- ^ The generic schedule's blocks.
     , concreteEquations :: [Equation]
     -- ^ The equations that bind no variable and read a call-time value: @equality@ checks.
     , concreteChecks :: [Check]
@@ -222,6 +231,7 @@ instantiate r s schedule values
             ConcreteSchedule
                 { concreteValues = values
                 , concreteBindings = scheduleBindings schedule
+                , concreteBlocks = scheduleBlocks schedule
                 , concreteEquations =
                     [ e
                     | e <- scheduleEquations schedule
@@ -238,12 +248,34 @@ instantiate r s schedule values
             | otherwise -> Nothing
     failing =
         Set.fromList
-            [conditionVariable c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
-    -- The variables left free: those whose inversion needs a condition that fails, and those defined from them.
-    leftFree = foldl spread failing (scheduleBindings schedule)
-    spread acc b
-        | any (readsAny acc) (bindingReads b) = Set.insert (bindingVariable b) acc
-        | otherwise = acc
+            ( [conditionVariable c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
+                <> concat
+                    [ blockVariables b
+                    | b <- scheduleBlocks schedule
+                    , blockTime s b == ParameterTime
+                    , evalRatFun parameter (blockDeterminant s b) `elem` [Just 0, Nothing]
+                    ]
+            )
+    parameter = \case
+        ParamNode p -> Map.findWithDefault 0 p values
+        _ -> 0
+    -- The variables left free: those whose inversion or block needs a condition that fails, and those
+    -- defined from them, directly or not.
+    leftFree = spread failing
+    spread acc
+        | acc' == acc = acc
+        | otherwise = spread acc'
+      where
+        acc' =
+            acc
+                <> Set.fromList
+                    ( [bindingVariable b | b <- scheduleBindings schedule, any (readsAny acc) (bindingReads b)]
+                        <> concat
+                            [ blockVariables b
+                            | b <- scheduleBlocks schedule
+                            , any (readsAny acc) (blockReads s b)
+                            ]
+                    )
     readsAny acc o = not (Set.null (Set.intersection acc (variablesRead s o)))
     vacuous =
         sortOn

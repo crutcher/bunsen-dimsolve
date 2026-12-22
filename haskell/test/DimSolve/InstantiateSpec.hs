@@ -186,11 +186,15 @@ refusals text = case resolve =<< readCase text of
 
 -- | Each instance's outcome at L1, as text.
 settled :: B.ByteString -> [(Text, Text)]
-settled text = case resolve =<< readCase text of
+settled = settledAt SolveL1
+
+-- | Each instance's outcome at a level, as text.
+settledAt :: SolverLevel -> B.ByteString -> [(Text, Text)]
+settledAt l text = case resolve =<< readCase text of
     Left ds -> error (show (map renderDiagnostic ds))
     Right r ->
         let s = purify r
-         in case analyze SolveL1 s of
+         in case analyze l s of
                 Solvable schedule ->
                     [ ( nameText n
                       , either renderUnsettled (const "instantiated") (instantiate r s schedule (Map.fromList vs))
@@ -309,6 +313,23 @@ tests =
                         , ("still", "undetermined: h, z")
                         , ("empty", "vacuous at contract.rules.r/0")
                         ]
+            ]
+        , testGroup
+            "L2"
+            [ testCase "a block singular for the parameters leaves free its variables and what reads them" $
+                settledAt
+                    SolveL2
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {k: {domain: rat}}"
+                        , "  for_some: {h: {domain: rat}, w: {domain: rat}, z: {domain: rat}, b: {domain: rat}}"
+                        , "  rules: {r: (= z (* 2 h))}"
+                        , "  accepts: {a: [(+ h (* k w)), (- h w), b]}"
+                        , "instances: {base: {k: 2}, flat: {k: -1}}"
+                        ]
+                    )
+                    @?= [("base", "instantiated"), ("flat", "undetermined: h, w, z")]
             ]
         ]
   where

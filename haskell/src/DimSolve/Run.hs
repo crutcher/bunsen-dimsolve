@@ -1,13 +1,14 @@
 {- |
 Module      : DimSolve.Run
-Description : The invoke stage at L0 and L1: run a concrete schedule on an invocation's values
+Description : The invoke stage at L0 to L2: run a concrete schedule on an invocation's values
 
-The invoke stage of @spec/stages.md@, at level L0 or L1. It runs a
+The invoke stage of @spec/stages.md@, at level L0, L1 or L2. It runs a
 'ConcreteSchedule' on the values of the accepted shapes, and gives the
 'Outcome': a 'ProcessSolution', or the failures of a rejection.
 
 Each value is computed from the values it reads: a variable from its binding,
-inverting each operator on the way down to it ('descend'), and a sym, a term
+inverting each operator on the way down to it ('descend'), or with the other
+variables of its block, by exact elimination ('solveBlock'); and a sym, a term
 or a yielded dim from its formula, with an @if@ evaluating only
 the branch its condition picks. Every written expression is evaluated: the
 syms, the rules, the declared requirements (a guard only where those before it
@@ -15,7 +16,8 @@ hold, the term only where all do), and the dims.
 
 A value is __tainted__ when it fails its own membership, when an operand of its
 operator fails a requirement (and it has no value), when it is a variable
-whose inversion fails a requirement, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean,
+whose inversion fails a requirement, or whose block is singular or has a
+divisor of 0 in a coefficient, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean,
 and a rejection reports exactly those, ordered by @at@ and then by @check@.
 Which failures are reported doesn't depend on the order checks run in.
 
@@ -59,7 +61,19 @@ import DimSolve.Instantiate
 import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Path
-import DimSolve.Plan (Binding (..), Descent (..), Nonzero (..), bindingReads, descend, nonzeroReads)
+import DimSolve.Plan (
+    Binding (..),
+    Block (..),
+    BlockSolution (..),
+    Descent (..),
+    Nonzero (..),
+    bindingReads,
+    blockAt,
+    blockReads,
+    descend,
+    nonzeroReads,
+    solveBlock,
+ )
 import DimSolve.Resolve
 import DimSolve.Syntax (Named)
 import DimSolve.System
@@ -135,8 +149,7 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
                 { solutionWitness =
                     Map.fromList
                         [ (v, x)
-                        | b <- concreteBindings concrete
-                        , let v = bindingVariable b
+                        | v <- Map.keys bindings <> Map.keys blockOf
                         , Just x <- [numberOf (final (VarNode v))]
                         ]
                 , solutionShapes =
@@ -150,11 +163,19 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
     bindings = Map.fromList [(bindingVariable b, b) | b <- concreteBindings concrete]
+    blocks = concreteBlocks concrete
+    blockOf = Map.fromList [(v, i) | (i, b) <- zip [0 :: Int ..] blocks, v <- blockVariables b]
+    -- Each block's solution, and whether everything it reads is clean.
+    blockTable =
+        Lazy.fromList
+            [ (i, (solveBlock s (numberOf . operand) b, all (isClean . operand) (blockReads s b)))
+            | (i, b) <- zip [0 ..] blocks
+            ]
     givenValues = Map.fromList [((x, i), v) | (x, vs) <- given, (i, v) <- zip [0 ..] vs]
 
     nodes =
         map ParamNode (Map.keys (concreteValues concrete))
-            <> map VarNode (Map.keys bindings)
+            <> map VarNode (Map.keys bindings <> Map.keys blockOf)
             <> [GivenDim x i | (x, i) <- Map.keys givenValues]
             <> Map.keys table
 
@@ -176,7 +197,10 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
     compute = \case
         ParamNode p -> maybe noValue clean (Map.lookup p (concreteValues concrete))
         GivenDim x i -> maybe noValue clean (Map.lookup (x, i) givenValues)
-        VarNode v -> maybe noValue solved (Map.lookup v bindings)
+        VarNode v -> case (Map.lookup v bindings, Map.lookup v blockOf >>= (`Lazy.lookup` blockTable)) of
+            (Just b, _) -> solved b
+            (_, Just (BlockSolved xs, c)) -> Value (Map.lookup v xs) c
+            _ -> noValue
         n -> maybe noValue (formula . definedBy) (Map.lookup n table)
     clean q = Value (Just q) True
 
@@ -215,6 +239,14 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
               , Failed ns <- [descend (numberOf . operand) b]
               , n <- ns
               ]
+            , concat
+                [ case solution of
+                    BlockDivisors ds -> [(Failure MembershipKind at (Just 0), isClean (operand o)) | (at, o) <- ds]
+                    BlockSingular -> [(Failure DeterminacyKind (blockAt b) Nothing, c)]
+                    _ -> []
+                | (i, b) <- zip [0 ..] blocks
+                , Just (solution, c) <- [Lazy.lookup i blockTable]
+                ]
             , [ (Failure EqualityKind (inDocument (equationAt e)) (Just y), isClean vl && isClean vr)
               | e <- concreteEquations concrete
               , let (vl, vr) = (operand (equationLeft e), operand (equationRight e))
@@ -293,7 +325,11 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
             Const _ -> seen
             Of n
                 | n `Set.member` seen -> seen
-                | VarNode v <- n -> maybe seen (foldl visit seen . bindingReads) (Map.lookup v bindings)
+                | VarNode v <- n, Just b <- Map.lookup v bindings -> foldl visit seen (bindingReads b)
+                | VarNode v <- n
+                , Just i <- Map.lookup v blockOf ->
+                    foldl visit seen (concat [blockReads s b | (j, b) <- zip [0 ..] blocks, j == i])
+                | VarNode _ <- n -> seen
                 | otherwise -> case Map.lookup n table of
                     Nothing -> seen
                     Just d -> case definedBy d of
