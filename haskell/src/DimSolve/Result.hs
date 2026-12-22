@@ -65,7 +65,15 @@ import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Syntax (Named, readCase)
 import DimSolve.System (purify)
-import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), maxInteger, readYaml, resolvePlain)
+import DimSolve.Yaml (
+    Entry (..),
+    Node (..),
+    Scalar (..),
+    Value (..),
+    maxInteger,
+    readYaml,
+    resolvePlain,
+ )
 
 {- $setup
 >>> import Data.Text.IO qualified as T
