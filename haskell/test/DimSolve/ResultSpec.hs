@@ -144,7 +144,8 @@ tests =
         , testCase "golden: blocks.yaml gives blocks.result.yaml, at L2" $
             golden "blocks" "L2" >>= (@?= Right (Compared []))
         , testCase "golden: all-features.yaml is skipped, since its result is under L5 and latent" $
-            golden "all-features" "L5-latent" >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
+            golden "all-features" "L5-latent"
+                >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
         , testCase "format.md's running example, at L1: format.md's result" $
             differencesAt
                 SolveL1
