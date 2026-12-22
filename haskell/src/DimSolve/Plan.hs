@@ -98,10 +98,10 @@ module DimSolve.Plan (
 import Data.Graph (flattenSCC, stronglyConnComp)
 import Data.List (nub, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
-import Data.Semigroup (sconcat)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
+import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -112,8 +112,8 @@ import DimSolve.Membership (Membership (..))
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path
 import DimSolve.Profile
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Resolve (Required (..), Resolved (..))
+import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (
     ImpliedRule (..),
     Pruning (..),
@@ -336,7 +336,11 @@ settle l s choices st = case [v | v <- variables s <> divisionUnknowns s, v `Set
                     []
                         | l >= SolveL4
                         , Just d <- splitting s (roundBound st) left ->
-                            fmap sconcat (traverse (\c -> settle l (choose s d c) (choices <> [choice d c]) (continue l (choose s d c) st)) =<< alive d)
+                            fmap
+                                sconcat
+                                ( traverse (\c -> settle l (choose s d c) (choices <> [choice d c]) (continue l (choose s d c) st))
+                                    =<< alive d
+                                )
                         | otherwise -> Left (BeyondProfile (level (solverLevel l) <> extension Monomial) (unknownAt s v))
                     vs
                         | not (null choices) -> Left (BeyondProfile (level L4 <> extension Propagate) (unknownAt s v))
@@ -488,12 +492,25 @@ continue l s st@(Rounds k joined bound bs ks)
     | l >= SolveL1, not (null inverted) = next inverted
     | l >= SolveL2
     , not (null blocks) =
-        continue l s (Rounds (k + 1) joined (forward s (bound <> Set.fromList (concatMap blockUnknowns blocks))) bs (ks <> blocks))
+        continue
+            l
+            s
+            ( Rounds
+                (k + 1)
+                joined
+                (forward s (bound <> Set.fromList (concatMap blockUnknowns blocks)))
+                bs
+                (ks <> blocks)
+            )
     | l >= SolveL3, not joined = continue l s st{roundJoined = True}
     | otherwise = st
   where
     eligible = Set.fromList (variables s <> [u | joined, u <- divisionUnknowns s])
-    next new = continue l s (Rounds (k + 1) joined (forward s (bound <> Set.fromList (map bindingUnknown new))) (bs <> new) ks)
+    next new =
+        continue
+            l
+            s
+            (Rounds (k + 1) joined (forward s (bound <> Set.fromList (map bindingUnknown new))) (bs <> new) ks)
     used =
         Set.fromList
             (map (equationAt . bindingEquation) bs <> concatMap (map equationAt . blockEquations) ks)
@@ -1126,7 +1143,9 @@ determinacy pruning r cases =
             , c <- conditions s schedule
             ]
             id
-    roundOf schedule c = maximum (0 : [bindingRound b | b <- scheduleBindings schedule, bindingUnknown b == conditionUnknown c])
+    roundOf schedule c =
+        maximum
+            (0 : [bindingRound b | b <- scheduleBindings schedule, bindingUnknown b == conditionUnknown c])
     whenAt choices k = concat [choiceWhen ch | ch <- choices, choiceRound ch <= k]
     printed = map (renderSExpr . exprSExpr)
     distinctBy key xs f = go' Set.empty xs

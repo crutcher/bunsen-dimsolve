@@ -232,7 +232,9 @@ pieces = \case
   where
     -- Each argument, strictly beyond each before it, and at least as far as each after it.
     extremes strict loose os =
-        [ Piece (Same o) ([(strict, o, before) | before <- take i os] <> [(loose, o, after) | after <- drop (i + 1) os])
+        [ Piece
+            (Same o)
+            ([(strict, o, before) | before <- take i os] <> [(loose, o, after) | after <- drop (i + 1) os])
         | (i, o) <- zip [0 ..] os
         ]
 
@@ -244,7 +246,8 @@ choose :: System -> Defined -> Piece -> System
 choose s d piece =
     s
         { systemDefinitions = definitions
-        , systemChecks = systemChecks s <> [GuardCheck rel a b (definedAt d) | (rel, a, b) <- pieceGuards piece]
+        , systemChecks =
+            systemChecks s <> [GuardCheck rel a b (definedAt d) | (rel, a, b) <- pieceGuards piece]
         , systemTimes = indexTimes definitions
         , systemIndex = Map.fromList [(definedNode d', d') | d' <- definitions]
         }

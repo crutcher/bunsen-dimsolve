@@ -3,6 +3,7 @@ module DimSolve.RunSpec (tests) where
 
 import Data.ByteString qualified as B
 import Data.List (sort)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -20,7 +21,6 @@ import DimSolve.Syntax
 import DimSolve.System
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
-import Data.List.NonEmpty (NonEmpty (..))
 import Test.Tasty.QuickCheck (
     Gen,
     Property,

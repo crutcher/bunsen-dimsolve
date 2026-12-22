@@ -18,8 +18,8 @@ import DimSolve.Number (renderNumber)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Resolve
+import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (Pruning (..), Time (..))
 import DimSolve.Syntax
 import DimSolve.System
@@ -1023,7 +1023,9 @@ tests =
             , testCase "a split within a case: the inner term, in each piece of the outer" $
                 casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [(abs (abs (- w 4)))]}"]
                     @?= Right
-                        [ ([("contract.accepts.x[0]", i), ("contract.accepts.x[0]/0", j)], ([("w", 1, "contract.accepts.x[0]")], []))
+                        [ ( [("contract.accepts.x[0]", i), ("contract.accepts.x[0]/0", j)]
+                          , ([("w", 1, "contract.accepts.x[0]")], [])
+                          )
                         | i <- [0, 1]
                         , j <- [0, 1]
                         ]
@@ -1031,7 +1033,12 @@ tests =
                 casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [(if (> 3 0) h (* 2 h))]}"]
                     @?= Right [([("contract.accepts.x[0]", 0)], ([("h", 1, "contract.accepts.x[0]")], []))]
             , testCase "levels.md: a case left under-determined needs propagate" $
-                beyondAt SolveL4 ["for_some: {h: {domain: int}}", "accepts: {x: [(max h 1)]}"] L4 [Propagate] "contract.for_some.h"
+                beyondAt
+                    SolveL4
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [(max h 1)]}"]
+                    L4
+                    [Propagate]
+                    "contract.for_some.h"
             , testCase "a variable no case binds is undetermined, before any split" $
                 casesL4 ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [(abs h)]}"]
                     @?= Left (Right ["w"])
@@ -1050,16 +1057,25 @@ tests =
                             @?= [("contract.accepts.x[0]/2/0", ["(<= pad 0)"])]
                     other -> assertFailure (show (summary other))
             , testCase "piecewise terms need L4" $
-                beyondAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {x: [(abs h)]}"] L4 [] "contract.accepts.x[0]"
+                beyondAt
+                    SolveL3
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [(abs h)]}"]
+                    L4
+                    []
+                    "contract.accepts.x[0]"
             ]
         ]
 
 -- | Each case's choices and summary at L4, in case order; or, when not solvable, its summary.
-casesL4 :: [Text] -> Either (Either (Profile, Text) [Text]) [([(Text, Int)], ([(Text, Int, Text)], [Text]))]
+casesL4
+    :: [Text] -> Either (Either (Profile, Text) [Text]) [([(Text, Int)], ([(Text, Int, Text)], [Text]))]
 casesL4 ls = case analyze SolveL4 (systemOf ls) of
     a@(Solvable cases) ->
         Right
-            (zip (caseChoicesOf a) [either (error "a case is solvable") id (summary (Solvable (c :| []))) | c <- foldr (:) [] cases])
+            ( zip
+                (caseChoicesOf a)
+                [either (error "a case is solvable") id (summary (Solvable (c :| []))) | c <- foldr (:) [] cases]
+            )
     other -> either Left (error "not solvable") (summary other)
 
 -- | The contract of @conformance/examples/blocks.yaml@.

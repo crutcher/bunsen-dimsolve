@@ -242,7 +242,6 @@ instantiate r cases values
         Nothing -> case [at | Left (CaseVacuous at) <- settled] of
             at : _ -> Left (Vacuous at)
             [] -> error "DimSolve.Instantiate.instantiate: the guards of one case of each split hold"
-
   where
     settled = [instantiateCase c values | c <- foldr (:) [] cases]
 
@@ -255,7 +254,9 @@ data CaseUnsettled
 -- | Settles one case with an instance's values, which are inside the parameter domain.
 instantiateCase :: SolveCase -> Map Name Rational -> Either CaseUnsettled ConcreteSchedule
 instantiateCase (SolveCase s choices schedule) values
-    | or [Just False == (holds rel <$> known a <*> known b) | GuardCheck rel a b _ <- scheduleChecks schedule] =
+    | or
+        [ Just False == (holds rel <$> known a <*> known b) | GuardCheck rel a b _ <- scheduleChecks schedule
+        ] =
         Left CaseDropped
     | not (Set.null leftFree) = Left (CaseFree (mapMaybe variableOf (Set.toList leftFree)))
     | at : _ <- vacuous = Left (CaseVacuous at)
