@@ -112,7 +112,6 @@ import DimSolve.Membership (Membership (..))
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path
 import DimSolve.Profile
-import DimSolve.Resolve (Required (..), Resolved (..))
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (
     Time (..),
