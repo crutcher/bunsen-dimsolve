@@ -1,0 +1,26 @@
+# The result of parameters.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature:
+  params:
+    n: {domain: rat}
+  rules: []
+  requires: []
+determination: {outcome: solvable}
+template:
+  implied:
+    - {at: contract.let.tokens, membership: {domain: int, ge: 1}}
+  determinacy: []
+  call: []
+instances:
+  six: {outcome: instantiated}
+  zero: {outcome: refused, check: membership, at: contract.let.tokens, value: 0}
+  half: {outcome: refused, check: membership, at: contract.let.tokens, value: "1/2"}
+invocations:
+  call:
+    outcome: accepted
+    witness: {b: 3}
+    shapes:
+      t: [3]

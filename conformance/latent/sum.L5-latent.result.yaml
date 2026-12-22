@@ -1,0 +1,13 @@
+# The result of sum.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs:
+    level: L5
+    extensions: [latent]
+  at: contract.let.s
+template: {implied: [], call: []}

@@ -1,0 +1,14 @@
+# The rounds bind a latent variable as any other: gh from t[0], then gw by
+# inversion from t[1]. Nothing is sealed, and nothing needs an existence
+# condition, but gw must still be a member of its membership. The witness
+# holds b alone.
+contract:
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  accepts:
+    t: [gh, (* gh gw), b]
+invocations:
+  whole: {shapes: {t: [2, 6, 4]}}
+  fraction: {shapes: {t: [4, 6, 4]}}

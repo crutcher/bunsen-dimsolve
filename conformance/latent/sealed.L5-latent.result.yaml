@@ -1,0 +1,28 @@
+# The result of sealed.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: contract.let.tokens, membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
+invocations:
+  six:
+    outcome: accepted
+    witness: {b: 9}
+    shapes:
+      t: [9]
+      z: [12]
+  none:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.let.tokens, value: 0}
+  negative:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.let.tokens, value: -2}

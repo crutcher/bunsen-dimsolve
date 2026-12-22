@@ -1,0 +1,23 @@
+# The result of term.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.accepts.t[1]", membership: {domain: rat, gt: 0}}
+    - {at: contract.rules.half/0, membership: {domain: int, ge: 1}}
+invocations:
+  even:
+    outcome: accepted
+    witness: {b: 8}
+    shapes:
+      t: [8, 5]
+  odd:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.rules.half/0, value: "7/2"}
