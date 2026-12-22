@@ -178,8 +178,27 @@ order to find vacuity. What each level is required to prove is open.
 ### 5. invoke (per call)
 
 Runs the concrete schedule on the invocation's values: assignments, then checks. The outcome is **accepted** (the
-process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value). There is no search, and
-the cost is linear in the length of the schedule.
+process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value).
+There is no search, and the cost is linear in the length of the schedule.
+
+**Which failure is reported.** Whether an invocation is accepted does not depend on the schedule: every equation
+and every membership is checked, in whatever order. Which failure a rejection reports would depend on it, so it is
+fixed by the **reference evaluation** below. Every implementation reports what the reference evaluation reports,
+whatever its strategies do. A strategy may check in its own order and, after a failure, run the reference
+evaluation to find what to report: a rejection is the slow path, and an accepted invocation never pays for it.
+
+The reference evaluation runs the call-time checks in three steps, and reports the first that fails:
+
+1. **The given dims**, in path order, each against its dim's implicit membership, ℤ ∩ [1, ∞).
+2. **The determination.** Each variable is assigned from its defining equation, in the level's reference order
+   ([`levels.md`](levels.md)). Each assignment is followed by the variable's membership.
+3. **Every other check**, in path order: the accepted dims that define no variable, each `equality`; each sym's
+   membership; the rules that read call-time values; and each yielded dim, against its implicit membership.
+
+**Path order** is the order of `at`, compared as text by code point, as diagnostics are ordered
+([`format.md`](format.md)). A step that can't evaluate an expression, because of a division by zero, reports
+`division_by_zero` at the operator's term path. A check that reads only constants and parameters is not among
+these: it ran at resolve or at instantiate (rule 1).
 
 ### The side stage: flow validation
 
@@ -214,6 +233,8 @@ as an invocation, consumes them.
 - What each level must prove when it checks for vacuity.
 - A canonical form for relations, so that published implied rules and determinacy conditions can be compared
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
+- The reference order of the determination above L0: which equation defines a variable when several could, and
+  the order of the assignments ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
 - Whether the shared part has a serialized form, so that a template or an instance can be shipped to another
   runtime.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the

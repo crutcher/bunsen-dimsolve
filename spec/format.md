@@ -447,11 +447,11 @@ A rejection reports a single failure:
 |----|----|
 | `check` | `membership` (a variable's or a sym's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `rule` (a rule is false), or `division_by_zero`. |
 | `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, or the rule. |
-| `value` | The value that failed it. It is absent for `rule`. |
+| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from. It is absent for `rule`. |
 
-Which failure is reported first depends on the schedule order, which
-[#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) has yet to fix. Until it does, write each invocation
-that expects a rejection so that only one check can fail.
+The failure reported is the first of the reference evaluation ([`stages.md`](stages.md), invoke). Above L0, the
+order of its determination is not fixed yet ([`levels.md`](levels.md)). Until it is, write each invocation that
+needs more than L0 and expects a rejection so that only one check can fail.
 
 ## Comparing results
 
