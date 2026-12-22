@@ -368,9 +368,10 @@ tests =
                     )
                     ["contract.accepts.a[1]/1/1: operand_domain"]
                 let text = contractOf ["for_some: {c: {domain: int}}", "accepts: {a: [(if (< c 0)), (if (< c 0) c)]}"]
-                    lessThan0 = Compare Lt (Ref (unsafeName "c")) (Number 0)
+                    c = Ref (unsafeName "c")
+                    cond = Compare Lt c (Number 0)
                 fmap (map snd . resolvedAccepts) (readCase text >>= resolve)
-                    @?= Right [[Apply If [lessThan0, Number 1, Number 0], Apply If [lessThan0, Ref (unsafeName "c"), Number 0]]]
+                    @?= Right [[Apply If [cond, Number 1, Number 0], Apply If [cond, c, Number 0]]]
             , testCase "operand_domain: only where the guards hold" $
                 hasProblems
                     ( contractOf
