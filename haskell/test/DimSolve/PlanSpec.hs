@@ -87,7 +87,8 @@ genPlanned = do
     nShapes <- chooseInt (1, 2)
     shapes <-
         sequence
-            [ (,) (name "x" i) <$> (chooseInt (1, 3) >>= \k -> vectorOf k (frequency [(2, Ref <$> elements vs), (1, terms)]))
+            [ (,) (name "x" i)
+                <$> (chooseInt (1, 3) >>= \k -> vectorOf k (frequency [(2, Ref <$> elements vs), (1, terms)]))
             | i <- [0 .. nShapes - 1]
             ]
     nRules <- chooseInt (0, 3)
@@ -125,7 +126,8 @@ resolved :: Case -> Resolved
 resolved = either (error . show . map renderDiagnostic) id . resolve
 
 -- | Each variable's value, from its binding alone, given the parameters and the accepted dims.
-solve :: System -> Schedule -> (Node -> Maybe Rational) -> Lazy.Map Name (Either SystemError Rational)
+solve
+    :: System -> Schedule -> (Node -> Maybe Rational) -> Lazy.Map Name (Either SystemError Rational)
 solve s schedule given = bound
   where
     bound = Lazy.fromList [(bindingVariable b, get (bindingFrom b)) | b <- scheduleBindings schedule]
@@ -160,7 +162,12 @@ solveEval = forAll genPlanned $ \(Planned c values) ->
     let r = resolved c
         s = purify r
         env = withSyms [(n, symExpr x) | (n, x) <- resolvedSyms r] values
-        dims = Map.fromList [((x, i), either (error . show) id (evalExpr env e)) | (x, es) <- resolvedAccepts r, (i, e) <- zip [0 ..] es]
+        dims =
+            Map.fromList
+                [ ((x, i), either (error . show) id (evalExpr env e))
+                | (x, es) <- resolvedAccepts r
+                , (i, e) <- zip [0 ..] es
+                ]
         given = \case
             ParamNode p -> Map.lookup p values
             GivenDim x i -> Map.lookup (x, i) dims
@@ -193,14 +200,21 @@ partition = forAll genPlanned $ \(Planned c _) ->
      in case analyze s of
             BeyondProfile{} -> True === True
             Solvable schedule ->
-                sort (map (pathOf . bindingEquation) (scheduleBindings schedule) <> map pathOf (scheduleEquations schedule))
+                sort
+                    ( map (pathOf . bindingEquation) (scheduleBindings schedule)
+                        <> map pathOf (scheduleEquations schedule)
+                    )
                     === sort (map pathOf (systemEquations s))
 
 -- | The analysis doesn't depend on the order shapes and rules are written in.
 orderFree :: Property
 orderFree = forAll genPlanned $ \(Planned c _) ->
     let k = caseContract c
-        c' = c{caseContract = k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}}
+        c' =
+            c
+                { caseContract =
+                    k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}
+                }
         analysisOf = summary . analyze . purify . resolved
      in counterexample (show c') (analysisOf c === analysisOf c')
 
@@ -241,10 +255,11 @@ tests =
                     , "accepts: {x: [b, b, n]}"
                     ]
                     @?= Right
-                        ( [ ("b", 0, "contract.accepts.x[0]")
-                          , ("n", 0, "contract.accepts.x[2]")
-                          , ("w", 1, "contract.rules.wide")
-                          ]
+                        (
+                            [ ("b", 0, "contract.accepts.x[0]")
+                            , ("n", 0, "contract.accepts.x[2]")
+                            , ("w", 1, "contract.rules.wide")
+                            ]
                         , ["contract.accepts.x[1]"]
                         )
             , testCase "a later round binds from an earlier one, through a sym, by either side" $
@@ -255,10 +270,11 @@ tests =
                     , "accepts: {x: [n]}"
                     ]
                     @?= Right
-                        ( [ ("n", 0, "contract.accepts.x[0]")
-                          , ("w", 1, "contract.rules.b")
-                          , ("z", 2, "contract.rules.a")
-                          ]
+                        (
+                            [ ("n", 0, "contract.accepts.x[0]")
+                            , ("w", 1, "contract.rules.b")
+                            , ("z", 2, "contract.rules.a")
+                            ]
                         , ["contract.rules.c"]
                         )
             , testCase "path order is text order: x[10] before x[2], a before x" $
@@ -295,7 +311,11 @@ tests =
                     []
                     "contract.accepts.x[1]"
             , testCase "an if needs L4, whatever its relation" $
-                beyond ["for_some: {c: {domain: int}}", "accepts: {x: [c, (if (= c 1) 2 3)]}"] L4 [] "contract.accepts.x[1]"
+                beyond
+                    ["for_some: {c: {domain: int}}", "accepts: {x: [c, (if (= c 1) 2 3)]}"]
+                    L4
+                    []
+                    "contract.accepts.x[1]"
             , testCase "a guarded declared requirement needs L4" $
                 beyond
                     [ "for_some: {c: {domain: int}}"
