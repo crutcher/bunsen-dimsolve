@@ -361,9 +361,8 @@ invocations:
     shapes: {a: [10, 130, 66, 3], b: [10, 4, 2, 24]}
   height_not_tiled:
     outcome: rejected
-    check: membership
-    at: contract.for_some.h_win
-    value: 129/32
+    failures:
+      - {check: membership, at: contract.for_some.h_win, value: 129/32}
   no_tile:
     outcome: not_run
 ```
@@ -438,20 +437,21 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | Outcome | Holds |
 |----|----|
 | `accepted` | The process solution. `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
-| `rejected` | `check`, `at` and `value`, below. |
+| `rejected` | `failures`: the failures on the boundary ([`stages.md`](stages.md), invoke), each as below, ordered by `at` and then by `check`. Never empty. |
 | `not_run` | Nothing more. The invocation's instance was not `instantiated`. |
 
-A rejection reports a single failure:
+A failure is a map:
 
 | Key | Holds |
 |----|----|
 | `check` | `membership` (a variable's or a sym's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `rule` (a rule is false), or `division_by_zero`. |
 | `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, or the rule. |
-| `value` | The value that failed it. It is absent for `rule`. |
+| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from. It is absent for `rule`. |
 
-Which failure is reported first depends on the schedule order, which
-[#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) has yet to fix. Until it does, write each invocation
-that expects a rejection so that only one check can fail.
+A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
+as for problems. Above L0, the reference determination is not fixed yet ([`levels.md`](levels.md)). Until it is,
+write each invocation that needs more than L0 and expects a rejection so that its failures don't depend on which
+equation defines a variable.
 
 ## Comparing results
 

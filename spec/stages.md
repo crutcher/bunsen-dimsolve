@@ -178,8 +178,34 @@ order to find vacuity. What each level is required to prove is open.
 ### 5. invoke (per call)
 
 Runs the concrete schedule on the invocation's values: assignments, then checks. The outcome is **accepted** (the
-process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value). There is no search, and
-the cost is linear in the length of the schedule.
+process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value).
+There is no search, and the cost is linear in the length of the schedule.
+
+**Which failures are reported.** Whether an invocation is accepted does not depend on the schedule: every
+equation and every membership is checked, in whatever order. Which failures a rejection reports is fixed by the
+dependencies between values, so it does not depend on the schedule either.
+
+The **reference determination** assigns each variable from one defining equation, as the level gives it
+([`levels.md`](levels.md)). Each accepted dim and each equality rule that defines no variable is an `equality`
+check. Each value is then computed from the values it reads: a variable from its defining equation, a sym from its
+definition, a yielded dim from its expression, and a sub-expression from its arguments. The given dims are the
+inputs.
+
+- A value is **tainted** when it fails its own membership (a variable's, a sym's, or a dim's implicit one), when
+  it can't be evaluated (`division_by_zero`, at the operator's term path), or when it reads
+  a tainted value. Otherwise it is **clean**. An `equality` check or a rule taints nothing: no value is computed
+  from it.
+- A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
+  boundary, and no other: a failure that reads a tainted value follows from one already reported.
+
+For example, with `accepts: {x: [b, b, n]}` and the given `x: [2, 3, 0]`, `b := x₀` and `n := x₂`. `x₂` fails
+the implicit membership of dims, and reads only a given value, so it is reported, and `n` is tainted. `x₁` is
+checked against `b`, which is clean, so its `equality` is reported too, with the value `2`. `n`'s own membership
+reads the tainted `x₂`, so it is not.
+
+A strategy may check in its own order and, after a failure, work out the boundary from the dependencies: a
+rejection is the slow path, and an accepted invocation never pays for it. A check that reads only constants and
+parameters is not among these: it ran at resolve or at instantiate (rule 1).
 
 ### The side stage: flow validation
 
@@ -214,6 +240,8 @@ as an invocation, consumes them.
 - What each level must prove when it checks for vacuity.
 - A canonical form for relations, so that published implied rules and determinacy conditions can be compared
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
+- The reference determination above L0: which equation defines a variable when several could
+  ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
 - Whether the shared part has a serialized form, so that a template or an instance can be shipped to another
   runtime.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
