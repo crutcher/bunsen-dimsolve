@@ -84,23 +84,52 @@ inversion.
 
 ### L1: Triangular inversion
 
-The committed *triangular* family: one unknown per equation.
+The committed *triangular* family: each variable is defined by one equation, from values already bound.
 
 - **Operators:** as L0.
-- **Inversion:** for each operator, by the conditions in #3:
-  - `+` and `−`: always;
-  - `*`: when every other factor is bound and nonzero;
-  - `/`: when the unknown is in the numerator and the divisor is bound, or the unknown is the divisor and the
-    numerator is bound and nonzero.
+- **Inversion:** an equation **defines** an unknown when the unknown occurs in it once, counting through syms;
+  every other variable it reads is bound; and each operator on the way down from the equation's side to the
+  unknown can be inverted for it. By the conditions in #3:
+  - `+`, `-` and `neg`: always;
+  - `*`: when every other factor is nonzero;
+  - `/`, with the unknown in the numerator: when the divisor is nonzero. That is the operator's own requirement,
+    and is decided as one: over parameters, it is an implied rule; at a call, a failure taints the unknown too;
+  - `/`, with the unknown in the divisor: when the numerator is nonzero.
 
-  An unknown that occurs more than once in an equation must normalize to an affine expression in that unknown.
-- **Scheduling** (#4): maximum matching on the admissible edges, then the Dulmage–Mendelsohn decomposition, then
-  block-lower-triangular order. Every block must be a single equation. Surplus equations become consistency
-  checks. Each assignment is followed by its exactness and membership checks.
-- **Beyond profile:** a block of more than one equation (needs L2). An under-determined part is an error that
-  names the free unknowns, unless an extension takes it.
-- **Open:** the reference determination (#4): which equation defines a variable when several could, as when two
-  dims could each be solved for it.
+  Each other "nonzero" is a requirement, `rat_ne_0`, on an operand: an other factor, or the numerator. It is decided
+  at the earliest stage at which its value is known ([`stages.md`](stages.md), rule 1):
+  - **constant:** a zero means that the equation never defines the unknown;
+  - **parameter:** it is a **determinacy condition**, which analysis publishes and instantiate checks
+    ([`stages.md`](stages.md));
+  - **call:** invoke checks it. A zero fails as `membership` at the operand, with the value 0, as an operator's
+    requirement does.
+
+  With the unknown in the divisor, the value that the quotient must take must be nonzero too, or no value of the
+  unknown satisfies the equation. This is decided at the earliest stage, too: a constant zero means that the
+  equation never defines the unknown; under a parameter's value, the instance is `vacuous`, with the quotient's
+  term path as its `at`; at a call, it fails as `membership` at the quotient's term path, with the value 0.
+
+  The requirements are checked on the way down, from the equation's side to the unknown, and the way stops at the
+  first step where some fail: each that fails there is reported.
+
+  An unknown that occurs more than once in an equation is not inverted at L1. When the equation is affine in it,
+  it is a block of one equation, at L2.
+- **Reference determination:** lowest level first. L0's rounds run until a round binds nothing. Then one round of
+  inversion binds each variable still unbound that some equation defines from the variables bound so far, from
+  the first such equation in path order. Then L0's rounds run again, and so on, until a round of inversion binds
+  nothing. A contract that L0 solves gets the same determination at L1, and so the same outcomes.
+
+  For example, with `accepts: {a: [b, (+ x b)]}` and `rules: {twice: (= x (* 2 b))}`, `b := a₀`, then L0 binds
+  `x` by `twice`, though `a₁` comes first in path order and could be inverted for it. `a₁` is a check.
+- **Scheduling** (#4): the rounds give a block-lower-triangular order, in which each block is a single equation.
+  The equations that define no variable are `equality` checks. Each assignment is followed by its variable's
+  membership check, which checks its exactness too: `h_win` must be an integer.
+- **Undetermined:** when the rounds leave variables unbound, analysis takes the Dulmage–Mendelsohn decomposition
+  of the equations that define none, and the unbound variables, with an edge wherever an equation reads a
+  variable. The variables of its under-determined part outnumber the equations they occur in, so the accepted
+  shapes don't determine them: the analysis is `undetermined`, with these variables as `free`.
+- **Beyond profile:** unbound variables, with no under-determined part: a block of more than one equation, or an
+  unknown that occurs more than once in its equation (L2 or later).
 
 ### L2: Simultaneous affine systems
 
@@ -111,7 +140,8 @@ The committed *linear Diophantine* family.
   - ℚ-valued unknowns are eliminated first, by exact rational elimination;
   - the integer residue is solved by Hermite normal form;
   - congruences induced by integrality are reported (#2).
-- **Determinacy:** a determined variable needs a block of full column rank (#5).
+- **Determinacy:** a determined variable needs a block of full column rank (#5). A block of one equation, whose
+  unknown occurs more than once in it, is affine in that unknown, and its coefficient must be nonzero.
 - **Parameters:** a coefficient that is a parameter (`tile`) is not known at analysis. A block's numeric rank then
   depends on the parameter's values, and is settled at instantiation, where a singular block leaves the instance
   undetermined ([`stages.md`](stages.md)). A coefficient bound only at call time needs a small runtime solve of the

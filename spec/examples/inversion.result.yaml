@@ -1,0 +1,39 @@
+# The result of inversion.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int}
+    pad: {domain: int, ge: 0}
+  rules: []                                     # after reads variables
+  requires: []
+  implied: []
+analysis:
+  outcome: solvable                             # b from a₀, n by after, h and d by inversion, then s
+  determinacy:
+    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}   # tile, to solve h
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: undetermined, free: [h]}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {b: 3, d: 2, h: 3, n: 4, s: "5/2"}
+    shapes:
+      a: [3, 14, 3]
+      x: [3]
+      p: [5]
+      y: [3, 4, 5]
+  untiled:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.h, value: "13/4"}
+  empty:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.p[0]/1", value: 0}       # d, the other factor
+  shifted:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.x[0]", value: 3}            # n - 1, with n = 4 from after
+  unrun: {outcome: not_run}
