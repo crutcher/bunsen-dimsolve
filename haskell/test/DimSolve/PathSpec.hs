@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Path".
-module DimSolve.PathSpec (tests) where
+module DimSolve.PathSpec (tests, genPath) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
