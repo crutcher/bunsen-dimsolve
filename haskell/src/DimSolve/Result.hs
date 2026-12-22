@@ -1,11 +1,11 @@
 {- |
 Module      : DimSolve.Result
-Description : A conformance case solved at L0 to L3, and its result written as spec/format.md gives it
+Description : A conformance case solved at L0 to L4, and its result written as spec/format.md gives it
 
 A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
 Results): the read and resolve problems, or the signature, the analysis, each
 instance's outcome and, when the analysis is solvable, each invocation's.
-'solveCase' makes one at a level this implementation solves at: L0, L1, L2 or L3,
+'solveCase' makes one at a level this implementation solves at: L0, L1, L2, L3 or L4,
 with no extensions.
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
@@ -132,7 +132,7 @@ data InvocationOutcome
 {- | The profile of a level this implementation solves at: the level, with no extensions.
 
 >>> map (profileLevel . solverProfile) [minBound ..]
-[L0,L1,L2,L3]
+[L0,L1,L2,L3,L4]
 -}
 solverProfile :: SolverLevel -> Profile
 solverProfile = level . solverLevel
@@ -231,12 +231,16 @@ resultOut (Result l pruning body) =
                    ]
     names = OList . map (OText . nameText)
     publishedOut = \case
-        PublishedRequirement c -> OMap [("at", path (conditionAt c)), ("membership", membershipOut ratNe0)]
-        PublishedBlock b ->
+        PublishedRequirement c w ->
+            OMap ([("at", path (conditionAt c)), ("membership", membershipOut ratNe0)] <> whenOut w)
+        PublishedBlock b w ->
             OMap
-                [ ("block", OList [path (equationAt e) | e <- blockEquations b])
-                , ("variables", names (mapMaybe variableOf (blockUnknowns b)))
-                ]
+                ( [ ("block", OList [path (equationAt e) | e <- blockEquations b])
+                  , ("variables", names (mapMaybe variableOf (blockUnknowns b)))
+                  ]
+                    <> whenOut w
+                )
+    whenOut w = [("when", OList [OText (renderSExpr (exprSExpr g)) | g <- w]) | not (null w)]
     analysisOut conditions' = \case
         Solvable _ ->
             OMap
@@ -367,14 +371,14 @@ data Comparison
 {- | Solves a case and compares its result with an expected one, both given as
 YAML text. The result is made at the expected result's profile, and with its
 @prune@. Gives the differences; that the case is skipped, when the profile is
-beyond L3 or has extensions; or why the expected result can't be read.
+beyond L4 or has extensions; or why the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
 >>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable, determinacy: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase text expected
 Right (Compared [])
->>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L4, extensions: []}}"
-Just L4
+>>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L5, extensions: []}}"
+Just L5
 -}
 checkCase :: ByteString -> ByteString -> Either Text Comparison
 checkCase text expectedText = do

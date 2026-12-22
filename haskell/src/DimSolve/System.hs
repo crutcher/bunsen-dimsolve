@@ -20,6 +20,9 @@ on:
   none, is opened (@spec/levels.md@, L3): its quotient and remainder are
   input nodes, which each of its terms reads ('Opened'); its defining
   equation, @c·k + m = e@, is an equation; and their ranges are checks.
+* A piecewise term, a @min@, @max@, @abs@ or @if@, has 'pieces'
+  (@spec/levels.md@, L4). 'choose' gives the system of a case in which the
+  term is one of them, with that piece's guards as checks ('GuardCheck').
 
 Every node, equation and check keeps the path it was written at, so that
 whatever fails is reported at a written term or at a given value.
@@ -57,6 +60,9 @@ module DimSolve.System (
     Equation (..),
     EquationOrigin (..),
     Check (..),
+    Piece (..),
+    pieces,
+    choose,
     nodeTime,
     nodePath,
     operandExpr,
@@ -89,6 +95,7 @@ import DimSolve.Signature (Time (..))
 >>> import DimSolve.Syntax (readCase)
 >>> import DimSolve.SExpr (renderSExpr)
 >>> import DimSolve.Expr (exprSExpr)
+>>> import DimSolve.Expr (Operator (..), relationWord)
 -}
 
 -- | A node of the system: a value that is given, assigned or evaluated.
@@ -190,7 +197,62 @@ data Check
       reports.
       -}
       RangeCheck Node (Maybe Operand) Path Operand
+    | {- | A guard of a case's piece (@spec/levels.md@, L4): its relation, its
+      two sides, and the piecewise term it is reported at.
+      -}
+      GuardCheck Relation Operand Operand Path
     deriving stock (Eq, Show)
+
+-- | One piece of a piecewise term: the formula the term is, where the guards hold.
+data Piece = Piece
+    { pieceFormula :: Formula
+    -- ^ The term's formula in a case that chooses this piece.
+    , pieceGuards :: [(Relation, Operand, Operand)]
+    -- ^ The guards, each a relation and its two sides.
+    }
+    deriving stock (Eq, Show)
+
+{- | The pieces of a piecewise term's formula, in order: an @if@'s then branch
+and its else branch; each argument of a @min@ or a @max@, a tie going to the
+first; and an @abs@'s argument, then its negation. None for any other formula.
+
+>>> let o = Of . VarNode . either (error . show) id . mkName
+>>> [map (relationWord . (\(r, _, _) -> r)) (pieceGuards p) | Just ps <- [pieces (Applied Min [o "a", o "b", o "c"])], p <- ps]
+[["<=","<="],["<","<="],["<","<"]]
+>>> map pieceFormula <$> pieces (Applied Abs [o "a"])
+Just [Same (Of (VarNode (Name "a"))),Applied Neg [Of (VarNode (Name "a"))]]
+-}
+pieces :: Formula -> Maybe [Piece]
+pieces = \case
+    Chosen rel a b t e -> Just [Piece (Same t) [(rel, a, b)], Piece (Same e) [(negated rel, a, b)]]
+    Applied Min os@(_ : _ : _) -> Just (extremes Lt Le os)
+    Applied Max os@(_ : _ : _) -> Just (extremes Gt Ge os)
+    Applied Abs [a] -> Just [Piece (Same a) [(Ge, a, Const 0)], Piece (Applied Neg [a]) [(Lt, a, Const 0)]]
+    _ -> Nothing
+  where
+    -- Each argument, strictly beyond each before it, and at least as far as each after it.
+    extremes strict loose os =
+        [ Piece (Same o) ([(strict, o, before) | before <- take i os] <> [(loose, o, after) | after <- drop (i + 1) os])
+        | (i, o) <- zip [0 ..] os
+        ]
+
+{- | The system of a case in which a piecewise term is one of its pieces: its
+definition is the piece's formula, and the piece's guards are checks, at the
+term's path.
+-}
+choose :: System -> Defined -> Piece -> System
+choose s d piece =
+    s
+        { systemDefinitions = definitions
+        , systemChecks = systemChecks s <> [GuardCheck rel a b (definedAt d) | (rel, a, b) <- pieceGuards piece]
+        , systemTimes = indexTimes definitions
+        , systemIndex = Map.fromList [(definedNode d', d') | d' <- definitions]
+        }
+  where
+    definitions =
+        [ if definedNode d' == definedNode d then d'{definedBy = pieceFormula piece} else d'
+        | d' <- systemDefinitions s
+        ]
 
 {- | A division whose dividend reads a variable, and whose divisor reads none:
 each set of @div@, @mod@, @floor@ and @ceil@ terms whose dividends are the
@@ -219,7 +281,7 @@ data Division = Division
 * 'systemChecks' are the memberships of the parameters, the variables, the syms
   and the dims, accepted then yielded, then the comparison rules, then the
   declared requirements, each in the order written, then the divisions'
-  ranges.
+  ranges, then a case's guards, in split order.
 * 'systemDivisions' are the opened divisions, in path order of their first
   terms. Their defining equations follow the rules among the equations, and
   the terms that build @c·k + m@ follow the other definitions.

@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Run
-Description : The invoke stage at L0 to L3: run a concrete schedule on an invocation's values
+Description : The invoke stage at L0 to L4: run a concrete schedule on an invocation's values
 
-The invoke stage of @spec/stages.md@, at level L0, L1, L2 or L3. It runs the
+The invoke stage of @spec/stages.md@, at level L0, L1, L2, L3 or L4. It runs the
 'ConcreteSchedule' of each case of an instance on the values of the accepted
 shapes, and gives the 'Outcome': a 'ProcessSolution', or the failures of a
 rejection.
@@ -21,11 +21,14 @@ whose inversion fails a requirement, or whose block is singular or has a
 divisor of 0 in a coefficient, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean.
 Which failures are reported doesn't depend on the order checks run in.
 
-A case __holds__ when it has no failure. When one case holds, the invocation is
-accepted, with its solution. When several do, it is rejected, with
-@determinacy@ at the piecewise term where the first two part (@spec/levels.md@,
-L4). When none does, it is rejected with every case's failures on the
-boundary, each once, ordered by @at@, then by @check@, then by @value@.
+A case is __taken__ unless one of its guards is false of the values it
+computes, tainted or not; a false guard fails as @rule@ at its piecewise term.
+A case __holds__ when it is taken and has no failure. When one case holds, the
+invocation is accepted, with its solution. When several do, it is rejected,
+with @determinacy@ at the piecewise term where the first two part
+(@spec/levels.md@, L4). When none does, it is rejected with the failures on the
+boundary of every taken case, or, when none is taken, of every case, each
+once, ordered by @at@, then by @check@, then by @value@.
 
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
@@ -154,10 +157,13 @@ run :: Resolved -> NonEmpty ConcreteSchedule -> Named [Rational] -> Outcome
 run r cases given = case [(c, x) | (c, Holds x) <- runs] of
     [(_, x)] -> Accepted x
     (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
-    [] -> case nonEmpty (nub (sortOn order (concat [fs | (_, Fails fs) <- runs]))) of
+    [] -> case nonEmpty (nub (sortOn order (concat reported))) of
         Just fs -> Rejected fs
         Nothing -> error "DimSolve.Run.run: a case that doesn't hold has a failure"
   where
+    reported = case [fs | (_, Fails True fs) <- runs] of
+        [] -> [fs | (_, Fails _ fs) <- runs]
+        taken -> taken
     runs = [(c, runCase r c given) | c <- foldr (:) [] cases]
     order f = (renderPath (failureAt f), checkKindName (failureCheck f), failureValue f)
     -- The piecewise term where two cases' choices part.
@@ -169,15 +175,18 @@ run r cases given = case [(c, x) | (c, Holds x) <- runs] of
             at : _ -> at
             [] -> error "DimSolve.Run.run: two cases part at a split"
 
--- | How one case runs: it holds, with its solution, or it fails, with its failures on the boundary.
+{- | How one case runs: it holds, with its solution, or it fails, whether
+taken or not, with its failures on the boundary.
+-}
 data CaseRun
     = Holds ProcessSolution
-    | Fails [Failure]
+    | Fails Bool [Failure]
 
 -- | Runs one case's concrete schedule.
 runCase :: Resolved -> ConcreteSchedule -> Named [Rational] -> CaseRun
 runCase r concrete given = case [f | (f, True) <- failures] of
-    fs@(_ : _) -> Fails fs
+    fs@(_ : _) -> Fails taken fs
+    [] | not taken -> error "DimSolve.Run.runCase: a false guard is a failure, or follows from one"
     [] ->
         Holds
             ProcessSolution
@@ -195,6 +204,12 @@ runCase r concrete given = case [f | (f, True) <- failures] of
                 }
   where
     s = concreteSystem concrete
+    -- Whether no guard is false of the values computed, tainted or not.
+    taken =
+        and
+            [ fromMaybe True (holds rel <$> numberOf (operand a) <*> numberOf (operand b))
+            | GuardCheck rel a b _ <- concreteChecks concrete
+            ]
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
     ranges = Map.fromList [(n, divisor) | RangeCheck n divisor _ _ <- concreteChecks concrete]
@@ -340,13 +355,8 @@ runCase r concrete given = case [f | (f, True) <- failures] of
     checkFailure = \case
         MemberCheck{} -> []
         RangeCheck{} -> []
-        RuleCheck n rel a b ->
-            let (va, vb) = (operand a, operand b)
-             in [ (Failure RuleKind (inDocument (contractAt "rules" n)) Nothing, isClean va && isClean vb)
-                | Just x <- [numberOf va]
-                , Just y <- [numberOf vb]
-                , not (holds rel x y)
-                ]
+        RuleCheck n rel a b -> relationFailure (inDocument (contractAt "rules" n)) rel a b
+        GuardCheck rel a b at -> relationFailure at rel a b
         RequiredCheck n m term gs -> case guarded gs of
             Just sides
                 | let vt = operand term
@@ -358,6 +368,14 @@ runCase r concrete given = case [f | (f, True) <- failures] of
                         )
                     ]
             _ -> []
+
+    relationFailure at rel a b =
+        let (va, vb) = (operand a, operand b)
+         in [ (Failure RuleKind at Nothing, isClean va && isClean vb)
+            | Just x <- [numberOf va]
+            , Just y <- [numberOf vb]
+            , not (holds rel x y)
+            ]
 
     -- The guards' sides, when every guard has a value and holds.
     guarded = go []
@@ -383,6 +401,7 @@ runCase r concrete given = case [f | (f, True) <- failures] of
             MemberCheck n _ _ -> [Of n]
             RangeCheck n _ _ _ -> [Of n]
             RuleCheck _ _ a b -> [a, b]
+            GuardCheck _ a b _ -> [a, b]
             RequiredCheck _ _ term gs ->
                 concat [[a, b] | (_, a, b) <- takeHolding gs] <> [term | isJust (guarded gs)]
         takeHolding = \case

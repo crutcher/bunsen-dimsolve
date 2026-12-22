@@ -1,12 +1,12 @@
 {- |
 Module      : Main
-Description : The dimsolve command: solve a conformance case at L0 to L3, or check its result
+Description : The dimsolve command: solve a conformance case at L0 to L4, or check its result
 
 @dimsolve run CASE@ writes the result of a conformance case (@spec/format.md@)
 as YAML. @dimsolve check CASE EXPECTED@ compares it with an expected result,
 by structure, at the expected result's profile, and lists where they differ;
-a case whose expected result needs more than L3 is skipped. This
-implementation solves at L0, L1, L2 or L3: @run@ solves at L3 unless a lower
+a case whose expected result needs more than L4 is skipped. This
+implementation solves at L0, L1, L2, L3 or L4: @run@ solves at L4 unless a lower
 @--profile@ is given, and any other profile is refused.
 
 @dimsolve conformance DIR@ runs the conformance corpus under a directory
@@ -35,7 +35,7 @@ import System.IO (stderr)
 
 -- | Runs the command.
 main :: IO ()
-main = getArgs >>= either (failWith 2) command . options SolveL3 Prune []
+main = getArgs >>= either (failWith 2) command . options SolveL4 Prune []
 
 -- | The level, the pruning, and the other arguments, in order.
 options
@@ -45,7 +45,7 @@ options l pruning args = \case
     "--no-prune" : rest -> options l NoPrune args rest
     "--profile" : p : rest -> case [l' | l' <- [minBound .. maxBound], levelName (solverLevel l') == p] of
         l' : _ -> options l' pruning args rest
-        [] -> Left ("this implementation solves at L0, L1, L2 or L3, not " <> T.pack p)
+        [] -> Left ("this implementation solves at L0, L1, L2, L3 or L4, not " <> T.pack p)
     a : rest -> options l pruning (args <> [a]) rest
 
 command :: (SolverLevel, Pruning, [String]) -> IO ()
@@ -65,7 +65,7 @@ command (l, pruning, args) = case args of
                             ( T.pack (levelName (profileLevel p))
                                 : map (T.pack . extensionName) (foldr (:) [] (profileExtensions p))
                             )
-                        <> ", beyond L3"
+                        <> ", beyond L4"
                     )
             Right (Compared []) -> T.putStrLn "ok"
             Right (Compared ds) -> do
@@ -93,7 +93,7 @@ runCorpus dir = do
             verdict <- checkResult label text <$> B.readFile r
             case verdict of
                 Passed -> T.putStrLn ("ok: " <> T.pack r)
-                Beyond p -> T.putStrLn ("skipped: " <> T.pack r <> ", under " <> profileText p <> ", beyond L3")
+                Beyond p -> T.putStrLn ("skipped: " <> T.pack r <> ", under " <> profileText p <> ", beyond L4")
                 Differs ds -> do
                     T.putStrLn ("FAILED: " <> T.pack r)
                     mapM_ (T.putStrLn . ("  " <>) . renderDifference) ds
@@ -134,7 +134,7 @@ blessCorpus dir = do
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE [--no-prune] [--profile L0|L1|L2|L3]"
+        [ "usage: dimsolve run CASE [--no-prune] [--profile L0|L1|L2|L3|L4]"
         , "       dimsolve check CASE EXPECTED"
         , "       dimsolve conformance DIR"
         , "       dimsolve bless DIR"
