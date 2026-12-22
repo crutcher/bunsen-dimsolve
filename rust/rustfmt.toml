@@ -1,0 +1,22 @@
+# These configs require `cargo +nightly fmt` to work. They are bunsen-fdl-dev's.
+unstable_features = true
+edition = "2024"
+style_edition = "2024"
+
+newline_style = "Unix"
+
+fn_params_layout = "Vertical"
+
+format_macro_matchers = true
+
+reorder_impl_items = true
+use_field_init_shorthand = true
+
+wrap_comments = true
+
+format_code_in_doc_comments = true
+doc_comment_code_block_width = 80
+
+group_imports = "StdExternalCrate"
+imports_granularity = "Crate"
+imports_layout = "Vertical"

@@ -1,0 +1,16 @@
+[package]
+name = "dimsolve"
+description = "A trial implementation of the dimsolve spec: the satisfier for bunsen's dimension expressions."
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
