@@ -132,31 +132,10 @@ readProblem text = case readYaml text of
 
 -- | Reads a problem from its YAML tree.
 readProblemNode :: Node -> Either [Diagnostic] Problem
-readProblemNode node = case problem docRoot node of
-    Checked (Left ds) -> Left (sortDiagnostics ds)
-    Checked (Right p) -> Right p
-
-{- Reading: an applicative that gathers every problem. A step that needs an
-earlier step's result, such as reading a map's keys once it is known to be a
-map, uses 'andThen', which stops at that position's first problem. -}
-
-newtype Checked a = Checked (Either [Diagnostic] a)
-
-instance Functor Checked where
-    fmap f (Checked r) = Checked (fmap f r)
-
-instance Applicative Checked where
-    pure = Checked . Right
-    Checked (Left a) <*> Checked (Left b) = Checked (Left (a <> b))
-    Checked (Left a) <*> Checked (Right _) = Checked (Left a)
-    Checked (Right _) <*> Checked (Left b) = Checked (Left b)
-    Checked (Right f) <*> Checked (Right x) = Checked (Right (f x))
-
-andThen :: Checked a -> (a -> Checked b) -> Checked b
-andThen (Checked r) k = either (Checked . Left) k r
+readProblemNode = runChecked . problem docRoot
 
 problemAt :: DocPath -> Code -> Checked a
-problemAt path code = Checked (Left [Diagnostic (inDocument path) code])
+problemAt path code = failWith [Diagnostic (inDocument path) code]
 
 -- | A reader of the node at a document path.
 type Reader a = DocPath -> Node -> Checked a
@@ -253,7 +232,7 @@ expression path (Node _ v) = case v of
         Left _ -> problemAt path Syntax
         Right s -> case readExpr s of
             Right e -> pure e
-            Left ps -> Checked (Left [Diagnostic (inTerm path p) c | (p, c) <- ps])
+            Left ps -> failWith [Diagnostic (inTerm path p) c | (p, c) <- ps]
     Scalar (YBool _) -> problemAt path ReservedName
     Scalar YNull -> problemAt path ReservedName
     Scalar (YFloat _) -> problemAt path Syntax

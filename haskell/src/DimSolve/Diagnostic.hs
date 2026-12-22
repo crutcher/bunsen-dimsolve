@@ -26,6 +26,13 @@ module DimSolve.Diagnostic (
     Diagnostic (..),
     sortDiagnostics,
     renderDiagnostic,
+
+    -- * Gathering problems
+    Checked,
+    failWith,
+    report,
+    andThen,
+    runChecked,
 ) where
 
 import Data.List (nubBy, sortOn)
@@ -149,3 +156,44 @@ sortDiagnostics = nubBy (\a b -> key a == key b) . sortOn key
 -- | A problem as one line of text, for people.
 renderDiagnostic :: Diagnostic -> Text
 renderDiagnostic (Diagnostic at code) = renderPath at <> ": " <> codeName code
+
+{- | A result, or the problems that keep it from being given. Its 'Applicative'
+gathers the problems of every part, so that a stage reports all it finds; a
+step that needs an earlier step's result uses 'andThen', which stops there.
+
+>>> let at k = Diagnostic (inDocument (docRoot ./ k))
+>>> let both = (,) <$> failWith [at "b" Arity] <*> failWith [at "a" Syntax] :: Checked ((), ())
+>>> either (map renderDiagnostic) (const []) (runChecked both)
+["a: syntax","b: arity"]
+>>> runChecked (report [] *> pure 'x')
+Right 'x'
+-}
+newtype Checked a = Checked (Either [Diagnostic] a)
+
+instance Functor Checked where
+    fmap f (Checked r) = Checked (fmap f r)
+
+instance Applicative Checked where
+    pure = Checked . Right
+    Checked (Left a) <*> Checked (Left b) = Checked (Left (a <> b))
+    Checked (Left a) <*> Checked (Right _) = Checked (Left a)
+    Checked (Right _) <*> Checked (Left b) = Checked (Left b)
+    Checked (Right f) <*> Checked (Right x) = Checked (Right (f x))
+
+-- | No result: these problems.
+failWith :: [Diagnostic] -> Checked a
+failWith = Checked . Left
+
+-- | These problems, if there are any.
+report :: [Diagnostic] -> Checked ()
+report = \case
+    [] -> pure ()
+    ds -> failWith ds
+
+-- | A step that needs an earlier step's result. It stops at the earlier step's problems.
+andThen :: Checked a -> (a -> Checked b) -> Checked b
+andThen (Checked r) k = either failWith k r
+
+-- | The result, or the problems in the order results list them ('sortDiagnostics').
+runChecked :: Checked a -> Either [Diagnostic] a
+runChecked (Checked r) = either (Left . sortDiagnostics) Right r
