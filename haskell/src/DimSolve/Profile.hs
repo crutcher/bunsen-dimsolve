@@ -34,6 +34,7 @@ module DimSolve.Profile (
     profileExtensions,
     mkProfile,
     level,
+    extension,
     ProfileError (..),
     covers,
 ) where
@@ -172,6 +173,14 @@ L4
 -}
 level :: Level -> Profile
 level l = Profile l Set.empty
+
+{- | The least profile with an extension: the level it needs, and it alone.
+
+>>> extension Latent
+Profile {profileLevel = L2, profileExtensions = fromList [Latent]}
+-}
+extension :: Extension -> Profile
+extension e = Profile (extensionRequires e) (Set.singleton e)
 
 {- | Whether the first profile implements everything the second names: its
 level and every one of its extensions.

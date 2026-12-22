@@ -32,6 +32,8 @@ own, and its own types:
   Operand memberships).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
+* "DimSolve.Plan": the analyze stage at L0: the profile a contract needs, and
+  which equation binds each variable (@spec/stages.md@, analyze).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
 * "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' case
@@ -57,6 +59,7 @@ module DimSolve (
     module DimSolve.Number,
     module DimSolve.Operand,
     module DimSolve.Path,
+    module DimSolve.Plan,
     module DimSolve.Profile,
     module DimSolve.Resolve,
     module DimSolve.SExpr,
@@ -72,6 +75,7 @@ import DimSolve.Membership
 import DimSolve.Number
 import DimSolve.Operand
 import DimSolve.Path
+import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.SExpr
