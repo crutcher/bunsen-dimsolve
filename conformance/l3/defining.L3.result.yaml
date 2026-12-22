@@ -1,0 +1,15 @@
+# The result of defining.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 10}
+    shapes:
+      a: [2, 2, 2, 3]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.a[2]/0", value: 12}

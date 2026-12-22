@@ -1,0 +1,23 @@
+# The result of pair.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int, ge: 1}
+  rules: []
+  requires: []
+  implied: []
+analysis: {outcome: solvable, determinacy: []}
+instances:
+  base: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 35}
+    shapes:
+      a: [3, 4]
+      y: [34]
+  wide:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.a[0]", value: 8}

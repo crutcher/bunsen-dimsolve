@@ -1,0 +1,10 @@
+# A quotient alone leaves a stride family: h and the remainder are left, with
+# one defining equation, and only the quotient's integrality and the
+# remainder's range could pin them. L3 doesn't decide that: beyond its
+# profile, needing propagate. Under L2, the division alone is beyond.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [(div h 32), w]

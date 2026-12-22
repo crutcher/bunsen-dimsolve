@@ -1,0 +1,18 @@
+# A div and mod pair, by a parameter, in either order: the quotient and the
+# remainder from the dims, then h by the defining equation, at a[0]/0. The
+# remainder must lie in [0, tile), checked at the term that writes it; h,
+# which reads it, is then tainted. Under L2 it is beyond the profile.
+contract:
+  params:
+    tile: {domain: int, ge: 1}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: [(mod h tile), (div h tile)]
+  yields:
+    y: [(- h 1)]
+instances:
+  base: {tile: 8}
+invocations:
+  fits: {instance: base, shapes: {a: [3, 4]}}
+  wide: {instance: base, shapes: {a: [8, 4]}}
