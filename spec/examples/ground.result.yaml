@@ -1,0 +1,38 @@
+# The result of ground.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int, ge: 1}
+    scale: {domain: rat}
+  rules: []                                    # wide reads variables
+  requires: []                                 # ordered reads variables
+  implied:
+    - {at: "contract.let.step/1", membership: {domain: rat, ne: 0}}
+    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
+analysis:
+  outcome: solvable                            # b and n from x[0] and x[2], in round 0; w by wide, in round 1
+  determinacy: []
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: refused, check: membership, at: "contract.let.step/1", value: 0}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {b: 2, n: 6, w: 24}
+    shapes:
+      x: [2, 2, 6]
+      y: [2, 24, 3, 2]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.x[1]", value: 2}
+  odd:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.let.half, value: "5/2"}
+  zero:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.x[2]", value: 0}
+  unrun: {outcome: not_run}

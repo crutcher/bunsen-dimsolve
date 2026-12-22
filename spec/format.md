@@ -574,6 +574,9 @@ detail under keys starting with `x_`. They are skipped too.
 
 [`examples/all-features.yaml`](examples/all-features.yaml) uses every feature of this page in one case, and
 [`examples/all-features.result.yaml`](examples/all-features.result.yaml) is its result under `L5 + latent`.
+[`examples/ground.yaml`](examples/ground.yaml) is a case that L0 solves whole, with refused and instantiated
+instances, and accepted, rejected and unrun invocations; [`examples/ground.result.yaml`](examples/ground.result.yaml)
+is its result under `L0`.
 
 ## Not covered yet
 
