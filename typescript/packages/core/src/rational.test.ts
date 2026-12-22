@@ -1,11 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Rat } from "./rational.js";
-
-/** Any rational, from small numerators and denominators, so that laws reach equal values often. */
-export const arbRat: fc.Arbitrary<Rat> = fc
-  .tuple(fc.bigInt({ min: -60n, max: 60n }), fc.bigInt({ min: 1n, max: 12n }))
-  .map(([n, d]) => Rat.of(n, d));
+import { arbRat } from "./testing/arbitraries.js";
 
 describe("Rat", () => {
   it("reduces, with a positive denominator", () => {

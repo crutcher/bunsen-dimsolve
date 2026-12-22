@@ -4,4 +4,12 @@
  *
  * @module
  */
+
+export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
+export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
+export * from "./profile.js";
 export { Rat } from "./rational.js";
+export * from "./read.js";
+export { type Expr, parseExpr, printExpr } from "./sexpr.js";
+export * from "./syntax.js";
+export { isYamlFailure, MAX_INTEGER, readYaml, type YamlFailure, type YEntry, type YNode } from "./yaml.js";
