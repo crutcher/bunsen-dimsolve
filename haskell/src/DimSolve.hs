@@ -39,6 +39,8 @@ own, and its own types:
   a template publishes (@spec/stages.md@, resolve).
 * "DimSolve.Syntax": the read stage: a conformance case, read into its parts,
   or its problems (@spec/stages.md@, read).
+* "DimSolve.System": purification: a resolved contract as nodes, definitions,
+  equations and checks, and evaluating them (@spec/stages.md@, resolve).
 
 "DimSolve.Yaml" reads a YAML document, by the core schema, into a located tree
 (@spec/format.md@, Reading YAML). Its names, such as 'DimSolve.Yaml.Node', are
@@ -56,6 +58,7 @@ module DimSolve (
     module DimSolve.SExpr,
     module DimSolve.Signature,
     module DimSolve.Syntax,
+    module DimSolve.System,
 ) where
 
 import DimSolve.Diagnostic
@@ -69,3 +72,4 @@ import DimSolve.Resolve
 import DimSolve.SExpr
 import DimSolve.Signature
 import DimSolve.Syntax
+import DimSolve.System
