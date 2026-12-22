@@ -12,6 +12,7 @@ import DimSolve.PathSpec qualified
 import DimSolve.PlanSpec qualified
 import DimSolve.ProfileSpec qualified
 import DimSolve.ResolveSpec qualified
+import DimSolve.RunSpec qualified
 import DimSolve.SExprSpec qualified
 import DimSolve.SignatureSpec qualified
 import DimSolve.SyntaxSpec qualified
@@ -36,6 +37,7 @@ main =
             , DimSolve.PlanSpec.tests
             , DimSolve.ProfileSpec.tests
             , DimSolve.ResolveSpec.tests
+            , DimSolve.RunSpec.tests
             , DimSolve.SExprSpec.tests
             , DimSolve.SignatureSpec.tests
             , DimSolve.SyntaxSpec.tests

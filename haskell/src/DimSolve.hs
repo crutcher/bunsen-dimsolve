@@ -40,6 +40,9 @@ own, and its own types:
   (@spec/levels.md@).
 * "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' case
   they give (@spec/format.md@, Resolving a case).
+* "DimSolve.Run": the invoke stage at L0: running a concrete schedule on an
+  invocation's values, and the failures a rejection reports (@spec/stages.md@,
+  invoke).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
 * "DimSolve.Signature": binding times, implied rules, and the parameter domain
@@ -65,6 +68,7 @@ module DimSolve (
     module DimSolve.Plan,
     module DimSolve.Profile,
     module DimSolve.Resolve,
+    module DimSolve.Run,
     module DimSolve.SExpr,
     module DimSolve.Signature,
     module DimSolve.Syntax,
@@ -82,6 +86,7 @@ import DimSolve.Path
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
+import DimSolve.Run
 import DimSolve.SExpr
 import DimSolve.Signature
 import DimSolve.Syntax

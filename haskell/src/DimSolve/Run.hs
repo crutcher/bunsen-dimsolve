@@ -1,0 +1,300 @@
+{- |
+Module      : DimSolve.Run
+Description : The invoke stage at L0: run a concrete schedule on an invocation's values
+
+The invoke stage of @spec/stages.md@, at level L0. It runs a
+'ConcreteSchedule' on the values of the accepted shapes, and gives the
+'Outcome': a 'ProcessSolution', or the failures of a rejection.
+
+Each value is computed from the values it reads: a variable from its binding,
+a sym, a term or a yielded dim from its formula, with an @if@ evaluating only
+the branch its condition picks. Every written expression is evaluated: the
+syms, the rules, the declared requirements (a guard only where those before it
+hold, the term only where all do), and the dims.
+
+A value is __tainted__ when it fails its own membership, when an operand of its
+operator fails a requirement (and it has no value), or when it reads a tainted
+value. A failure is __on the boundary__ when every value it reads is clean,
+and a rejection reports exactly those, ordered by @at@ and then by @check@.
+Which failures are reported doesn't depend on the order checks run in.
+
+>>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> let s = purify r
+>>> let Solvable generic = analyze s
+>>> let Right concrete = instantiate r s generic Map.empty
+>>> let outcome given = renderOutcome (run r s concrete [(unsafeName "x", given)])
+>>> outcome [2, 2, 5]
+["accepted"]
+>>> outcome [2, 3, 5]
+["equality at contract.accepts.x[1]: 2"]
+>>> outcome [2, 3, 0]
+["equality at contract.accepts.x[1]: 2","membership at contract.accepts.x[2]: 0"]
+-}
+module DimSolve.Run (
+    -- * Outcomes
+    Outcome (..),
+    ProcessSolution (..),
+    Failure (..),
+    renderFailure,
+    renderOutcome,
+
+    -- * Running
+    run,
+) where
+
+import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.Map.Lazy qualified as Lazy
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Set (Set)
+import Data.Set qualified as Set
+import Data.Text (Text)
+import DimSolve.Eval (OperatorError (..), applyOperator, holds)
+import DimSolve.Expr
+import DimSolve.Instantiate
+import DimSolve.Membership (member)
+import DimSolve.Number (renderNumber)
+import DimSolve.Path
+import DimSolve.Plan (Binding (..))
+import DimSolve.Resolve
+import DimSolve.Syntax (Named)
+import DimSolve.System
+
+{- $setup
+>>> import Data.Map.Strict qualified as Map
+>>> import DimSolve.Expr (mkName)
+>>> import DimSolve.Instantiate (instantiate)
+>>> import DimSolve.Plan (Analysis (..), analyze)
+>>> import DimSolve.System (purify)
+>>> import DimSolve.Resolve (resolve)
+>>> import DimSolve.Syntax (readCase)
+>>> let unsafeName = either (error . show) id . mkName
+-}
+
+-- | What an invocation gives (@spec/format.md@, An invocation's outcome).
+data Outcome
+    = -- | Every check passed: the process solution.
+      Accepted ProcessSolution
+    | -- | The failures on the boundary, ordered by @at@ and then by @check@.
+      Rejected (NonEmpty Failure)
+    deriving stock (Eq, Show)
+
+-- | An accepted invocation's solution: the witness, and every shape evaluated.
+data ProcessSolution = ProcessSolution
+    { solutionWitness :: Map Name Rational
+    -- ^ Every determined variable's value.
+    , solutionShapes :: Named [Rational]
+    -- ^ The accepted shapes, as given, then the yielded shapes, evaluated.
+    }
+    deriving stock (Eq, Show)
+
+-- | A check that failed.
+data Failure = Failure
+    { failureCheck :: CheckKind
+    -- ^ What failed.
+    , failureAt :: Path
+    -- ^ Where: the membership's owner, the operand, the equation, the rule, or the declared requirement.
+    , failureValue :: Maybe Rational
+    -- ^ The value checked, for a membership; the expression's value, for an equality; none for a rule.
+    }
+    deriving stock (Eq, Show)
+
+-- | A failure, as one line: its check, where, and its value.
+renderFailure :: Failure -> Text
+renderFailure (Failure kind at value) =
+    checkKindName kind <> " at " <> renderPath at <> maybe "" ((": " <>) . renderNumber) value
+
+-- | An outcome, as lines: @accepted@, or each failure.
+renderOutcome :: Outcome -> [Text]
+renderOutcome = \case
+    Accepted _ -> ["accepted"]
+    Rejected fs -> map renderFailure (foldr (:) [] fs)
+
+-- | A value as run computes it: the number, if it has one, and whether it is clean.
+data Value = Value (Maybe Rational) Bool
+
+numberOf :: Value -> Maybe Rational
+numberOf (Value v _) = v
+
+isClean :: Value -> Bool
+isClean (Value _ c) = c
+
+{- | Runs a concrete schedule on the values of the accepted shapes, which give
+every accepted shape, each with as many dims as its declaration.
+-}
+run :: Resolved -> System -> ConcreteSchedule -> Named [Rational] -> Outcome
+run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]) of
+    Just fs -> Rejected fs
+    Nothing ->
+        Accepted
+            ProcessSolution
+                { solutionWitness =
+                    Map.fromList
+                        [ (v, x)
+                        | b <- concreteBindings concrete
+                        , let v = bindingVariable b
+                        , Just x <- [numberOf (final (VarNode v))]
+                        ]
+                , solutionShapes =
+                    given
+                        <> [ (y, mapMaybe (\i -> numberOf (final (YieldedDim y i))) [0 .. length es - 1])
+                           | (y, es) <- resolvedYields r
+                           ]
+                }
+  where
+    order f = (renderPath (failureAt f), checkKindName (failureCheck f))
+    table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
+    memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
+    bindings = Map.fromList [(bindingVariable b, bindingFrom b) | b <- concreteBindings concrete]
+    givenValues = Map.fromList [((x, i), v) | (x, vs) <- given, (i, v) <- zip [0 ..] vs]
+
+    nodes =
+        map ParamNode (Map.keys (concreteValues concrete))
+            <> map VarNode (Map.keys bindings)
+            <> [GivenDim x i | (x, i) <- Map.keys givenValues]
+            <> Map.keys table
+
+    -- Each node's value from what it reads, before its own membership; and after it.
+    computedTable = Lazy.fromList [(n, compute n) | n <- nodes]
+    finalTable = Lazy.fromList [(n, withMembership n (computed n)) | n <- nodes]
+    computed n = fromMaybe noValue (Lazy.lookup n computedTable)
+    final n = fromMaybe noValue (Lazy.lookup n finalTable)
+    noValue = Value Nothing False
+
+    withMembership n v = case (numberOf v, Map.lookup n memberships) of
+        (Just x, Just m) | not (member m x) -> Value (Just x) False
+        _ -> v
+
+    operand = \case
+        Const q -> Value (Just q) True
+        Of n -> final n
+
+    compute = \case
+        ParamNode p -> maybe noValue clean (Map.lookup p (concreteValues concrete))
+        GivenDim x i -> maybe noValue clean (Map.lookup (x, i) givenValues)
+        VarNode v -> maybe noValue operand (Map.lookup v bindings)
+        n -> maybe noValue (formula . definedBy) (Map.lookup n table)
+    clean q = Value (Just q) True
+
+    formula = \case
+        Same o -> operand o
+        Applied op os ->
+            let vs = map operand os
+             in case traverse numberOf vs of
+                    Nothing -> noValue
+                    Just xs -> either (const noValue) (\x -> Value (Just x) (all isClean vs)) (applyOperator op xs)
+        Chosen rel a b t e ->
+            let (va, vb) = (operand a, operand b)
+             in case (numberOf va, numberOf vb) of
+                    (Just x, Just y) ->
+                        let branch = operand (if holds rel x y then t else e)
+                         in Value (numberOf branch) (isClean va && isClean vb && isClean branch)
+                    _ -> noValue
+
+    -- Every failure, with whether it is on the boundary.
+    failures :: [(Failure, Bool)]
+    failures =
+        concat
+            [ [ (Failure MembershipKind (inDocument at) (Just x), isClean v)
+              | MemberCheck n m at <- concreteChecks concrete
+              , let v = computed n
+              , Just x <- [numberOf v]
+              , not (member m x)
+              ]
+            , mapMaybe operatorFailure (Set.toList reached)
+            , [ (Failure EqualityKind (inDocument (equationAt e)) (Just y), isClean vl && isClean vr)
+              | e <- concreteEquations concrete
+              , let (vl, vr) = (operand (equationLeft e), operand (equationRight e))
+              , Just x <- [numberOf vl]
+              , Just y <- [numberOf vr]
+              , x /= y
+              ]
+            , concatMap checkFailure (concreteChecks concrete)
+            ]
+
+    operatorFailure n = do
+        d <- Map.lookup n table
+        Applied op os <- pure (definedBy d)
+        let vs = map operand os
+        xs <- traverse numberOf vs
+        case applyOperator op xs of
+            Left (OutsideOperand i _) -> case drop i vs of
+                v : _ ->
+                    (\x -> (Failure MembershipKind (inTerm (definedIn d) (definedSteps d <> [i])) (Just x), isClean v))
+                        <$> numberOf v
+                [] -> Nothing
+            _ -> Nothing
+
+    checkFailure = \case
+        MemberCheck{} -> []
+        RuleCheck n rel a b ->
+            let (va, vb) = (operand a, operand b)
+             in [ (Failure RuleKind (inDocument (contractAt "rules" n)) Nothing, isClean va && isClean vb)
+                | Just x <- [numberOf va]
+                , Just y <- [numberOf vb]
+                , not (holds rel x y)
+                ]
+        RequiredCheck n m term gs -> case guarded gs of
+            Just sides
+                | let vt = operand term
+                , Just x <- numberOf vt
+                , not (member m x) ->
+                    [ ( Failure MembershipKind (inDocument (contractAt "requires" n)) (Just x)
+                      , all isClean (vt : sides)
+                      )
+                    ]
+            _ -> []
+
+    -- The guards' sides, when every guard has a value and holds.
+    guarded = go []
+      where
+        go acc = \case
+            [] -> Just acc
+            (rel, a, b) : rest ->
+                let (va, vb) = (operand a, operand b)
+                 in case (numberOf va, numberOf vb) of
+                        (Just x, Just y) | holds rel x y -> go (acc <> [va, vb]) rest
+                        _ -> Nothing
+
+    -- The defined nodes that forward evaluation evaluates: from every written expression, through the
+    -- formulas, with an if's branch only when its condition picks it.
+    reached :: Set Node
+    reached = foldl visit Set.empty roots
+      where
+        roots =
+            [Of (definedNode d) | d <- systemDefinitions s, null (definedSteps d)]
+                <> concat [[equationLeft e, equationRight e] | e <- systemEquations s]
+                <> concatMap checkRoots (systemChecks s)
+        checkRoots = \case
+            MemberCheck n _ _ -> [Of n]
+            RuleCheck _ _ a b -> [a, b]
+            RequiredCheck _ _ term gs ->
+                concat [[a, b] | (_, a, b) <- takeHolding gs] <> [term | isJust (guarded gs)]
+        takeHolding = \case
+            [] -> []
+            g@(rel, a, b) : rest -> case (numberOf (operand a), numberOf (operand b)) of
+                (Just x, Just y) | holds rel x y -> g : takeHolding rest
+                _ -> [g]
+        visit seen = \case
+            Const _ -> seen
+            Of n
+                | n `Set.member` seen -> seen
+                | VarNode v <- n -> maybe seen (visit seen) (Map.lookup v bindings)
+                | otherwise -> case Map.lookup n table of
+                    Nothing -> seen
+                    Just d -> case definedBy d of
+                        Same o -> visit seen' o
+                        Applied _ os -> foldl visit seen' os
+                        Chosen rel a b t e ->
+                            let seen'' = foldl visit seen' [a, b]
+                             in case (numberOf (operand a), numberOf (operand b)) of
+                                    (Just x, Just y) -> visit seen'' (if holds rel x y then t else e)
+                                    _ -> seen''
+              where
+                seen' = Set.insert n seen
+
+contractAt :: Text -> Name -> DocPath
+contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
