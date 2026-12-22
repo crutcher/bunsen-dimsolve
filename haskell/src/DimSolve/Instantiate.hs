@@ -100,14 +100,16 @@ data CheckKind
       EqualityKind
     | -- | A rule that is false.
       RuleKind
-    | -- | A block that is singular at the call.
+    | -- | A block that is singular at the call, or several cases that hold.
       DeterminacyKind
+    | -- | No case that holds, and no failure that every taken case shares.
+      CasesKind
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name the format writes a check kind with.
 
 >>> map checkKindName [minBound ..]
-["membership","equality","rule","determinacy"]
+["membership","equality","rule","determinacy","cases"]
 -}
 checkKindName :: CheckKind -> Text
 checkKindName = \case
@@ -115,6 +117,7 @@ checkKindName = \case
     EqualityKind -> "equality"
     RuleKind -> "rule"
     DeterminacyKind -> "determinacy"
+    CasesKind -> "cases"
 
 -- | The first check over parameters that an instance's values fail.
 data Refusal = Refusal

@@ -273,6 +273,24 @@ resultOut (Result l pruning body) =
                 [ ("outcome", OText "rejected")
                 , ("failures", OList (map failureOut (foldr (:) [] fs)))
                 ]
+        Ran (NoCaseHolds cases) ->
+            OMap
+                [ ("outcome", OText "rejected")
+                , ("failures", OList [failureOut (Failure CasesKind (casesAt cases) Nothing)])
+                , ("forced", OMap [(nameText n, ONumber q) | (n, q) <- Map.toList (casesForced cases)])
+                , ("inadmissible", names (casesInadmissible cases))
+                ,
+                    ( "x_cases"
+                    , OList
+                        [ OMap $
+                            whenOut w
+                                <> [ ("taken", OBool taken)
+                                   , ("failures", OList (map failureOut fs))
+                                   ]
+                        | CaseDetail w taken fs <- casesDetail cases
+                        ]
+                    )
+                ]
     failureOut (Failure kind at value) =
         OMap $
             [("check", OText (checkKindName kind)), ("at", path at)]

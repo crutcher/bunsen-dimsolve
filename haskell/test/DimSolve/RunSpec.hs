@@ -110,7 +110,7 @@ solveEvalAt l gen = forAll gen $ \(Invoked (Planned _ values) r given) ->
   where
     isAccepted = \case
         Accepted _ -> True
-        Rejected _ -> False
+        _ -> False
     renderValue = renderNumber
     sortText = sort
 
@@ -202,7 +202,7 @@ tests =
             ]
         , testGroup
             "L4"
-            [ testCase "levels.md: one case holds, two do, and none does, with every taken case's failures" $
+            [ testCase "levels.md: one case holds, two do, and none does, with what the call forces" $
                 outcomesAt
                     SolveL4
                     [ "contract:"
@@ -218,13 +218,13 @@ tests =
                         ,
                             ( "none"
                             ,
-                                [ "membership at contract.for_some.n: 1"
-                                , "membership at contract.for_some.n: 7"
-                                , "membership at contract.for_some.w: -1"
+                                [ "cases at contract.accepts.x[0]"
+                                , "forced w: 9"
+                                , "inadmissible n"
                                 ]
                             )
                         ]
-            , testCase "when no case is taken, every case's failures: a false guard, once" $
+            , testCase "when no case is taken, the failures every case shares: a false guard" $
                 outcomesAt
                     SolveL4
                     [ "contract:"
