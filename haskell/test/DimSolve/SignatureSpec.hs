@@ -8,7 +8,14 @@ import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval
 import DimSolve.Expr
-import DimSolve.Membership (Domain (..), Limit (..), Membership (..), dimMembership, member, toWritten)
+import DimSolve.Membership (
+    Domain (..),
+    Limit (..),
+    Membership (..),
+    dimMembership,
+    member,
+    toWritten,
+ )
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Operand (integers, ratGt0, ratNe0)
 import DimSolve.Path (inDocument, renderPath)
