@@ -1,0 +1,12 @@
+# The result of forward.yaml under L3: max and min need L4.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+  implied: []
+analysis:
+  outcome: beyond_profile
+  needs: {level: L4, extensions: []}
+  at: "contract.accepts.x[2]"

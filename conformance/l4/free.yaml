@@ -1,0 +1,8 @@
+# A variable that no equation reads is undetermined, as at L3: that is found
+# before any split.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    x: [(abs h)]

@@ -1,0 +1,24 @@
+# The result of ties.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+  implied: []
+analysis: {outcome: solvable, determinacy: []}   # four cases: the max at x[0], then the min at x[1]
+invocations:
+  tie:
+    outcome: accepted
+    witness: {u: 2, v: 3}
+    shapes:
+      x: [6, 6]
+  apart:
+    outcome: accepted
+    witness: {u: 3, v: 5}                       # u = 7/3 where (<= (* 3 u) (+ u 4)): not taken
+    shapes:
+      x: [10, 7]
+  odd:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.v, value: "7/2"}

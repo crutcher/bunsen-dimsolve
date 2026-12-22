@@ -1,0 +1,14 @@
+# A max and a min of two multiples of a variable, each one-to-one: one case
+# holds at most. A tie goes to the first argument, so the other case's strict
+# guard is false. A case whose guard is false is not taken, and its failures
+# are not reported, though its value is not an integer.
+contract:
+  for_some:
+    v: {domain: int, ge: 1}
+    u: {domain: int, ge: 1}
+  accepts:
+    x: [(max (* 2 v) (+ v 3)), (min (* 3 u) (+ u 4))]
+invocations:
+  tie: {shapes: {x: [6, 6]}}                    # v = 3 and u = 2, in the first case of each
+  apart: {shapes: {x: [10, 7]}}                 # v = 5, in the first case; u = 3, in the second
+  odd: {shapes: {x: [7, 7]}}                    # v = 7/2 in the one case taken
