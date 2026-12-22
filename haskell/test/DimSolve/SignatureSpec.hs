@@ -8,7 +8,7 @@ import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval
 import DimSolve.Expr
-import DimSolve.Membership (Limit (..), Membership (..), member, toWritten)
+import DimSolve.Membership (Domain (..), Limit (..), Membership (..), dimMembership, member, toWritten)
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Operand (integers, ratGt0, ratNe0)
 import DimSolve.Path (inDocument, renderPath)
@@ -305,6 +305,19 @@ tests =
             "pruning"
             [ testProperty "pruning keeps the values the memberships and the rules accept" pruningKeeps
             , testProperty "promoting every discovered rule leaves none, and accepts the same values" promotion
+            , testCase "a position's membership: a sym's declared one, and a yielded dim's" $
+                implies
+                    [ declarations
+                    , "let: {s: {be: (* t 2), domain: int}, c: {be: 3, domain: int}, v: {be: h, domain: int}}"
+                    , "accepts: {a: [h]}"
+                    , "yields: {y: [(+ t k), u, 2, (+ h 1)]}"
+                    ]
+                    [ ("contract.let.s", integers, [], ["t"])
+                    , ("contract.yields.y[0]", dimMembership, [], ["k", "t"])
+                    , ("contract.yields.y[1]", dimMembership, [], ["u"])
+                    ]
+            , testCase "a parameter's membership covers a yielded dim that is the parameter" $
+                prunes [declarations, "accepts: {a: [h]}", "yields: {y: [u, t]}"] ["contract.yields.y[1]"]
             , testCase "a declared requirement covers an implied rule" $
                 prunes
                     [ declarations
@@ -359,11 +372,16 @@ tests =
                     let s = signature Prune r
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
                     map nameText (signatureRequires s) @?= ["margin_fits"]
-                    signatureImplied s @?= []
+                    let pyramid = Membership Integers Nothing (Just (Inclusive 1)) (Just (Inclusive 64)) Nothing False
+                    [(at, m) | (at, m, _, _) <- rendered (signatureImplied s)]
+                        @?= [("contract.let.pyramid", pyramid), ("contract.yields.z[3]", dimMembership)]
                     [(at, m, guards) | (at, m, guards, _) <- rendered (signatureImplied (signature NoPrune r))]
                         @?= [ ("contract.let.pooled/0/1", ratNe0, [])
+                            , ("contract.let.pyramid", pyramid, [])
                             , ("contract.let.pyramid.be/1", integers, [])
                             , ("contract.rules.edge/0/1", ratGt0, [])
                             , ("contract.rules.whole/0/1", ratGt0, [])
+                            , ("contract.yields.y[4]", dimMembership, [])
+                            , ("contract.yields.z[3]", dimMembership, [])
                             ]
         ]

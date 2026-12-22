@@ -7,18 +7,19 @@ resolve):
 
 * the 'Time' at which each term's value is known: from the text, once the
   parameters are bound, or on each call;
-* the 'ImpliedRule's: the requirements of the operators ("DimSolve.Operand")
-  whose operand and guards are parameter-time, and not all constant;
+* the 'ImpliedRule's: the requirements of the operators ("DimSolve.Operand"),
+  and of the positions that put a membership on a value ('positions'), whose
+  operand and guards are parameter-time, and not all constant;
 * the 'Signature': the parameters' memberships, the written rules and the
   declared requirements over parameters alone, and the implied rules that no requirement covers
   ('Pruning'). Instantiate checks parameter values against the memberships,
   the rules and every discovered rule ('discoveredRules').
 
 >>> let resolved = either (error . show) id . (resolve <=< readCase)
->>> let contract = "{params: {t: {domain: rat}}, for_some: {}, yields: {a: [(/ 6 t)]}}"
+>>> let contract = "{params: {t: {domain: rat}}, for_some: {}, accepts: {a: [(/ 6 t)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
 >>> map (renderPath . impliedAt) (signatureImplied (signature Prune r))
-["contract.yields.a[0]/1"]
+["contract.accepts.a[0]/1"]
 -}
 module DimSolve.Signature (
     -- * Binding times
@@ -29,6 +30,7 @@ module DimSolve.Signature (
     -- * Implied rules
     ImpliedRule (..),
     discoveredRules,
+    positions,
     Pruning (..),
     impliedRules,
     coversRequirement,
@@ -45,9 +47,9 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import DimSolve.Eval (evalExpr, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership, member, within)
+import DimSolve.Membership (Membership, dimMembership, member, within)
 import DimSolve.Operand (Requirement (..), requirements)
-import DimSolve.Path (Path, inTerm, renderPath)
+import DimSolve.Path (DocPath, Path, docRoot, inDocument, inTerm, renderPath, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax (Named)
@@ -137,7 +139,9 @@ parametersRead :: Resolved -> Expr -> [Name]
 parametersRead r = readsWith r (symFacts r)
 
 {- | A requirement that instantiate checks: one whose operand and guards are
-parameter-time, and not all constant (@spec/stages.md@, resolve).
+parameter-time, and not all constant (@spec/stages.md@, resolve). It is an
+operator's requirement on an operand, or a position's: a sym's declared
+membership, on its name, or a yielded dim's implicit one, on its expression.
 -}
 data ImpliedRule = ImpliedRule
     { impliedAt :: Path
@@ -160,30 +164,44 @@ whose operand is a constant in its membership, which holds whatever the
 parameters are.
 
 >>> let declared = "params: {t: {domain: rat}}, for_some: {}"
->>> let text = "contract: {" <> declared <> ", yields: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath at, map (renderSExpr . exprSExpr) guards) | ImpliedRule at _ _ guards _ <- discoveredRules r]
-[("contract.yields.a[0]/1/1",["(> t 0)"])]
+[("contract.accepts.a[0]/1/1",["(> t 0)"])]
 -}
 discoveredRules :: Resolved -> [ImpliedRule]
-discoveredRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (expressions r))
+discoveredRules r =
+    sortOn
+        (renderPath . impliedAt)
+        (concatMap fromExpression (expressions r) <> mapMaybe position (positions r))
   where
+    position (at, e, m) = implied at e m []
     known = symFacts r
     factsOf = facts r known
     valueOf e = case factsOf e of SymFacts _ v _ -> v
-    fromExpression (path, outer, e) = mapMaybe (implied path outer) (requirements e)
-    implied path outer q = do
-        guards <- catMaybes <$> traverse decide (outer <> requirementWhen q)
-        let SymFacts time value reads' = factsOf (requirementOperand q)
+    fromExpression (path, outer, e) =
+        [ rule
+        | q <- requirements e
+        , Just rule <-
+            [ implied
+                (inTerm path (requirementAt q))
+                (requirementOperand q)
+                (requirementMembership q)
+                (outer <> requirementWhen q)
+            ]
+        ]
+    implied at operand m written = do
+        guards <- catMaybes <$> traverse decide written
+        let SymFacts time value reads' = factsOf operand
             guardFacts = map factsOf guards
             times = time : [t | SymFacts t _ _ <- guardFacts]
         guard (maximum times == ParameterTime)
-        guard (not (maybe False (member (requirementMembership q)) value))
+        guard (not (maybe False (member m) value))
         pure
             ImpliedRule
-                { impliedAt = inTerm path (requirementAt q)
-                , impliedOperand = requirementOperand q
-                , impliedMembership = requirementMembership q
+                { impliedAt = at
+                , impliedOperand = operand
+                , impliedMembership = m
                 , impliedWhen = guards
                 , impliedReads = sort (nub (reads' <> concat [ps | SymFacts _ _ ps <- guardFacts]))
                 }
@@ -195,6 +213,24 @@ discoveredRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (e
             , Just y <- valueOf b ->
                 if holds rel x y then Just Nothing else Nothing
         _ -> Just (Just g)
+
+{- | The positions that put a membership on a value: each sym with a declared
+membership, at its @let@ entry, on its name; and each yielded dim, at the dim,
+on its expression, with the dims' implicit membership.
+-}
+positions :: Resolved -> [(Path, Expr, Membership)]
+positions r =
+    [ (inDocument (contractPath ./ "let" ./ nameText n), Ref n, m)
+    | (n, s) <- resolvedSyms r
+    , Just m <- [symMembership s]
+    ]
+        <> [ (inDocument (contractPath ./ "yields" ./ nameText y .! i), e, dimMembership)
+           | (y, es) <- resolvedYields r
+           , (i, e) <- zip [0 ..] es
+           ]
+  where
+    contractPath :: DocPath
+    contractPath = docRoot ./ "contract"
 
 -- | Whether a signature leaves out the implied rules that a requirement covers.
 data Pruning
@@ -221,10 +257,10 @@ coversRequirement (termA, whenA, a) (termB, whenB, b) =
 its name, a declared requirement, or an implied rule kept before it covers it.
 
 >>> let declared = "params: {t: {domain: rat}, u: {domain: int, ge: 1}}, for_some: {}"
->>> let text = "contract: {" <> declared <> ", yields: {a: [(div 1 t), (/ 2 t), (/ 3 u)]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [(div 1 t), (/ 2 t), (/ 3 u)]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [map (renderPath . impliedAt) (impliedRules p r) | p <- [Prune, NoPrune]]
-[["contract.yields.a[0]/1"],["contract.yields.a[0]/1","contract.yields.a[1]/1","contract.yields.a[2]/1"]]
+[["contract.accepts.a[0]/1"],["contract.accepts.a[0]/1","contract.accepts.a[1]/1","contract.accepts.a[2]/1"]]
 -}
 impliedRules :: Pruning -> Resolved -> [ImpliedRule]
 impliedRules pruning r = case pruning of

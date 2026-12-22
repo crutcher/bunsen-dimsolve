@@ -50,7 +50,7 @@ import Data.Maybe (isJust, isNothing, mapMaybe)
 import DimSolve.Diagnostic
 import DimSolve.Eval (applyOperator, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership, Owner (..), fromWritten, member)
+import DimSolve.Membership (Membership, Owner (..), dimMembership, fromWritten, member)
 import DimSolve.Operand (Requirement (..), requirements)
 import DimSolve.Path
 import DimSolve.Syntax
@@ -251,6 +251,18 @@ resolve (Case written instances invocations) =
                 , (n, dims) <- shapes
                 , (i, e) <- zip [0 ..] dims
                 ]
+            , [ problemAt (letPath ./ nameText n) OperandDomain
+              | (n, Definition e (Just w)) <- contractLet c
+              , Right m <- [fromWritten InLet w]
+              , Just v <- [constant e]
+              , not (member m v)
+              ]
+            , [ problemAt (contract ./ "yields" ./ nameText n .! i) OperandDomain
+              | (n, dims) <- contractYields c
+              , (i, e) <- zip [0 ..] dims
+              , Just v <- [constant e]
+              , not (member dimMembership v)
+              ]
             , [ problemAt (docRoot ./ "instances") GivenMismatch
               | hasParams /= hasInstances
               ]
