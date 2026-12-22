@@ -137,12 +137,6 @@ tests =
     testGroup
         "DimSolve.Result"
         [ testProperty "a value written reads back as itself" readsBack
-        , testCase "golden: ground.yaml gives ground.result.yaml, at L0" $
-            golden "ground" "L0" >>= (@?= Right (Compared []))
-        , testCase "golden: inversion.yaml gives inversion.result.yaml, at L1" $
-            golden "inversion" "L1" >>= (@?= Right (Compared []))
-        , testCase "golden: blocks.yaml gives blocks.result.yaml, at L2" $
-            golden "blocks" "L2" >>= (@?= Right (Compared []))
         , testCase "golden: all-features.yaml is skipped, since its result is under L5 and latent" $
             golden "all-features" "L5-latent"
                 >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))

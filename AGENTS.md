@@ -145,6 +145,7 @@ Every change passes its tree's checks locally and in CI. Each tree's first PR ad
 ```sh
 cabal build all --enable-tests --ghc-options=-Werror
 cabal test all --test-show-details=direct
+cabal run dimsolve -- conformance ../conformance
 cabal haddock --haddock-all
 fourmolu --mode check app src test
 ```
