@@ -77,7 +77,8 @@ tests =
             "a member is in the domain, the residue class, and both limits, and is not excluded"
             memberLaw
         , testProperty "a membership lies within itself with keys left out" $
-            forAll genMembership $ \m -> forAll (loosened m) $ \l -> within m m && within m l
+            forAll genMembership $
+                \m -> forAll (loosened m) $ \l -> within m m && within m l
         , testProperty "a member of a membership within another is a member of it" withinLaw
         , testCase "within, key by key" $
             [ within (Membership Integers Nothing (Just (Exclusive 0)) Nothing Nothing False) dimMembership

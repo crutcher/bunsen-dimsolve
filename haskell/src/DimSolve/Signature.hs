@@ -48,8 +48,8 @@ import DimSolve.Expr
 import DimSolve.Membership (Membership, member, within)
 import DimSolve.Operand (Requirement (..), requirements)
 import DimSolve.Path (Path, inTerm, renderPath)
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Resolve
+import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax (Named)
 
 {- $setup
