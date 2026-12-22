@@ -172,18 +172,51 @@ The committed *linear* family: blocks of equations solved together, by exact rat
 
 ### L3: Quasi-affine
 
-Class B of #3: `div`, `mod`, `floor` and `ceil` by bound constants.
+Class B of #3: `div`, `mod`, `floor` and `ceil`, solved by opening each division into a quotient and a remainder.
 
-- **Operators:** `e div c`, `e mod c`, `floor(e)` and `ceil(e)`, where `c` is bound and `> 0`, with the floored
-  convention.
+- **Operators:** `(div e c)`, `(mod e c)`, `(floor e)` and `(ceil e)`, with the floored convention. A divisor `c`
+  must be positive: that is the operator's own requirement, `rat_gt_0` ([`format.md`](format.md)).
 - **Forward:** always.
-- **Inversion:**
-  - a `div` and `mod` pair observed together (`[x div c, x mod c]`) is a bijection;
-  - `x mod c = r` as a side condition is a congruence;
-  - a lone `div` or `mod` in an inverted position leaves a stride family, which is under-determined unless something
-    else pins it, or `propagate` carries it.
-- **Open:** whether B is admitted in inverted positions at all (#3); the sign convention, which floored and
-  Euclidean division agree on only for `c > 0` (#3).
+- **Divisions.** Dividing a **dividend** `e` by a divisor `c` gives a **quotient** `k` and a **remainder** `m`, with
+  `e = c·k + m`, `k` an integer and `0 ≤ m < c`. `(div e c)` is the quotient, and `(mod e c)` the remainder.
+  `(floor e)` is the quotient of `e` by 1, and `(ceil e)` is the negation of the quotient of `(neg e)` by 1.
+  Terms whose dividends are the same expression, as written, and whose divisors are too, are of one division:
+  `(div h 32)` and `(mod h 32)` share their quotient and remainder, and `(floor x)` is `(div x 1)`. A division's
+  **first term** is the first of its terms in path order.
+- **Opening.** A division is **opened** when its dividend reads a variable and its divisor reads none. Its
+  quotient and remainder are then **unknowns**, as the variables are, and every term of it reads them, not its
+  dividend: in `(+ (div h 32) w)`, the term `(div h 32)` reads the quotient. Its **defining equation**,
+  `e = c·k + m`, joins the equations, at the path of its first term's first argument (`/0`). A division that is
+  not opened is evaluated forward, as at L2: an unknown under it is not solved through it.
+- **Reference determination:** lowest level first. The rounds of L0, L1 and L2 run as before, over the variables.
+  An equation that reads a quotient or a remainder not yet bound defines nothing. An opened division whose dividend
+  is bound, and whose quotient and remainder are not, is bound with it, in the same round: its quotient and
+  remainder are computed forward, and its defining equation holds. When a round of blocks binds nothing, the quotients and remainders join the variables as
+  unknowns, and the rounds go on, L0's, inversion and blocks, with the defining equations among the equations,
+  until a round of blocks binds nothing again.
+
+  For example, with `accepts: {a: [(div h 32), (mod h 32)]}`, the rounds over the variables bind nothing. Then a
+  round of inversion binds the quotient by `a₀` and the remainder by `a₁`, and L0's next round binds `h` by the
+  defining equation, `h = 32·k + m`. With `accepts: {a: [h, (div h 32)]}`, round 0 binds `h`, the division is bound
+  with it, and `a₁` is an `equality` check, as at L2.
+- **Ranges.** A quotient or a remainder that an equation or a block binds is checked when it is bound, before
+  anything reads it: the quotient must be an integer, and the remainder must lie in `[0, c)`. A failure is
+  `membership`, and taints it. It is at the first term that writes the quotient (a `div`, `floor` or `ceil`) or the
+  remainder (a `mod`), with that term's value; or, when none writes it, at the division's first term, with the
+  quotient's or the remainder's value. Given `[3, 40]` above, the remainder fails at `a₁` with 40, and `h`, which
+  reads it, is not reported.
+- **A defining equation that defines nothing** is checked, as other equations are: a failure is `equality` at its
+  path, with the value of its dividend.
+- **Undetermined:** as at L2, over the unknowns, quotients and remainders included, when they have joined. When the
+  under-determined part holds only variables, the analysis is `undetermined`, with them as `free`. When it holds a
+  quotient or a remainder, the accepted shapes leave a stride family, which the quotient's integrality and the
+  remainder's range may still pin (`(floor h)`, with `h` an integer, is `h`). L3 doesn't decide that: the contract
+  is beyond profile, needing `propagate`. With `accepts: {a: [(div h 32)]}` alone, the quotient is bound, and `h`
+  and the remainder are left.
+- **Beyond profile:** unknowns left unbound with no under-determined part, as at L2: `monomial`, or worse. A
+  division whose divisor reads a variable is not opened, so `(div h w)` with `w` bound defines nothing.
+- **Results** name no quotient or remainder: a witness, `free`, and a block condition's `variables` hold only
+  variables. A block condition's `block` lists a defining equation by its path.
 
 ### L4: Piecewise quasi-affine
 

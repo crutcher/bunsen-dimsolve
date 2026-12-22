@@ -1,0 +1,32 @@
+# The result of divisions.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int, ge: 1}
+    s: {domain: int}
+  rules: []                                     # even reads a variable
+  requires: []
+  implied: []                                   # tile > 0, twice, pruned by tile's membership
+analysis:
+  outcome: solvable                             # w from x₂; then the quotient and the remainder, then h
+  determinacy:
+    - {at: "contract.accepts.x[0]/0/1", membership: {domain: rat, ne: 0}}   # s, to solve h
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: undetermined, free: [h]}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 101, w: 4}                     # h = 32·3 + 5
+    shapes:
+      x: [3, 5, 4]
+      y: [51, 3]
+  wide:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.x[1]", value: 40}        # the remainder; h reads it
+  odd:
+    outcome: rejected
+    failures:
+      - {check: equality, at: contract.rules.even, value: 1}

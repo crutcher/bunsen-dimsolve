@@ -1,0 +1,18 @@
+# The result of divisions.yaml under L2: div and mod need L3, so the analysis
+# is beyond the profile, and no invocation runs.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int, ge: 1}
+    s: {domain: int}
+  rules: []                                     # even reads a variable
+  requires: []
+  implied: []                                   # tile > 0, twice, pruned by tile's membership
+analysis:
+  outcome: beyond_profile
+  needs: {level: L3, extensions: []}
+  at: "contract.accepts.x[0]"
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: instantiated}
