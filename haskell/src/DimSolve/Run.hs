@@ -71,9 +71,9 @@ import DimSolve.Plan (
     blockAt,
     blockReads,
     descend,
-    variableOf,
     nonzeroReads,
     solveBlock,
+    variableOf,
  )
 import DimSolve.Resolve
 import DimSolve.Syntax (Named)

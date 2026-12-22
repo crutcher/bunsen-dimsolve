@@ -650,7 +650,10 @@ sources s bound eqs = sortOn (renderPath . blockAt) (filter readsOwn blocks)
         | i <- well
         ]
     blocks =
-        [ Block 0 [fst (basis !! i) | i <- is] (Set.toList (Set.fromList [v | i <- is, Just v <- [Map.lookup i m]]))
+        [ Block
+            0
+            [fst (basis !! i) | i <- is]
+            (Set.toList (Set.fromList [v | i <- is, Just v <- [Map.lookup i m]]))
         | component <- stronglyConnComp graph
         , let is = sortOn id (flattenSCC component)
         ]
