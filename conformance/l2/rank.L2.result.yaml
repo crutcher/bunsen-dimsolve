@@ -1,0 +1,7 @@
+# The result of rank.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis:
+  outcome: undetermined
+  free: [h, w, z]

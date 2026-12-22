@@ -24,6 +24,9 @@ lower ones whose outcome is `beyond_profile`, which pin how far each level gets.
 | `read/` | Read's problems, each code at its path (`problems`); a key written twice (`duplicate-key`); integers as YAML 1.2 reads them (`integers`); the reserved words (`reserved`). |
 | `resolve/` | Resolve's problems: names (`names`), memberships (`memberships`), given values (`givens`), and constant operands outside their operator's membership (`operand-domain`). |
 | `instantiate/` | The parameter domain, in the order its checks run, and the refusal each gives (`refusals`). |
+| `l0/` | L0's reference determination, in rounds (`rounds`); the failures on the boundary, and taint (`boundary`). |
+| `l1/` | Inversion's requirements by binding time: a determinacy condition, pruned or not, and vacuity (`requirements`); what the accepted shapes never determine (`undetermined`). |
+| `l2/` | Exact rank, not structure (`rank`); a repeated unknown, and a divisor of 0 in a coefficient at the call (`repeated`); a product of unknowns, beyond L2 (`product`). |
 
 **The label** is the result's profile, then `-no-prune` when the result's `prune` is `false`. A profile is written as
 its level, then each of its extensions in the order of [`levels.md`](../spec/levels.md#extensions), joined by `-`:

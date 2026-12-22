@@ -1,0 +1,11 @@
+# Rank is exact, not structural: three equations in three unknowns, but the
+# second is twice the first, so the first basis is a[0] and a[2], and h, w and
+# z are free at L2. L1, which sees only which variables each equation reads,
+# finds a perfect matching and can't solve it: beyond its profile.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+  accepts:
+    a: [(+ h w z), (* 2 (+ h w z)), (- h w)]

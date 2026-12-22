@@ -1,0 +1,19 @@
+# The result of repeated.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {d: 1, h: 3, t: 2}
+    shapes:
+      a: [7, 2, 4]
+  half:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.h, value: "7/2"}
+  zero:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.a[2]/1/1", value: 0}

@@ -1,0 +1,14 @@
+# What the accepted shapes never determine: h and w occur only in their sum,
+# so L1 reports them free, and z, defined from h by a rule, with them. b is
+# determined. L0 can't tell undetermined from what needs inversion: beyond its
+# profile.
+contract:
+  for_some:
+    b: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+  rules:
+    same: (= z h)
+  accepts:
+    a: [b, (+ h w)]

@@ -1,0 +1,9 @@
+# A product of unknowns against given values is not affine: L2 finds no free
+# variable and nothing to solve, so the contract is beyond its profile. Only
+# the monomial extension, or more, takes it.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [(* h w), (+ h w)]

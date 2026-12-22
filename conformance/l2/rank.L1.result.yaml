@@ -1,0 +1,8 @@
+# The result of rank.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis:
+  outcome: beyond_profile
+  needs: {level: L2, extensions: []}
+  at: contract.for_some.h
