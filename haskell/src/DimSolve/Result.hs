@@ -40,12 +40,17 @@ module DimSolve.Result (
     Out (..),
     resultOut,
     renderOut,
+
+    -- * Checking
+    checkCase,
 ) where
 
 import Data.ByteString (ByteString)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
+import DimSolve.Compare (Difference, compareResults)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.Instantiate
@@ -60,7 +65,7 @@ import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Syntax (Named, readCase)
 import DimSolve.System (purify)
-import DimSolve.Yaml (Scalar (..), maxInteger, resolvePlain)
+import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), maxInteger, readYaml, resolvePlain)
 
 {- $setup
 >>> import Data.Text.IO qualified as T
@@ -306,3 +311,23 @@ quoted t = "\"" <> T.concatMap escape t <> "\""
         '"' -> "\\\""
         '\\' -> "\\\\"
         c -> T.singleton c
+
+{- | Solves a case at L0 and compares its result with an expected one, both
+given as YAML text. The result is made with the expected result's @prune@.
+Gives the differences, or why the expected result can't be read.
+
+>>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
+>>> checkCase text expected
+Right []
+-}
+checkCase :: ByteString -> ByteString -> Either Text [Difference]
+checkCase text expectedText = case readYaml expectedText of
+    Left e -> Left ("the expected result is not YAML: " <> T.pack (show e))
+    Right expected -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase (pruningOf expected) text)))) of
+        Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
+        Right actual -> Right (compareResults expected actual)
+  where
+    pruningOf (Node _ v) = case v of
+        Mapping es | any (\(Entry _ k n) -> k == YStr "prune" && nodeValue n == Scalar (YBool False)) es -> NoPrune
+        _ -> Prune

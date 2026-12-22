@@ -120,6 +120,20 @@ tests =
     testGroup
         "DimSolve.Result"
         [ testProperty "a value written reads back as itself" readsBack
+        , testCase "golden: ground.yaml gives ground.result.yaml" $ do
+            text <- B.readFile "../spec/examples/ground.yaml"
+            expected <- B.readFile "../spec/examples/ground.result.yaml"
+            fmap (map renderDifference) (checkCase text expected) @?= Right []
+        , testCase "golden: all-features.yaml at L0 differs from its L5 result only where L0 does" $ do
+            text <- B.readFile "../spec/examples/all-features.yaml"
+            expected <- B.readFile "../spec/examples/all-features.result.yaml"
+            fmap (map renderDifference) (checkCase text expected)
+                @?= Right
+                    [ "profile.level: expected L5, got L0"
+                    , "profile.extensions: expected 1 item, got 0 items"
+                    , "analysis.outcome: expected solvable, got beyond_profile"
+                    , "invocations: expected a map of 3, got nothing"
+                    ]
         , testCase "format.md's running example, at L0: beyond profile, so no invocations" $
             differences
                 runningExample

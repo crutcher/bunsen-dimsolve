@@ -146,7 +146,7 @@ Every change passes its tree's checks locally and in CI. Each tree's first PR ad
 cabal build all --enable-tests --ghc-options=-Werror
 cabal test all --test-show-details=direct
 cabal haddock --haddock-all
-fourmolu --mode check src test
+fourmolu --mode check app src test
 ```
 
 **Rust**, when it exists, uses the same commands as bunsen-fdl-dev:
