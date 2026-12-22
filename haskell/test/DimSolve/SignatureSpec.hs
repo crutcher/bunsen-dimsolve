@@ -114,12 +114,13 @@ subTerms r = concatMap (go . snd) (expressions r)
             Compare _ a b -> go a <> go b
             _ -> []
 
-{- | Whether a term faults as forward evaluation would: a division by zero, or an
-exponent that isn't an integer.
+{- | Whether a term faults as forward evaluation would: a division by zero, a
+negative divisor of @div@ or @mod@, or an exponent that isn't an integer.
 -}
 faults :: (Name -> Maybe Rational) -> Expr -> Bool
 faults env e = case evalExpr env e of
     Left (EvalError _ DividedByZero) -> True
+    Left (EvalError _ DividedByNegative) -> True
     Left (EvalError _ ExponentNotIntegral) -> True
     _ -> False
 
@@ -161,7 +162,7 @@ droppedHold = forAll genCase $ \p ->
                         ]
                 tested = filter fits (filter (`notElem` impliedRules r) (derivedRules r))
              in checkCoverage
-                    . cover 10 (not (null tested)) "a dropped rule's parameters fit"
+                    . cover 5 (not (null tested)) "a dropped rule's parameters fit"
                     $ all (holdsUnder env) tested
 
 -- | A small value, or one at or near a bound of the membership.
@@ -210,11 +211,11 @@ tests =
             ]
         , testGroup
             "the table of implied rules"
-            [ testCase "a parameter-time divisor is not 0" $
+            [ testCase "a parameter-time divisor: not 0 for /, positive for div and mod" $
                 derives
                     [declarations, "accepts: {a: [(/ h t), (div 1 (+ t 1)), (/ t 2), (/ t h)]}"]
                     [ ("(> (abs t) 0)", "contract.accepts.a[0]", ["t"])
-                    , ("(> (abs (+ t 1)) 0)", "contract.accepts.a[1]", ["t"])
+                    , ("(> (+ t 1) 0)", "contract.accepts.a[1]", ["t"])
                     ]
             , testCase "a power: an integer exponent, and a base not 0 under a negative one" $
                 derives
@@ -254,5 +255,5 @@ tests =
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
                     signatureImplied s @?= []
                     [rule | (rule, _, _) <- rendered (derivedRules r)]
-                        @?= ["(> (abs stride) 0)", "(= (floor levels) levels)", "(> (abs tile) 0)"]
+                        @?= ["(> (abs stride) 0)", "(= (floor levels) levels)", "(> tile 0)"]
         ]

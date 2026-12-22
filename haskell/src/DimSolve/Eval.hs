@@ -44,6 +44,8 @@ import DimSolve.Number (floorDiv, floorMod)
 data OperatorError
     = -- | A divisor of 0: of @/@, @div@ or @mod@, or a power of 0 with a negative exponent.
       ZeroDivisor
+    | -- | A negative divisor of @div@ or @mod@, which take only a positive one.
+      DivisorBelowZero
     | -- | A power whose exponent is not an integer.
       NonIntegralExponent
     | -- | A number of arguments the operator does not take, which 'readExpr' never gives.
@@ -55,7 +57,7 @@ data OperatorError
 {- | An operator's value for its arguments' values.
 
 >>> map (applyOperator Div) [[7, 2], [-7, 2], [7, -2]]
-[Right (3 % 1),Right ((-4) % 1),Right ((-4) % 1)]
+[Right (3 % 1),Right ((-4) % 1),Left DivisorBelowZero]
 >>> applyOperator Mod [-7, 2]
 Right (1 % 1)
 >>> map (applyOperator Pow) [[2, 10], [2, -2], [0, -1], [4, 1/2]]
@@ -68,8 +70,8 @@ applyOperator op args = case (op, args) of
     (Sub, [a, b]) -> Right (a - b)
     (Neg, [a]) -> Right (negate a)
     (Quot, [a, b]) -> divided (a / b) b
-    (Div, [a, b]) -> maybe (Left ZeroDivisor) Right (floorDiv a b)
-    (Mod, [a, b]) -> maybe (Left ZeroDivisor) Right (floorMod a b)
+    (Div, [a, b]) -> byPositive floorDiv a b
+    (Mod, [a, b]) -> byPositive floorMod a b
     (Floor, [a]) -> Right (fromInteger (floor a))
     (Ceil, [a]) -> Right (fromInteger (ceiling a))
     (Min, _ : _ : _) -> Right (minimum args)
@@ -83,6 +85,9 @@ applyOperator op args = case (op, args) of
     _ -> Left WrongArgumentCount
   where
     divided q b = if b == 0 then Left ZeroDivisor else Right q
+    byPositive f a b
+        | b < 0 = Left DivisorBelowZero
+        | otherwise = maybe (Left ZeroDivisor) Right (f a b)
 
 {- | Whether a relation holds between two values.
 
@@ -110,6 +115,8 @@ data EvalError = EvalError
 data EvalProblem
     = -- | A division by zero.
       DividedByZero
+    | -- | A @div@ or @mod@ by a negative value.
+      DividedByNegative
     | -- | A power whose exponent is not an integer.
       ExponentNotIntegral
     | -- | A name with no value.
@@ -150,6 +157,7 @@ evalExpr env = go []
     failAt path p = Left (EvalError path p)
     problem = \case
         ZeroDivisor -> DividedByZero
+        DivisorBelowZero -> DividedByNegative
         NonIntegralExponent -> ExponentNotIntegral
         WrongArgumentCount -> ArgumentCount
         NotAValueOperator -> ArgumentCount

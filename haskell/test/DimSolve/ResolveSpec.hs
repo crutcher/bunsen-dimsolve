@@ -332,6 +332,17 @@ tests =
                     , "contract.let.g.be: division_by_zero"
                     , "contract.let.h: division_by_zero"
                     ]
+            , testCase "negative_divisor" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "let: {z: (- 2 3), g: {be: (div c z), domain: int}}"
+                        , "accepts: {a: [(if (< c 0) (mod c -4) 1), (/ c -2), (div c 2)]}"
+                        ]
+                    )
+                    [ "contract.accepts.a[0]/1: negative_divisor"
+                    , "contract.let.g.be: negative_divisor"
+                    ]
             ]
         ]
 

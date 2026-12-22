@@ -366,6 +366,7 @@ evaluate s inputs = value
             get (if picked then t else e)
     problem = \case
         ZeroDivisor -> DividedByZero
+        DivisorBelowZero -> DividedByNegative
         NonIntegralExponent -> ExponentNotIntegral
         WrongArgumentCount -> ArgumentCount
         NotAValueOperator -> ArgumentCount

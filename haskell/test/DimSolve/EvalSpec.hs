@@ -77,7 +77,7 @@ tests =
             [ testProperty "+ and * are the sum and the product of all their arguments" $
                 forAll (listOf1 genRational) $ \xs -> forAll genRational $ \x ->
                     value Add (x : xs) === x + sum xs .&&. value Mul (x : xs) === x * product xs
-            , testProperty "e = c · div + mod, and mod lies between 0 and c" divMod'
+            , testProperty "e = c · div + mod, with 0 ≤ mod < c for c > 0" divMod'
             , testProperty "floor and ceil are the nearest integers below and above" $
                 forAll genRational $ \x ->
                     let f = value Floor [x]
@@ -97,6 +97,9 @@ tests =
             , testCase "zero divisors" $
                 map (uncurry applyOperator) zeroDivisors
                     @?= replicate 4 (Left ZeroDivisor)
+            , testCase "div and mod refuse a negative divisor" $
+                map (\op -> applyOperator op [7, -2]) [Div, Mod, Quot]
+                    @?= [Left DivisorBelowZero, Left DivisorBelowZero, Right (-7 / 2)]
             , testCase "0 to a power" $
                 map (\k -> applyOperator Pow [0, k]) [0, 3] @?= [Right 1, Right 0]
             , testCase "the relations" $
@@ -144,12 +147,12 @@ missing :: Name
 missing = either (error . show) id (mkName "never_generated")
 
 divMod' :: Property
-divMod' = forAll genRational $ \e -> forAll genNonZero $ \c ->
+divMod' = forAll genRational $ \e -> forAll (abs <$> genNonZero) $ \c ->
     let k = value Div [e, c]
         m = value Mod [e, c]
      in e === c * k + m
             .&&. denominator k === 1
-            .&&. (if c > 0 then 0 <= m && m < c else c < m && m <= 0) === True
+            .&&. (0 <= m && m < c) === True
 
 zeroAtLeaf :: Property
 zeroAtLeaf = forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p -> forAll genSafe $ \x ->

@@ -75,6 +75,8 @@ data Code
       GivenMismatch
     | -- | A division by zero among constants alone.
       DivisionByZero
+    | -- | A @div@ or @mod@ whose divisor is a negative constant.
+      NegativeDivisor
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | A code as results write it.
@@ -95,6 +97,7 @@ codeName = \case
     MembershipForm -> "membership_form"
     GivenMismatch -> "given_mismatch"
     DivisionByZero -> "division_by_zero"
+    NegativeDivisor -> "negative_divisor"
 
 -- | The stages that report problems (@spec/stages.md@).
 data Stage
@@ -126,6 +129,7 @@ codeStage = \case
     MembershipForm -> Resolve
     GivenMismatch -> Resolve
     DivisionByZero -> Resolve
+    NegativeDivisor -> Resolve
 
 -- | One problem: a code, at a path.
 data Diagnostic = Diagnostic

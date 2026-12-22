@@ -40,7 +40,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
-import DimSolve.Membership (Domain (..), Membership (..), member)
+import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member)
 import DimSolve.Path (Path, inTerm)
 import DimSolve.Resolve
 import DimSolve.Syntax (Named)
@@ -154,7 +154,8 @@ derivedRules r = nubOn impliedRule (concatMap fromExpression (expressions r))
         go tp term =
             here tp term <> concat [go (tp <> [i]) a | (i, a) <- zip [0 ..] (children term)]
         here tp = \case
-            Apply op [_, d] | op `elem` [Quot, Div, Mod] -> rule tp [d] (nonZero d)
+            Apply Quot [_, d] -> rule tp [d] (nonZero d)
+            Apply op [_, d] | op `elem` [Div, Mod] -> rule tp [d] (positive d)
             Apply Pow [b, k] ->
                 rule tp [k] (integral k) <> base tp b k
             _ -> []
@@ -174,23 +175,30 @@ derivedRules r = nubOn impliedRule (concatMap fromExpression (expressions r))
             _ -> rule tp [b, k] (nonZeroIfNegative b k)
 
     nonZero d = Compare Gt (Apply Abs [d]) (Number 0)
+    positive d = Compare Gt d (Number 0)
     integral k = Compare Eq (Apply Floor [k]) k
     nonZeroIfNegative b k =
         Compare Gt (Apply If [Compare Lt k (Number 0), Apply Abs [b], Number 1]) (Number 0)
 
 {- | The derived rules that the parameters' memberships don't already imply:
 those that the signature publishes. A rule on a parameter alone is implied when
-its membership excludes 0, for a divisor or a base, or is of the integers, for
-an exponent.
+its membership excludes 0, for a divisor of @/@ or a base; excludes every value
+up to 0, for a divisor of @div@ or @mod@; or is of the integers, for an
+exponent.
 -}
 impliedRules :: Resolved -> [ImpliedRule]
 impliedRules r = filter (not . impliedByMembership) (derivedRules r)
   where
     membershipOf p = lookup p (resolvedParams r)
     excludesZero p = maybe False (\m -> not (member m 0)) (membershipOf p)
+    isPositive p = case membershipLower <$> membershipOf p of
+        Just (Just (Inclusive q)) -> q > 0
+        Just (Just (Exclusive q)) -> q >= 0
+        _ -> False
     isIntegral p = maybe False ((== Integers) . membershipDomain) (membershipOf p)
     impliedByMembership rule = case impliedRule rule of
         Compare Gt (Apply Abs [Ref p]) (Number 0) -> excludesZero p
+        Compare Gt (Ref p) (Number 0) -> isPositive p
         Compare Eq (Apply Floor [Ref p]) (Ref _) -> isIntegral p
         Compare Gt (Apply If [_, Apply Abs [Ref p], _]) _ -> excludesZero p
         _ -> False
