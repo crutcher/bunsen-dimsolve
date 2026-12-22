@@ -33,6 +33,10 @@ module DimSolve.Number (
     -- * Floored division
     floorDiv,
     floorMod,
+
+    -- * Exact roots and logs
+    exactRoot,
+    exactLog,
 ) where
 
 import Data.Char (isDigit)
@@ -121,3 +125,68 @@ Just (1 % 2)
 -}
 floorMod :: Rational -> Rational -> Maybe Rational
 floorMod e c = (\k -> e - c * k) <$> floorDiv e c
+
+{- | The exact @k@-th root of a value, for @k ≥ 1@, when it is rational: for
+an odd @k@, the one root; for an even @k@, the root at or above 0. A
+rational in lowest terms has a rational root only when the absolute values
+of its numerator and its denominator are @k@-th powers, and, for an even
+@k@, it is not negative (@spec/levels.md@, L5).
+
+>>> map (exactRoot 2) [9, 4/25, 7, -9, 0]
+[Just (3 % 1),Just (2 % 5),Nothing,Nothing,Just (0 % 1)]
+>>> exactRoot 3 (-27/8)
+Just ((-3) % 2)
+-}
+exactRoot :: Integer -> Rational -> Maybe Rational
+exactRoot k q
+    | k < 1 = Nothing
+    | q < 0 && even k = Nothing
+    | otherwise =
+        (\a b -> signum q * fromInteger a / fromInteger b)
+            <$> root (abs (numerator q))
+            <*> root (denominator q)
+  where
+    root n = let r = floorRoot k n in if r ^ k == n then Just r else Nothing
+
+{- | The greatest integer whose @k@-th power is at most @n@, for @k ≥ 1@ and
+@n ≥ 0@, by Newton's method over the integers.
+-}
+floorRoot :: Integer -> Integer -> Integer
+floorRoot k n
+    | n < 2 = n
+    | k >= bits = 1
+    | otherwise = go start
+  where
+    -- n < 2 ^ bits, so the root is below 2 ^ ceiling (bits / k).
+    bits = toInteger (length (takeWhile (> 0) (iterate (`div` 2) n)))
+    start = 2 ^ ((bits + k - 1) `div` k)
+    go x =
+        let y = ((k - 1) * x + n `div` (x ^ (k - 1))) `div` k
+         in if y >= x then x else go y
+
+{- | The integer @n@ with @cⁿ = q@, when there is one, for a base @c > 0@ and
+not 1, for which there is at most one (@spec/levels.md@, L5). With @c@ in
+lowest terms @p/q'@, @cⁿ@ is @pⁿ/q'ⁿ@ in lowest terms, so the search stops
+once those pass the value's own numerator and denominator.
+
+>>> map (exactLog 2) [8, 1/4, 1, 6, -8]
+[Just 3,Just (-2),Just 0,Nothing,Nothing]
+>>> exactLog (2/3) (9/4)
+Just (-2)
+-}
+exactLog :: Rational -> Rational -> Maybe Integer
+exactLog c v
+    | c <= 0 || c == 1 || v <= 0 = Nothing
+    | v == 1 = Just 0
+    | otherwise = case (up (numerator c) (denominator c), up (denominator c) (numerator c)) of
+        (Just n, _) -> Just n
+        (_, Just n) -> Just (negate n)
+        _ -> Nothing
+  where
+    -- The n ≥ 1 with a^n the value's numerator and b^n its denominator.
+    up a b = go 1 a b
+      where
+        go n x y
+            | x == numerator v && y == denominator v = Just n
+            | x > numerator v || y > denominator v = Nothing
+            | otherwise = go (n + 1) (x * a) (y * b)

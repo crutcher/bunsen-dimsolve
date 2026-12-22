@@ -67,7 +67,7 @@ Runners today:
 
 | Language | Profile | Guarantees | Check | Bless |
 |----|----|----|----|----|
-| Haskell, the reference ([`haskell/`](../haskell)) | `L4` | `diagnostics`, `pruning` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
+| Haskell, the reference ([`haskell/`](../haskell)) | `L5` | `diagnostics`, `pruning` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
 
 ## Adding a Case
 
