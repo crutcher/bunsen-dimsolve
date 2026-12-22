@@ -20,9 +20,10 @@ invocations:
       - {check: determinacy, at: "contract.accepts.x[0]"}                  # where the two cases part
   none:
     outcome: rejected
-    failures:                                   # both cases are taken: each one's failure
-      - {check: membership, at: contract.for_some.w, value: -1}
-      - {check: membership, at: contract.for_some.w, value: 9}
+    failures:                                   # both cases are taken, and they share no failure
+      - {check: cases, at: "contract.accepts.x[0]"}
+    forced: {}
+    inadmissible: [w]                           # 9 and -1 both fail w's membership
   zero:
     outcome: rejected
     failures:                                   # the first case alone is taken; w reads x₀, and is tainted

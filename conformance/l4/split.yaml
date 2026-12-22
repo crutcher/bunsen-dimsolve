@@ -1,6 +1,6 @@
 # levels.md's abs, split into two cases: w = x₀ + 4 where (>= (- w 4) 0), and
-# w = 4 - x₀ where (< (- w 4) 0). One case holds, two hold, none holds (every
-# taken case's failures), or a dim fails in the one case taken.
+# w = 4 - x₀ where (< (- w 4) 0). One case holds, two hold, none holds with no
+# failure shared, or a dim fails in the one case taken.
 contract:
   for_some:
     w: {domain: int, ge: 1, le: 6}
