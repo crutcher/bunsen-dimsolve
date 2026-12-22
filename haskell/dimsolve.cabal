@@ -32,6 +32,7 @@ library
   hs-source-dirs:  src
   exposed-modules:
     DimSolve
+    DimSolve.Algebra
     DimSolve.Compare
     DimSolve.Diagnostic
     DimSolve.Eval
@@ -77,6 +78,7 @@ test-suite spec
   hs-source-dirs: test
   main-is:        Main.hs
   other-modules:
+    DimSolve.AlgebraSpec
     DimSolve.CompareSpec
     DimSolve.DiagnosticSpec
     DimSolve.EvalSpec
