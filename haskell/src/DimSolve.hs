@@ -29,6 +29,8 @@ own, and its own types:
   (@spec/levels.md@).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
+* "DimSolve.Syntax": the read stage: a problem document, read into its parts,
+  or its problems (@spec/stages.md@, read).
 
 "DimSolve.Yaml" reads a YAML document, by the core schema, into a located tree
 (@spec/format.md@, Reading YAML). Its names, such as 'DimSolve.Yaml.Node', are
@@ -41,6 +43,7 @@ module DimSolve (
     module DimSolve.Path,
     module DimSolve.Profile,
     module DimSolve.SExpr,
+    module DimSolve.Syntax,
 ) where
 
 import DimSolve.Diagnostic
@@ -49,3 +52,4 @@ import DimSolve.Number
 import DimSolve.Path
 import DimSolve.Profile
 import DimSolve.SExpr
+import DimSolve.Syntax
