@@ -71,6 +71,9 @@ genMembership =
 genDefinition :: Gen Definition
 genDefinition = Definition <$> genSmallExpr <*> oneof [pure Nothing, Just <$> genMembership]
 
+genDeclared :: Gen Declared
+genDeclared = Declared <$> genSmallExpr <*> resize 2 (listOf genSmallExpr) <*> genMembership
+
 genInvocation :: Gen Invocation
 genInvocation =
     Invocation
@@ -86,6 +89,7 @@ genCase = do
             <*> genNamed genMembership
             <*> genNamed genDefinition
             <*> genNamed genSmallExpr
+            <*> genNamed genDeclared
             <*> genNamed (resize 4 (listOf genSmallExpr))
             <*> genNamed (resize 4 (listOf genSmallExpr))
     shape <- (,) <$> genName <*> resize 4 (listOf genSmallExpr)
@@ -143,12 +147,15 @@ docCase (Case c is ks) =
     definition (Definition e m) = case m of
         Nothing -> expr e
         Just m' -> DRecord (("be", expr e) : membershipFields m')
-    docContract (Contract ps fs ls rs as ys) =
+    declared (Declared t ws m) =
+        DRecord (("term", expr t) : nonEmpty "when" (DList . map expr) ws <> membershipFields m)
+    docContract (Contract ps fs ls rs qs as ys) =
         DRecord $
             maybe [] (\p -> [("params", names membership p)]) ps
                 <> [("for_some", names membership fs)]
                 <> nonEmpty "let" (names definition) ls
                 <> nonEmpty "rules" (names expr) rs
+                <> nonEmpty "requires" (names declared) qs
                 <> nonEmpty "accepts" (names (DList . map expr)) as
                 <> nonEmpty "yields" (names (DList . map expr)) ys
     invocation (Invocation i ss) =

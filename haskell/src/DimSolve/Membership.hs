@@ -206,6 +206,8 @@ data Owner
       InForSome
     | -- | A sym.
       InLet
+    | -- | A declared requirement, of @requires@.
+      InRequires
     deriving stock (Eq, Show, Enum, Bounded)
 
 {- | Checks a membership's form, after expanding a named class. Gives the keys

@@ -9,8 +9,8 @@ resolve):
   parameters are bound, or on each call;
 * the 'ImpliedRule's: the requirements of the operators ("DimSolve.Operand")
   whose operand and guards are parameter-time, and not all constant;
-* the 'Signature': the parameters' memberships, the written rules over
-  parameters alone, and the implied rules that no requirement covers
+* the 'Signature': the parameters' memberships, the written rules and the
+  declared requirements over parameters alone, and the implied rules that no requirement covers
   ('Pruning'). Instantiate checks parameter values against the memberships,
   the rules and every discovered rule ('discoveredRules').
 
@@ -171,9 +171,9 @@ discoveredRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (e
     known = symFacts r
     factsOf = facts r known
     valueOf e = case factsOf e of SymFacts _ v _ -> v
-    fromExpression (path, e) = mapMaybe (implied path) (requirements e)
-    implied path q = do
-        guards <- catMaybes <$> traverse decide (requirementWhen q)
+    fromExpression (path, outer, e) = mapMaybe (implied path outer) (requirements e)
+    implied path outer q = do
+        guards <- catMaybes <$> traverse decide (outer <> requirementWhen q)
         let SymFacts time value reads' = factsOf (requirementOperand q)
             guardFacts = map factsOf guards
             times = time : [t | SymFacts t _ _ <- guardFacts]
@@ -218,7 +218,7 @@ coversRequirement (termA, whenA, a) (termB, whenB, b) =
 
 {- | The implied rules a signature publishes, in the order of their paths. With
 'Prune', each is left out when a parameter's membership, as a requirement on
-its name, or an implied rule kept before it covers it.
+its name, a declared requirement, or an implied rule kept before it covers it.
 
 >>> let declared = "params: {t: {domain: rat}, u: {domain: int, ge: 1}}, for_some: {}"
 >>> let text = "contract: {" <> declared <> ", yields: {a: [(div 1 t), (/ 2 t), (/ 3 u)]}}\ninstances: {}"
@@ -231,7 +231,9 @@ impliedRules pruning r = case pruning of
     NoPrune -> discoveredRules r
     Prune -> go [] (discoveredRules r)
   where
-    declared = [(Ref p, [], m) | (p, m) <- resolvedParams r]
+    declared =
+        [(Ref p, [], m) | (p, m) <- resolvedParams r]
+            <> [(requiredTerm q, requiredWhen q, requiredMembership q) | (_, q) <- resolvedRequires r]
     asRequirement q = (impliedOperand q, impliedWhen q, impliedMembership q)
     go kept = \case
         [] -> reverse kept
@@ -247,6 +249,8 @@ data Signature = Signature
     -- ^ The parameters' memberships, as declared.
     , signatureRules :: [Name]
     -- ^ The written rules that read no variable, in name order.
+    , signatureRequires :: [Name]
+    -- ^ The declared requirements whose term and guards read no variable, in name order.
     , signatureImplied :: [ImpliedRule]
     -- ^ The implied rules, in the order of their paths, pruned or not ('impliedRules').
     }
@@ -258,5 +262,11 @@ signature pruning r =
     Signature
         { signatureParams = resolvedParams r
         , signatureRules = sort [n | (n, e) <- resolvedRules r, bindingTime r e <= ParameterTime]
+        , signatureRequires =
+            sort
+                [ n
+                | (n, q) <- resolvedRequires r
+                , all ((<= ParameterTime) . bindingTime r) (requiredTerm q : requiredWhen q)
+                ]
         , signatureImplied = impliedRules pruning r
         }

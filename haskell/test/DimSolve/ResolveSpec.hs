@@ -86,6 +86,12 @@ genResolvable = resize 6 $ do
             | i <- [0 .. ns - 1]
             ]
     rules <- vectorOfNames "r" (chooseInt (0, 2)) (genRelation known)
+    requires <-
+        vectorOfNames "q" (chooseInt (0, 1)) $
+            Declared
+                <$> genValue known
+                <*> (chooseInt (0, 2) >>= \k -> vectorOf k (genRelation known))
+                <*> membership False
     accepts <- vectorOfNames "a" (chooseInt (1, 2)) (dims known)
     yields <- vectorOfNames "b" (chooseInt (0, 2)) (dims known)
     instances <-
@@ -102,6 +108,7 @@ genResolvable = resize 6 $ do
                 (zip vars varMs)
                 (zip syms lets)
                 rules
+                requires
                 accepts
                 yields
     pure (Case contract instances invocations)
@@ -372,6 +379,34 @@ tests =
                     cond = Compare Lt c (Number 0)
                 fmap (map snd . resolvedAccepts) (readCase text >>= resolve)
                     @?= Right [[Apply If [cond, Number 1, Number 0], Apply If [cond, c, Number 0]]]
+            , testCase "requires: its term is a value, its guards relations, and it is never latent" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "requires:"
+                        , "  a: {term: (< c 1), domain: int}"
+                        , "  b: {term: c, domain: int, when: [c, (< c 1)], latent: false}"
+                        , "  c: {term: zz, domain: int, when: [(< 1 0)]}"
+                        , "accepts: {x: [c]}"
+                        ]
+                    )
+                    [ "contract.requires.a.term: relation_position"
+                    , "contract.requires.b.latent: membership_form"
+                    , "contract.requires.b.when[0]: relation_position"
+                    , "contract.requires.c.term: unknown_name"
+                    ]
+            , testCase "requires: a constant operand is checked only where the guards before it hold" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "requires:"
+                        , "  a: {term: (/ 1 0), domain: rat, when: [(< 1 0)]}"
+                        , "  b: {term: (/ 1 0), domain: rat, when: [(> 1 0), (> (/ 1 0) 0)]}"
+                        , "  d: {term: c, domain: rat, when: [(< 1 0), (> (/ 1 0) 0)]}"
+                        , "accepts: {x: [c]}"
+                        ]
+                    )
+                    ["contract.requires.b.when[1]/0/1: operand_domain"]
             , testCase "operand_domain: only where the guards hold" $
                 hasProblems
                     ( contractOf
@@ -395,9 +430,15 @@ kept = forAll genResolvable $ \p@(Case c _ invocations) ->
         $ fmap summary (resolve p) === Right (summary' p)
   where
     summary r =
-        (resolvedRules r, resolvedAccepts r, resolvedYields r, map (fmap symExpr) (resolvedSyms r))
+        ( resolvedRules r
+        , [(n, (requiredTerm q, requiredWhen q)) | (n, q) <- resolvedRequires r]
+        , resolvedAccepts r
+        , resolvedYields r
+        , map (fmap symExpr) (resolvedSyms r)
+        )
     summary' (Case c _ _) =
         ( contractRules c
+        , [(n, (declaredTerm q, declaredWhen q)) | (n, q) <- contractRequires c]
         , contractAccepts c
         , contractYields c
         , map (fmap definitionBe) (contractLet c)
