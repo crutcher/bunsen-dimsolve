@@ -21,9 +21,9 @@ import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (Time (..))
-import DimSolve.Template (Marked (..), Template (..), completeTemplate)
 import DimSolve.Syntax
 import DimSolve.System
+import DimSolve.Template (Marked (..), Template (..), completeTemplate)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -1100,4 +1100,7 @@ publishedL2 ls = case determine SolveL2 s of
 
 -- | The paths of the determinacy conditions of a complete template that pruning doesn't mark.
 keptPaths :: Resolved -> Determination -> [Text]
-keptPaths r d = [renderPath (publishedAt q) | Marked q False <- fromMaybe [] (templateDeterminacy (completeTemplate r d))]
+keptPaths r d =
+    [ renderPath (publishedAt q)
+    | Marked q False <- fromMaybe [] (templateDeterminacy (completeTemplate r d))
+    ]
