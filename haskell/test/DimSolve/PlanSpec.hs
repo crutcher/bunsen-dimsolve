@@ -7,7 +7,7 @@ import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
-import DimSolve.Algebra (RatFun, ratConst, ratVar, rank)
+import DimSolve.Algebra (RatFun, rank, ratConst, ratVar)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
@@ -694,12 +694,13 @@ tests =
             , testCase "blocks.yaml: a block, then L0's rounds, then a block over a variable" $
                 analyzedAt SolveL2 blocksCase
                     @?= Right
-                        ( [ ("h", 1, "contract.accepts.a[0]")
-                          , ("w", 1, "contract.accepts.a[0]")
-                          , ("n", 2, "contract.rules.sum")
-                          , ("s", 3, "contract.accepts.p[0]")
-                          , ("t", 3, "contract.accepts.p[0]")
-                          ]
+                        (
+                            [ ("h", 1, "contract.accepts.a[0]")
+                            , ("w", 1, "contract.accepts.a[0]")
+                            , ("n", 2, "contract.rules.sum")
+                            , ("s", 3, "contract.accepts.p[0]")
+                            , ("t", 3, "contract.accepts.p[0]")
+                            ]
                         , ["contract.accepts.a[2]"]
                         )
             , testCase "a block over a parameter is published; one over a variable, or constants, is not" $ do
@@ -710,7 +711,8 @@ tests =
                     ]
                     @?= []
             , testCase "a constant zero factor leaves its variable undetermined" $
-                analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 0)]}"] @?= Left (Right ["h"])
+                analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 0)]}"]
+                    @?= Left (Right ["h"])
             , testCase "a product of unknowns is beyond L2, with monomial" $
                 beyondAt
                     SolveL2

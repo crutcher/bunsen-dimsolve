@@ -267,7 +267,10 @@ analyze l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers`
     left = [e | e <- systemEquations s, equationAt e `notElem` used]
     forSome v = inDocument (contractAt "for_some" v)
     readsAmong unbound e =
-        [x | x <- unbound, x `Set.member` (variablesRead s (equationLeft e) <> variablesRead s (equationRight e))]
+        [ x
+        | x <- unbound
+        , x `Set.member` (variablesRead s (equationLeft e) <> variablesRead s (equationRight e))
+        ]
 
 {- | The least profile a system needs, as written, with where each need is
 written: an operator or a relation above L0, or a latent variable. The list
@@ -319,12 +322,15 @@ reference l s = rounds 1 (Set.fromList (map bindingVariable round0)) (round0, []
     rounds k bound acc@(bs, ks)
         | not (null alone) = next alone
         | l >= SolveL1, not (null inverted) = next inverted
-        | l >= SolveL2, not (null blocks) =
+        | l >= SolveL2
+        , not (null blocks) =
             rounds (k + 1) (bound <> Set.fromList (concatMap blockVariables blocks)) (bs, ks <> blocks)
         | otherwise = acc
       where
         next new = rounds (k + 1) (bound <> Set.fromList (map bindingVariable new)) (bs <> new, ks)
-        used = Set.fromList (map (equationAt . bindingEquation) bs <> concatMap (map equationAt . blockEquations) ks)
+        used =
+            Set.fromList
+                (map (equationAt . bindingEquation) bs <> concatMap (map equationAt . blockEquations) ks)
         blocks = [b{blockRound = k} | b <- sources s bound [e | e <- ordered, equationAt e `Set.notMember` used]]
         candidates es =
             [ (x, Binding x k e from steps)
@@ -514,7 +520,7 @@ blockAt b = case blockEquations b of
 -- | An equation's left side less its right, @Σ cᵥ·v + d@: the coefficients, and the rest @d@.
 data Affine a = Affine (Map Name a) a
 
-coefficient :: Field a => Name -> Affine a -> a
+coefficient :: (Field a) => Name -> Affine a -> a
 coefficient v (Affine m _) = Map.findWithDefault zero v m
 
 -- | Why an operand has no affine form.
@@ -529,7 +535,8 @@ data Stop
 {- | An operand's affine form in some unknowns, given the value of each operand
 that reads none of them: their coefficients, read through syms and terms.
 -}
-affineOf :: Field a => System -> Set Name -> (Operand -> Maybe a) -> Operand -> Either Stop (Affine a)
+affineOf
+    :: (Field a) => System -> Set Name -> (Operand -> Maybe a) -> Operand -> Either Stop (Affine a)
 affineOf s xs leaf = go
   where
     table = definitionsOf s
@@ -538,7 +545,8 @@ affineOf s xs leaf = go
     go o
         | not (unknown o) = Affine Map.empty <$> known o
         | Of (VarNode v) <- o = Right (Affine (Map.singleton v one) zero)
-        | Of n <- o, Just d <- Map.lookup n table = case definedBy d of
+        | Of n <- o
+        , Just d <- Map.lookup n table = case definedBy d of
             Same o' -> go o'
             Applied Add os -> foldr add (Affine Map.empty zero) <$> traverse go os
             Applied Sub [a, b] -> (\x y -> add x (scale (minus zero one) y)) <$> go a <*> go b
@@ -558,7 +566,8 @@ affineOf s xs leaf = go
     scale k (Affine m c) = Affine (Map.map (times k) m) (times k c)
 
 -- | An equation's affine form in some unknowns: its left side less its right.
-equationForm :: Field a => System -> Set Name -> (Operand -> Maybe a) -> Equation -> Either Stop (Affine a)
+equationForm
+    :: (Field a) => System -> Set Name -> (Operand -> Maybe a) -> Equation -> Either Stop (Affine a)
 equationForm s xs leaf e = sub <$> affineOf s xs leaf (equationLeft e) <*> affineOf s xs leaf (equationRight e)
   where
     sub (Affine m c) (Affine n d) = Affine (Map.unionWith plus m (Map.map (minus zero) n)) (minus c d)
@@ -600,7 +609,10 @@ basisOf s bound eqs =
     )
   where
     unbound = [v | v <- variables s, v `Set.notMember` bound]
-    forms = [(e, equationForm s (Set.fromList unbound) (symbolic s) e) | e <- sortOn (renderPath . inDocument . equationAt) eqs]
+    forms =
+        [ (e, equationForm s (Set.fromList unbound) (symbolic s) e)
+        | e <- sortOn (renderPath . inDocument . equationAt) eqs
+        ]
     affine = [(e, [coefficient v f | v <- unbound]) | (e, Right f) <- forms]
 
 {- | The blocks an L2 round binds: the blocks of the well-determined part of
@@ -618,7 +630,10 @@ sources s bound eqs = sortOn (renderPath . blockAt) (filter readsOwn blocks)
     (_, notWell) = parts unbound adjacency m
     well = [i | i <- Map.keys m, i `Set.notMember` notWell]
     byVariable = Map.fromList [(v, i) | (i, v) <- Map.toList m]
-    graph = [(i, i, [j | v <- adjacency !! i, Just j <- [Map.lookup v byVariable], j /= i, j `elem` well]) | i <- well]
+    graph =
+        [ (i, i, [j | v <- adjacency !! i, Just j <- [Map.lookup v byVariable], j /= i, j `elem` well])
+        | i <- well
+        ]
     blocks =
         [ Block 0 [fst (basis !! i) | i <- is] (sortOn nameText [v | i <- is, Just v <- [Map.lookup i m]])
         | component <- stronglyConnComp graph
@@ -666,7 +681,8 @@ blockTime :: System -> Block -> Time
 blockTime s b = case isConstant det of
     Just _ -> ConstantTime
     Nothing ->
-        maximum (ConstantTime : [nodeTime s n | (mono, _) <- polyTerms (ratNumerator det), n <- Map.keys mono])
+        maximum
+            (ConstantTime : [nodeTime s n | (mono, _) <- polyTerms (ratNumerator det), n <- Map.keys mono])
   where
     det = blockDeterminant s b
 

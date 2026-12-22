@@ -67,9 +67,9 @@ import DimSolve.Plan (
     BlockSolution (..),
     Descent (..),
     Nonzero (..),
+    bindingReads,
     blockAt,
     blockReads,
-    bindingReads,
     descend,
     nonzeroReads,
     solveBlock,
@@ -166,7 +166,11 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
     blocks = concreteBlocks concrete
     blockOf = Map.fromList [(v, i) | (i, b) <- zip [0 :: Int ..] blocks, v <- blockVariables b]
     -- Each block's solution, and whether everything it reads is clean.
-    blockTable = Lazy.fromList [(i, (solveBlock s (numberOf . operand) b, all (isClean . operand) (blockReads s b))) | (i, b) <- zip [0 ..] blocks]
+    blockTable =
+        Lazy.fromList
+            [ (i, (solveBlock s (numberOf . operand) b, all (isClean . operand) (blockReads s b)))
+            | (i, b) <- zip [0 ..] blocks
+            ]
     givenValues = Map.fromList [((x, i), v) | (x, vs) <- given, (i, v) <- zip [0 ..] vs]
 
     nodes =
@@ -322,7 +326,8 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
             Of n
                 | n `Set.member` seen -> seen
                 | VarNode v <- n, Just b <- Map.lookup v bindings -> foldl visit seen (bindingReads b)
-                | VarNode v <- n, Just i <- Map.lookup v blockOf ->
+                | VarNode v <- n
+                , Just i <- Map.lookup v blockOf ->
                     foldl visit seen (concat [blockReads s b | (j, b) <- zip [0 ..] blocks, j == i])
                 | VarNode _ <- n -> seen
                 | otherwise -> case Map.lookup n table of
