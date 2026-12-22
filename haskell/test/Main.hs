@@ -2,6 +2,7 @@
 module Main (main) where
 
 import DimSolve.DiagnosticSpec qualified
+import DimSolve.EvalSpec qualified
 import DimSolve.ExprSpec qualified
 import DimSolve.MembershipSpec qualified
 import DimSolve.NumberSpec qualified
@@ -19,6 +20,7 @@ main =
         testGroup
             "dimsolve"
             [ DimSolve.DiagnosticSpec.tests
+            , DimSolve.EvalSpec.tests
             , DimSolve.ExprSpec.tests
             , DimSolve.MembershipSpec.tests
             , DimSolve.NumberSpec.tests
