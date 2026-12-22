@@ -22,14 +22,34 @@ given value (rule 4).
 ### What a template and an instance hold
 
 A `ProcessTemplate` and a `ProcessInstance` each have a **shared part**, which this page defines and every
-implementation holds, and **strategy sections**: one for each strategy that planned it, named, with contents that
-are the implementation's own ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). Plans and schedules
+implementation holds, and **strategy sections**: the plans of the strategies the compile chose, below, each named
+by its strategy, with contents that are the implementation's own ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). Plans and schedules
 live in strategy sections, so conformance never compares them.
 
 | Object | Its shared part |
 |----|----|
-| `ProcessTemplate` | **source:** the contract, as written. **names:** the parameters, variables and syms, and the accepted and yielded shapes with each one's number of dims, as resolve gives them. **signature:** the parameter domain (resolve). **determinacy:** the determinacy conditions (analyze). **target:** the strategies the compile may use, and their restrictions. |
+| `ProcessTemplate` | **source:** the contract, as written. **names:** the parameters, variables and syms, and the accepted and yielded shapes with each one's number of dims, as resolve gives them. **signature:** the parameter domain (resolve). **determinacy:** the determinacy conditions (analyze). **target:** the target config, below. |
 | `ProcessInstance` | **template:** the `ProcessTemplate` it was instantiated from. **params:** its parameter values, checked against the parameter domain. |
+
+A compile takes a **target config**, so that one compiler can serve runtimes with different limits:
+
+- **strategies:** the strategies the compile may use, each with its restrictions, as an ordered list. A strategy is
+  **sufficient** for a contract when it can plan the contract within its restrictions.
+- **select:** `first`, the default, keeps one section: that of the first sufficient strategy in list order. `all`
+  keeps a section from every sufficient strategy.
+
+A contract for which no listed strategy is sufficient is beyond profile. The list's order is the only preference
+this spec knows: it defines no cost model. An implementation may order its lists by its own measurements, or take
+`all` and choose among the sections itself. A strategy and the code that runs its plans are built together, so
+conformance compares only results and errors, never sections. Rule 5 makes the outcome the same whichever section
+runs.
+
+**Where the operations run.** All three may run in one program, as in a pipeline that compiles and instantiates
+once and invokes once per row. They may also be split: a compile may emit a section as generated code, or a
+template or an instance may be shipped to another platform, which instantiates or invokes it. A section's form,
+whether in memory, serialized or generated code, is its strategy's own. Wherever an operation runs, it gives the
+same result and the same errors, at the same paths (rule 4), so a section that runs elsewhere keeps what its slow
+path needs to report a rejection.
 
 The shared part is what a result reports for compile and instantiate ([`format.md`](format.md), Results), and what
 a caller, such as fdl composing a flow, may read without instantiating or invoking.
@@ -181,8 +201,8 @@ order to find vacuity. What each level is required to prove is open.
 ### 5. invoke (per call)
 
 Runs the concrete schedule on the invocation's values: assignments, then checks. The outcome is **accepted** (the
-process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value).
-There is no search, and the cost is linear in the length of the schedule.
+process solution: a witness and the evaluated shapes) or **rejected** (its failures, below). There is no search,
+and the cost is linear in the length of the schedule (rule 5).
 
 **Which failures are reported.** Whether an invocation is accepted does not depend on the schedule: every
 equation and every membership is checked, in whatever order. Which failures a rejection reports is fixed by the
@@ -237,6 +257,14 @@ as an invocation, consumes them.
    - a path into the contract, for its author;
    - `$values.<name>`, for whoever instantiates;
    - the call's given values, for the caller.
+5. **Plan, then run.** Planning, at analyze and instantiate, is where the complexity of solving lives. Invoke only
+   runs a plan, and is kept as simple and as fast as possible:
+   - It runs assignments and checks. Where a level inverts by case split, it tries a fixed set of branches, each
+     planned ahead, against their guards.
+   - It never searches, never factors a block, and never chooses a method.
+   - An implementation always takes the two phases, even when it keeps no strategy section: it plans first, then
+     runs the plan. A strategy section is a plan made ahead of time, and replaces only the planning. The outcome is
+     the same either way.
 
 ## Open
 
@@ -245,7 +273,6 @@ as an invocation, consumes them.
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
 - The reference determination above L0: which equation defines a variable when several could
   ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
-- Whether the shared part has a serialized form, so that a template or an instance can be shipped to another
-  runtime.
+- The shared part's serialized form, for shipping a template or an instance between platforms.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
   errors it reports are instantiation's.
