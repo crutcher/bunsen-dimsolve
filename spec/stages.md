@@ -185,7 +185,8 @@ Determine decides everything that depends only on structure ([#4](https://github
   piecewise terms into cases, each with its own determination and its guards ([`levels.md`](levels.md), L4);
 - whether the contract is within the implementation's profile;
 - whether the parameters and the accepted shapes determine every determined variable;
-- the non-escape rule for latent variables ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)).
+- with `latent`, the nodes sealed over latent variables, the non-escape rule, and the existence conditions of the
+  latent variables left unbound ([`levels.md`](levels.md), `latent`).
 
 Its outcome is the **determination**: `solvable`, with the **determinacy conditions**; `undetermined`; or beyond
 profile.
@@ -214,6 +215,10 @@ The **complete template** is what the contract requires, written out in full, be
 - the **implied rules** (resolve), checked at instantiate;
 - the determinacy conditions (determine), checked at instantiate, when the determination is `solvable`;
 - the **call requirements** (resolve), checked at invoke.
+
+With `latent`, the existence conditions of sealed nodes (determine) join them, when the determination is
+`solvable`: one over parameters alone is an implied rule, and any other a call requirement
+([`levels.md`](levels.md), `latent`).
 
 Each list is in the order of `at`, and holds every requirement, none left out. The complete template is the same in
 every implementation, and a result publishes it ([`format.md`](format.md), The document). The reference report of a
@@ -283,9 +288,7 @@ beyond profile (The caller's operations).
 4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
    - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
      the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.
-     From L4, such a quotient drops its case, and the instance is vacuous when every case is dropped;
-   - with `latent`, the existence projections of latent variables, by Hermite normal form, with the congruences that
-     integrality induces on observed nodes (`$1 ≡ 2 (mod 32)`).
+     From L4, such a quotient drops its case, and the instance is vacuous when every case is dropped.
 
 The result is the **concrete schedule**: assignments and checks, with every block's solve planned. A strategy may
 factor a block here, or at each call.
