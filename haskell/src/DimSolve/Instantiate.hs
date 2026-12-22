@@ -12,9 +12,9 @@ parameter values of one instance.
   path order ('discoveredRules'). The first check that fails is the
   'Refusal'. A check whose terms have no value is passed over: an implied rule
   inside them fails, and is the one reported.
-* 'instantiate' gives the 'Instance' an invocation runs: at L0, the generic
-  schedule's bindings, with the equations and checks that read a call-time
-  value. Every other check has run, at resolve or here (rule 1). L0 inverts
+* 'instantiate' gives the 'ConcreteSchedule' an invocation runs: at L0, the
+  generic schedule's bindings, with the equations and checks that read a
+  call-time value. Every other check has run, at resolve or here (rule 1). L0 inverts
   nothing, so it has no determinacy conditions, and finds no instance
   undetermined.
 
@@ -38,12 +38,12 @@ module DimSolve.Instantiate (
     refusal,
     parameterValues,
 
-    -- * Instances
-    Instance,
-    instanceValues,
-    instanceBindings,
-    instanceEquations,
-    instanceChecks,
+    -- * Concrete schedules
+    ConcreteSchedule,
+    concreteValues,
+    concreteBindings,
+    concreteEquations,
+    concreteChecks,
     instantiate,
 ) where
 
@@ -157,17 +157,18 @@ refusal r values =
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
 
-{- | An instance at L0: the parameter values, and the generic schedule less
-what reads no call-time value. Only 'instantiate' makes one.
+{- | The concrete schedule of an instance at L0: the parameter values, and the
+generic schedule less what reads no call-time value. Only 'instantiate' makes
+one.
 -}
-data Instance = Instance
-    { instanceValues :: Map Name Rational
+data ConcreteSchedule = ConcreteSchedule
+    { concreteValues :: Map Name Rational
     -- ^ The parameters' values.
-    , instanceBindings :: [Binding]
+    , concreteBindings :: [Binding]
     -- ^ The generic schedule's bindings.
-    , instanceEquations :: [Equation]
+    , concreteEquations :: [Equation]
     -- ^ The equations that bind no variable and read a call-time value: @equality@ checks.
-    , instanceChecks :: [Check]
+    , concreteChecks :: [Check]
     -- ^ The checks that read a call-time value, in the system's order.
     }
     deriving stock (Eq, Show)
@@ -180,25 +181,26 @@ or the instance an invocation runs.
 >>> let system = purify r
 >>> let Solvable schedule = analyze system
 >>> let Right i = instantiate r system schedule (Map.fromList [(unsafeName "k", 1)])
->>> map (renderPath . inDocument . equationAt) (instanceEquations i)
+>>> map (renderPath . inDocument . equationAt) (concreteEquations i)
 ["contract.accepts.a[1]"]
->>> length (instanceChecks i)
+>>> length (concreteChecks i)
 3
 -}
-instantiate :: Resolved -> System -> Schedule -> Map Name Rational -> Either Refusal Instance
+instantiate
+    :: Resolved -> System -> GenericSchedule -> Map Name Rational -> Either Refusal ConcreteSchedule
 instantiate r s schedule values = case refusal r values of
     Just x -> Left x
     Nothing ->
         Right
-            Instance
-                { instanceValues = values
-                , instanceBindings = scheduleBindings schedule
-                , instanceEquations =
+            ConcreteSchedule
+                { concreteValues = values
+                , concreteBindings = scheduleBindings schedule
+                , concreteEquations =
                     [ e
                     | e <- scheduleEquations schedule
                     , atCall [equationLeft e, equationRight e]
                     ]
-                , instanceChecks = filter (atCall . checkReads) (scheduleChecks schedule)
+                , concreteChecks = filter (atCall . checkReads) (scheduleChecks schedule)
                 }
   where
     atCall = any ((== CallTime) . timeOf)

@@ -271,9 +271,9 @@ tests =
                             Solvable schedule -> case instantiate r s schedule (Map.fromList [(unsafeName "k", 1)]) of
                                 Left x -> assertFailure (show x)
                                 Right i -> do
-                                    [nodeOf c | c <- instanceChecks i]
+                                    [nodeOf c | c <- concreteChecks i]
                                         @?= ["h", "a[0]", "a[1]", "y[1]", "tall"]
-                                    length (instanceEquations i) @?= 1
+                                    length (concreteEquations i) @?= 1
             ]
         ]
   where
