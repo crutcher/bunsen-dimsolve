@@ -184,6 +184,19 @@ refusals text = case resolve =<< readCase text of
         | (n, vs) <- resolvedInstances r
         ]
 
+-- | Each instance's outcome at L1, as text.
+settled :: B.ByteString -> [(Text, Text)]
+settled text = case resolve =<< readCase text of
+    Left ds -> error (show (map renderDiagnostic ds))
+    Right r ->
+        let s = purify r
+         in case analyze SolveL1 s of
+                Solvable schedule ->
+                    [ (nameText n, either renderUnsettled (const "instantiated") (instantiate r s schedule (Map.fromList vs)))
+                    | (n, vs) <- resolvedInstances r
+                    ]
+                _ -> error "not solvable"
+
 -- | The tests.
 tests :: TestTree
 tests =
@@ -266,14 +279,34 @@ tests =
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> do
                         let s = purify r
-                        case analyze s of
+                        case analyze SolveL0 s of
                             BeyondProfile{} -> assertFailure "beyond profile"
+                            Undetermined{} -> assertFailure "undetermined"
                             Solvable schedule -> case instantiate r s schedule (Map.fromList [(unsafeName "k", 1)]) of
                                 Left x -> assertFailure (show x)
                                 Right i -> do
                                     [nodeOf c | c <- concreteChecks i]
                                         @?= ["h", "a[0]", "a[1]", "y[1]", "tall"]
                                     length (concreteEquations i) @?= 1
+            ]
+        , testGroup
+            "L1"
+            [ testCase "a determinacy condition leaves free what is defined from it; a quotient's value, vacuous" $
+                settled
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {t: {domain: rat}, k: {domain: rat}}"
+                        , "  for_some: {h: {domain: rat}, z: {domain: rat}, w: {domain: rat}}"
+                        , "  rules: {r: (= (/ 6 w) t)}"
+                        , "  accepts: {a: [(* h k), (+ z h)]}"
+                        , "instances: {base: {t: 2, k: 3}, still: {t: 2, k: 0}, empty: {t: 0, k: 3}}"
+                        ]
+                    )
+                    @?= [ ("base", "instantiated")
+                        , ("still", "undetermined: h, z")
+                        , ("empty", "vacuous at contract.rules.r/0")
+                        ]
             ]
         ]
   where

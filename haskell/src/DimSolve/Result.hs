@@ -1,11 +1,12 @@
 {- |
 Module      : DimSolve.Result
-Description : A conformance case solved at L0, and its result written as spec/format.md gives it
+Description : A conformance case solved at L0 or L1, and its result written as spec/format.md gives it
 
 A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
 Results): the read and resolve problems, or the signature, the analysis, each
 instance's outcome and, when the analysis is solvable, each invocation's.
-'solveCase' makes one at this implementation's profile, L0.
+'solveCase' makes one at a level this implementation solves at: L0 or L1,
+with no extensions.
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
 YAML: block style above, flow style for the small maps and lists below, every
@@ -14,7 +15,7 @@ read it as something else. "DimSolve.Compare" compares a result with an
 expected one.
 
 >>> let text = "contract: {params: {t: {domain: int_ge_1}}, for_some: {h: {domain: int}}, accepts: {a: [h]}}\ninstances: {zero: {t: 0}}"
->>> T.putStr (renderOut (resultOut (solveCase Prune text)))
+>>> T.putStr (renderOut (resultOut (solveCase SolveL0 Prune text)))
 profile: {level: L0, extensions: []}
 outcome: valid
 signature:
@@ -33,7 +34,7 @@ module DimSolve.Result (
     Solved (..),
     InstanceOutcome (..),
     InvocationOutcome (..),
-    implementationProfile,
+    solverProfile,
     solveCase,
 
     -- * Writing
@@ -42,6 +43,7 @@ module DimSolve.Result (
     renderOut,
 
     -- * Checking
+    Comparison (..),
     checkCase,
 ) where
 
@@ -56,6 +58,7 @@ import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (Membership, Written (..), toWritten)
 import DimSolve.Number (renderNumber)
+import DimSolve.Operand (ratNe0)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
@@ -78,11 +81,15 @@ import DimSolve.Yaml (
 {- $setup
 >>> import Data.Text.IO qualified as T
 >>> import DimSolve.Signature (Pruning (..))
+>>> import DimSolve.Plan (SolverLevel (..))
+>>> import DimSolve.Profile (profileLevel)
 -}
 
 -- | What a case gives.
 data Result = Result
-    { resultPruning :: Pruning
+    { resultLevel :: SolverLevel
+    -- ^ The level it was solved at.
+    , resultPruning :: Pruning
     -- ^ Whether the signature was pruned.
     , resultSolved :: Either [Diagnostic] Solved
     -- ^ The case's problems, ordered by @at@ and then by code; or what a valid case gives.
@@ -95,6 +102,8 @@ data Solved = Solved
     -- ^ The signature.
     , solvedAnalysis :: Analysis
     -- ^ The analysis's outcome.
+    , solvedDeterminacy :: [Condition]
+    -- ^ The determinacy conditions it publishes, when solvable ('determinacy').
     , solvedInstances :: Named InstanceOutcome
     -- ^ Each instance's outcome, in the order written.
     , solvedInvocations :: Maybe (Named InvocationOutcome)
@@ -102,12 +111,12 @@ data Solved = Solved
     }
     deriving stock (Eq, Show)
 
--- | An instance's outcome, at L0.
+-- | An instance's outcome.
 data InstanceOutcome
-    = -- | The values are inside the parameter domain.
+    = -- | The values are inside the parameter domain, and settle a concrete schedule.
       Instantiated
-    | -- | The values are outside it: the first check they fail.
-      Refused Refusal
+    | -- | They don't: refused, undetermined or vacuous.
+      NotInstantiated Unsettled
     deriving stock (Eq, Show)
 
 -- | An invocation's outcome.
@@ -118,32 +127,40 @@ data InvocationOutcome
       NotRun
     deriving stock (Eq, Show)
 
--- | The profile this implementation solves at: L0, with no extensions.
-implementationProfile :: Profile
-implementationProfile = level L0
+{- | The profile of a level this implementation solves at: the level, with no extensions.
 
--- | Solves a conformance case, given as YAML text, at L0.
-solveCase :: Pruning -> ByteString -> Result
-solveCase pruning text = Result pruning $ case resolve =<< readCase text of
+>>> map (profileLevel . solverProfile) [minBound ..]
+[L0,L1]
+-}
+solverProfile :: SolverLevel -> Profile
+solverProfile = level . solverLevel
+
+-- | Solves a conformance case, given as YAML text, at a level.
+solveCase :: SolverLevel -> Pruning -> ByteString -> Result
+solveCase l pruning text = Result l pruning $ case resolve =<< readCase text of
     Left ds -> Left (sortDiagnostics ds)
-    Right r -> Right (solved pruning r)
+    Right r -> Right (solved l pruning r)
 
-solved :: Pruning -> Resolved -> Solved
-solved pruning r =
+solved :: SolverLevel -> Pruning -> Resolved -> Solved
+solved l pruning r =
     Solved
         { solvedSignature = signature pruning r
         , solvedAnalysis = analysis
-        , solvedInstances =
-            [ (n, maybe Instantiated Refused (refusal r (Map.fromList vs)))
-            | (n, vs) <- resolvedInstances r
-            ]
+        , solvedDeterminacy = case analysis of
+            Solvable generic -> determinacy pruning r s generic
+            _ -> []
+        , solvedInstances = [(n, instanced (Map.fromList vs)) | (n, vs) <- resolvedInstances r]
         , solvedInvocations = case analysis of
             Solvable generic -> Just [(k, invoked generic i) | (k, i) <- resolvedInvocations r]
-            BeyondProfile{} -> Nothing
+            _ -> Nothing
         }
   where
     s = purify r
-    analysis = analyze s
+    analysis = analyze l s
+    -- An instance is undetermined or vacuous only when the analysis is solvable.
+    instanced values = case analysis of
+        Solvable generic -> either NotInstantiated (const Instantiated) (instantiate r s generic values)
+        _ -> maybe Instantiated (NotInstantiated . Refused) (refusal r values)
     invoked generic i =
         let values = maybe [] (\n -> concat (lookup n (resolvedInstances r))) (invocationInstanceOf i)
          in case instantiate r s generic (Map.fromList values) of
@@ -166,9 +183,9 @@ data Out
 
 -- | A result, as the format lays it out.
 resultOut :: Result -> Out
-resultOut (Result pruning body) =
+resultOut (Result l pruning body) =
     OMap $
-        [ ("profile", profileOut implementationProfile)
+        [ ("profile", profileOut (solverProfile l))
         ]
             <> [("prune", OBool False) | pruning == NoPrune]
             <> case body of
@@ -183,7 +200,7 @@ resultOut (Result pruning body) =
                 Right v ->
                     [ ("outcome", OText "valid")
                     , ("signature", signatureOut (solvedSignature v))
-                    , ("analysis", analysisOut (solvedAnalysis v))
+                    , ("analysis", analysisOut (solvedDeterminacy v) (solvedAnalysis v))
                     ]
                         <> [("instances", named instanceOut (solvedInstances v)) | not (null (solvedInstances v))]
                         <> [ ("invocations", named invocationOut is)
@@ -211,15 +228,26 @@ resultOut (Result pruning body) =
                 <> [ ("when", OList [OText (renderSExpr (exprSExpr g)) | g <- impliedWhen q])
                    | not (null (impliedWhen q))
                    ]
-    analysisOut = \case
-        Solvable _ -> OMap [("outcome", OText "solvable"), ("determinacy", OList [])]
+    names = OList . map (OText . nameText)
+    analysisOut conditions' = \case
+        Solvable _ ->
+            OMap
+                [ ("outcome", OText "solvable")
+                ,
+                    ( "determinacy"
+                    , OList [OMap [("at", path (conditionAt c)), ("membership", membershipOut ratNe0)] | c <- conditions']
+                    )
+                ]
+        Undetermined vs -> OMap [("outcome", OText "undetermined"), ("free", names vs)]
         BeyondProfile p at -> OMap [("outcome", OText "beyond_profile"), ("needs", profileOut p), ("at", path at)]
     instanceOut = \case
         Instantiated -> OMap [("outcome", OText "instantiated")]
-        Refused (Refusal kind at value) ->
+        NotInstantiated (Refused (Refusal kind at value)) ->
             OMap $
                 [("outcome", OText "refused"), ("check", OText (checkKindName kind)), ("at", path at)]
                     <> [("value", ONumber q) | Just q <- [value]]
+        NotInstantiated (LeavesFree vs) -> OMap [("outcome", OText "undetermined"), ("free", names vs)]
+        NotInstantiated (Vacuous at) -> OMap [("outcome", OText "vacuous"), ("at", path at)]
     invocationOut = \case
         NotRun -> OMap [("outcome", OText "not_run")]
         Ran (Accepted (ProcessSolution witness shapes)) ->
@@ -320,22 +348,47 @@ quoted t = "\"" <> T.concatMap escape t <> "\""
         '\\' -> "\\\\"
         c -> T.singleton c
 
-{- | Solves a case at L0 and compares its result with an expected one, both
-given as YAML text. The result is made with the expected result's @prune@.
-Gives the differences, or why the expected result can't be read.
+-- | What checking a case against an expected result gives.
+data Comparison
+    = -- | The case was solved at the expected result's profile: the differences.
+      Compared [Difference]
+    | -- | The expected result's profile is beyond what this implementation solves at: that profile.
+      Skipped Profile
+    deriving stock (Eq, Show)
+
+{- | Solves a case and compares its result with an expected one, both given as
+YAML text. The result is made at the expected result's profile, and with its
+@prune@. Gives the differences; that the case is skipped, when the profile is
+beyond L1 or has extensions; or why the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
->>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable, determinacy: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase text expected
-Right []
+Right (Compared [])
+>>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L2, extensions: []}}"
+Just L2
 -}
-checkCase :: ByteString -> ByteString -> Either Text [Difference]
+checkCase :: ByteString -> ByteString -> Either Text Comparison
 checkCase text expectedText = case readYaml expectedText of
     Left e -> Left ("the expected result is not YAML: " <> T.pack (show e))
-    Right expected -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase (pruningOf expected) text)))) of
-        Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
-        Right actual -> Right (compareResults expected actual)
+    Right expected -> case profileOf expected of
+        Nothing -> Left "the expected result has no profile: {level, extensions}"
+        Just p -> case [l | l <- [minBound .. maxBound], solverProfile l == p] of
+            [] -> Right (Skipped p)
+            l : _ -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase l (pruningOf expected) text)))) of
+                Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
+                Right actual -> Right (Compared (compareResults expected actual))
   where
+    field k (Node _ v) = case v of
+        Mapping es -> lookup (YStr k) [(key, n) | Entry _ key n <- es]
+        _ -> Nothing
+    profileOf node = do
+        p <- field "profile" node
+        Node _ (Scalar (YStr l)) <- field "level" p
+        Node _ (Sequence es) <- field "extensions" p
+        l' <- parseLevel (T.unpack l)
+        es' <- traverse (\case Node _ (Scalar (YStr e)) -> parseExtension (T.unpack e); _ -> Nothing) es
+        either (const Nothing) Just (mkProfile l' es')
     pruningOf (Node _ v) = case v of
         Mapping es | any (\(Entry _ k n) -> k == YStr "prune" && nodeValue n == Scalar (YBool False)) es -> NoPrune
         _ -> Prune

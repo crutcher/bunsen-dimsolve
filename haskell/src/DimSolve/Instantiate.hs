@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Instantiate
-Description : The instantiate stage at L0: the parameter domain, and the schedule an instance runs
+Description : The instantiate stage at L0 and L1: the parameter domain, determinacy, and the schedule an instance runs
 
-The instantiate stage of @spec/stages.md@, at level L0. It takes the
+The instantiate stage of @spec/stages.md@, at level L0 or L1. It takes the
 parameter values of one instance.
 
 * 'refusal' checks them against the parameter domain, in the order the spec
@@ -12,11 +12,15 @@ parameter values of one instance.
   path order ('discoveredRules'). The first check that fails is the
   'Refusal'. A check whose terms have no value is passed over: an implied rule
   inside them fails, and is the one reported.
-* 'instantiate' gives the 'ConcreteSchedule' an invocation runs: at L0, the
-  generic schedule's bindings, with the equations and checks that read a
-  call-time value. Every other check has run, at resolve or here (rule 1). L0 inverts
-  nothing, so it has no determinacy conditions, and finds no instance
-  undetermined.
+* 'instantiate' then checks the determinacy conditions, none left out by
+  pruning ('conditions'): when some fail, the instance 'LeavesFree' the
+  variables whose inversion needs one, and those defined from them. Then it
+  checks the value each quotient over a variable must take, where the
+  parameters give it: when one is 0, the instance is 'Vacuous', at the first
+  such quotient in path order. Otherwise it gives the 'ConcreteSchedule' an
+  invocation runs: the generic schedule's bindings, with the equations and
+  checks that read a call-time value. Every other check has run, at resolve
+  or here (rule 1).
 
 >>> let declared = "params: {tile: {domain: int, ge: 1}, pad: {domain: int, ge: 0}}, for_some: {h: {domain: int}}"
 >>> let text = "contract: {" <> declared <> ", rules: {fits: (< (* 2 pad) tile)}, accepts: {a: [h]}}\ninstances: {}"
@@ -39,6 +43,8 @@ module DimSolve.Instantiate (
     parameterValues,
 
     -- * Concrete schedules
+    Unsettled (..),
+    renderUnsettled,
     ConcreteSchedule,
     concreteValues,
     concreteBindings,
@@ -51,7 +57,9 @@ import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
+import Data.Text qualified as T
 import DimSolve.Eval (evalExpr, evalRelation)
 import DimSolve.Expr
 import DimSolve.Membership (member)
@@ -66,7 +74,7 @@ import DimSolve.System
 >>> import Data.Map.Strict qualified as Map
 >>> import DimSolve.Expr (mkName)
 >>> import DimSolve.Path (inDocument, renderPath)
->>> import DimSolve.Plan (Analysis (..), analyze)
+>>> import DimSolve.Plan (Analysis (..), SolverLevel (..), analyze)
 >>> import DimSolve.System (Equation (..), purify)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
@@ -157,7 +165,24 @@ refusal r values =
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
 
-{- | The concrete schedule of an instance at L0: the parameter values, and the
+-- | Why an instance is not instantiated.
+data Unsettled
+    = -- | Its values are outside the parameter domain.
+      Refused Refusal
+    | -- | A determinacy condition fails: the variables left free, sorted.
+      LeavesFree [Name]
+    | -- | No input can be accepted: the quotient whose value must be nonzero, and is 0.
+      Vacuous Path
+    deriving stock (Eq, Show)
+
+-- | Why an instance is not instantiated, as one line.
+renderUnsettled :: Unsettled -> Text
+renderUnsettled = \case
+    Refused x -> "refused: " <> renderRefusal x
+    LeavesFree vs -> "undetermined: " <> T.intercalate ", " (map nameText vs)
+    Vacuous at -> "vacuous at " <> renderPath at
+
+{- | The concrete schedule of an instance: the parameter values, and the
 generic schedule less what reads no call-time value. Only 'instantiate' makes
 one.
 -}
@@ -173,13 +198,13 @@ data ConcreteSchedule = ConcreteSchedule
     }
     deriving stock (Eq, Show)
 
-{- | Instantiates a solvable contract with an instance's values: its refusal,
-or the instance an invocation runs.
+{- | Instantiates a solvable contract with an instance's values: why it is not
+instantiated, or the instance an invocation runs.
 
 >>> let text = "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, rules: {one: (= k 1)}, accepts: {a: [h, k]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let system = purify r
->>> let Solvable schedule = analyze system
+>>> let Solvable schedule = analyze SolveL0 system
 >>> let Right i = instantiate r system schedule (Map.fromList [(unsafeName "k", 1)])
 >>> map (renderPath . inDocument . equationAt) (concreteEquations i)
 ["contract.accepts.a[1]"]
@@ -187,10 +212,12 @@ or the instance an invocation runs.
 3
 -}
 instantiate
-    :: Resolved -> System -> GenericSchedule -> Map Name Rational -> Either Refusal ConcreteSchedule
-instantiate r s schedule values = case refusal r values of
-    Just x -> Left x
-    Nothing ->
+    :: Resolved -> System -> GenericSchedule -> Map Name Rational -> Either Unsettled ConcreteSchedule
+instantiate r s schedule values
+    | Just x <- refusal r values = Left (Refused x)
+    | not (Set.null leftFree) = Left (LeavesFree (sortOn nameText (Set.toList leftFree)))
+    | at : _ <- vacuous = Left (Vacuous at)
+    | otherwise =
         Right
             ConcreteSchedule
                 { concreteValues = values
@@ -203,6 +230,28 @@ instantiate r s schedule values = case refusal r values of
                 , concreteChecks = filter (atCall . checkReads) (scheduleChecks schedule)
                 }
   where
+    known = \case
+        Const q -> Just q
+        Of n
+            | nodeTime s n <= ParameterTime ->
+                either (const Nothing) Just (evaluate s (\case ParamNode p -> Map.lookup p values; _ -> Nothing) n)
+            | otherwise -> Nothing
+    failing = Set.fromList [conditionVariable c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
+    -- The variables left free: those whose inversion needs a condition that fails, and those defined from them.
+    leftFree = foldl spread failing (scheduleBindings schedule)
+    spread acc b
+        | any (readsAny acc) (bindingReads b) = Set.insert (bindingVariable b) acc
+        | otherwise = acc
+    readsAny acc o = not (Set.null (Set.intersection acc (variablesRead s o)))
+    vacuous =
+        sortOn
+            renderPath
+            [ nonzeroAt n
+            | b <- scheduleBindings schedule
+            , Failed ns <- [descend known b]
+            , n <- ns
+            , nonzeroKind n == QuotientNonzero
+            ]
     atCall = any ((== CallTime) . timeOf)
     timeOf = \case
         Const _ -> ConstantTime
