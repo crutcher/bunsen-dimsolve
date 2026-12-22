@@ -142,6 +142,32 @@ it fails, and that is the one reported.
 Requirements are written over the terms as written, so a guard may name syms. The parameters an implied rule
 **reads** are those its operand and its guards read, through the syms they name.
 
+**Pruning.** The signature leaves out an implied rule that a requirement already **covers** (#47). Requirement A
+covers requirement B when:
+
+- their operands print the same ([`format.md`](format.md), Printing);
+- every guard of A is a guard of B, compared as printed, so A applies wherever B does;
+- A's membership lies within B's, key by key:
+
+| B has | A must have |
+|----|----|
+| `domain: int` | `domain: int` |
+| `ge: q` | `ge: p` with p ≥ q, or `gt: p` with p ≥ q |
+| `gt: q` | `gt: p` with p ≥ q, or `ge: p` with p > q |
+| `le: q` | `le: p` with p ≤ q, or `lt: p` with p ≤ q |
+| `lt: q` | `lt: p` with p ≤ q, or `le: p` with p < q |
+| `ne: q` | no member q |
+| `mod: m, rem: r` | `mod: m'` with m dividing m', and `rem: r'` with r' ≡ r (mod m) |
+
+Each parameter's membership is a requirement on the parameter's name, with no guards. The implied rules are taken in
+the order of `at`, and each is left out when a parameter's membership, or an implied rule already kept, covers it.
+So an exact match is always left out, and of two implied rules that cover each other, the first is kept.
+
+The rule is fixed, so every implementation publishes the same signature. It is not complete: `{domain: int, gt: 0}`
+does not cover `{domain: int, ge: 1}` key by key, though the two hold the same values. An implementation may prune
+further in its own plans, where conformance never looks, under one law: what it checks accepts exactly the values
+the full list accepts. A result made with `prune: false` ([`format.md`](format.md), The document) leaves nothing out.
+
 For example, in `(if (> t 0) (/ 1 t) 0)` with `t` a parameter, the divisor's requirement is `rat_ne_0` at its term
 path, under the guard `(> t 0)`. It always holds, so no value of `t` is refused. Under `(if (> t 0) 0 (/ 1 t))` it
 is guarded by `(<= t 0)`, and `t = 0` is refused.
@@ -187,9 +213,10 @@ An error at this stage holds for every instantiation: "the accepted shapes never
 ### 4. instantiate (after parameter binding)
 
 1. Check the parameter values against the parameter domain: the memberships, in the parameters' name order; the
-   written rules over parameters alone, in name order; then the implied rules, in the order of their term paths
-   ([`format.md`](format.md), An instance's outcome). The first check that fails is reported. A check whose terms
-   have no value is passed over: an implied rule inside them fails, and is reported.
+   written rules over parameters alone, in name order; then every implied rule, none left out by pruning, in the
+   order of their term paths ([`format.md`](format.md), An instance's outcome). The first check that fails is
+   reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
+   implied rule inside them fails, and is reported.
 2. Substitute the values and fold constants.
 3. Check the determinacy conditions.
 4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank

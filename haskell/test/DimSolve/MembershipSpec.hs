@@ -76,6 +76,18 @@ tests =
         , testProperty
             "a member is in the domain, the residue class, and both limits, and is not excluded"
             memberLaw
+        , testProperty "a membership lies within itself with keys left out" $
+            forAll genMembership $
+                \m -> forAll (loosened m) $ \l -> within m m && within m l
+        , testProperty "a member of a membership within another is a member of it" withinLaw
+        , testCase "within, key by key" $
+            [ within (Membership Integers Nothing (Just (Exclusive 0)) Nothing Nothing False) dimMembership
+            , within (Membership Integers (mkResidue 4 2) Nothing Nothing Nothing False) (residueOf 2 0)
+            , within (Membership Integers (mkResidue 4 1) Nothing Nothing Nothing False) (residueOf 2 0)
+            , within (Membership Rationals Nothing (Just (Inclusive 1)) Nothing Nothing False) dimMembership
+            , within dimMembership (Membership Rationals Nothing Nothing Nothing (Just 0) False)
+            ]
+                @?= [False, True, False, False, True]
         , testCase "the spec's stride-interval" $ do
             let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing Nothing False
             filter (member m) [0 .. 70] @?= [2, 34, 66]
@@ -141,6 +153,33 @@ genValue m =
             <> [inClass r <$> chooseInteger (-5, 5) | Just r <- [membershipResidue m]]
   where
     inClass r k = fromInteger (residueRemainder r + residueModulus r * k)
+
+-- | A membership of the integers with only a residue class.
+residueOf :: Integer -> Integer -> Membership
+residueOf m r = Membership Integers (mkResidue m r) Nothing Nothing Nothing False
+
+-- | A membership with some of its keys left out: one that holds every member of the given one.
+loosened :: Membership -> Gen Membership
+loosened m = do
+    let coin = elements [True, False]
+    (lo, hi, ex, res, int) <- (,,,,) <$> coin <*> coin <*> coin <*> coin <*> coin
+    let pick k x = if k then x else Nothing
+        residue = pick res (membershipResidue m)
+    pure
+        m
+            { membershipDomain = if int || isJust residue then membershipDomain m else Rationals
+            , membershipLower = pick lo (membershipLower m)
+            , membershipUpper = pick hi (membershipUpper m)
+            , membershipExcluded = pick ex (membershipExcluded m)
+            , membershipResidue = residue
+            }
+
+withinLaw :: Property
+withinLaw = forAll genMembership $ \a -> forAll (oneof [genMembership, loosened a]) $ \b ->
+    forAll (genValue a) $ \q ->
+        checkCoverage
+            . cover 20 (within a b) "within"
+            $ not (within a b && member a q) || member b q
 
 memberLaw :: Property
 memberLaw = forAll genMembership $ \m -> forAll (genValue m) $ \q ->

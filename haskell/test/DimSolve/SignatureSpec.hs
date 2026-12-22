@@ -8,7 +8,7 @@ import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval
 import DimSolve.Expr
-import DimSolve.Membership (Membership (..), member, toWritten)
+import DimSolve.Membership (Limit (..), Membership (..), member, toWritten)
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Operand (integers, ratGt0, ratNe0)
 import DimSolve.Path (inDocument, renderPath)
@@ -124,11 +124,11 @@ sufficient :: Property
 sufficient = forAll genCase $ \p -> forAll (vectorOf (length params) genSmall) $ \vs ->
     let r = resolved p
         env = environment r (Map.fromList (zip params vs))
-        failed = any (fails env) (impliedRules r)
+        failed = any (fails env) (discoveredRules r)
         faulted = any (either (const True) (const False) . valueOf env) (parameterTime r)
      in checkCoverage
             . cover 10 failed "an implied rule fails"
-            . cover 30 (not (null (impliedRules r))) "rules are implied"
+            . cover 30 (not (null (discoveredRules r))) "rules are implied"
             $ failed || not faulted
 
 {- | When an implied rule fails, the expression it is written in has no value,
@@ -140,7 +140,7 @@ necessary = forAll genCase $ \p ->
         forAll (vectorOf (length variables) genSmall) $ \ws ->
             let r = resolved p
                 env = environment r (Map.fromList (zip params vs <> zip variables ws))
-                failing = [renderPath (impliedAt rule) | rule <- impliedRules r, fails env rule]
+                failing = [renderPath (impliedAt rule) | rule <- discoveredRules r, fails env rule]
                 inside path at = (renderPath (inDocument path) <> "/") `T.isPrefixOf` at
                 faulted = [isLeft (valueOf env e) | (path, e) <- expressions r, any (inside path) failing]
              in checkCoverage
@@ -148,6 +148,39 @@ necessary = forAll genCase $ \p ->
                     $ and faulted
   where
     isLeft = either (const True) (const False)
+
+{- | Pruning changes no outcome: where the parameters' memberships hold, some
+pruned rule fails exactly when some discovered rule fails.
+-}
+pruningKeeps :: Property
+pruningKeeps = forAll genCase $ \p ->
+    let r = resolved p
+     in forAll (mapM (genMember . snd) (resolvedParams r)) $ \vs ->
+            let values = Map.fromList (zip params vs)
+                env = environment r values
+                inside = and [member m v | ((_, m), v) <- zip (resolvedParams r) vs]
+                pruned = impliedRules Prune r
+                fewer = length pruned < length (discoveredRules r)
+             in checkCoverage
+                    . cover 10 (inside && fewer) "the parameters fit, and pruning left rules out"
+                    $ not inside || any (fails env) pruned == any (fails env) (discoveredRules r)
+
+-- | Usually a member of the membership, if one is near its limits or small; otherwise any such value.
+genMember :: Membership -> Gen Rational
+genMember m = do
+    candidates <- vectorOf 12 (genNear m)
+    case filter (member m) candidates of
+        q : _ -> pure q
+        [] -> elements candidates
+
+-- | A small value, or one at or near a limit of the membership.
+genNear :: Membership -> Gen Rational
+genNear m = oneof (genSmall : [(+ q) <$> elements [-1, -1 / 2, 0, 1 / 2, 1] | Just q <- limits])
+  where
+    limits = [limit (membershipLower m), limit (membershipUpper m)]
+    limit = fmap $ \case
+        Inclusive q -> q
+        Exclusive q -> q
 
 -- * Fixed examples
 
@@ -168,7 +201,10 @@ rendered = map $ \i ->
     )
 
 implies :: [B.ByteString] -> [(Text, Membership, [Text], [Text])] -> Assertion
-implies fields expected = rendered (impliedRules (problemOf fields)) @?= expected
+implies fields expected = rendered (impliedRules NoPrune (problemOf fields)) @?= expected
+
+prunes :: [B.ByteString] -> [Text] -> Assertion
+prunes fields expected = [at | (at, _, _, _) <- rendered (impliedRules Prune (problemOf fields))] @?= expected
 
 declarations :: B.ByteString
 declarations =
@@ -221,13 +257,33 @@ tests =
                     [ ("contract.accepts.a[0]/1", ratNe0, [], ["k", "t"])
                     , ("contract.let.w.be/1", ratNe0, [], ["k", "t"])
                     ]
-            , testCase "the signature publishes what the memberships imply, too" $
+            , testCase "unpruned, the signature lists what the memberships cover, too" $
                 implies
                     [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"]
                     [ ("contract.accepts.a[0]/1", ratNe0, [], ["u"])
                     , ("contract.accepts.a[1]/1", integers, [], ["u"])
                     , ("contract.accepts.a[2]/1", ratNe0, [], ["t"])
                     ]
+            ]
+        , testGroup
+            "pruning"
+            [ testProperty "pruning keeps the values the memberships and the rules accept" pruningKeeps
+            , testCase "a parameter's membership covers a requirement on its name" $
+                prunes [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"] ["contract.accepts.a[2]/1"]
+            , testCase "a requirement covers a later one: an exact match, a weaker one, a guarded one" $
+                prunes
+                    [ declarations
+                    , "accepts: {a: [(div 1 t), (/ 2 t), (if (> k 0) (/ 3 t)), (/ 4 (+ t 1)), (/ 5 (+ t 1))]}"
+                    ]
+                    ["contract.accepts.a[0]/1", "contract.accepts.a[3]/1"]
+            , testCase "only a requirement kept before covers, in the order of the paths" $
+                prunes
+                    [declarations, "accepts: {a: [(/ 2 t), (div 1 t), (/ 3 (- t 1)), (/ 4 (- t 1))]}"]
+                    ["contract.accepts.a[0]/1", "contract.accepts.a[1]/1", "contract.accepts.a[2]/1"]
+            , testCase "a guarded requirement doesn't cover an unguarded one" $
+                prunes
+                    [declarations, "accepts: {a: [(if (> k 0) (/ 3 t)), (/ 2 t)]}"]
+                    ["contract.accepts.a[0]/1/1", "contract.accepts.a[1]/1"]
             , testCase "binding times" $ do
                 let lets = "let: {s: (* t 2), z: (+ 1 2)}"
                     r = problemOf [declarations, lets, "accepts: {a: [h]}"]
@@ -239,9 +295,10 @@ tests =
             case readCase text >>= resolve of
                 Left ds -> assertFailure (show (map renderDiagnostic ds))
                 Right r -> do
-                    let s = signature r
+                    let s = signature Prune r
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
-                    [(at, m, guards) | (at, m, guards, _) <- rendered (signatureImplied s)]
+                    signatureImplied s @?= []
+                    [(at, m, guards) | (at, m, guards, _) <- rendered (signatureImplied (signature NoPrune r))]
                         @?= [ ("contract.let.pooled/0/1", ratNe0, [])
                             , ("contract.let.pyramid.be/1", integers, [])
                             , ("contract.rules.edge/0/1", ratGt0, [])

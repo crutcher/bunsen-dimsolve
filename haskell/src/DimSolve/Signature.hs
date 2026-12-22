@@ -10,13 +10,14 @@ resolve):
 * the 'ImpliedRule's: the requirements of the operators ("DimSolve.Operand")
   whose operand and guards are parameter-time, and not all constant;
 * the 'Signature': the parameters' memberships, the written rules over
-  parameters alone, and the implied rules. Instantiate checks parameter values
-  against it.
+  parameters alone, and the implied rules that no requirement covers
+  ('Pruning'). Instantiate checks parameter values against the memberships,
+  the rules and every discovered rule ('discoveredRules').
 
 >>> let resolved = either (error . show) id . (resolve <=< readCase)
 >>> let contract = "{params: {t: {domain: rat}}, for_some: {}, yields: {a: [(/ 6 t)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
->>> map (renderPath . impliedAt) (signatureImplied (signature r))
+>>> map (renderPath . impliedAt) (signatureImplied (signature Prune r))
 ["contract.yields.a[0]/1"]
 -}
 module DimSolve.Signature (
@@ -27,7 +28,10 @@ module DimSolve.Signature (
 
     -- * Implied rules
     ImpliedRule (..),
+    discoveredRules,
+    Pruning (..),
     impliedRules,
+    coversRequirement,
 
     -- * The signature
     Signature (..),
@@ -41,10 +45,11 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, mapMaybe)
 import DimSolve.Eval (evalExpr, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership, member)
+import DimSolve.Membership (Membership, member, within)
 import DimSolve.Operand (Requirement (..), requirements)
 import DimSolve.Path (Path, inTerm, renderPath)
 import DimSolve.Resolve
+import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax (Named)
 
 {- $setup
@@ -148,7 +153,8 @@ data ImpliedRule = ImpliedRule
     }
     deriving stock (Eq, Show)
 
-{- | The implied rules, in the order of their paths as text. A requirement under
+{- | Every implied rule, none left out by pruning, in the order of their paths
+as text. A requirement under
 a constant guard that doesn't hold never applies, and gives none; nor does one
 whose operand is a constant in its membership, which holds whatever the
 parameters are.
@@ -156,11 +162,11 @@ parameters are.
 >>> let declared = "params: {t: {domain: rat}}, for_some: {}"
 >>> let text = "contract: {" <> declared <> ", yields: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> [(renderPath at, map (renderSExpr . exprSExpr) guards) | ImpliedRule at _ _ guards _ <- impliedRules r]
+>>> [(renderPath at, map (renderSExpr . exprSExpr) guards) | ImpliedRule at _ _ guards _ <- discoveredRules r]
 [("contract.yields.a[0]/1/1",["(> t 0)"])]
 -}
-impliedRules :: Resolved -> [ImpliedRule]
-impliedRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (expressions r))
+discoveredRules :: Resolved -> [ImpliedRule]
+discoveredRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (expressions r))
   where
     known = symFacts r
     factsOf = facts r known
@@ -190,6 +196,49 @@ impliedRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (expr
                 if holds rel x y then Just Nothing else Nothing
         _ -> Just (Just g)
 
+-- | Whether a signature leaves out the implied rules that a requirement covers.
+data Pruning
+    = -- | Leave them out: the default.
+      Prune
+    | -- | Keep every implied rule: @prune: false@, for conformance testing.
+      NoPrune
+    deriving stock (Eq, Show, Enum, Bounded)
+
+{- | Whether requirement A covers requirement B (@spec/stages.md@, Pruning):
+their operands print the same, A's guards are among B's, and A's membership
+lies 'within' B's. Each is given as its operand, its guards and its membership.
+-}
+coversRequirement :: (Expr, [Expr], Membership) -> (Expr, [Expr], Membership) -> Bool
+coversRequirement (termA, whenA, a) (termB, whenB, b) =
+    printed termA == printed termB
+        && all ((`elem` map printed whenB) . printed) whenA
+        && within a b
+  where
+    printed = renderSExpr . exprSExpr
+
+{- | The implied rules a signature publishes, in the order of their paths. With
+'Prune', each is left out when a parameter's membership, as a requirement on
+its name, or an implied rule kept before it covers it.
+
+>>> let declared = "params: {t: {domain: rat}, u: {domain: int, ge: 1}}, for_some: {}"
+>>> let text = "contract: {" <> declared <> ", yields: {a: [(div 1 t), (/ 2 t), (/ 3 u)]}}\ninstances: {}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> [map (renderPath . impliedAt) (impliedRules p r) | p <- [Prune, NoPrune]]
+[["contract.yields.a[0]/1"],["contract.yields.a[0]/1","contract.yields.a[1]/1","contract.yields.a[2]/1"]]
+-}
+impliedRules :: Pruning -> Resolved -> [ImpliedRule]
+impliedRules pruning r = case pruning of
+    NoPrune -> discoveredRules r
+    Prune -> go [] (discoveredRules r)
+  where
+    declared = [(Ref p, [], m) | (p, m) <- resolvedParams r]
+    asRequirement q = (impliedOperand q, impliedWhen q, impliedMembership q)
+    go kept = \case
+        [] -> reverse kept
+        q : rest
+            | any (`coversRequirement` asRequirement q) (declared <> map asRequirement kept) -> go kept rest
+            | otherwise -> go (q : kept) rest
+
 {- | The parameter domain a template publishes, so that a caller sees it before
 instantiating.
 -}
@@ -199,15 +248,15 @@ data Signature = Signature
     , signatureRules :: [Name]
     -- ^ The written rules that read no variable, in name order.
     , signatureImplied :: [ImpliedRule]
-    -- ^ The implied rules, in the order of their paths ('impliedRules').
+    -- ^ The implied rules, in the order of their paths, pruned or not ('impliedRules').
     }
     deriving stock (Eq, Show)
 
 -- | A resolved case's signature.
-signature :: Resolved -> Signature
-signature r =
+signature :: Pruning -> Resolved -> Signature
+signature pruning r =
     Signature
         { signatureParams = resolvedParams r
         , signatureRules = sort [n | (n, e) <- resolvedRules r, bindingTime r e <= ParameterTime]
-        , signatureImplied = impliedRules r
+        , signatureImplied = impliedRules pruning r
         }

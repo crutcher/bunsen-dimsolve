@@ -33,6 +33,7 @@ module DimSolve.Membership (
     residueRemainder,
     mkResidue,
     member,
+    within,
     dimMembership,
 
     -- * As written
@@ -132,6 +133,39 @@ member (Membership d res lo hi ex _) q = inDomain && inResidue && above lo && be
         Nothing -> True
         Just (Inclusive a) -> q <= a
         Just (Exclusive a) -> q < a
+
+{- | Whether the first membership lies within the second, key by key
+(@spec/stages.md@, Pruning): the first is on the integers if the second is,
+its limits are as tight or tighter, it has no member that the second excludes,
+and its residue class refines the second's. Every member of the first is then a
+member of the second. The test is not complete: @{int, gt: 0}@ does not lie
+within @{int, ge: 1}@ key by key, though the two hold the same values.
+
+>>> let m d lo ex = Membership d Nothing lo Nothing ex False
+>>> within dimMembership (m Rationals Nothing (Just 0))
+True
+>>> within (m Integers (Just (Exclusive 0)) Nothing) dimMembership
+False
+-}
+within :: Membership -> Membership -> Bool
+within a b = domain && lower && upper && excluded && residue
+  where
+    domain = membershipDomain b == Rationals || membershipDomain a == Integers
+    lower = tighter (>) (membershipLower a) (membershipLower b)
+    upper = tighter (<) (membershipUpper a) (membershipUpper b)
+    -- Whether limit p is as tight as limit q, where @beyond@ is strictly tighter.
+    tighter beyond p q = case (p, q) of
+        (_, Nothing) -> True
+        (Nothing, Just _) -> False
+        (Just (Inclusive x), Just (Inclusive y)) -> x == y || beyond x y
+        (Just (Exclusive x), Just (Inclusive y)) -> x == y || beyond x y
+        (Just (Exclusive x), Just (Exclusive y)) -> x == y || beyond x y
+        (Just (Inclusive x), Just (Exclusive y)) -> beyond x y
+    excluded = maybe True (not . member a) (membershipExcluded b)
+    residue = case (membershipResidue a, membershipResidue b) of
+        (_, Nothing) -> True
+        (Just (Residue m' r'), Just (Residue m r)) -> m' `mod` m == 0 && (r' - r) `mod` m == 0
+        (Nothing, Just _) -> False
 
 -- | The implicit membership of every dim position: ℤ ∩ [1, ∞).
 dimMembership :: Membership
