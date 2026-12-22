@@ -12,7 +12,7 @@ import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
 import DimSolve.Membership (Written (..))
-import DimSolve.Path (inDocument, renderPath)
+import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
@@ -236,11 +236,14 @@ solve s schedule given = bound
   where
     bound =
         Lazy.fromList
-            ( [(bindingVariable b, descend get b) | b <- scheduleBindings schedule]
-                <> [(v, blocked v (solveBlock s get b)) | b <- scheduleBlocks schedule, v <- blockVariables b]
+            ( [(v, descend get b) | b <- scheduleBindings schedule, Just v <- [variableOf (bindingUnknown b)]]
+                <> [ (v, blocked v (solveBlock s get b))
+                   | b <- scheduleBlocks schedule
+                   , Just v <- map variableOf (blockUnknowns b)
+                   ]
             )
     blocked v = \case
-        BlockSolved xs -> maybe Blocked Reached (Map.lookup v xs)
+        BlockSolved xs -> maybe Blocked Reached (Map.lookup (VarNode v) xs)
         BlockBlocked -> Blocked
         _ -> Failed []
     get = \case
@@ -259,18 +262,19 @@ summary = \case
         Right
             ( sortOn
                 (\(v, k, at) -> (k, at, v))
-                ( [ (nameText (bindingVariable b), bindingRound b, pathOf (bindingEquation b))
+                ( [ (unknownText (bindingUnknown b), bindingRound b, pathOf (bindingEquation b))
                   | b <- scheduleBindings schedule
                   ]
-                    <> [ (nameText v, blockRound b, renderPath (blockAt b))
+                    <> [ (unknownText v, blockRound b, renderPath (blockAt b))
                        | b <- scheduleBlocks schedule
-                       , v <- blockVariables b
+                       , v <- blockUnknowns b
                        ]
                 )
             , sort (map pathOf (scheduleEquations schedule))
             )
   where
-    pathOf = renderPath . inDocument . equationAt
+    pathOf = renderPath . equationAt
+    unknownText = maybe "?" nameText . variableOf
 
 -- * Laws
 
@@ -351,7 +355,7 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
             $ case analysis of
                 Solvable schedule ->
                     counterexample
-                        (show (map (\b -> (bindingVariable b, length (bindingSteps b))) (scheduleBindings schedule)))
+                        (show (map (\b -> (bindingUnknown b, length (bindingSteps b))) (scheduleBindings schedule)))
                         . conjoin
                         $ [ case descended of
                                 Reached x -> x === values Map.! v
@@ -385,7 +389,7 @@ solveEvalL2 = forAll genAffine $ \(AffineCase (Planned c values) coefficients) -
      in checkCoverage
             . cover 40 (isSolvable analysis) "solvable"
             . cover 10 (not (isSolvable analysis)) "undetermined"
-            . cover 20 (any ((>= 2) . length . blockVariables) blocks) "a block of two or more"
+            . cover 20 (any ((>= 2) . length . blockUnknowns) blocks) "a block of two or more"
             . cover 5 (any ((== ParameterTime) . blockTime s) blocks) "a block over a parameter"
             . within 4000000
             $ case analysis of
@@ -404,7 +408,7 @@ solveEvalL2 = forAll genAffine $ \(AffineCase (Planned c values) coefficients) -
 partition :: SolverLevel -> Property
 partition l = forAll genPlanned $ \(Planned c _) ->
     let s = purify (resolved c)
-        pathOf = renderPath . inDocument . equationAt
+        pathOf = renderPath . equationAt
      in case analyze l s of
             Solvable schedule ->
                 sort

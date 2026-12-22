@@ -50,6 +50,7 @@ module DimSolve.Result (
 
 import Data.ByteString (ByteString)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -60,7 +61,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership (Membership, Written (..), toWritten)
 import DimSolve.Number (renderNumber)
 import DimSolve.Operand (ratNe0)
-import DimSolve.Path (inDocument, renderPath)
+import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
@@ -234,8 +235,8 @@ resultOut (Result l pruning body) =
         PublishedRequirement c -> OMap [("at", path (conditionAt c)), ("membership", membershipOut ratNe0)]
         PublishedBlock b ->
             OMap
-                [ ("block", OList [path (inDocument (equationAt e)) | e <- blockEquations b])
-                , ("variables", names (blockVariables b))
+                [ ("block", OList [path (equationAt e) | e <- blockEquations b])
+                , ("variables", names (mapMaybe variableOf (blockUnknowns b)))
                 ]
     analysisOut conditions' = \case
         Solvable _ ->

@@ -215,7 +215,7 @@ instantiated, or the instance an invocation runs.
 >>> let system = purify r
 >>> let Solvable schedule = analyze SolveL0 system
 >>> let Right i = instantiate r system schedule (Map.fromList [(unsafeName "k", 1)])
->>> map (renderPath . inDocument . equationAt) (concreteEquations i)
+>>> map (renderPath . equationAt) (concreteEquations i)
 ["contract.accepts.a[1]"]
 >>> length (concreteChecks i)
 3
@@ -224,7 +224,7 @@ instantiate
     :: Resolved -> System -> GenericSchedule -> Map Name Rational -> Either Unsettled ConcreteSchedule
 instantiate r s schedule values
     | Just x <- refusal r values = Left (Refused x)
-    | not (Set.null leftFree) = Left (LeavesFree (sortOn nameText (Set.toList leftFree)))
+    | not (Set.null leftFree) = Left (LeavesFree (mapMaybe variableOf (Set.toList leftFree)))
     | at : _ <- vacuous = Left (Vacuous at)
     | otherwise =
         Right
@@ -248,9 +248,9 @@ instantiate r s schedule values
             | otherwise -> Nothing
     failing =
         Set.fromList
-            ( [conditionVariable c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
+            ( [conditionUnknown c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
                 <> concat
-                    [ blockVariables b
+                    [ blockUnknowns b
                     | b <- scheduleBlocks schedule
                     , blockTime s b == ParameterTime
                     , evalRatFun parameter (blockDeterminant s b) `elem` [Just 0, Nothing]
@@ -269,14 +269,14 @@ instantiate r s schedule values
         acc' =
             acc
                 <> Set.fromList
-                    ( [bindingVariable b | b <- scheduleBindings schedule, any (readsAny acc) (bindingReads b)]
+                    ( [bindingUnknown b | b <- scheduleBindings schedule, any (readsAny acc) (bindingReads b)]
                         <> concat
-                            [ blockVariables b
+                            [ blockUnknowns b
                             | b <- scheduleBlocks schedule
                             , any (readsAny acc) (blockReads s b)
                             ]
                     )
-    readsAny acc o = not (Set.null (Set.intersection acc (variablesRead s o)))
+    readsAny acc o = not (Set.null (Set.intersection acc (unknownsRead s o)))
     vacuous =
         sortOn
             renderPath

@@ -150,7 +150,7 @@ data Equation = Equation
     -- ^ An accepted dim's given value, or a rule's left side.
     , equationRight :: Operand
     -- ^ The dim's expression, or the rule's right side.
-    , equationAt :: DocPath
+    , equationAt :: Path
     -- ^ Where it is written: the dim, or the rule.
     }
     deriving stock (Eq, Show)
@@ -290,7 +290,7 @@ purify r =
                 (kb, db, ob) = operand r at [1] b ka
                 ds' = ds <> da <> db
              in case rel of
-                    Eq -> (kb, ds', eqs <> [Equation (RuleEquation n) oa ob at], checks)
+                    Eq -> (kb, ds', eqs <> [Equation (RuleEquation n) oa ob (inDocument at)], checks)
                     _ -> (kb, ds', eqs, checks <> [RuleCheck n rel oa ob])
         _ -> (k, ds, eqs, checks)
 
@@ -315,7 +315,7 @@ purify r =
         dim (k', ds', eqs') (i, e) =
             let at = contract ./ "accepts" ./ nameText n .! i
                 (k'', de, o) = operand r at [] e k'
-             in (k'', ds' <> de, eqs' <> [Equation (DimEquation n i) (Of (GivenDim n i)) o at])
+             in (k'', ds' <> de, eqs' <> [Equation (DimEquation n i) (Of (GivenDim n i)) o (inDocument at)])
 
     memberChecks =
         [ MemberCheck (ParamNode n) m (contract ./ "params" ./ nameText n)
