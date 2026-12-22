@@ -1,0 +1,42 @@
+# The result of piecewise.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  rules: []                                     # narrow reads variables
+  requires: []
+  implied: []
+analysis:
+  outcome: solvable                             # four cases: two pieces of the if, then two of the abs
+  determinacy:
+    - {at: "contract.accepts.x[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}   # s, to solve h
+instances:
+  padded: {outcome: instantiated}
+  bare: {outcome: instantiated}
+  flat: {outcome: undetermined, free: [h]}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {c: 2, h: 5, w: 9}                 # h = 7 - 2·1
+    shapes:
+      x: [7, 5, 2, 5]
+      y: [5, 4]
+  either:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: "contract.accepts.x[1]"}                  # where the two cases part
+  tall:
+    outcome: rejected
+    failures:                                   # both cases are taken: each one's failures
+      - {check: equality, at: "contract.accepts.x[3]", value: 6}           # (max 6 5), in both
+      - {check: membership, at: contract.for_some.w, value: -1}            # w = 4 - 5, in the second
+  bare:
+    outcome: accepted
+    witness: {c: 2, h: 5, w: 9}                 # h = 5 / 1
+    shapes:
+      x: [5, 5, 2, 5]
+      y: [5, 4]
+  flat:
+    outcome: not_run

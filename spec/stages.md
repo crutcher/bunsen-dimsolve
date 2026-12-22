@@ -200,7 +200,8 @@ Analysis decides everything that depends only on structure ([#4](https://github.
 
 - the reference determination: which equation defines each variable, in which order, as the level gives it
   ([`levels.md`](levels.md)), and so the block order. From L3, it solves for the quotients and remainders of the
-  opened divisions too, with their defining equations ([`levels.md`](levels.md), L3);
+  opened divisions too, with their defining equations ([`levels.md`](levels.md), L3). From L4, it splits
+  piecewise terms into cases, each with its own determination and its guards ([`levels.md`](levels.md), L4);
 - whether the contract is within the implementation's profile;
 - whether the parameters and the accepted shapes determine every determined variable;
 - the non-escape rule for latent variables ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)).
@@ -232,14 +233,16 @@ it names outnumber the equations that read them ([`levels.md`](levels.md), L1).
    order of their term paths ([`format.md`](format.md), An instance's outcome). The first check that fails is
    reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
    implied rule inside them fails, and is reported.
-2. Substitute the values and fold constants.
+2. Substitute the values and fold constants. From L4, drop each case with a guard over parameters that is false
+   ([`levels.md`](levels.md), L4).
 3. Check the determinacy conditions, none left out by pruning: the requirements of inversions, and the blocks over
-   parameters, which must be nonsingular ([`levels.md`](levels.md), L2). When some fail, the instance is
-   undetermined: the variables left free are those whose defining equation or block needs a condition that fails,
-   and those defined from them, directly or not.
+   parameters, which must be nonsingular ([`levels.md`](levels.md), L2), in each case not dropped. When some fail,
+   the instance is undetermined: the variables left free are those whose defining equation or block needs a
+   condition that fails, and those defined from them, directly or not.
 4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
    - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
-     the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported;
+     the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.
+     From L4, such a quotient drops its case, and the instance is vacuous when every case is dropped;
    - with `latent`, the existence projections of latent variables, by Hermite normal form, with the congruences that
      integrality induces on observed nodes (`$1 ≡ 2 (mod 32)`).
 
@@ -264,7 +267,9 @@ order to find vacuity. What each level is required to prove is open.
 
 Runs the concrete schedule on the invocation's values: assignments, then checks. The outcome is **accepted** (the
 process solution: a witness and the evaluated shapes) or **rejected** (its failures, below). There is no search,
-and the cost is linear in the length of the schedule (rule 5).
+and the cost is linear in the length of the schedule (rule 5). From L4, the concrete schedule holds a schedule for
+each case, and every one runs: the outcome is the one case that holds, or a rejection
+([`levels.md`](levels.md), L4).
 
 **Which failures are reported.** Whether an invocation is accepted does not depend on the schedule: every
 equation and every membership is checked, in whatever order. Which failures a rejection reports is fixed by the

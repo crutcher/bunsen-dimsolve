@@ -1,0 +1,19 @@
+# The result of piecewise.yaml under L3: if, abs, max, min and < need L4, so
+# the analysis is beyond the profile, and no invocation runs.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature:
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  rules: []                                     # narrow reads variables
+  requires: []
+  implied: []
+analysis:
+  outcome: beyond_profile
+  needs: {level: L4, extensions: []}
+  at: "contract.accepts.x[0]"
+instances:
+  padded: {outcome: instantiated}
+  bare: {outcome: instantiated}
+  flat: {outcome: instantiated}

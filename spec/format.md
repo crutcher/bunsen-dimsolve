@@ -474,7 +474,7 @@ A **requirement**, an implied rule or a determinacy condition, is a map:
 |----|----|
 | `at` | The operand's term path; for a position's requirement, the sym's `let` entry or the yielded dim ([`stages.md`](stages.md), resolve). |
 | `membership` | The membership its value must be in, written expanded. |
-| `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. |
+| `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. A determinacy condition's are its case's, in split order ([`levels.md`](levels.md), L4). |
 
 For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, with `t` and `k` parameters of
 `domain: rat`, gives three requirements:
@@ -495,13 +495,14 @@ With `prune: false`, it publishes all three. The second can never apply, since i
 guards are not solved: it is left out only because the first covers it.
 
 `determinacy` lists the determinacy conditions ([`stages.md`](stages.md), analyze) that pruning keeps, ordered by
-`at`, or a block by its first equation's path. Each is a requirement, or a **block condition**
-([`levels.md`](levels.md), L2), which is a map:
+`at`, or a block by its first equation's path, and then in case order ([`levels.md`](levels.md), L4). Each is a
+requirement, or a **block condition** ([`levels.md`](levels.md), L2), which is a map:
 
 | Key | Holds |
 |----|----|
 | `block` | The paths of the block's equations, in path order. |
 | `variables` | The variables it binds, sorted. |
+| `when` | Present only when it has guards: its case's, as a requirement's. |
 
 For example, with `accepts: {a: [(+ h (* k w)), (- h w)]}` and a parameter `k`, the block binds `h` and `w`, and is
 singular when `k` is `-1`:
@@ -558,15 +559,15 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | Outcome | Holds |
 |----|----|
 | `accepted` | The process solution. `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
-| `rejected` | `failures`: the failures on the boundary ([`stages.md`](stages.md), invoke), each as below, ordered by `at` and then by `check`. Never empty. |
+| `rejected` | `failures`: the failures on the boundary ([`stages.md`](stages.md), invoke), each as below, ordered by `at`, then by `check`, then by `value`, with no value first. Never empty. |
 | `not_run` | Nothing more. The invocation's instance was not `instantiated`. |
 
 A failure is a map:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), `rule` (a rule is false), or `determinacy` (a block is singular at the call: [`levels.md`](levels.md), L2). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, the first equation of a singular block, in path order, the term of a quotient or a remainder out of its range, or a defining equation ([`levels.md`](levels.md), L3). |
+| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), `rule` (a rule or a guard is false), or `determinacy` (a block is singular at the call: [`levels.md`](levels.md), L2; or more than one case holds: L4). |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, the first equation of a singular block, in path order, the term of a quotient or a remainder out of its range, or a defining equation ([`levels.md`](levels.md), L3), or a piecewise term: of a false guard, or where two cases that hold part (L4). |
 | `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side; at a defining equation, the value of its dividend. It is absent for `rule` and `determinacy`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
@@ -607,6 +608,11 @@ The spec's examples are in the conformance corpus, in [`conformance/examples/`](
   with their dividends; and a remainder out of its range.
   [`divisions.L3.result.yaml`](../conformance/examples/divisions.L3.result.yaml) is its result under `L3`, and
   [`divisions.L2.result.yaml`](../conformance/examples/divisions.L2.result.yaml) how far L2 gets.
+- [`piecewise.yaml`](../conformance/examples/piecewise.yaml) is a case that needs L4: an `if` split over a
+  parameter, with a determinacy condition in one case; an `abs` split over a call-time value, with one case that
+  holds, two that do, and none; and a `max` evaluated forward.
+  [`piecewise.L4.result.yaml`](../conformance/examples/piecewise.L4.result.yaml) is its result under `L4`, and
+  [`piecewise.L3.result.yaml`](../conformance/examples/piecewise.L3.result.yaml) how far L3 gets.
 
 ## Not covered yet
 
