@@ -415,6 +415,7 @@ outcome: valid
 signature:
   params: {tile: {domain: int, ge: 1}}
   rules: []
+  requires: []
   implied: []
 analysis:
   outcome: solvable
@@ -449,6 +450,11 @@ invocations:
   the accepted shape doesn't determine `h_win`.
 - Under `L0`, the analysis is `beyond_profile`: solving `h_win` from `a₁` is an inversion.
 
+**Writing YAML.** A result is a YAML document, read as a case is ([Reading YAML](#reading-yaml)). A string that
+YAML would read as something else is quoted: a path that holds `[` or `]` inside a flow collection, as in
+`{at: "contract.accepts.x[1]"}`, and a word such as `true` or `null`. A number is written plain when it is an
+integer, and otherwise as a quoted number atom, such as `"129/32"`; either way, it is compared by its value.
+
 ### The document
 
 | Key | Holds |
@@ -481,8 +487,8 @@ The first covers the second ([`stages.md`](stages.md), Pruning), so the signatur
 
 ```yaml
 implied:
-  - {at: contract.yields.y[0]/1/1, membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
-  - {at: contract.yields.y[0]/2/1, membership: {domain: int}, when: ["(>= k 0)"]}
+  - {at: "contract.yields.y[0]/1/1", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+  - {at: "contract.yields.y[0]/2/1", membership: {domain: int}, when: ["(>= k 0)"]}
 ```
 
 With `prune: false`, it publishes all three. The second can never apply, since its guards can't both hold, but

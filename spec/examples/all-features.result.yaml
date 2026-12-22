@@ -14,14 +14,14 @@ signature:
   requires: [margin_fits]
   implied:                     # a sym's declared membership, and a yielded dim's, over parameters alone
     - {at: contract.let.pyramid, membership: {domain: int, ge: 1, le: 64}}
-    - {at: contract.yields.z[3], membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
+    - {at: "contract.yields.z[3]", membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
                                # with prune: false, the result lists these too, each covered by a parameter's
                                # membership, but y[4] by pyramid's:
                                #   {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}}
                                #   {at: contract.let.pyramid.be/1, membership: {domain: int}}
                                #   {at: contract.rules.edge/0/1, membership: {domain: rat, gt: 0}}
                                #   {at: contract.rules.whole/0/1, membership: {domain: rat, gt: 0}}
-                               #   {at: contract.yields.y[4], membership: {domain: int, ge: 1}}
+                               #   {at: "contract.yields.y[4]", membership: {domain: int, ge: 1}}
 analysis:
   outcome: solvable
   determinacy: []              # tile ≠ 0, for h_win and w_win, is implied by tile's membership
@@ -54,6 +54,6 @@ invocations:
   nothing_kept:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.yields.y[5], value: 0}
+      - {check: membership, at: "contract.yields.y[5]", value: 0}
   under_odd_tile:
     outcome: not_run

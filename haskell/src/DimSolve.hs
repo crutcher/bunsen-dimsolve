@@ -17,6 +17,8 @@ disagree, one of them is wrong, and the fix starts in the specification.
 Processing follows the stages of @spec/stages.md@. Each stage has a module of its
 own, and its own types:
 
+* "DimSolve.Compare": comparing two results by structure (@spec/format.md@,
+  Comparing results).
 * "DimSolve.Diagnostic": problem codes, the stage that reports each, and the
   order results list them in (@spec/format.md@, Reading a case).
 * "DimSolve.Eval": the operators' meaning over exact rationals, and forward
@@ -40,6 +42,8 @@ own, and its own types:
   (@spec/levels.md@).
 * "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' case
   they give (@spec/format.md@, Resolving a case).
+* "DimSolve.Result": a case solved at L0, and its result written as YAML
+  (@spec/format.md@, Results).
 * "DimSolve.Run": the invoke stage at L0: running a concrete schedule on an
   invocation's values, and the failures a rejection reports (@spec/stages.md@,
   invoke).
@@ -57,6 +61,7 @@ own, and its own types:
 generic, so it is not re-exported here: import it qualified.
 -}
 module DimSolve (
+    module DimSolve.Compare,
     module DimSolve.Diagnostic,
     module DimSolve.Eval,
     module DimSolve.Expr,
@@ -68,6 +73,7 @@ module DimSolve (
     module DimSolve.Plan,
     module DimSolve.Profile,
     module DimSolve.Resolve,
+    module DimSolve.Result,
     module DimSolve.Run,
     module DimSolve.SExpr,
     module DimSolve.Signature,
@@ -75,6 +81,7 @@ module DimSolve (
     module DimSolve.System,
 ) where
 
+import DimSolve.Compare
 import DimSolve.Diagnostic
 import DimSolve.Eval
 import DimSolve.Expr
@@ -86,6 +93,7 @@ import DimSolve.Path
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
+import DimSolve.Result
 import DimSolve.Run
 import DimSolve.SExpr
 import DimSolve.Signature
