@@ -1,4 +1,4 @@
-# The result of blocks.yaml under L1: L1 can't solve a block, so the analysis
+# The result of blocks.yaml under L1: L1 can't solve a block, so the determination
 # is beyond its profile, and no invocation runs.
 profile: {level: L1, extensions: []}
 outcome: valid
@@ -7,11 +7,14 @@ signature:
     k: {domain: int}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: beyond_profile
   needs: {level: L2, extensions: []}
   at: contract.for_some.h
+template:
+  implied: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: instantiated}

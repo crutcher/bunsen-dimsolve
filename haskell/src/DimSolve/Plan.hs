@@ -115,20 +115,16 @@ import DimSolve.Profile
 import DimSolve.Resolve (Required (..), Resolved (..))
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (
-    ImpliedRule (..),
-    Pruning (..),
     Time (..),
-    coversRequirement,
-    discoveredRules,
  )
 import DimSolve.System
 
 {- $setup
 >>> :set -XLambdaCase
 >>> import Data.List.NonEmpty (NonEmpty (..))
->>> import DimSolve.Signature (Pruning (..))
 >>> import DimSolve.System (Node (..), Operand (..))
->>> import DimSolve.Expr (nameText)
+>>> import DimSolve.Expr (exprSExpr, nameText)
+>>> import DimSolve.SExpr (renderSExpr)
 >>> import Data.Text qualified as T
 >>> import DimSolve.Path (inDocument, renderPath)
 >>> import DimSolve.Profile (Level (..), profileLevel)
@@ -1104,24 +1100,25 @@ publishedWhen = \case
     PublishedRequirement _ w -> w
     PublishedBlock _ w -> w
 
-{- | The determinacy conditions a result publishes, in path order, then in
-case order: the requirements, and the blocks whose determinant reads
-parameters ('blockTime'), each once at each path for each @when@, the
-guards of the splits made before the round that binds it (@spec/levels.md@,
-L4). With 'Prune', a requirement is left out when a parameter's membership, a
-declared requirement, an implied rule, or a requirement kept before it covers
-it (@spec/stages.md@, determine). No block is.
+{- | Every determinacy condition, in path order, then in case order: the
+requirements, and the blocks whose determinant reads parameters
+('blockTime'), each once at each path for each @when@, the guards of the
+splits made before the round that binds it (@spec/levels.md@, L4). Each is
+given with its form as a requirement, its operand as written, its guards and
+its membership, which pruning goes by ("DimSolve.Template"): a block has none.
 
 >>> let declared t = "params: {t: {domain: " <> t <> "}}, for_some: {h: {domain: int}}"
->>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); Solvable cs = determine SolveL1 (purify r) in map (renderPath . publishedAt) (determinacy Prune r cs)
->>> map published ["int", "int_ge_1"]
-[["contract.accepts.a[0]/1"],[]]
+>>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); Solvable cs = determine SolveL1 (purify r) in [(renderPath (publishedAt p), fmap (\(e, _, _) -> renderSExpr (exprSExpr e)) q) | (p, q) <- determinacy cs]
+>>> published "int"
+[("contract.accepts.a[0]/1",Just "t")]
 -}
-determinacy :: Pruning -> Resolved -> NonEmpty SolveCase -> [Published]
-determinacy pruning r cases =
+determinacy :: NonEmpty SolveCase -> [(Published, Maybe (Expr, [Expr], Membership))]
+determinacy cases =
     sortOn
-        (renderPath . publishedAt)
-        ( requirements
+        (renderPath . publishedAt . fst)
+        ( [ (PublishedRequirement c w, (\e -> (e, w, ratNe0)) <$> operandExpr s (conditionOperand c))
+          | (s, c, w) <- distinct
+          ]
             <> distinctBy
                 (\(b, w) -> (map (renderPath . equationAt) (blockEquations b), printed w))
                 [ (b, whenAt choices (blockRound b))
@@ -1129,12 +1126,9 @@ determinacy pruning r cases =
                 , b <- scheduleBlocks schedule
                 , blockTime s b == ParameterTime
                 ]
-                (uncurry PublishedBlock)
+                (\(b, w) -> (PublishedBlock b w, Nothing))
         )
   where
-    requirements = case pruning of
-        NoPrune -> [PublishedRequirement c w | (_, c, w) <- distinct]
-        Prune -> go [] distinct
     distinct =
         distinctBy
             (\(_, c, w) -> ([renderPath (conditionAt c)], printed w))
@@ -1154,15 +1148,3 @@ determinacy pruning r cases =
         go' seen (x : rest)
             | key x `Set.member` seen = go' seen rest
             | otherwise = f x : go' (Set.insert (key x) seen) rest
-    declared =
-        [(Ref p, [], m) | (p, m) <- resolvedParams r]
-            <> [(requiredTerm q, requiredWhen q, requiredMembership q) | (_, q) <- resolvedRequires r]
-            <> [(impliedOperand q, impliedWhen q, impliedMembership q) | q <- discoveredRules r]
-    asRequirement (s, c, w) = (\e -> (e, w, ratNe0)) <$> operandExpr s (conditionOperand c)
-    go kept = \case
-        [] -> [PublishedRequirement c w | (_, c, w) <- reverse kept]
-        c : rest
-            | Just q <- asRequirement c
-            , any (`coversRequirement` q) (declared <> [k | Just k <- map asRequirement kept]) ->
-                go kept rest
-            | otherwise -> go (c : kept) rest

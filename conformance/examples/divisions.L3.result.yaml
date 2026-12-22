@@ -7,11 +7,17 @@ signature:
     s: {domain: int}
   rules: []                                     # even reads a variable
   requires: []
-  implied: []                                   # tile > 0, twice, pruned by tile's membership
-analysis:
+determination:
   outcome: solvable                             # w from x₂; then the quotient and the remainder, then h
+template:
+  implied:                                       # tile > 0, twice, pruned by tile's membership
+    - {at: "contract.accepts.x[0]/1", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "contract.accepts.x[1]/1", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy:
     - {at: "contract.accepts.x[0]/0/1", membership: {domain: rat, ne: 0}}   # s, to solve h
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: undetermined, free: [h]}

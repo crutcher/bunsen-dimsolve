@@ -21,6 +21,7 @@ import DimSolve.SExprSpec qualified
 import DimSolve.SignatureSpec qualified
 import DimSolve.SyntaxSpec qualified
 import DimSolve.SystemSpec qualified
+import DimSolve.TemplateSpec qualified
 import DimSolve.YamlSpec qualified
 import Test.Tasty (defaultMain, testGroup)
 
@@ -50,5 +51,6 @@ main =
             , DimSolve.SignatureSpec.tests
             , DimSolve.SyntaxSpec.tests
             , DimSolve.SystemSpec.tests
+            , DimSolve.TemplateSpec.tests
             , DimSolve.YamlSpec.tests
             ]

@@ -7,11 +7,16 @@ signature:
     pad: {domain: int, ge: 0}
   rules: []                                     # after reads variables
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: solvable                             # b from a₀, n by after, h and d by inversion, then s
+template:
+  implied: []
   determinacy:
     - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}   # tile, to solve h
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: undetermined, free: [h]}

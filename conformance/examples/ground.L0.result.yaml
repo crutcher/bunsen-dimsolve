@@ -7,12 +7,18 @@ signature:
     scale: {domain: rat}
   rules: []                                    # wide reads variables
   requires: []                                 # ordered reads variables
-  implied:
-    - {at: "contract.let.step/1", membership: {domain: rat, ne: 0}}
-    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
-analysis:
+determination:
   outcome: solvable                            # b and n from x[0] and x[2], in round 0; w by wide, in round 1
+template:
+  implied:
+    - {at: contract.let.step/1, membership: {domain: rat, ne: 0}}
+    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
   determinacy: []
+  call:
+    - {at: contract.let.half, membership: {domain: int}}
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: refused, check: membership, at: "contract.let.step/1", value: 0}

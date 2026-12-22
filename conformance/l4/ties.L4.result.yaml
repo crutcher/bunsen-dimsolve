@@ -5,8 +5,8 @@ signature:
   params: {}
   rules: []
   requires: []
-  implied: []
-analysis: {outcome: solvable, determinacy: []}   # four cases: the max at x[0], then the min at x[1]
+determination: {outcome: solvable}  # four cases: the max at x[0], then the min at x[1]
+template: {implied: [], determinacy: [], call: []}
 invocations:
   tie:
     outcome: accepted

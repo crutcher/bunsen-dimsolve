@@ -135,7 +135,7 @@ member (Membership d res lo hi ex _) q = inDomain && inResidue && above lo && be
         Just (Exclusive a) -> q < a
 
 {- | Whether the first membership lies within the second, key by key
-(@spec/stages.md@, Pruning): the first is on the integers if the second is,
+(@spec/stages.md@, prune): the first is on the integers if the second is,
 its limits are as tight or tighter, it has no member that the second excludes,
 and its residue class refines the second's. Every member of the first is then a
 member of the second. The test is not complete: @{int, gt: 0}@ does not lie

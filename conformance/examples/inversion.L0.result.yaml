@@ -1,4 +1,4 @@
-# The result of inversion.yaml under L0: L0 can't invert, so the analysis is
+# The result of inversion.yaml under L0: L0 can't invert, so the determination is
 # beyond its profile, and no invocation runs.
 profile: {level: L0, extensions: []}
 outcome: valid
@@ -8,11 +8,16 @@ signature:
     pad: {domain: int, ge: 0}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: beyond_profile
   needs: {level: L1, extensions: []}
   at: contract.for_some.d
+template:
+  implied: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: instantiated}

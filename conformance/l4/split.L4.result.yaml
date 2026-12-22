@@ -5,8 +5,12 @@ signature:
   params: {}
   rules: []
   requires: []
+determination: {outcome: solvable}  # two cases
+template:
   implied: []
-analysis: {outcome: solvable, determinacy: []}   # two cases
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
 invocations:
   one:
     outcome: accepted

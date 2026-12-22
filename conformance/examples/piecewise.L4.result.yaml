@@ -7,11 +7,15 @@ signature:
     s: {domain: int}
   rules: []                                     # narrow reads variables
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: solvable                             # four cases: two pieces of the if, then two of the abs
+template:
+  implied: []
   determinacy:
     - {at: "contract.accepts.x[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}   # s, to solve h
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   padded: {outcome: instantiated}
   bare: {outcome: instantiated}

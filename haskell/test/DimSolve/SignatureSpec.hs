@@ -19,10 +19,13 @@ import DimSolve.Membership (
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Operand (integers, ratGt0, ratNe0)
 import DimSolve.Path (inDocument, renderPath)
+import DimSolve.Plan (SolverLevel (..), determine)
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Syntax
+import DimSolve.System (purify)
+import DimSolve.Template (Marked (..), Template (..), completeTemplate)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -164,6 +167,10 @@ necessary = forAll genCase $ \p ->
   where
     isLeft = either (const True) (const False)
 
+-- | The implied rules that pruning keeps: those of the complete template that it doesn't mark.
+prunedImplied :: Resolved -> [ImpliedRule]
+prunedImplied r = [q | Marked q False <- templateImplied (completeTemplate r (determine SolveL0 (purify r)))]
+
 {- | Pruning changes no outcome: where the parameters' memberships hold, some
 pruned rule fails exactly when some discovered rule fails.
 -}
@@ -174,7 +181,7 @@ pruningKeeps = forAll genCase $ \p ->
             let values = Map.fromList (zip params vs)
                 env = environment r values
                 inside = and [member m v | ((_, m), v) <- zip (resolvedParams r) vs]
-                pruned = impliedRules Prune r
+                pruned = prunedImplied r
                 fewer = length pruned < length (discoveredRules r)
              in checkCoverage
                     . cover 10 (inside && fewer) "the parameters fit, and pruning left rules out"
@@ -209,7 +216,7 @@ promotion = forAll genCase $ \p ->
                 inside = and [member m v | ((_, m), v) <- zip (resolvedParams r) vs]
              in checkCoverage
                     . cover 30 (not (null discovered)) "rules to promote"
-                    $ impliedRules Prune r' === []
+                    $ prunedImplied r' === []
                         .&&. ( not inside
                                 || any (declaredFails env . snd) (resolvedRequires r')
                                     == any (fails env) discovered
@@ -244,10 +251,10 @@ rendered = map $ \i ->
     )
 
 implies :: [B.ByteString] -> [(Text, Membership, [Text], [Text])] -> Assertion
-implies fields expected = rendered (impliedRules NoPrune (problemOf fields)) @?= expected
+implies fields expected = rendered (discoveredRules (problemOf fields)) @?= expected
 
 prunes :: [B.ByteString] -> [Text] -> Assertion
-prunes fields expected = [at | (at, _, _, _) <- rendered (impliedRules Prune (problemOf fields))] @?= expected
+prunes fields expected = [at | (at, _, _, _) <- rendered (prunedImplied (problemOf fields))] @?= expected
 
 declarations :: B.ByteString
 declarations =
@@ -348,7 +355,7 @@ tests =
                             , "requires: {z: {term: t, domain: rat}, b: {term: k, domain: int}, h_ok: {term: h, domain: int, when: [(> t 0)]}}"
                             , "accepts: {a: [h]}"
                             ]
-                map nameText (signatureRequires (signature Prune r)) @?= ["b", "z"]
+                map nameText (signatureRequires (signature r)) @?= ["b", "z"]
             , testCase "a parameter's membership covers a requirement on its name" $
                 prunes [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"] ["contract.accepts.a[2]/1"]
             , testCase "a requirement covers a later one: an exact match, a weaker one, a guarded one" $
@@ -376,13 +383,13 @@ tests =
             case readCase text >>= resolve of
                 Left ds -> assertFailure (show (map renderDiagnostic ds))
                 Right r -> do
-                    let s = signature Prune r
+                    let s = signature r
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
                     map nameText (signatureRequires s) @?= ["margin_fits"]
                     let pyramid = Membership Integers Nothing (Just (Inclusive 1)) (Just (Inclusive 64)) Nothing False
-                    [(at, m) | (at, m, _, _) <- rendered (signatureImplied s)]
+                    [(at, m) | (at, m, _, _) <- rendered (prunedImplied r)]
                         @?= [("contract.let.pyramid", pyramid), ("contract.yields.z[3]", dimMembership)]
-                    [(at, m, guards) | (at, m, guards, _) <- rendered (signatureImplied (signature NoPrune r))]
+                    [(at, m, guards) | (at, m, guards, _) <- rendered (discoveredRules r)]
                         @?= [ ("contract.let.pooled/0/1", ratNe0, [])
                             , ("contract.let.pyramid", pyramid, [])
                             , ("contract.let.pyramid.be/1", integers, [])

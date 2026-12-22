@@ -6,14 +6,14 @@ A runner of the conformance corpus, as @conformance/README.md@ gives it. The
 corpus is files: each case, @\<case\>.yaml@, next to its expected results,
 @\<case\>.\<label\>.result.yaml@, one for each profile it is pinned at.
 
-* 'resultLabel' and 'parseLabel' write and read a result's label: its profile,
-  then @-no-prune@ when it doesn't prune.
+* 'resultLabel' and 'parseLabel' write and read a result's label: its profile.
 * 'corpusOf' pairs the files: each case with its results, and the files that
   are malformed ('Malformed'): a result with no case, a case with no result, a
   label that is not one.
-* 'checkResult' runs a case at a result's profile and compares the two
-  ("DimSolve.Result"'s 'checkCase'): 'Passed', 'Differs', 'Beyond' or, when the
-  label doesn't match the result, 'MalformedResult'.
+* 'checkResult' runs a case at a result's profile and compares the two, under
+  the guarantees the implementation makes ("DimSolve.Result"'s 'checkCase'):
+  'Passed', 'Differs', 'Beyond' or, when the label doesn't match the result,
+  'MalformedResult'.
 * 'blessed' is the text bless mode writes for a result.
 
 'findCorpus' lists the files under a directory.
@@ -51,49 +51,43 @@ import DimSolve.Plan (SolverLevel, solverLevel)
 import DimSolve.Profile
 import DimSolve.Result (checkCase, expectedSettings, renderOut, resultOut, solveCase)
 import DimSolve.Result qualified as Result
-import DimSolve.Signature (Pruning (..))
 import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath (dropExtension, takeDirectory, takeExtension, takeFileName, (</>))
 
 {- $setup
 >>> import DimSolve.Plan (SolverLevel (..))
 >>> import DimSolve.Profile
->>> import DimSolve.Signature (Pruning (..))
 >>> import Data.Text qualified as T
 -}
 
 {- | A result's label: its profile's level, then each of its extensions, joined
-by @-@, then @-no-prune@ when it doesn't prune.
+by @-@.
 
->>> resultLabel (either (error . show) id (mkProfile L5 [Latent])) Prune
+>>> resultLabel (either (error . show) id (mkProfile L5 [Latent]))
 "L5-latent"
->>> resultLabel (level L1) NoPrune
-"L1-no-prune"
 -}
-resultLabel :: Profile -> Pruning -> Text
-resultLabel p pruning =
+resultLabel :: Profile -> Text
+resultLabel p =
     T.intercalate
         "-"
         (map T.pack (levelName (profileLevel p) : map extensionName (foldr (:) [] (profileExtensions p))))
-        <> case pruning of
-            Prune -> ""
-            NoPrune -> "-no-prune"
 
-{- | The profile and the pruning a label names, if it is one.
+{- | The profile a label names, if it is one.
 
->>> fmap (\(p, pruning) -> (profileLevel p, pruning)) (parseLabel "L2-no-prune")
-Just (L2,NoPrune)
+>>> fmap profileLevel (parseLabel "L2")
+Just L2
 >>> parseLabel "L1-latent"
 Nothing
+>>> parseLabel "L1-no-prune"
+Nothing
 -}
-parseLabel :: Text -> Maybe (Profile, Pruning)
+parseLabel :: Text -> Maybe Profile
 parseLabel t = do
-    let (rest, pruning) = maybe (t, Prune) (,NoPrune) (T.stripSuffix "-no-prune" t)
-    l : es <- Just (T.splitOn "-" rest)
+    l : es <- Just (T.splitOn "-" t)
     l' <- parseLevel (T.unpack l)
     es' <- traverse (parseExtension . T.unpack) es
     p <- either (const Nothing) Just (mkProfile l' es')
-    if resultLabel p pruning == t then Just (p, pruning) else Nothing
+    if resultLabel p == t then Just p else Nothing
 
 {- | A profile as a header comment writes it: its level, then each extension,
 joined by @ + @.
@@ -179,43 +173,41 @@ data Verdict
       MalformedResult Text
     deriving stock (Eq, Show)
 
-{- | Checks a result, given its label and the case's and the result's text: the
-label must name the result's profile and pruning; the case is then solved at
-them, and the two results compared.
+{- | Checks a result, under the guarantees an implementation makes, given its
+label and the case's and the result's text: the label must name the result's
+profile; the case is then solved at it, and the two results compared.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}"
->>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable, determinacy: []}}"
->>> checkResult "L0" text expected
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable}, template: {implied: [], determinacy: [], call: []}}"
+>>> checkResult [minBound ..] "L0" text expected
 Passed
->>> checkResult "L1" text expected
-MalformedResult "the label is L1, but the result's profile and pruning are L0"
+>>> checkResult [] "L1" text expected
+MalformedResult "the label is L1, but the result's profile is L0"
 -}
-checkResult :: Text -> ByteString -> ByteString -> Verdict
-checkResult label text expected = case expectedSettings expected of
+checkResult :: [Guarantee] -> Text -> ByteString -> ByteString -> Verdict
+checkResult guarantees label text expected = case expectedSettings expected of
     Left e -> MalformedResult e
-    Right (p, pruning)
-        | resultLabel p pruning /= label ->
-            MalformedResult
-                ("the label is " <> label <> ", but the result's profile and pruning are " <> resultLabel p pruning)
-        | otherwise -> case checkCase text expected of
+    Right p
+        | resultLabel p /= label ->
+            MalformedResult ("the label is " <> label <> ", but the result's profile is " <> resultLabel p)
+        | otherwise -> case checkCase guarantees text expected of
             Left e -> MalformedResult e
             Right (Result.Compared []) -> Passed
             Right (Result.Compared ds) -> Differs ds
             Right (Result.Skipped q) -> Beyond q
 
 {- | The text bless mode writes for a result: a comment naming the case and
-the profile, then the result of the case at the level, with the pruning.
+the profile, then the result of the case at the level.
 
->>> putStr (T.unpack (T.unlines (take 2 (T.lines (blessed "ground.yaml" SolveL0 Prune "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")))))
+>>> putStr (T.unpack (T.unlines (take 2 (T.lines (blessed "ground.yaml" SolveL0 "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")))))
 # The result of ground.yaml under L0.
 profile: {level: L0, extensions: []}
 -}
-blessed :: FilePath -> SolverLevel -> Pruning -> ByteString -> Text
-blessed caseName l pruning text =
+blessed :: FilePath -> SolverLevel -> ByteString -> Text
+blessed caseName l text =
     "# The result of "
         <> T.pack caseName
         <> " under "
         <> profileText (level (solverLevel l))
-        <> (if pruning == NoPrune then ", without pruning" else "")
         <> ".\n"
-        <> renderOut (resultOut (solveCase l pruning text))
+        <> renderOut (resultOut (solveCase l text))

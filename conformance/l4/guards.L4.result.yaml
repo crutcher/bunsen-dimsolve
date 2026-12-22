@@ -5,8 +5,8 @@ signature:
   params: {}
   rules: []
   requires: []
-  implied: []
-analysis: {outcome: solvable, determinacy: []}
+determination: {outcome: solvable}
+template: {implied: [], determinacy: [], call: []}
 invocations:
   below:
     outcome: rejected

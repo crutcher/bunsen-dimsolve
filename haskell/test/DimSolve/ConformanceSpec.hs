@@ -7,7 +7,6 @@ import Data.Text qualified as T
 import DimSolve.Compare (renderDifference)
 import DimSolve.Conformance
 import DimSolve.Profile
-import DimSolve.Signature (Pruning (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -27,10 +26,9 @@ genProfile = do
     es <- sublistOf [e | e <- [minBound .. maxBound], extensionRequires e <= l]
     pure (either (error . show) id (mkProfile l es))
 
--- | A label reads back as the profile and the pruning it was written from.
+-- | A label reads back as the profile it was written from.
 labels :: Property
-labels = forAll ((,) <$> genProfile <*> elements [Prune, NoPrune]) $ \(p, pruning) ->
-    parseLabel (resultLabel p pruning) === Just (p, pruning)
+labels = forAll genProfile $ \p -> parseLabel (resultLabel p) === Just p
 
 -- | Every file ending in @.yaml@ is a case, a result paired with one, or malformed, and only one of them.
 partitions :: Property
@@ -60,7 +58,7 @@ tests :: TestTree
 tests =
     testGroup
         "DimSolve.Conformance"
-        [ testProperty "a label reads back as its profile and pruning" labels
+        [ testProperty "a label reads back as its profile" labels
         , testProperty "each file is a case, a paired result, or malformed" partitions
         , testCase "pairing: a result by its case's name, in the same directory" $
             corpusOf
@@ -69,9 +67,9 @@ tests =
                     , [("a/x.yaml", [("a/x.L0.result.yaml", "L0"), ("a/x.L1.result.yaml", "L1")])]
                     )
         , testCase "a label must be a profile, written in order" $
-            map (fmap fst . parseLabel) ["L1-latent", "L3-latent-monomial", "L0-no-prune-no-prune", "l2"]
+            map parseLabel ["L1-latent", "L3-latent-monomial", "L1-no-prune", "l2"]
                 @?= [Nothing, Nothing, Nothing, Nothing]
-        , testCase "the corpus: every result passes at its profile, or is beyond L2" $ do
+        , testCase "the corpus: every result passes at its profile, under every guarantee, or is beyond L2" $ do
             (malformed, cases) <- corpusOf <$> findCorpus "../conformance"
             malformed @?= []
             verdicts <-
@@ -79,7 +77,7 @@ tests =
                     <$> traverse
                         ( \(c, results) -> do
                             text <- B.readFile c
-                            traverse (\(r, label) -> (,) r . checkResult label text <$> B.readFile r) results
+                            traverse (\(r, label) -> (,) r . checkResult [minBound ..] label text <$> B.readFile r) results
                         )
                         cases
             case [(r, v) | (r, v) <- verdicts, not (accepted v)] of

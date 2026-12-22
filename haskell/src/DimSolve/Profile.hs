@@ -37,6 +37,11 @@ module DimSolve.Profile (
     extension,
     ProfileError (..),
     covers,
+
+    -- * Guarantees
+    Guarantee (..),
+    guaranteeName,
+    parseGuarantee,
 ) where
 
 import Data.Set (Set)
@@ -197,3 +202,33 @@ instance Semigroup Profile where
 -- | The empty requirement: 'L0', with no extensions.
 instance Monoid Profile where
     mempty = level L0
+
+{- | A guarantee an implementation makes, as part of its profile: a part of
+what it gives that is the reference's (@spec/stages.md@, Outcomes and
+reports). Conformance compares that part only under it. Outcomes need none:
+they are always compared.
+-}
+data Guarantee
+    = -- | Its reports are the reference reports.
+      DiagnosticsGuarantee
+    | -- | Its pruned template is the one the cover rule gives.
+      PruningGuarantee
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+{- | The name of a guarantee, as @conformance/README.md@ writes it.
+
+>>> map guaranteeName [minBound ..]
+["diagnostics","pruning"]
+-}
+guaranteeName :: Guarantee -> String
+guaranteeName = \case
+    DiagnosticsGuarantee -> "diagnostics"
+    PruningGuarantee -> "pruning"
+
+{- | Reads a guarantee from its name. This is the inverse of 'guaranteeName'.
+
+>>> parseGuarantee "pruning"
+Just PruningGuarantee
+-}
+parseGuarantee :: String -> Maybe Guarantee
+parseGuarantee s = lookup s [(guaranteeName g, g) | g <- [minBound .. maxBound]]

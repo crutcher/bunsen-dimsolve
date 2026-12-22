@@ -54,12 +54,14 @@ own, and its own types:
   invoke).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
-* "DimSolve.Signature": binding times, implied rules, and the parameter domain
-  a template publishes (@spec/stages.md@, resolve).
+* "DimSolve.Signature": binding times, implied rules and call requirements,
+  and the parameter domain a template publishes (@spec/stages.md@, resolve).
 * "DimSolve.Syntax": the read stage: a conformance case, read into its parts,
   or its problems (@spec/stages.md@, read).
 * "DimSolve.System": purification: a resolved contract as nodes, definitions,
   equations and checks, and evaluating them (@spec/stages.md@, resolve).
+* "DimSolve.Template": the complete template, and what the cover rule prunes
+  from it (@spec/stages.md@, The complete template, and prune).
 
 "DimSolve.Yaml" reads a YAML document, by the core schema, into a located tree
 (@spec/format.md@, Reading YAML). Its names, such as 'DimSolve.Yaml.Node', are
@@ -85,6 +87,7 @@ module DimSolve (
     module DimSolve.Signature,
     module DimSolve.Syntax,
     module DimSolve.System,
+    module DimSolve.Template,
 ) where
 
 import DimSolve.Compare
@@ -106,3 +109,4 @@ import DimSolve.SExpr
 import DimSolve.Signature
 import DimSolve.Syntax
 import DimSolve.System
+import DimSolve.Template

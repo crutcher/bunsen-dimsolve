@@ -1,10 +1,11 @@
 # The result of product.yaml under L2.
 profile: {level: L2, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis:
+signature: {params: {}, rules: [], requires: []}
+determination:
   outcome: beyond_profile
   needs:
     level: L2
     extensions: [monomial]
   at: contract.for_some.h
+template: {implied: [], call: []}

@@ -1,7 +1,8 @@
 # The result of undetermined.yaml under L1.
 profile: {level: L1, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis:
+signature: {params: {}, rules: [], requires: []}
+determination:
   outcome: undetermined
   free: [h, w, z]
+template: {implied: [], call: []}
