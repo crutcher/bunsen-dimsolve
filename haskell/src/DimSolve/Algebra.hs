@@ -94,11 +94,11 @@ instance Field Rational where
     isZero = (== 0)
 
 -- | The sum of values.
-sumOf :: Field a => [a] -> a
+sumOf :: (Field a) => [a] -> a
 sumOf = foldl' plus zero
 
 -- | The product of values.
-productOf :: Field a => [a] -> a
+productOf :: (Field a) => [a] -> a
 productOf = foldl' times one
 
 {- | A polynomial over symbols @v@, with rational coefficients: each monomial,
@@ -122,7 +122,7 @@ polyVar v = Poly (Map.singleton (Map.singleton v 1) 1)
 polyTerms :: Poly v -> [(Map v Int, Rational)]
 polyTerms (Poly m) = Map.toList m
 
-addPoly :: Ord v => Poly v -> Poly v -> Poly v
+addPoly :: (Ord v) => Poly v -> Poly v -> Poly v
 addPoly (Poly a) (Poly b) = Poly (Map.filter (/= 0) (Map.unionWith (+) a b))
 
 scalePoly :: Rational -> Poly v -> Poly v
@@ -130,10 +130,12 @@ scalePoly q (Poly a)
     | q == 0 = Poly Map.empty
     | otherwise = Poly (Map.map (* q) a)
 
-mulPoly :: Ord v => Poly v -> Poly v -> Poly v
+mulPoly :: (Ord v) => Poly v -> Poly v -> Poly v
 mulPoly (Poly a) (Poly b) =
     Poly . Map.filter (/= 0) $
-        Map.fromListWith (+) [(Map.unionWith (+) ma mb, qa * qb) | (ma, qa) <- Map.toList a, (mb, qb) <- Map.toList b]
+        Map.fromListWith
+            (+)
+            [(Map.unionWith (+) ma mb, qa * qb) | (ma, qa) <- Map.toList a, (mb, qb) <- Map.toList b]
 
 -- | A polynomial's value, given each symbol's.
 evalPoly :: (v -> Rational) -> Poly v -> Rational
@@ -158,7 +160,7 @@ True
 data RatFun v = RatFun (Poly v) (Poly v)
     deriving stock (Show)
 
-instance Ord v => Eq (RatFun v) where
+instance (Ord v) => Eq (RatFun v) where
     RatFun a b == RatFun c d = mulPoly a d == mulPoly c b
 
 -- | A constant rational function.
@@ -190,7 +192,7 @@ denominator times a constant.
 >>> map isConstant [over x x, plus x (ratConst 1)]
 [Just (1 % 1),Nothing]
 -}
-isConstant :: Ord v => RatFun v -> Maybe Rational
+isConstant :: (Ord v) => RatFun v -> Maybe Rational
 isConstant (RatFun n@(Poly nm) d@(Poly dm)) = case Map.lookupMax dm of
     Nothing -> Nothing
     Just (mono, q) ->
@@ -204,7 +206,7 @@ tidy r@(RatFun n d) = case constantOf d of
     Just q | q /= 1 -> RatFun (scalePoly (1 / q) n) (polyConst 1)
     _ -> r
 
-instance Ord v => Field (RatFun v) where
+instance (Ord v) => Field (RatFun v) where
     zero = ratConst 0
     one = ratConst 1
     plus (RatFun a b) (RatFun c d)
@@ -223,7 +225,7 @@ raises the rank of the rows kept before it. Every row has the same length.
 >>> firstBasis [[1, 1], [2, 2], [1, -1 :: Rational]]
 [0,2]
 -}
-firstBasis :: Field a => [[a]] -> [Int]
+firstBasis :: (Field a) => [[a]] -> [Int]
 firstBasis = go [] . zip [0 ..]
   where
     go _ [] = []
@@ -246,7 +248,7 @@ firstBasis = go [] . zip [0 ..]
 >>> rank [[1, 1], [2, 2 :: Rational]]
 1
 -}
-rank :: Field a => [[a]] -> Int
+rank :: (Field a) => [[a]] -> Int
 rank = length . firstBasis
 
 {- | The determinant of a square matrix, by cofactor expansion along its
@@ -255,7 +257,7 @@ first row. It never divides.
 >>> determinant [[1, 2], [3, 4 :: Rational]]
 (-2) % 1
 -}
-determinant :: Field a => [[a]] -> a
+determinant :: (Field a) => [[a]] -> a
 determinant = \case
     [] -> one
     top : rest ->
@@ -273,7 +275,7 @@ elimination; none when @m@ is singular.
 >>> solve [[1, 1], [1, 1]] [2, 3 :: Rational]
 Nothing
 -}
-solve :: Field a => [[a]] -> [a] -> Maybe [a]
+solve :: (Field a) => [[a]] -> [a] -> Maybe [a]
 solve m b = go (zipWith (\r v -> r <> [v]) m b)
   where
     go = \case
