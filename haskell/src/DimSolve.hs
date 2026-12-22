@@ -23,6 +23,8 @@ own, and its own types:
   evaluation (@spec/levels.md@).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
   reading them from S-expressions (@spec/format.md@, Expressions).
+* "DimSolve.Instantiate": the instantiate stage at L0: the parameter domain,
+  and the schedule an instance runs (@spec/stages.md@, instantiate).
 * "DimSolve.Membership": memberships, a class and a range in it, and the rules
   of their form (@spec/format.md@, Membership).
 * "DimSolve.Number": exact rational values, their number atoms, and floored
@@ -55,6 +57,7 @@ module DimSolve (
     module DimSolve.Diagnostic,
     module DimSolve.Eval,
     module DimSolve.Expr,
+    module DimSolve.Instantiate,
     module DimSolve.Membership,
     module DimSolve.Number,
     module DimSolve.Operand,
@@ -71,6 +74,7 @@ module DimSolve (
 import DimSolve.Diagnostic
 import DimSolve.Eval
 import DimSolve.Expr
+import DimSolve.Instantiate
 import DimSolve.Membership
 import DimSolve.Number
 import DimSolve.Operand
