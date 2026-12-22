@@ -208,6 +208,14 @@ tests =
                 let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(div c (- c 4))]}}"
                 evaluate system (everyVariable 3) (YieldedDim (name "y") 0)
                     @?= Left (Faulted (inTerm yPath [1]) (OperandOutside ratGt0 (-1)))
+            , testCase "a declared requirement is a check, with its guards" $ do
+                let system =
+                        systemOf
+                            "{for_some: {c: {domain: int}},\
+                            \ requires: {q: {term: (+ c 1), domain: int, when: [(> c 0), (< c 9)]}},\
+                            \ accepts: {a: [c]}}"
+                [(n, [rel | (rel, _, _) <- gs]) | RequiredCheck n _ _ gs <- systemChecks system]
+                    @?= [(name "q", [Gt, Lt])]
             , testCase "an input with no value" $ do
                 let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(+ c 1)]}}"
                 evaluate system (const Nothing) (YieldedDim (name "y") 0)

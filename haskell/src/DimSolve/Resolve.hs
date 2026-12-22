@@ -25,6 +25,8 @@ module DimSolve.Resolve (
     resolvedVariables,
     resolvedSyms,
     resolvedRules,
+    resolvedRequires,
+    Required (..),
     resolvedAccepts,
     resolvedYields,
     resolvedInstances,
@@ -79,6 +81,17 @@ data Sym = Sym
     }
     deriving stock (Eq, Show)
 
+-- | A declared requirement, of @requires@: a membership its term must be in, where its guards hold.
+data Required = Required
+    { requiredTerm :: Expr
+    -- ^ Its term: a value.
+    , requiredWhen :: [Expr]
+    -- ^ Its guards, each a relation, in order.
+    , requiredMembership :: Membership
+    -- ^ Its membership.
+    }
+    deriving stock (Eq, Show)
+
 -- | An invocation, resolved.
 data ResolvedInvocation = ResolvedInvocation
     { invocationInstanceOf :: Maybe Name
@@ -91,7 +104,8 @@ data ResolvedInvocation = ResolvedInvocation
 {- | A case that passes resolve's checks. The names of its parameters,
 variables and syms are distinct, and so are its shapes'. Every name an
 expression uses is defined, a sym's only earlier ones. A relation stands only
-as a rule's whole expression, or as the first argument of an @if@. Only
+as a rule's whole expression, as a declared requirement's guard, or as the
+first argument of an @if@. Only
 'resolve' makes one: its fields are read-only.
 -}
 data Resolved = Resolved
@@ -103,6 +117,8 @@ data Resolved = Resolved
     -- ^ The syms, in order.
     , resolvedRules :: Named Expr
     -- ^ The rules, each a relation.
+    , resolvedRequires :: Named Required
+    -- ^ The declared requirements.
     , resolvedAccepts :: Named [Expr]
     -- ^ The accepted shapes.
     , resolvedYields :: Named [Expr]
@@ -122,14 +138,23 @@ kindOf r n
     | isJust (lookup n (resolvedSyms r)) = Just LetSym
     | otherwise = Nothing
 
-{- | Every expression the contract writes, with where it is written, in the
-document's order: the syms, the rules, then the dims of @accepts@ and @yields@.
+{- | Every expression the contract writes, with where it is written, and the
+guards under which it is evaluated, in the document's order: the syms, the
+rules, the declared requirements, then the dims of @accepts@ and @yields@. Only
+a declared requirement's expressions have guards: each of its @when@ items is
+evaluated where the items before it hold, and its term where all of them hold.
 -}
-expressions :: Resolved -> [(DocPath, Expr)]
+expressions :: Resolved -> [(DocPath, [Expr], Expr)]
 expressions r =
-    [(symAt s, symExpr s) | (_, s) <- resolvedSyms r]
-        <> [(contract ./ "rules" ./ nameText n, e) | (n, e) <- resolvedRules r]
-        <> [ (contract ./ section ./ nameText n .! i, e)
+    [(symAt s, [], symExpr s) | (_, s) <- resolvedSyms r]
+        <> [(contract ./ "rules" ./ nameText n, [], e) | (n, e) <- resolvedRules r]
+        <> concat
+            [ [(at ./ "when" .! i, take i (requiredWhen q), w) | (i, w) <- zip [0 ..] (requiredWhen q)]
+                <> [(at ./ "term", requiredWhen q, requiredTerm q)]
+            | (n, q) <- resolvedRequires r
+            , let at = contract ./ "requires" ./ nameText n
+            ]
+        <> [ (contract ./ section ./ nameText n .! i, [], e)
            | (section, shapes) <- [("accepts", resolvedAccepts r), ("yields", resolvedYields r)]
            , (n, dims) <- shapes
            , (i, e) <- zip [0 ..] dims
@@ -153,6 +178,7 @@ resolve (Case written instances invocations) =
                     <*> traverse (membershipAt InForSome forSomePath) (contractForSome c)
                     <*> traverse sym (contractLet c)
                     <*> pure (contractRules c)
+                    <*> traverse required (contractRequires c)
                     <*> pure (contractAccepts c)
                     <*> pure (contractYields c)
                     <*> pure (map (fmap inParamOrder) (concat instances))
@@ -164,6 +190,10 @@ resolve (Case written instances invocations) =
         written
             { contractLet = [(n, d{definitionBe = expandIf (definitionBe d)}) | (n, d) <- contractLet written]
             , contractRules = map (fmap expandIf) (contractRules written)
+            , contractRequires =
+                [ (n, q{declaredTerm = expandIf (declaredTerm q), declaredWhen = map expandIf (declaredWhen q)})
+                | (n, q) <- contractRequires written
+                ]
             , contractAccepts = map (fmap (map expandIf)) (contractAccepts written)
             , contractYields = map (fmap (map expandIf)) (contractYields written)
             }
@@ -171,6 +201,7 @@ resolve (Case written instances invocations) =
     paramsPath = contract ./ "params"
     forSomePath = contract ./ "for_some"
     letPath = contract ./ "let"
+    requiresPath = contract ./ "requires"
     params = concat (contractParams c)
     hasParams = not (null params)
     hasInstances = isJust instances
@@ -198,15 +229,24 @@ resolve (Case written instances invocations) =
                     <> [(n, contract ./ "yields" ./ nameText n) | (n, _) <- contractYields c]
                 )
             , concat
-                [ expression (Just i) AValue (definitionAt n d) (definitionBe d)
+                [ expression (Just i) AValue [] (definitionAt n d) (definitionBe d)
                 | (i, (n, d)) <- zip [0 ..] (contractLet c)
                 ]
             , concat
-                [ expression Nothing ARelation (contract ./ "rules" ./ nameText n) e
+                [ expression Nothing ARelation [] (contract ./ "rules" ./ nameText n) e
                 | (n, e) <- contractRules c
                 ]
             , concat
-                [ expression Nothing AValue (contract ./ section ./ nameText n .! i) e
+                [ concat
+                    [ expression Nothing ARelation (take i (declaredWhen q)) (at ./ "when" .! i) w
+                    | (i, w) <- zip [0 ..] (declaredWhen q)
+                    ]
+                    <> expression Nothing AValue (declaredWhen q) (at ./ "term") (declaredTerm q)
+                | (n, q) <- contractRequires c
+                , let at = requiresPath ./ nameText n
+                ]
+            , concat
+                [ expression Nothing AValue [] (contract ./ section ./ nameText n .! i) e
                 | (section, shapes) <- sections
                 , (n, dims) <- shapes
                 , (i, e) <- zip [0 ..] dims
@@ -224,6 +264,9 @@ resolve (Case written instances invocations) =
     membershipAt owner path (n, w) = case fromWritten owner w of
         Right m -> pure (n, m)
         Left keys -> failWith [problemAt (path ./ nameText n ./ k) MembershipForm | k <- keys]
+
+    required (n, Declared t ws w) =
+        (\(_, m) -> (n, Required t ws m)) <$> membershipAt InRequires requiresPath (n, w)
 
     sym (n, Definition e w) = case w of
         Nothing -> pure (n, Sym e Nothing (definitionAt n d))
@@ -245,8 +288,9 @@ resolve (Case written instances invocations) =
         , n `elem` map fst (take i defs)
         ]
 
-    -- The problems of one expression: its names, its relations, and its constant operands.
-    expression letIndex expected path e =
+    -- The problems of one expression, evaluated under the outer guards: its names, its relations, and
+    -- its constant operands.
+    expression letIndex expected outer path e =
         placement expected [] e <> names [] e <> operandChecks
       where
         at tp code = Diagnostic (inTerm path tp) code
@@ -277,7 +321,7 @@ resolve (Case written instances invocations) =
         operandChecks =
             [ at (requirementAt q) OperandDomain
             | q <- requirements e
-            , Just guards <- [traverse decided (requirementWhen q)]
+            , Just guards <- [traverse decided (outer <> requirementWhen q)]
             , and guards
             , Just v <- [constant (requirementOperand q)]
             , not (member (requirementMembership q) v)

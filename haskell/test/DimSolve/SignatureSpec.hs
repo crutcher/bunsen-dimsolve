@@ -31,6 +31,8 @@ import Test.Tasty.QuickCheck (
     sized,
     testProperty,
     vectorOf,
+    (.&&.),
+    (===),
  )
 
 -- * Generated problems
@@ -83,6 +85,7 @@ genCase = do
                 [(v, toWritten unbounded) | v <- variables]
                 [(s, Definition e Nothing) | (s, e) <- zip syms lets]
                 []
+                []
                 [(name "a" 0, dims)]
                 []
         candidate = Case contract (Just []) []
@@ -115,9 +118,14 @@ fails env rule =
     all (\g -> evalRelation env g == Right True) (impliedWhen rule)
         && either (const False) (not . member (impliedMembership rule)) (evalExpr env (impliedOperand rule))
 
--- | The written expressions whose binding time is constant or parameter.
-parameterTime :: Resolved -> [Expr]
-parameterTime r = [e | (_, e) <- expressions r, bindingTime r e <= ParameterTime]
+-- | The written expressions whose binding time is constant or parameter, where their guards hold.
+parameterTime :: Resolved -> (Name -> Maybe Rational) -> [Expr]
+parameterTime r env =
+    [ e
+    | (_, outer, e) <- expressions r
+    , bindingTime r e <= ParameterTime
+    , all (\g -> evalRelation env g == Right True) outer
+    ]
 
 -- | When no implied rule fails, every parameter-time expression has a value.
 sufficient :: Property
@@ -125,7 +133,7 @@ sufficient = forAll genCase $ \p -> forAll (vectorOf (length params) genSmall) $
     let r = resolved p
         env = environment r (Map.fromList (zip params vs))
         failed = any (fails env) (discoveredRules r)
-        faulted = any (either (const True) (const False) . valueOf env) (parameterTime r)
+        faulted = any (either (const True) (const False) . valueOf env) (parameterTime r env)
      in checkCoverage
             . cover 10 failed "an implied rule fails"
             . cover 30 (not (null (discoveredRules r))) "rules are implied"
@@ -142,7 +150,7 @@ necessary = forAll genCase $ \p ->
                 env = environment r (Map.fromList (zip params vs <> zip variables ws))
                 failing = [renderPath (impliedAt rule) | rule <- discoveredRules r, fails env rule]
                 inside path at = (renderPath (inDocument path) <> "/") `T.isPrefixOf` at
-                faulted = [isLeft (valueOf env e) | (path, e) <- expressions r, any (inside path) failing]
+                faulted = [isLeft (valueOf env e) | (path, _, e) <- expressions r, any (inside path) failing]
              in checkCoverage
                     . cover 10 (not (null failing)) "an implied rule fails"
                     $ and faulted
@@ -172,6 +180,34 @@ genMember m = do
     case filter (member m) candidates of
         q : _ -> pure q
         [] -> elements candidates
+
+{- | Promoting every discovered rule into @requires@ leaves the pruned
+signature with no implied rule, and, where the parameters' memberships hold,
+the declared requirements fail exactly when the discovered rules do.
+-}
+promotion :: Property
+promotion = forAll genCase $ \p ->
+    let r = resolved p
+        discovered = discoveredRules r
+        promoted =
+            [ (name "q" i, Declared (impliedOperand q) (impliedWhen q) (toWritten (impliedMembership q)))
+            | (i, q) <- zip [0 ..] discovered
+            ]
+        r' = resolved p{caseContract = (caseContract p){contractRequires = promoted}}
+        declaredFails env q =
+            all (\g -> evalRelation env g == Right True) (requiredWhen q)
+                && either (const False) (not . member (requiredMembership q)) (evalExpr env (requiredTerm q))
+     in forAll (mapM (genMember . snd) (resolvedParams r)) $ \vs ->
+            let env = environment r (Map.fromList (zip params vs))
+                inside = and [member m v | ((_, m), v) <- zip (resolvedParams r) vs]
+             in checkCoverage
+                    . cover 30 (not (null discovered)) "rules to promote"
+                    $ impliedRules Prune r' === []
+                        .&&. ( not inside
+                                || any (declaredFails env . snd) (resolvedRequires r')
+                                    == any (fails env) discovered
+                             )
+                            === True
 
 -- | A small value, or one at or near a limit of the membership.
 genNear :: Membership -> Gen Rational
@@ -268,6 +304,31 @@ tests =
         , testGroup
             "pruning"
             [ testProperty "pruning keeps the values the memberships and the rules accept" pruningKeeps
+            , testProperty "promoting every discovered rule leaves none, and accepts the same values" promotion
+            , testCase "a declared requirement covers an implied rule" $
+                prunes
+                    [ declarations
+                    , "requires: {t_ok: {term: t, domain: rat, gt: 0}, s_ok: {term: (- t k), domain: rat, ne: 0, when: [(> t 0)]}}"
+                    , "accepts: {a: [(/ 1 t), (/ 1 (- t k)), (if (> t 0) (/ 2 (- t k)))]}"
+                    ]
+                    ["contract.accepts.a[1]/1"]
+            , testCase "a declared requirement's guards guard its own term and later guards" $
+                implies
+                    [ declarations
+                    , "requires: {q: {term: (/ 1 t), domain: rat, when: [(> k 0), (> (/ 1 k) 0)]}}"
+                    , "accepts: {a: [h]}"
+                    ]
+                    [ ("contract.requires.q.term/1", ratNe0, ["(> k 0)", "(> (/ 1 k) 0)"], ["k", "t"])
+                    , ("contract.requires.q.when[1]/0/1", ratNe0, ["(> k 0)"], ["k"])
+                    ]
+            , testCase "the signature names the declared requirements over parameters alone" $ do
+                let r =
+                        problemOf
+                            [ declarations
+                            , "requires: {z: {term: t, domain: rat}, b: {term: k, domain: int}, h_ok: {term: h, domain: int, when: [(> t 0)]}}"
+                            , "accepts: {a: [h]}"
+                            ]
+                map nameText (signatureRequires (signature Prune r)) @?= ["b", "z"]
             , testCase "a parameter's membership covers a requirement on its name" $
                 prunes [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"] ["contract.accepts.a[2]/1"]
             , testCase "a requirement covers a later one: an exact match, a weaker one, a guarded one" $
@@ -297,6 +358,7 @@ tests =
                 Right r -> do
                     let s = signature Prune r
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
+                    map nameText (signatureRequires s) @?= ["margin_fits"]
                     signatureImplied s @?= []
                     [(at, m, guards) | (at, m, guards, _) <- rendered (signatureImplied (signature NoPrune r))]
                         @?= [ ("contract.let.pooled/0/1", ratNe0, [])

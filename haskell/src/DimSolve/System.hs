@@ -160,6 +160,8 @@ data Check
       MemberCheck Node Membership DocPath
     | -- | A comparison rule (any relation but @=@): its name, its relation, and its two sides.
       RuleCheck Name Relation Operand Operand
+    | -- | A declared requirement: its name, membership, term, and guards, each with its two sides.
+      RequiredCheck Name Membership Operand [(Relation, Operand, Operand)]
     deriving stock (Eq, Show)
 
 {- | A contract, purified. Only 'purify' makes one.
@@ -169,8 +171,8 @@ data Check
 * 'systemEquations' are the accepted dims, in the order of @accepts@, then the
   equality rules, in the order of @rules@.
 * 'systemChecks' are the memberships of the parameters, the variables, the syms
-  and the dims, accepted then yielded, then the comparison rules, each in the
-  order written.
+  and the dims, accepted then yielded, then the comparison rules, then the
+  declared requirements, each in the order written.
 -}
 data System = System
     { systemDefinitions :: [Defined]
@@ -228,14 +230,15 @@ purify r =
     System
         { systemDefinitions = definitions
         , systemEquations = dimEquations <> ruleEquations
-        , systemChecks = memberChecks <> orderChecks
+        , systemChecks = memberChecks <> orderChecks <> requiredChecks
         , systemTimes = foldl time Map.empty definitions
         , systemIndex = Map.fromList [(definedNode d, d) | d <- definitions]
         }
   where
     (k1, symDefs) = defineAll 0 [(SymNode n, symAt s, symExpr s) | (n, s) <- resolvedSyms r]
     (k2, ruleDefs, ruleEquations, orderChecks) = foldl rule (k1, [], [], []) (resolvedRules r)
-    (k3, dimDefs, dimEquations) = foldl accepted (k2, [], []) (resolvedAccepts r)
+    (k2', requiredDefs, requiredChecks) = foldl required (k2, [], []) (resolvedRequires r)
+    (k3, dimDefs, dimEquations) = foldl accepted (k2', [], []) (resolvedAccepts r)
     (_, yieldDefs) =
         defineAll
             k3
@@ -243,7 +246,7 @@ purify r =
             | (n, es) <- resolvedYields r
             , (i, e) <- zip [0 ..] es
             ]
-    definitions = symDefs <> ruleDefs <> dimDefs <> yieldDefs
+    definitions = symDefs <> ruleDefs <> requiredDefs <> dimDefs <> yieldDefs
 
     defineAll k = foldl define (k, [])
     define (k, acc) (node, at, e) =
@@ -260,6 +263,22 @@ purify r =
                     Eq -> (kb, ds', eqs <> [Equation (RuleEquation n) oa ob at], checks)
                     _ -> (kb, ds', eqs, checks <> [RuleCheck n rel oa ob])
         _ -> (k, ds, eqs, checks)
+
+    required (k, ds, checks) (n, Required term guards m) =
+        let at = contract ./ "requires" ./ nameText n
+            -- An operand written at a path, numbering its terms on from the count given.
+            side path step e (count, defs) =
+                let (count', more, written) = operand r path step e count in ((count', defs <> more), written)
+            guard' (acc, gs) (i, g) = case g of
+                Compare rel a b ->
+                    let path = at ./ "when" .! i
+                        (acc', oa) = side path [0] a acc
+                        (acc'', ob) = side path [1] b acc'
+                     in (acc'', gs <> [(rel, oa, ob)])
+                _ -> (acc, gs)
+            (acc1, gs') = foldl guard' ((k, ds), []) (zip [0 ..] guards)
+            ((kEnd, dsEnd), o) = side (at ./ "term") [] term acc1
+         in (kEnd, dsEnd, checks <> [RequiredCheck n m o gs'])
 
     accepted (k, ds, eqs) (n, es) = foldl dim (k, ds, eqs) (zip [0 ..] es)
       where

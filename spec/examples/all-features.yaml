@@ -38,6 +38,8 @@ contract:
     budget:      (<= (* area c) 1048576)
     centred:     (> (+ offset 3) 0)                # parameters only: part of the signature
     pad_fits:    (< (* 2 pad) tile)                # parameters only: part of the signature
+  requires:                                        # declared requirements: a term in a membership, under guards
+    margin_fits: {term: margin, domain: int, le: 4, when: [(< offset 0)]}
   accepts:
     x: [b, side, width, c]
     t: [b, tokens, c]

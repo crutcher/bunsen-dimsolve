@@ -26,6 +26,7 @@ module DimSolve.Syntax (
     Case (..),
     Contract (..),
     Definition (..),
+    Declared (..),
     Invocation (..),
     Named,
 
@@ -75,6 +76,8 @@ data Contract = Contract
     -- ^ @let@, in order, or none.
     , contractRules :: Named Expr
     -- ^ @rules@, or none.
+    , contractRequires :: Named Declared
+    -- ^ @requires@, or none.
     , contractAccepts :: Named [Expr]
     -- ^ @accepts@: each shape's dims, or none.
     , contractYields :: Named [Expr]
@@ -88,6 +91,17 @@ data Definition = Definition
     -- ^ The expression: the short form's whole, or the long form's @be@.
     , definitionMembership :: Maybe Written
     -- ^ The long form's membership.
+    }
+    deriving stock (Eq, Show)
+
+-- | A @requires@ entry: a membership its term's value must be in, where its guards hold.
+data Declared = Declared
+    { declaredTerm :: Expr
+    -- ^ @term@.
+    , declaredWhen :: [Expr]
+    -- ^ @when@: its guards, in order, or none.
+    , declaredMembership :: Written
+    -- ^ The membership, as written beside @term@.
     }
     deriving stock (Eq, Show)
 
@@ -259,8 +273,16 @@ definition path node = case nodeValue node of
             node
     _ -> (`Definition` Nothing) <$> expression path node
 
+declared :: Reader Declared
+declared =
+    record ("term" : "when" : membershipKeys) $ \fs ->
+        Declared
+            <$> required "term" expression fs
+            <*> orNone "when" (items expression) fs
+            <*> membershipFields fs
+
 contract :: Reader Contract
-contract = record ["params", "for_some", "let", "rules", "accepts", "yields"] $ \fs ->
+contract = record ["params", "for_some", "let", "rules", "requires", "accepts", "yields"] $ \fs ->
     let shapes = named (items expression)
         noShapes = all (maybe True (isEmptyMap . snd) . (`field` fs)) ["accepts", "yields"]
         atLeastOneShape
@@ -272,6 +294,7 @@ contract = record ["params", "for_some", "let", "rules", "accepts", "yields"] $ 
                     <*> required "for_some" (named membership) fs
                     <*> orNone "let" (named definition) fs
                     <*> orNone "rules" (named expression) fs
+                    <*> orNone "requires" (named declared) fs
                     <*> orNone "accepts" shapes fs
                     <*> orNone "yields" shapes fs
                )

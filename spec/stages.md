@@ -159,8 +159,9 @@ covers requirement B when:
 | `ne: q` | no member q |
 | `mod: m, rem: r` | `mod: m'` with m dividing m', and `rem: r'` with r' ≡ r (mod m) |
 
-Each parameter's membership is a requirement on the parameter's name, with no guards. The implied rules are taken in
-the order of `at`, and each is left out when a parameter's membership, or an implied rule already kept, covers it.
+Each parameter's membership is a requirement on the parameter's name, with no guards, and each declared requirement
+([`format.md`](format.md), Requires) is one as written. The implied rules are taken in the order of `at`, and each is
+left out when a parameter's membership, a declared requirement, or an implied rule already kept covers it.
 So an exact match is always left out, and of two implied rules that cover each other, the first is kept.
 
 The rule is fixed, so every implementation publishes the same signature. It is not complete: `{domain: int, gt: 0}`
@@ -176,7 +177,7 @@ Together, these make up the **parameter domain** that the process template's sig
 it before instantiating:
 
 - the parameters' memberships;
-- the written rules over parameters alone;
+- the written rules and the declared requirements over parameters alone;
 - the implied rules.
 
 This stage corresponds to fdl's `doc_to_ir` field rules, and to template validity.
@@ -213,7 +214,8 @@ An error at this stage holds for every instantiation: "the accepted shapes never
 ### 4. instantiate (after parameter binding)
 
 1. Check the parameter values against the parameter domain: the memberships, in the parameters' name order; the
-   written rules over parameters alone, in name order; then every implied rule, none left out by pruning, in the
+   written rules over parameters alone, in name order; the declared requirements over parameters alone, in name
+   order; then every implied rule, none left out by pruning, in the
    order of their term paths ([`format.md`](format.md), An instance's outcome). The first check that fails is
    reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
    implied rule inside them fails, and is reported.
@@ -259,7 +261,7 @@ inputs.
 - A value is **tainted** when it fails its own membership (a variable's, a sym's, or a dim's implicit one), when
   an operand of its operator fails a requirement (a `membership` failure at the operand's term path), or when it
   reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
-  operand's. An `equality` check or a rule taints nothing: no value is computed from it.
+  operand's. An `equality` check, a rule or a declared requirement taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
   boundary, and no other: a failure that reads a tainted value follows from one already reported.
 
