@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Signature".
-module DimSolve.SignatureSpec (tests) where
+module DimSolve.SignatureSpec (tests, genTerm, genMember) where
 
 import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map

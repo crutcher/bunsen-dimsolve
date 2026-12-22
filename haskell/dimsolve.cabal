@@ -35,6 +35,7 @@ library
     DimSolve.Diagnostic
     DimSolve.Eval
     DimSolve.Expr
+    DimSolve.Instantiate
     DimSolve.Membership
     DimSolve.Number
     DimSolve.Operand
@@ -66,6 +67,7 @@ test-suite spec
     DimSolve.DiagnosticSpec
     DimSolve.EvalSpec
     DimSolve.ExprSpec
+    DimSolve.InstantiateSpec
     DimSolve.MembershipSpec
     DimSolve.NumberSpec
     DimSolve.OperandSpec
