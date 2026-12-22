@@ -5,6 +5,8 @@ import Data.Ratio (denominator, (%))
 import DimSolve.Eval
 import DimSolve.Expr
 import DimSolve.ExprSpec (genName)
+import DimSolve.Membership (Membership)
+import DimSolve.Operand (integers, ratGt0, ratNe0)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -96,12 +98,22 @@ tests =
                         === value Pow [x, fromInteger m] * value Pow [x, fromInteger n]
             , testCase "zero divisors" $
                 map (uncurry applyOperator) zeroDivisors
-                    @?= replicate 4 (Left ZeroDivisor)
+                    @?= [ Left (OutsideOperand 1 ratNe0)
+                        , Left (OutsideOperand 1 ratGt0)
+                        , Left (OutsideOperand 1 ratGt0)
+                        , Left (OutsideOperand 0 ratNe0)
+                        ]
             , testCase "div and mod refuse a negative divisor" $
                 map (\op -> applyOperator op [7, -2]) [Div, Mod, Quot]
-                    @?= [Left DivisorBelowZero, Left DivisorBelowZero, Right (-7 / 2)]
+                    @?= [Left (OutsideOperand 1 ratGt0), Left (OutsideOperand 1 ratGt0), Right (-7 / 2)]
             , testCase "0 to a power" $
                 map (\k -> applyOperator Pow [0, k]) [0, 3] @?= [Right 1, Right 0]
+            , testCase "a power's exponent is an integer, checked after its base" $
+                map (applyOperator Pow) [[2, 1 / 2], [0, -1 / 2]]
+                    @?= [Left (OutsideOperand 1 integers), Left (OutsideOperand 0 ratNe0)]
+            , testProperty "negating a relation negates whether it holds" $
+                forAll genRational $ \a -> forAll genRational $ \b ->
+                    [holds (negated r) a b | r <- [minBound ..]] === [not (holds r a b) | r <- [minBound ..]]
             , testCase "the relations" $
                 [[holds r a b | r <- [minBound ..]] | (a, b) <- [(1, 1), (2, 1)]]
                     @?= [ [True, False, True, False, True, False]
@@ -116,7 +128,7 @@ tests =
             [ testProperty "an expression of safe operators has a value" $
                 forAll genSafe $
                     \e -> either (const False) (const True) (evalExpr env e) === True
-            , testProperty "a division by zero is reported at its path" zeroAtLeaf
+            , testProperty "a division by zero is reported at its divisor's path" zeroAtLeaf
             , testProperty "an unbound name is reported at its path" $
                 forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p ->
                     let unbound m = if m == missing then Nothing else env m
@@ -126,7 +138,7 @@ tests =
                 let bad = Apply Quot [Number 1, Number 0]
                     pick c = Apply If [Compare Lt (Number c) (Number 1), Number 7, bad]
                 evalExpr env (pick 0) @?= Right 7
-                evalExpr env (pick 2) @?= Left (EvalError [2] DividedByZero)
+                evalExpr env (pick 2) @?= Left (EvalError [2, 1] (zeroOf ratNe0))
             , testCase "a != condition guards a division" $ do
                 let guarded t =
                         Apply
@@ -142,9 +154,13 @@ tests =
                 evalRelation env (Number 1) @?= Left (EvalError [] ValueAsRelation)
             , testCase "a relation's sides are at 0 and 1" $
                 evalRelation env (Compare Le (Number 1) (Apply Quot [Number 1, Number 0]))
-                    @?= Left (EvalError [1] DividedByZero)
+                    @?= Left (EvalError [1, 1] (zeroOf ratNe0))
             ]
         ]
+
+-- | The fault of an operand of 0 outside a membership.
+zeroOf :: Membership -> EvalProblem
+zeroOf m = OperandOutside m 0
 
 -- | An operator and arguments with a divisor of 0, one for each operator that divides.
 zeroDivisors :: [(Operator, [Rational])]
@@ -168,4 +184,5 @@ divMod' = forAll genRational $ \e -> forAll (abs <$> genNonZero) $ \c ->
 
 zeroAtLeaf :: Property
 zeroAtLeaf = forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p -> forAll genSafe $ \x ->
-    evalExpr env (replaceAt p (Apply Quot [x, Number 0]) e) === Left (EvalError p DividedByZero)
+    evalExpr env (replaceAt p (Apply Quot [x, Number 0]) e)
+        === Left (EvalError (p <> [1]) (zeroOf ratNe0))

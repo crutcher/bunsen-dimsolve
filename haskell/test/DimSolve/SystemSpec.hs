@@ -6,7 +6,8 @@ import Data.Text (Text)
 import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Eval (EvalProblem (..), evalExpr, holds)
 import DimSolve.Expr
-import DimSolve.Path (DocPath, docRoot, inDocument, inTerm, (.!), (./))
+import DimSolve.Operand (ratGt0, ratNe0)
+import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.ResolveSpec (genResolvable)
 import DimSolve.Signature (Time (..), bindingTime)
@@ -202,11 +203,11 @@ tests =
                     y = YieldedDim (name "y") 0
                 evaluate system (everyVariable 2) y @?= Right 7
                 evaluate system (everyVariable (-1)) y
-                    @?= Left (Faulted (inTerm yPath [1]) DividedByZero)
-            , testCase "a fault at the root is at the dim's own path" $ do
-                let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(/ c (- c c))]}}"
+                    @?= Left (Faulted (inTerm yPath [1, 1]) (OperandOutside ratNe0 0))
+            , testCase "a fault at the root is at its operand's path" $ do
+                let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(div c (- c 4))]}}"
                 evaluate system (everyVariable 3) (YieldedDim (name "y") 0)
-                    @?= Left (Faulted (inDocument yPath) DividedByZero)
+                    @?= Left (Faulted (inTerm yPath [1]) (OperandOutside ratGt0 (-1)))
             , testCase "an input with no value" $ do
                 let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(+ c 1)]}}"
                 evaluate system (const Nothing) (YieldedDim (name "y") 0)

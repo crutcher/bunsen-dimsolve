@@ -13,10 +13,10 @@ An implementation's **profile** is its level plus its extensions. For example: `
 
 ## Principles
 
-- **One meaning.** Forward evaluation is total, apart from a division by zero and a negative divisor of `div` or
-  `mod`, and the same at every level. An expression has the same value in every implementation whose profile
-  admits it. A higher level adds operators and solving power. It never changes an answer that a lower level
-  gives.
+- **One meaning.** Forward evaluation is total, apart from an operand outside the membership its operator puts on
+  it, such as a divisor of 0 ([`format.md`](format.md), Operand memberships), and the same at every level. An
+  expression has the same value in every implementation whose profile admits it. A higher level adds operators
+  and solving power. It never changes an answer that a lower level gives.
 - **Solvability depends on what is bound, not only on the syntax.** Within a profile, whether an expression can be
   solved depends on what is bound when it is reached (#3). For example, `h * w * c` with `w` and `c` bound is
   solvable at L1. So a level does not classify expressions. It sets which operators may appear, and which
@@ -73,8 +73,8 @@ inversion.
   binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with one failure:
   `equality` at `contract.accepts.x[1]`, with the value `2`.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
-- **Rejections:** a failed membership, a failed equality, or division by zero. Each carries the origin term and
-  the values that reached it.
+- **Rejections:** a failed membership, including one an operator puts on an operand, or a failed equality. Each
+  carries the origin term and the values that reached it.
 - **Beyond profile:** an unknown that L0 cannot bind.
 
 ### L1: Triangular inversion

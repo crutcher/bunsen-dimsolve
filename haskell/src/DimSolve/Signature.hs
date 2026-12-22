@@ -7,17 +7,17 @@ resolve):
 
 * the 'Time' at which each term's value is known: from the text, once the
   parameters are bound, or on each call;
-* the 'ImpliedRule's: the rules over parameters that forward evaluation needs,
-  one for each parameter-time divisor and power;
+* the 'ImpliedRule's: the requirements of the operators ("DimSolve.Operand")
+  whose operand and guards are parameter-time, and not all constant;
 * the 'Signature': the parameters' memberships, the written rules over
-  parameters alone, and the implied rules that the memberships don't already
-  imply. Instantiate checks parameter values against it.
+  parameters alone, and the implied rules. Instantiate checks parameter values
+  against it.
 
 >>> let resolved = either (error . show) id . (resolve <=< readCase)
 >>> let contract = "{params: {t: {domain: rat}}, for_some: {}, yields: {a: [(/ 6 t)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
->>> map (renderSExpr . exprSExpr . impliedRule) (signatureImplied (signature r))
-["(> (abs t) 0)"]
+>>> map (renderPath . impliedAt) (signatureImplied (signature r))
+["contract.yields.a[0]/1"]
 -}
 module DimSolve.Signature (
     -- * Binding times
@@ -27,7 +27,6 @@ module DimSolve.Signature (
 
     -- * Implied rules
     ImpliedRule (..),
-    derivedRules,
     impliedRules,
 
     -- * The signature
@@ -35,19 +34,23 @@ module DimSolve.Signature (
     signature,
 ) where
 
-import Data.List (nub, sort)
+import Control.Monad (guard)
+import Data.List (nub, sort, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import DimSolve.Eval (evalExpr)
+import Data.Maybe (catMaybes, mapMaybe)
+import DimSolve.Eval (evalExpr, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member)
-import DimSolve.Path (Path, inTerm)
+import DimSolve.Membership (Membership, member)
+import DimSolve.Operand (Requirement (..), requirements)
+import DimSolve.Path (Path, inTerm, renderPath)
 import DimSolve.Resolve
 import DimSolve.Syntax (Named)
 
 {- $setup
 >>> import Control.Monad ((<=<))
 >>> import DimSolve.Expr
+>>> import DimSolve.Path (renderPath)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.SExpr (readSExpr, renderSExpr)
 >>> import DimSolve.Syntax (readCase)
@@ -128,80 +131,64 @@ bindingTime r = timeWith r (symFacts r)
 parametersRead :: Resolved -> Expr -> [Name]
 parametersRead r = readsWith r (symFacts r)
 
-{- | A rule over parameters that forward evaluation needs, derived from an
-operator by the table of @spec/stages.md@ (resolve).
+{- | A requirement that instantiate checks: one whose operand and guards are
+parameter-time, and not all constant (@spec/stages.md@, resolve).
 -}
 data ImpliedRule = ImpliedRule
-    { impliedRule :: Expr
-    -- ^ The rule, a relation over the terms as written.
+    { impliedAt :: Path
+    -- ^ The operand's term path.
+    , impliedOperand :: Expr
+    -- ^ The operand, as written.
+    , impliedMembership :: Membership
+    -- ^ The membership its value must be in.
+    , impliedWhen :: [Expr]
+    -- ^ Its guards, outermost first, less those that are constant and hold.
     , impliedReads :: [Name]
-    -- ^ The parameters it reads, in name order: never none.
-    , impliedOrigin :: Path
-    -- ^ The operator it comes from.
+    -- ^ The parameters its operand and its guards read, in name order: never none.
     }
     deriving stock (Eq, Show)
 
-{- | Every implied rule the operators give, in the document's order
-('expressions', then each expression's terms in pre-order), each once.
+{- | The implied rules, in the order of their paths as text. A requirement under
+a constant guard that doesn't hold never applies, and gives none; nor does one
+whose operand is a constant in its membership, which holds whatever the
+parameters are.
+
+>>> let declared = "params: {t: {domain: rat}}, for_some: {}"
+>>> let text = "contract: {" <> declared <> ", yields: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> [(renderPath at, map (renderSExpr . exprSExpr) guards) | ImpliedRule at _ _ guards _ <- impliedRules r]
+[("contract.yields.a[0]/1/1",["(> t 0)"])]
 -}
-derivedRules :: Resolved -> [ImpliedRule]
-derivedRules r = nubOn impliedRule (concatMap fromExpression (expressions r))
+impliedRules :: Resolved -> [ImpliedRule]
+impliedRules r = sortOn (renderPath . impliedAt) (concatMap fromExpression (expressions r))
   where
     known = symFacts r
     factsOf = facts r known
-    fromExpression (path, e) = go [] e
-      where
-        go tp term =
-            here tp term <> concat [go (tp <> [i]) a | (i, a) <- zip [0 ..] (children term)]
-        here tp = \case
-            Apply Quot [_, d] -> rule tp [d] (nonZero d)
-            Apply op [_, d] | op `elem` [Div, Mod] -> rule tp [d] (positive d)
-            Apply Pow [b, k] ->
-                rule tp [k] (integral k) <> base tp b k
-            _ -> []
-        rule tp terms relation
-            | all (<= ParameterTime) times && any (/= ConstantTime) times =
-                [ImpliedRule relation (sort (nub (concat [ps | SymFacts _ _ ps <- fs]))) origin]
-            | otherwise = []
-          where
-            fs = map factsOf terms
-            origin = inTerm path tp
-            times = [t | SymFacts t _ _ <- fs]
-        base tp b k = case (factsOf b, factsOf k) of
-            (SymFacts _ (Just bv) _, _) | bv /= 0 -> []
-            (_, SymFacts _ (Just kv) _)
-                | kv >= 0 -> []
-                | otherwise -> rule tp [b] (nonZero b)
-            _ -> rule tp [b, k] (nonZeroIfNegative b k)
-
-    nonZero d = Compare Gt (Apply Abs [d]) (Number 0)
-    positive d = Compare Gt d (Number 0)
-    integral k = Compare Eq (Apply Floor [k]) k
-    nonZeroIfNegative b k =
-        Compare Gt (Apply If [Compare Lt k (Number 0), Apply Abs [b], Number 1]) (Number 0)
-
-{- | The derived rules that the parameters' memberships don't already imply:
-those that the signature publishes. A rule on a parameter alone is implied when
-its membership excludes 0, for a divisor of @/@ or a base; excludes every value
-up to 0, for a divisor of @div@ or @mod@; or is of the integers, for an
-exponent.
--}
-impliedRules :: Resolved -> [ImpliedRule]
-impliedRules r = filter (not . impliedByMembership) (derivedRules r)
-  where
-    membershipOf p = lookup p (resolvedParams r)
-    excludesZero p = maybe False (\m -> not (member m 0)) (membershipOf p)
-    isPositive p = case membershipLower <$> membershipOf p of
-        Just (Just (Inclusive q)) -> q > 0
-        Just (Just (Exclusive q)) -> q >= 0
-        _ -> False
-    isIntegral p = maybe False ((== Integers) . membershipDomain) (membershipOf p)
-    impliedByMembership rule = case impliedRule rule of
-        Compare Gt (Apply Abs [Ref p]) (Number 0) -> excludesZero p
-        Compare Gt (Ref p) (Number 0) -> isPositive p
-        Compare Eq (Apply Floor [Ref p]) (Ref _) -> isIntegral p
-        Compare Gt (Apply If [_, Apply Abs [Ref p], _]) _ -> excludesZero p
-        _ -> False
+    valueOf e = case factsOf e of SymFacts _ v _ -> v
+    fromExpression (path, e) = mapMaybe (implied path) (requirements e)
+    implied path q = do
+        guards <- catMaybes <$> traverse decide (requirementWhen q)
+        let SymFacts time value reads' = factsOf (requirementOperand q)
+            guardFacts = map factsOf guards
+            times = time : [t | SymFacts t _ _ <- guardFacts]
+        guard (maximum times == ParameterTime)
+        guard (not (maybe False (member (requirementMembership q)) value))
+        pure
+            ImpliedRule
+                { impliedAt = inTerm path (requirementAt q)
+                , impliedOperand = requirementOperand q
+                , impliedMembership = requirementMembership q
+                , impliedWhen = guards
+                , impliedReads = sort (nub (reads' <> concat [ps | SymFacts _ _ ps <- guardFacts]))
+                }
+    -- A guard that is constant and has a value is decided: one that holds is left out, and one that
+    -- doesn't keeps its requirement from applying.
+    decide g = case g of
+        Compare rel a b
+            | Just x <- valueOf a
+            , Just y <- valueOf b ->
+                if holds rel x y then Just Nothing else Nothing
+        _ -> Just (Just g)
 
 {- | The parameter domain a template publishes, so that a caller sees it before
 instantiating.
@@ -212,7 +199,7 @@ data Signature = Signature
     , signatureRules :: [Name]
     -- ^ The written rules that read no variable, in name order.
     , signatureImplied :: [ImpliedRule]
-    -- ^ The implied rules, in the order of 'impliedRules'.
+    -- ^ The implied rules, in the order of their paths ('impliedRules').
     }
     deriving stock (Eq, Show)
 
@@ -224,19 +211,3 @@ signature r =
         , signatureRules = sort [n | (n, e) <- resolvedRules r, bindingTime r e <= ParameterTime]
         , signatureImplied = impliedRules r
         }
-
--- | An expression's direct sub-expressions.
-children :: Expr -> [Expr]
-children = \case
-    Apply _ args -> args
-    Compare _ a b -> [a, b]
-    _ -> []
-
--- | The first of each group of elements with the same key.
-nubOn :: (Eq b) => (a -> b) -> [a] -> [a]
-nubOn key = go []
-  where
-    go _ [] = []
-    go seen (x : xs)
-        | key x `elem` seen = go seen xs
-        | otherwise = x : go (key x : seen) xs

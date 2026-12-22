@@ -46,6 +46,7 @@ module DimSolve.System (
     systemEquations,
     systemChecks,
     Defined (..),
+    definedAt,
     Formula (..),
     Equation (..),
     EquationOrigin (..),
@@ -73,6 +74,7 @@ import DimSolve.Signature (Time (..))
 {- $setup
 >>> :set -XLambdaCase
 >>> import DimSolve.Expr (mkName)
+>>> import DimSolve.Eval (EvalProblem (..))
 >>> import DimSolve.Path (renderPath)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
@@ -118,10 +120,16 @@ data Defined = Defined
     -- ^ The node.
     , definedBy :: Formula
     -- ^ Its formula.
-    , definedAt :: Path
-    -- ^ Where its expression is written: a term's term path, or a sym's or a dim's document path.
+    , definedIn :: DocPath
+    -- ^ The document path of the expression it is written in: a sym's, a rule's or a dim's.
+    , definedSteps :: [Int]
+    -- ^ The term path to it in that expression: none for a sym or a dim.
     }
     deriving stock (Eq, Show)
+
+-- | Where a defined node is written: a term's term path, or a sym's or a dim's document path.
+definedAt :: Defined -> Path
+definedAt d = inTerm (definedIn d) (definedSteps d)
 
 -- | What an equation was written as.
 data EquationOrigin
@@ -240,7 +248,7 @@ purify r =
     defineAll k = foldl define (k, [])
     define (k, acc) (node, at, e) =
         let (k', ds, f) = flatten r at [] e k
-         in (k', acc <> ds <> [Defined node f (inDocument at)])
+         in (k', acc <> ds <> [Defined node f at []])
 
     rule (k, ds, eqs, checks) (n, e) = case e of
         Compare rel a b ->
@@ -279,7 +287,7 @@ purify r =
         , i <- [0 .. length es - 1]
         ]
 
-    time known (Defined n f _) = Map.insert n (formulaTime known f) known
+    time known (Defined n f _ _) = Map.insert n (formulaTime known f) known
     formulaTime known = \case
         Applied _ os -> latest known os
         Chosen _ a b t e -> latest known [a, b, t, e]
@@ -317,7 +325,7 @@ flatten r at steps e k = case e of
 operand :: Resolved -> DocPath -> [Int] -> Expr -> Int -> (Int, [Defined], Operand)
 operand r at steps e k = case flatten r at steps e k of
     (k', ds, Same o) -> (k', ds, o)
-    (k', ds, f) -> (k' + 1, ds <> [Defined (Term k') f (inTerm at steps)], Of (Term k'))
+    (k', ds, f) -> (k' + 1, ds <> [Defined (Term k') f at steps], Of (Term k'))
 
 -- | The node a name refers to.
 nameNode :: Resolved -> Name -> Node
@@ -329,7 +337,7 @@ nameNode r n = case kindOf r n of
 
 -- | Why a node has no value.
 data SystemError
-    = -- | An operator has no value for its arguments: the operator's path, and why.
+    = -- | An operator has no value: the path of the operand outside its membership on it, and why.
       Faulted Path EvalProblem
     | -- | An input that was given no value.
       NotGiven Node
@@ -345,8 +353,8 @@ picks. Operands are evaluated in order, and the first fault is reported.
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> let y = YieldedDim (either (error . show) id (mkName "y")) 0
 >>> let inputs = \case VarNode _ -> Just 2; _ -> Nothing
->>> case evaluate system inputs y of Left (Faulted at p) -> Just (renderPath at, p); _ -> Nothing
-Just ("contract.yields.y[0]/1",DividedByZero)
+>>> case evaluate system inputs y of Left (Faulted at (OperandOutside _ v)) -> Just (renderPath at, v); _ -> Nothing
+Just ("contract.yields.y[0]/1/1",0 % 1)
 -}
 evaluate :: System -> (Node -> Maybe Rational) -> Node -> Either SystemError Rational
 evaluate s inputs = value
@@ -356,17 +364,16 @@ evaluate s inputs = value
     get = \case
         Const q -> Right q
         Of n -> value n
-    formula (Defined _ f at) = case f of
+    formula d = case definedBy d of
         Same o -> get o
         Applied op os -> do
             values <- traverse get os
-            either (Left . Faulted at . problem) Right (applyOperator op values)
+            either (Left . fault d values) Right (applyOperator op values)
         Chosen rel a b t e -> do
             picked <- holds rel <$> get a <*> get b
             get (if picked then t else e)
-    problem = \case
-        ZeroDivisor -> DividedByZero
-        DivisorBelowZero -> DividedByNegative
-        NonIntegralExponent -> ExponentNotIntegral
-        WrongArgumentCount -> ArgumentCount
-        NotAValueOperator -> ArgumentCount
+    fault d values = \case
+        OutsideOperand i m ->
+            Faulted (inTerm (definedIn d) (definedSteps d <> [i])) (OperandOutside m (values !! i))
+        WrongArgumentCount -> Faulted (definedAt d) ArgumentCount
+        NotAValueOperator -> Faulted (definedAt d) ArgumentCount

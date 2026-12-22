@@ -150,6 +150,14 @@ positions p@(Case c _ _) =
     beIf path = maybe path (const (path ./ "be"))
     set i x xs = [if j == i then x else y | (j, y) <- zip [0 :: Int ..] xs]
 
+-- | The term paths of an expression's leaves outside every @if@'s branches: each always evaluated.
+unguarded :: Expr -> [[Int]]
+unguarded = \case
+    Apply If (c : _) -> map (0 :) (unguarded c)
+    Apply _ args -> [i : p | (i, a) <- zip [0 ..] args, p <- unguarded a]
+    Compare _ l r -> map (0 :) (unguarded l) <> map (1 :) (unguarded r)
+    _ -> [[]]
+
 -- | The term paths of an expression's leaves: each a value's place.
 leaves :: Expr -> [[Int]]
 leaves = \case
@@ -171,11 +179,18 @@ case that resolves, is reported alone, there. The fault may depend on the
 sym the position defines; positions it gives no fault for are not picked.
 -}
 injected :: (Maybe Name -> Maybe Expr) -> Code -> Property
-injected fault code = forAll (genResolvable `suchThat` (not . null . candidates)) $ \p ->
-    forAllShow (elements (candidates p)) describe $ \(pos, bad) ->
-        forAll (elements (leaves (positionExpr pos))) $ \tp ->
-            resolve (positionSet pos (replaceAt tp bad (positionExpr pos)))
-                === Left [Diagnostic (inTerm (positionPath pos) tp) code]
+injected = injectedAt leaves []
+
+{- | 'injected', at a leaf that the given function picks, with the fault
+reported at the given term path below the leaf.
+-}
+injectedAt :: (Expr -> [[Int]]) -> [Int] -> (Maybe Name -> Maybe Expr) -> Code -> Property
+injectedAt places below fault code =
+    forAll (genResolvable `suchThat` (not . null . candidates)) $ \p ->
+        forAllShow (elements (candidates p)) describe $ \(pos, bad) ->
+            forAll (elements (places (positionExpr pos))) $ \tp ->
+                resolve (positionSet pos (replaceAt tp bad (positionExpr pos)))
+                    === Left [Diagnostic (inTerm (positionPath pos) (tp <> below)) code]
   where
     candidates p = [(pos, bad) | pos <- positions p, Just bad <- [fault (positionSym pos)]]
     describe (pos, bad) = show (positionPath pos, bad)
@@ -223,8 +238,8 @@ tests =
                 injected (const (Just (Ref (unsafeName "zz_unknown")))) UnknownName
             , testProperty "a relation in a value's place" $
                 injected (const (Just (Compare Eq (Number 1) (Number 1)))) RelationPosition
-            , testProperty "a constant division by zero" $
-                injected (const (Just (Apply Quot [Number 1, Number 0]))) DivisionByZero
+            , testProperty "a constant division by zero, outside every if's branches" $
+                injectedAt unguarded [1] (const (Just (Apply Quot [Number 1, Number 0]))) OperandDomain
             , testProperty "a sym used in its own definition" $
                 injected (fmap Ref) LetOrder
             ]
@@ -329,30 +344,30 @@ tests =
                     , "invocations.k3.shapes.b: given_mismatch"
                     , "invocations.k4: given_mismatch"
                     ]
-            , testCase "division_by_zero" $
+            , testCase "operand_domain: a constant operand outside its membership" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {z: (- 2 2), h: (/ c z), g: {be: (div c z), domain: int}}"
-                        , "accepts: {a: [(if (< c 0) (mod c 0) 1), (^ 0 -1), (^ 0 1/2), (div 1 c)]}"
+                        , "let: {z: (- 2 2), h: (/ c z), g: {be: (div c z), domain: int}, n: (- 2 3), m: (mod c n)}"
+                        , "accepts: {a: [(div 1 c), (^ 0 -1), (^ 2 1/2), (^ 0 1/2)]}"
                         ]
                     )
-                    [ "contract.accepts.a[0]/1: division_by_zero"
-                    , "contract.accepts.a[1]: division_by_zero"
-                    , "contract.let.g.be: division_by_zero"
-                    , "contract.let.h: division_by_zero"
+                    [ "contract.accepts.a[1]/0: operand_domain"
+                    , "contract.accepts.a[2]/1: operand_domain"
+                    , "contract.accepts.a[3]/1: operand_domain"
+                    , "contract.let.g.be/1: operand_domain"
+                    , "contract.let.h/1: operand_domain"
+                    , "contract.let.m/1: operand_domain"
                     ]
-            , testCase "negative_divisor" $
+            , testCase "operand_domain: only where the guards hold" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {z: (- 2 3), g: {be: (div c z), domain: int}}"
-                        , "accepts: {a: [(if (< c 0) (mod c -4) 1), (/ c -2), (div c 2)]}"
+                        , "accepts: {a: [(if (< c 0) (mod c 0) 1), (if (< 1 0) (/ 1 0) 2)]}"
+                        , "yields: {y: [(if (> 1 0) 2 (/ 1 0)), (if (> 1 0) (/ 1 0) 2), (^ c (- 1 2))]}"
                         ]
                     )
-                    [ "contract.accepts.a[0]/1: negative_divisor"
-                    , "contract.let.g.be: negative_divisor"
-                    ]
+                    ["contract.yields.y[1]/1/1: operand_domain"]
             ]
         ]
 

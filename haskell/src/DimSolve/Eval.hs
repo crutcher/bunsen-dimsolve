@@ -4,9 +4,10 @@ Description : The operators' meaning, and forward evaluation
 
 What each operator and each relation means over exact rationals (#3,
 @spec/levels.md@), and forward evaluation of an expression whose names have
-values. Forward evaluation is the same at every level; it fails only on a
-division by zero, and on a power with an exponent that is not an integer,
-which would leave ℚ.
+values. Forward evaluation is the same at every level; it fails only on an
+operand outside the membership its operator puts on it ("DimSolve.Operand"),
+such as a divisor of 0, or an exponent that is not an integer, which would
+leave ℚ.
 
 'evalExpr' evaluates @if@ lazily: only the branch its condition picks.
 
@@ -14,8 +15,8 @@ which would leave ℚ.
 >>> let e = Apply Add [Apply Mul [Ref (unsafeName "h_win"), Ref (unsafeName "tile")], Number 2]
 >>> evalExpr env e
 Right (130 % 1)
->>> evalExpr env (Apply Add [Number 1, Apply Quot [Number 2, Number 0]])
-Left (EvalError {evalAt = [1], evalProblem = DividedByZero})
+>>> either (Left . evalAt) Right (evalExpr env (Apply Add [Number 1, Apply Quot [Number 2, Number 0]]))
+Left [1,1]
 -}
 module DimSolve.Eval (
     -- * Operators and relations
@@ -30,9 +31,11 @@ module DimSolve.Eval (
     EvalProblem (..),
 ) where
 
-import Data.Ratio (denominator, numerator)
+import Data.Ratio (numerator)
 import DimSolve.Expr
+import DimSolve.Membership (Membership, member)
 import DimSolve.Number (floorDiv, floorMod)
+import DimSolve.Operand (OperandRule (..), operandRules)
 
 {- $setup
 >>> import Data.Ratio ((%))
@@ -42,52 +45,52 @@ import DimSolve.Number (floorDiv, floorMod)
 
 -- | Why an operator has no value for its arguments.
 data OperatorError
-    = -- | A divisor of 0: of @/@, @div@ or @mod@, or a power of 0 with a negative exponent.
-      ZeroDivisor
-    | -- | A negative divisor of @div@ or @mod@, which take only a positive one.
-      DivisorBelowZero
-    | -- | A power whose exponent is not an integer.
-      NonIntegralExponent
+    = -- | An operand outside its membership ('operandRules'): its index, and the membership.
+      OutsideOperand Int Membership
     | -- | A number of arguments the operator does not take, which 'readExpr' never gives.
       WrongArgumentCount
     | -- | @if@, which takes a relation: 'evalExpr' evaluates it.
       NotAValueOperator
     deriving stock (Eq, Show)
 
-{- | An operator's value for its arguments' values.
+{- | An operator's value for its arguments' values. The operator's
+memberships on its operands are checked first, in the order of the operands.
 
->>> map (applyOperator Div) [[7, 2], [-7, 2], [7, -2]]
-[Right (3 % 1),Right ((-4) % 1),Left DivisorBelowZero]
+>>> map (applyOperator Div) [[7, 2], [-7, 2]]
+[Right (3 % 1),Right ((-4) % 1)]
 >>> applyOperator Mod [-7, 2]
 Right (1 % 1)
->>> map (applyOperator Pow) [[2, 10], [2, -2], [0, -1], [4, 1/2]]
-[Right (1024 % 1),Right (1 % 4),Left ZeroDivisor,Left NonIntegralExponent]
+>>> map (applyOperator Pow) [[2, 10], [2, -2]]
+[Right (1024 % 1),Right (1 % 4)]
+>>> [i | Left (OutsideOperand i _) <- [applyOperator Div [7, -2], applyOperator Pow [0, -1], applyOperator Pow [4, 1/2]]]
+[1,0,1]
 -}
 applyOperator :: Operator -> [Rational] -> Either OperatorError Rational
-applyOperator op args = case (op, args) of
-    (Add, _ : _ : _) -> Right (sum args)
-    (Mul, _ : _ : _) -> Right (product args)
-    (Sub, [a, b]) -> Right (a - b)
-    (Neg, [a]) -> Right (negate a)
-    (Quot, [a, b]) -> divided (a / b) b
-    (Div, [a, b]) -> byPositive floorDiv a b
-    (Mod, [a, b]) -> byPositive floorMod a b
-    (Floor, [a]) -> Right (fromInteger (floor a))
-    (Ceil, [a]) -> Right (fromInteger (ceiling a))
-    (Min, _ : _ : _) -> Right (minimum args)
-    (Max, _ : _ : _) -> Right (maximum args)
-    (Abs, [a]) -> Right (abs a)
-    (Pow, [a, k])
-        | denominator k /= 1 -> Left NonIntegralExponent
-        | a == 0 && k < 0 -> Left ZeroDivisor
-        | otherwise -> Right (a ^^ numerator k)
-    (If, _) -> Left NotAValueOperator
-    _ -> Left WrongArgumentCount
+applyOperator op args = case filter broken (operandRules op) of
+    OperandRule i m _ : _ -> Left (OutsideOperand i m)
+    [] -> case (op, args) of
+        (Add, _ : _ : _) -> Right (sum args)
+        (Mul, _ : _ : _) -> Right (product args)
+        (Sub, [a, b]) -> Right (a - b)
+        (Neg, [a]) -> Right (negate a)
+        (Quot, [a, b]) -> Right (a / b)
+        (Div, [a, b]) -> byPositive floorDiv a b
+        (Mod, [a, b]) -> byPositive floorMod a b
+        (Floor, [a]) -> Right (fromInteger (floor a))
+        (Ceil, [a]) -> Right (fromInteger (ceiling a))
+        (Min, _ : _ : _) -> Right (minimum args)
+        (Max, _ : _ : _) -> Right (maximum args)
+        (Abs, [a]) -> Right (abs a)
+        (Pow, [a, k]) -> Right (a ^^ numerator k)
+        (If, _) -> Left NotAValueOperator
+        _ -> Left WrongArgumentCount
   where
-    divided q b = if b == 0 then Left ZeroDivisor else Right q
-    byPositive f a b
-        | b < 0 = Left DivisorBelowZero
-        | otherwise = maybe (Left ZeroDivisor) Right (f a b)
+    broken (OperandRule i m g) = applies g && maybe False (not . member m) (index i args)
+    applies = \case
+        Nothing -> True
+        Just (j, rel, q) -> maybe False (\v -> holds rel v q) (index j args)
+    -- The divisor is above 0, so the quotient is defined.
+    byPositive f a b = maybe (Left WrongArgumentCount) Right (f a b)
 
 {- | Whether a relation holds between two values.
 
@@ -114,12 +117,8 @@ data EvalError = EvalError
 
 -- | The ways forward evaluation can fail.
 data EvalProblem
-    = -- | A division by zero.
-      DividedByZero
-    | -- | A @div@ or @mod@ by a negative value.
-      DividedByNegative
-    | -- | A power whose exponent is not an integer.
-      ExponentNotIntegral
+    = -- | The operand at the path is outside this membership: its value.
+      OperandOutside Membership Rational
     | -- | A name with no value.
       Unbound Name
     | -- | A relation where a value is needed. Resolve refuses it, as @relation_position@.
@@ -151,17 +150,15 @@ evalExpr env = go []
             if picked then go (path <> [1]) t else go (path <> [2]) e
         Apply op args -> do
             values <- traverse (\(i, a) -> go (path <> [i]) a) (zip [0 ..] args)
-            either (failAt path . problem) Right (applyOperator op values)
+            either (operatorFault path values) Right (applyOperator op values)
     relation path c = case c of
         Compare rel l r -> holds rel <$> go (path <> [0, 0]) l <*> go (path <> [0, 1]) r
         _ -> failAt (path <> [0]) ValueAsRelation
     failAt path p = Left (EvalError path p)
-    problem = \case
-        ZeroDivisor -> DividedByZero
-        DivisorBelowZero -> DividedByNegative
-        NonIntegralExponent -> ExponentNotIntegral
-        WrongArgumentCount -> ArgumentCount
-        NotAValueOperator -> ArgumentCount
+    operatorFault path values = \case
+        OutsideOperand i m -> failAt (path <> [i]) (OperandOutside m (values !! i))
+        WrongArgumentCount -> failAt path ArgumentCount
+        NotAValueOperator -> failAt path ArgumentCount
 
 {- | Evaluates a relation, given the values of its names: whether it holds.
 
@@ -174,3 +171,9 @@ evalRelation env = \case
     _ -> Left (EvalError [] ValueAsRelation)
   where
     side p e = either (\(EvalError at k) -> Left (EvalError (p <> at) k)) Right (evalExpr env e)
+
+-- | A list's element at an index, if it has one.
+index :: Int -> [a] -> Maybe a
+index i xs = case drop i xs of
+    x : _ | i >= 0 -> Just x
+    _ -> Nothing

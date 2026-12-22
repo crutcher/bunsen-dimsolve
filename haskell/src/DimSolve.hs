@@ -27,6 +27,9 @@ own, and its own types:
   of their form (@spec/format.md@, Membership).
 * "DimSolve.Number": exact rational values, their number atoms, and floored
   division (@spec/format.md@, Numbers).
+* "DimSolve.Operand": the memberships operators put on their operands, and
+  the guarded requirements they give in an expression (@spec/format.md@,
+  Operand memberships).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
 * "DimSolve.Profile": language levels, extensions, and profiles
@@ -52,6 +55,7 @@ module DimSolve (
     module DimSolve.Expr,
     module DimSolve.Membership,
     module DimSolve.Number,
+    module DimSolve.Operand,
     module DimSolve.Path,
     module DimSolve.Profile,
     module DimSolve.Resolve,
@@ -66,6 +70,7 @@ import DimSolve.Eval
 import DimSolve.Expr
 import DimSolve.Membership
 import DimSolve.Number
+import DimSolve.Operand
 import DimSolve.Path
 import DimSolve.Profile
 import DimSolve.Resolve
