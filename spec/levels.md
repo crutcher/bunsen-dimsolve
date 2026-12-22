@@ -61,16 +61,16 @@ inversion.
 - **Binding:** a variable is bound only by a **direct read** (an accepted dim whose expression is that variable
   alone, so `b := a₀`), or by an **equality rule** with the variable alone on one side, `(= x e)` or `(= e x)`, whose
   other side reads, directly or through syms, only constants, parameters and variables already bound.
-- **Reference order** of the determination ([`stages.md`](stages.md), invoke), in rounds:
+- **Reference determination** ([`stages.md`](stages.md), invoke): which equation defines each variable, chosen in
+  rounds:
   - round 0 binds each variable that an accepted dim reads directly, from the first such dim in path order;
   - each later round binds each variable still unbound that an equality rule can bind from the variables bound
-    in earlier rounds, from the first such rule in path order;
-  - within a round, the assignments are in the path order of their defining equations.
+    in earlier rounds, from the first such rule in path order.
 
   An accepted dim or an equality rule that binds no variable is a check. For example, with
   `accepts: {x: [b, b, n]}` and `rules: {wide: (= w (* 2 n))}`, round 0 binds `b := x₀` and `n := x₂`, and round 1
-  binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with `equality` at
-  `contract.accepts.x[1]` and the value `2`.
+  binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with one failure:
+  `equality` at `contract.accepts.x[1]`, with the value `2`.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, a failed equality, or division by zero. Each carries the origin term and
   the values that reached it.
@@ -93,8 +93,8 @@ The committed *triangular* family: one unknown per equation.
   checks. Each assignment is followed by its exactness and membership checks.
 - **Beyond profile:** a block of more than one equation (needs L2). An under-determined part is an error that
   names the free unknowns, unless an extension takes it.
-- **Open:** the reference order of the determination (#4): which equation defines a variable when several could,
-  as when two dims could each be solved for it.
+- **Open:** the reference determination (#4): which equation defines a variable when several could, as when two
+  dims could each be solved for it.
 
 ### L2: Simultaneous affine systems
 
