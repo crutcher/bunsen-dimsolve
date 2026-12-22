@@ -1,0 +1,16 @@
+# An unknown that occurs more than once in its equation is a block of one at
+# L2: (+ h h 1) gives h = (a0 - 1) / 2, whose integrality is h's membership.
+# A coefficient with a divisor read at the call, d: when d is 0, the failure is
+# the divisor's, at its term path, and t is tainted. L1 can't solve a repeated
+# unknown: beyond its profile.
+contract:
+  for_some:
+    h: {domain: int}
+    d: {domain: rat}
+    t: {domain: rat}
+  accepts:
+    a: [(+ h h 1), (+ d 1), (+ t (/ t d))]
+invocations:
+  fits:  {shapes: {a: [7, 2, 4]}}
+  half:  {shapes: {a: [8, 2, 4]}}
+  zero:  {shapes: {a: [7, 1, 4]}}

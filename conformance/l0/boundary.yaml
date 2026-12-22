@@ -1,0 +1,16 @@
+# The failures a rejection reports are those on the boundary: each reads only
+# clean values. b fails its membership, so the dim and the yielded dim that
+# read it are not reported; c's failure is reported apart, since nothing it
+# reads failed. Failures are ordered by at, then by check.
+contract:
+  for_some:
+    b: {domain: int, ge: 2}
+    c: {domain: int, mod: 2}
+  accepts:
+    x: [b, c, (+ b 1)]
+  yields:
+    y: [(- b 1)]
+invocations:
+  fits: {shapes: {x: [2, 4, 3]}}
+  both: {shapes: {x: [1, 3, 5]}}
+  dim:  {shapes: {x: [2, 4, 5]}}

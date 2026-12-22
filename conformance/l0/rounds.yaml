@@ -1,0 +1,24 @@
+# L0's reference determination: round 0 reads b and c from dims that are the
+# variable alone; then the equality rules bind in rounds, each from variables
+# already bound, by either side and through a sym: n in round 1, then w in
+# round 2. Every equation left over is checked: the third dim of x, and the
+# rule same.
+contract:
+  for_some:
+    b: {domain: int, ge: 1}
+    c: {domain: int, ge: 1}
+    n: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  let:
+    twice_n: (* 2 n)
+  rules:
+    wide: (= twice_n w)
+    half: (= (+ b c) n)
+    same: (= w (* 2 (+ b c)))
+  accepts:
+    x: [b, c, (+ b c)]
+  yields:
+    y: [n, w]
+invocations:
+  fits:    {shapes: {x: [2, 3, 5]}}
+  apart:   {shapes: {x: [2, 3, 6]}}
