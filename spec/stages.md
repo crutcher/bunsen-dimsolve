@@ -122,6 +122,13 @@ written, gives a requirement:
     for the else branch. Negating swaps `=` and `!=`, `<` and `>=`, and `>` and `<=`;
   - the base of `^` is last guarded by `(< k 0)`, with `k` the exponent as written.
 
+Some positions put a membership on a value too, and each gives a requirement with no guards:
+
+- a sym with a declared membership: at its `let` entry, on the sym's name, with that membership;
+- a yielded dim: at the dim, on its expression, with `int_ge_1`.
+
+A variable's membership, and an accepted dim's, are on call-time values, and are checked at invoke.
+
 A requirement **applies** when all its guards hold: exactly when forward evaluation evaluates the operand for its
 operator. The operand's value must then be in the membership, or the operator has no value. Each requirement is
 checked at the latest binding time of its operand and its guards (rule 1). A term is **parameter-time** when its
@@ -130,7 +137,7 @@ binding time is constant or parameter.
 - **A constant guard** (every term it reads is constant) is decided here, when it has a value: a requirement under
   a false one never applies, and a true one is left out of its guards.
 - **Constant:** a requirement whose operand and guards are all constant is checked here. A failure is
-  `operand_domain`, at the operand's term path ([`format.md`](format.md)).
+  `operand_domain`, at the requirement's `at` ([`format.md`](format.md)).
 - **Parameter-time:** a requirement whose operand and guards are parameter-time, and not all constant, is an
   **implied rule**, checked at instantiate. One whose operand is a constant in its membership holds whatever the
   parameters are, and is not one.
@@ -299,7 +306,7 @@ as an invocation, consumes them.
    each contract, and instantiation once for each instance.
 4. **Errors go to their audience.** A stage reports an error to whoever can fix it:
    - a path into the contract, for its author;
-   - `$values.<name>`, or an implied rule's term path with the value that reached it, for whoever instantiates;
+   - `$values.<name>`, or an implied rule's `at` with the value that reached it, for whoever instantiates;
    - the call's given values, for the caller.
 5. **Plan, then run.** Planning, at analyze and instantiate, is where the complexity of solving lives. Invoke only
    runs a plan, and is kept as simple and as fast as possible:

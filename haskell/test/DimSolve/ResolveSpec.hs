@@ -66,7 +66,9 @@ genValue names = sized go
 genRelation :: [Name] -> Gen Expr
 genRelation names = Compare <$> elements [minBound ..] <*> genValue names <*> genValue names
 
--- | Any case that resolves.
+{- | Any case that resolves. A yielded dim, and a sym with a membership, read a
+variable, so that neither is a constant outside its membership.
+-}
 genResolvable :: Gen Case
 genResolvable = resize 6 $ do
     np <- chooseInt (0, 2)
@@ -80,9 +82,12 @@ genResolvable = resize 6 $ do
     varMs <- mapM (const (membership True)) vars
     lets <-
         sequence
-            [ Definition
-                <$> genValue (params <> vars <> take i syms)
-                <*> oneof [pure Nothing, Just <$> membership False]
+            [ do
+                e <- genValue (params <> vars <> take i syms)
+                oneof
+                    [ pure (Definition e Nothing)
+                    , Definition <$> readingAVariable vars e <*> (Just <$> membership False)
+                    ]
             | i <- [0 .. ns - 1]
             ]
     rules <- vectorOfNames "r" (chooseInt (0, 2)) (genRelation known)
@@ -93,7 +98,7 @@ genResolvable = resize 6 $ do
                 <*> (chooseInt (0, 2) >>= \k -> vectorOf k (genRelation known))
                 <*> membership False
     accepts <- vectorOfNames "a" (chooseInt (1, 2)) (dims known)
-    yields <- vectorOfNames "b" (chooseInt (0, 2)) (dims known)
+    yields <- vectorOfNames "b" (chooseInt (0, 2)) (dims known >>= mapM (readingAVariable vars))
     instances <-
         if null params
             then pure Nothing
@@ -117,6 +122,7 @@ genResolvable = resize 6 $ do
         m <- genMembership
         pure (toWritten (if mayBeLatent then m else m{membershipLatent = False}))
     number = fromInteger <$> chooseInteger (1, 50)
+    readingAVariable vars e = (\v -> Apply Add [Ref v, e]) <$> elements vars
     dims known = do
         k <- chooseInt (0, 3)
         vectorOf k (genValue known)
@@ -407,6 +413,20 @@ tests =
                         ]
                     )
                     ["contract.requires.b.when[1]/0/1: operand_domain"]
+            , testCase "operand_domain: a constant sym or yielded dim outside its membership" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "let: {h: {be: (/ 1 2), domain: int}, k: {be: 4, domain: int}, m: {be: c, domain: int}}"
+                        , "accepts: {a: [c]}"
+                        , "yields: {y: [0, k, (- k 5), c, (/ 1 0)]}"
+                        ]
+                    )
+                    [ "contract.let.h: operand_domain"
+                    , "contract.yields.y[0]: operand_domain"
+                    , "contract.yields.y[2]: operand_domain"
+                    , "contract.yields.y[4]/1: operand_domain"
+                    ]
             , testCase "operand_domain: only where the guards hold" $
                 hasProblems
                     ( contractOf
