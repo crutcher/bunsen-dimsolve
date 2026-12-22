@@ -37,6 +37,7 @@ jobs:
           restore-keys: cabal-store-${{ runner.os }}-ghc9.4.8-
       - run: cabal build all --enable-tests --ghc-options=-Werror
       - run: cabal test all --test-show-details=direct
+      - run: cabal run dimsolve -- conformance ../conformance
       - run: cabal haddock --haddock-all
 
   format:

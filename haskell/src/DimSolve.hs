@@ -21,6 +21,9 @@ own, and its own types:
   algebra of L2's blocks (@spec/levels.md@, L2).
 * "DimSolve.Compare": comparing two results by structure (@spec/format.md@,
   Comparing results).
+* "DimSolve.Conformance": the conformance corpus: pairing its cases and
+  results, checking each result at its own profile, and blessing
+  (@conformance/README.md@).
 * "DimSolve.Diagnostic": problem codes, the stage that reports each, and the
   order results list them in (@spec/format.md@, Reading a case).
 * "DimSolve.Eval": the operators' meaning over exact rationals, and forward
@@ -64,6 +67,7 @@ generic, so it is not re-exported here: import it qualified.
 -}
 module DimSolve (
     module DimSolve.Compare,
+    module DimSolve.Conformance,
     module DimSolve.Diagnostic,
     module DimSolve.Eval,
     module DimSolve.Expr,
@@ -84,6 +88,7 @@ module DimSolve (
 ) where
 
 import DimSolve.Compare
+import DimSolve.Conformance
 import DimSolve.Diagnostic
 import DimSolve.Eval
 import DimSolve.Expr

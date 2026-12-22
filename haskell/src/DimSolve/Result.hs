@@ -45,6 +45,7 @@ module DimSolve.Result (
     -- * Checking
     Comparison (..),
     checkCase,
+    expectedSettings,
 ) where
 
 import Data.ByteString (ByteString)
@@ -376,15 +377,29 @@ Right (Compared [])
 Just L3
 -}
 checkCase :: ByteString -> ByteString -> Either Text Comparison
-checkCase text expectedText = case readYaml expectedText of
-    Left e -> Left ("the expected result is not YAML: " <> T.pack (show e))
-    Right expected -> case profileOf expected of
-        Nothing -> Left "the expected result has no profile: {level, extensions}"
-        Just p -> case [l | l <- [minBound .. maxBound], solverProfile l == p] of
-            [] -> Right (Skipped p)
-            l : _ -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase l (pruningOf expected) text)))) of
-                Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
-                Right actual -> Right (Compared (compareResults expected actual))
+checkCase text expectedText = do
+    expected <- either (\e -> Left ("the expected result is not YAML: " <> T.pack (show e))) Right (readYaml expectedText)
+    (p, pruning) <- settingsOf expected
+    case [l | l <- [minBound .. maxBound], solverProfile l == p] of
+        [] -> Right (Skipped p)
+        l : _ -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase l pruning text)))) of
+            Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
+            Right actual -> Right (Compared (compareResults expected actual))
+
+{- | The profile an expected result was made at, and its pruning, from its
+YAML text: @profile@, and @prune@, which is 'Prune' unless it is @false@.
+
+>>> fmap (\(p, pruning) -> (profileLevel p, pruning)) (expectedSettings "{profile: {level: L1, extensions: []}, prune: false}")
+Right (L1,NoPrune)
+-}
+expectedSettings :: ByteString -> Either Text (Profile, Pruning)
+expectedSettings t = either (\e -> Left ("the expected result is not YAML: " <> T.pack (show e))) settingsOf (readYaml t)
+
+-- | The profile and the pruning of an expected result.
+settingsOf :: Node -> Either Text (Profile, Pruning)
+settingsOf expected = case profileOf expected of
+    Nothing -> Left "the expected result has no profile: {level, extensions}"
+    Just p -> Right (p, pruningOf expected)
   where
     field k (Node _ v) = case v of
         Mapping es -> lookup (YStr k) [(key, n) | Entry _ key n <- es]

@@ -54,7 +54,7 @@ Runners today:
 
 | Language | Profile | Check | Bless |
 |----|----|----|----|
-| Haskell, the reference ([`haskell/`](../haskell)) | `L2` | the golden tests of `ResultSpec`, under `cabal test` | none yet |
+| Haskell, the reference ([`haskell/`](../haskell)) | `L2` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
 
 ## Adding a Case
 

@@ -3,6 +3,7 @@ module Main (main) where
 
 import DimSolve.AlgebraSpec qualified
 import DimSolve.CompareSpec qualified
+import DimSolve.ConformanceSpec qualified
 import DimSolve.DiagnosticSpec qualified
 import DimSolve.EvalSpec qualified
 import DimSolve.ExprSpec qualified
@@ -31,6 +32,7 @@ main =
             "dimsolve"
             [ DimSolve.AlgebraSpec.tests
             , DimSolve.CompareSpec.tests
+            , DimSolve.ConformanceSpec.tests
             , DimSolve.DiagnosticSpec.tests
             , DimSolve.EvalSpec.tests
             , DimSolve.ExprSpec.tests
