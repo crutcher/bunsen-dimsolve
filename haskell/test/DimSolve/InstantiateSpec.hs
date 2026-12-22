@@ -344,3 +344,4 @@ tests =
         RuleCheck n _ _ _ -> nameText n
         RequiredCheck n _ _ _ -> nameText n
         RangeCheck{} -> "range"
+        GuardCheck{} -> "guard"

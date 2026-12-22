@@ -1,11 +1,12 @@
--- | Tests of "DimSolve.Plan": the reference determination at L0 to L3, and what is beyond them.
-module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, genDivided, withSyms) where
+-- | Tests of "DimSolve.Plan": the reference determination at L0 to L4, and what is beyond them.
+module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, genDivided, genPiecewise, withSyms) where
 
 import Data.ByteString qualified as B
 import Data.List (sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict qualified as Map
+import Data.Maybe (mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Algebra (RatFun, rank, ratConst, ratVar)
@@ -18,6 +19,7 @@ import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
+import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (Pruning (..), Time (..))
 import DimSolve.Syntax
 import DimSolve.System
@@ -445,8 +447,86 @@ lowestFirst :: Gen Planned -> SolverLevel -> Property
 lowestFirst gen l = forAll gen $ \(Planned c _) ->
     let s = purify (resolved c)
      in case analyze (pred l) s of
-            Solvable cases -> summary (analyze l s) === summary (Solvable cases)
+            Solvable cases -> whole (analyze l s) === whole (Solvable cases)
             _ -> property True
+  where
+    whole a = (summary a, caseChoicesOf a)
+
+-- | Each case's choices, as the term's path and the piece, when solvable.
+caseChoicesOf :: Analysis -> [[(Text, Int)]]
+caseChoicesOf = \case
+    Solvable cases -> [[(renderPath (choiceAt ch), choicePiece ch) | ch <- caseChoices c] | c <- foldr (:) [] cases]
+    _ -> []
+
+{- | A contract over piecewise terms, each of whose pieces determines its
+variable, built from a witness: each variable is read alone, through an
+@abs@, an @if@ over itself or over a parameter, or a @min@ or a @max@ of two
+of its multiples; and some dims check a @max@ of two variables, evaluated
+forward.
+-}
+genPiecewise :: Gen Planned
+genPiecewise = do
+    nVars <- chooseInt (1, 3)
+    withParam <- elements [False, True]
+    values <- vectorOf nVars (fromInteger <$> elements [1 .. 12])
+    pad <- fromInteger <$> elements [0, 1, 2]
+    let vs = ["v" <> T.pack (show i) | i <- [0 .. nVars - 1]]
+        c = elements ["2", "4", "7"]
+        form i =
+            let v = vs !! i
+             in frequency $
+                    [ (1, pure [v])
+                    , (3, (\k -> ["(abs (- " <> v <> " " <> k <> "))"]) <$> c)
+                    , (2, (\k -> ["(if (> " <> v <> " " <> k <> ") (+ " <> v <> " 3) (* 2 " <> v <> "))"]) <$> c)
+                    , (2, (\k -> ["(max (* 2 " <> v <> ") (+ " <> v <> " " <> k <> "))"]) <$> c)
+                    , (1, (\k -> ["(min (* 3 " <> v <> ") (+ " <> v <> " " <> k <> "))"]) <$> c)
+                    , (1, (\k -> ["(abs (abs (- " <> v <> " " <> k <> ")))"]) <$> c)
+                    ]
+                        <> [(2, pure ["(if (> pad 0) (+ " <> v <> " pad) " <> v <> ")"]) | withParam]
+                        <> [ (1, (\j -> ["(+ " <> v <> " 1)", "(max " <> v <> " " <> vs !! j <> ")"]) <$> elements [0 .. i - 1])
+                           | i > 0
+                           ]
+    dims <- concat <$> mapM form [0 .. nVars - 1]
+    let text =
+            T.unlines
+                ( ["contract:"]
+                    <> ["  params: {pad: {domain: int, ge: 0}}" | withParam]
+                    <> ["  for_some: {" <> T.intercalate ", " [v <> ": {domain: int, ge: 1}" | v <- vs] <> "}"]
+                    <> ["  accepts: {x0: [" <> T.intercalate ", " dims <> "]}"]
+                    <> ["instances: {i0: {pad: " <> renderNumber pad <> "}}" | withParam]
+                )
+        k =
+            either
+                (error . show . map renderDiagnostic)
+                id
+                (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
+        named =
+            Map.fromList
+                ([(name "v" i, x) | (i, x) <- zip [0 ..] values] <> [(unsafeName "pad", pad) | withParam])
+    pure (Planned k named)
+  where
+    unsafeName = either (error . show) id . mkName
+
+-- | At L4, a contract 'genPiecewise' makes is solvable, often in several cases, each binding every variable.
+piecewiseSolve :: Property
+piecewiseSolve = forAll genPiecewise $ \(Planned c _) ->
+    let s = purify (resolved c)
+        a = analyze SolveL4 s
+     in case a of
+            Solvable cases ->
+                checkCoverage
+                    . cover 60 (length cases > 1) "several cases"
+                    . cover 20 (length cases > 3) "more than three cases"
+                    . cover 10 (any ((> 1) . length . caseChoices) cases) "a split within a case"
+                    $ conjoin
+                        [ counterexample (show (caseChoicesOf a)) $
+                            sort (mapMaybe variableOf (map bindingUnknown (scheduleBindings (caseSchedule x))))
+                                === sort (mapMaybe variableOf (variablesOf s))
+                        | x <- foldr (:) [] cases
+                        ]
+            other -> counterexample (show (summary other)) (property False)
+  where
+    variablesOf s = [VarNode v | MemberCheck (VarNode v) _ _ <- systemChecks s]
 
 -- | At L3, a contract 'genDivided' makes is solvable, often through a quotient or a remainder.
 divisionsSolve :: Property
@@ -601,6 +681,9 @@ tests =
             , testProperty
                 "the order dims are written in doesn't matter, at L3, with divisions"
                 (orderFreeOf genDivided SolveL3)
+            , testProperty "L4 agrees with L3 wherever L3 solves" (lowestFirst genPlanned SolveL4)
+            , testProperty "L4 agrees with L3 wherever L3 solves, with divisions" (lowestFirst genDivided SolveL4)
+            , testProperty "at L4, contracts with piecewise terms are solvable, in cases" piecewiseSolve
             ]
         , testGroup
             "reference determination"
@@ -915,7 +998,85 @@ tests =
                     []
                     "contract.accepts.a[0]"
             ]
+        , testGroup
+            "cases, at L4"
+            [ testCase "levels.md: an abs split into two cases, each binding w by inversion" $
+                casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [(abs (- w 4))]}"]
+                    @?= Right
+                        [ ([("contract.accepts.x[0]", 0)], ([("w", 1, "contract.accepts.x[0]")], []))
+                        , ([("contract.accepts.x[0]", 1)], ([("w", 1, "contract.accepts.x[0]")], []))
+                        ]
+            , testCase "levels.md: a max of a bound variable is evaluated forward, and checked" $
+                casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [h, (max h 1)]}"]
+                    @?= Right [([], ([("h", 0, "contract.accepts.x[0]")], ["contract.accepts.x[1]"]))]
+            , testCase "the variables first: a split only when the rounds are stuck" $
+                casesL4
+                    [ "for_some: {h: {domain: int}, w: {domain: int}}"
+                    , "accepts: {x: [(+ h 1), (max (* 2 w) (+ w h))]}"
+                    ]
+                    @?= Right
+                        [ ( [("contract.accepts.x[1]", i)]
+                          , ([("h", 1, "contract.accepts.x[0]"), ("w", 2, "contract.accepts.x[1]")], [])
+                          )
+                        | i <- [0, 1]
+                        ]
+            , testCase "a split within a case: the inner term, in each piece of the outer" $
+                casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [(abs (abs (- w 4)))]}"]
+                    @?= Right
+                        [ ( [("contract.accepts.x[0]", i), ("contract.accepts.x[0]/0", j)]
+                          , ([("w", 1, "contract.accepts.x[0]")], [])
+                          )
+                        | i <- [0, 1]
+                        , j <- [0, 1]
+                        ]
+            , testCase "a piece with a guard false of constants is dropped" $
+                casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [(if (> 3 0) h (* 2 h))]}"]
+                    @?= Right [([("contract.accepts.x[0]", 0)], ([("h", 1, "contract.accepts.x[0]")], []))]
+            , testCase "levels.md: a case left under-determined needs propagate" $
+                beyondAt
+                    SolveL4
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [(max h 1)]}"]
+                    L4
+                    [Propagate]
+                    "contract.for_some.h"
+            , testCase "a variable no case binds is undetermined, before any split" $
+                casesL4 ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [(abs h)]}"]
+                    @?= Left (Right ["w"])
+            , testCase "a determinacy condition in a case is published with its case's guards" $ do
+                let ls =
+                        [ "params: {pad: {domain: int, ge: 0}, s: {domain: int}}"
+                        , "for_some: {h: {domain: int, ge: 1}}"
+                        , "accepts: {x: [(if (> pad 0) (+ h (* 2 pad)) (* s h))]}"
+                        ]
+                    r = either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls))
+                case analyze SolveL4 (purify r) of
+                    Solvable cases ->
+                        [ (renderPath (publishedAt q), map (renderSExpr . exprSExpr) (publishedWhen q))
+                        | q <- determinacy Prune r cases
+                        ]
+                            @?= [("contract.accepts.x[0]/2/0", ["(<= pad 0)"])]
+                    other -> assertFailure (show (summary other))
+            , testCase "piecewise terms need L4" $
+                beyondAt
+                    SolveL3
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [(abs h)]}"]
+                    L4
+                    []
+                    "contract.accepts.x[0]"
+            ]
         ]
+
+-- | Each case's choices and summary at L4, in case order; or, when not solvable, its summary.
+casesL4
+    :: [Text] -> Either (Either (Profile, Text) [Text]) [([(Text, Int)], ([(Text, Int, Text)], [Text]))]
+casesL4 ls = case analyze SolveL4 (systemOf ls) of
+    a@(Solvable cases) ->
+        Right
+            ( zip
+                (caseChoicesOf a)
+                [either (error "a case is solvable") id (summary (Solvable (c :| []))) | c <- foldr (:) [] cases]
+            )
+    other -> either Left (error "not solvable") (summary other)
 
 -- | The contract of @conformance/examples/blocks.yaml@.
 blocksCase :: [Text]

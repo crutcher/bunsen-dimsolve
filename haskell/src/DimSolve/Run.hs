@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Run
-Description : The invoke stage at L0 to L3: run a concrete schedule on an invocation's values
+Description : The invoke stage at L0 to L4: run a concrete schedule on an invocation's values
 
-The invoke stage of @spec/stages.md@, at level L0, L1, L2 or L3. It runs the
+The invoke stage of @spec/stages.md@, at level L0, L1, L2, L3 or L4. It runs the
 'ConcreteSchedule' of each case of an instance on the values of the accepted
 shapes, and gives the 'Outcome': a 'ProcessSolution', or the failures of a
 rejection.
@@ -21,11 +21,16 @@ whose inversion fails a requirement, or whose block is singular or has a
 divisor of 0 in a coefficient, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean.
 Which failures are reported doesn't depend on the order checks run in.
 
-A case __holds__ when it has no failure. When one case holds, the invocation is
-accepted, with its solution. When several do, it is rejected, with
-@determinacy@ at the piecewise term where the first two part (@spec/levels.md@,
-L4). When none does, it is rejected with every case's failures on the
-boundary, each once, ordered by @at@, then by @check@, then by @value@.
+A case is __taken__ unless one of its guards is false of the values it
+computes, tainted or not; a false guard fails as @rule@ at its piecewise term.
+A case __holds__ when it is taken and has no failure. When one case holds, the
+invocation is accepted, with its solution. When several do, it is rejected,
+with @determinacy@ at the piecewise term where the first two part
+(@spec/levels.md@, L4). When none does, it is rejected with the failures on the
+boundary that every taken case reports, or, when none is taken, every case,
+ordered by @at@, then by @check@, then by @value@. When no failure is shared,
+it is rejected with a 'CasesReport': the variables the call forces, and those
+it leaves no clean value.
 
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
@@ -45,6 +50,8 @@ module DimSolve.Run (
     Outcome (..),
     ProcessSolution (..),
     Failure (..),
+    CasesReport (..),
+    CaseDetail (..),
     renderFailure,
     renderOutcome,
 
@@ -52,7 +59,7 @@ module DimSolve.Run (
     run,
 ) where
 
-import Data.List (nub, sortOn)
+import Data.List (nub, sortOn, transpose)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
@@ -104,6 +111,34 @@ data Outcome
       Accepted ProcessSolution
     | -- | The failures, ordered by @at@, then by @check@, then by @value@.
       Rejected (NonEmpty Failure)
+    | -- | No case holds, and no failure is shared: a @cases@ failure.
+      NoCaseHolds CasesReport
+    deriving stock (Eq, Show)
+
+{- | What a rejection where no case holds, and no failure is shared, reports
+(@spec/levels.md@, L4).
+-}
+data CasesReport = CasesReport
+    { casesAt :: Path
+    -- ^ The first piecewise term whose split gave the cases different pieces.
+    , casesForced :: Map Name Rational
+    -- ^ Each variable whose clean values in the taken cases are one value, with it.
+    , casesInadmissible :: [Name]
+    -- ^ The variables with a clean value in no taken case, sorted.
+    , casesDetail :: [CaseDetail]
+    -- ^ Each case's own run, in case order: detail the format never compares.
+    }
+    deriving stock (Eq, Show)
+
+-- | One case's run, as detail for whoever reads a rejection.
+data CaseDetail = CaseDetail
+    { detailWhen :: [Expr]
+    -- ^ The guards of its choices, in split order.
+    , detailTaken :: Bool
+    -- ^ Whether no guard is false.
+    , detailFailures :: [Failure]
+    -- ^ Its failures on the boundary, ordered as a rejection's.
+    }
     deriving stock (Eq, Show)
 
 -- | An accepted invocation's solution: the witness, and every shape evaluated.
@@ -131,11 +166,17 @@ renderFailure :: Failure -> Text
 renderFailure (Failure kind at value) =
     checkKindName kind <> " at " <> renderPath at <> maybe "" ((": " <>) . renderNumber) value
 
--- | An outcome, as lines: @accepted@, or each failure.
+{- | An outcome, as lines: @accepted@, or each failure; where no case holds,
+then each forced variable, and each inadmissible one.
+-}
 renderOutcome :: Outcome -> [Text]
 renderOutcome = \case
     Accepted _ -> ["accepted"]
     Rejected fs -> map renderFailure (foldr (:) [] fs)
+    NoCaseHolds report ->
+        renderFailure (Failure CasesKind (casesAt report) Nothing)
+            : ["forced " <> nameText v <> ": " <> renderNumber q | (v, q) <- Map.toList (casesForced report)]
+                <> ["inadmissible " <> nameText v | v <- casesInadmissible report]
 
 -- | A value as run computes it: the number, if it has one, and whether it is clean.
 data Value = Value (Maybe Rational) Bool
@@ -151,15 +192,38 @@ accepted shapes, which give every accepted shape, each with as many dims as
 its declaration.
 -}
 run :: Resolved -> NonEmpty ConcreteSchedule -> Named [Rational] -> Outcome
-run r cases given = case [(c, x) | (c, Holds x) <- runs] of
+run r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs] of
     [(_, x)] -> Accepted x
     (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
-    [] -> case nonEmpty (nub (sortOn order (concat [fs | (_, Fails fs) <- runs]))) of
+    [] -> case nonEmpty shared of
         Just fs -> Rejected fs
-        Nothing -> error "DimSolve.Run.run: a case that doesn't hold has a failure"
+        Nothing -> case [c | col@(c : _) <- transpose (map (concreteChoices . fst) runs), any (differs c) col] of
+            at : _ ->
+                NoCaseHolds
+                    CasesReport
+                        { casesAt = choiceAt at
+                        , casesForced = Map.mapMaybe one clean
+                        , casesInadmissible = Map.keys (Map.filter null clean)
+                        , casesDetail =
+                            [ CaseDetail (concatMap choiceWhen (concreteChoices c)) (caseTaken x) (caseFailures x)
+                            | (c, x) <- runs
+                            ]
+                        }
+            [] -> error "DimSolve.Run.run: one case that doesn't hold has a failure"
   where
+    differs a b = choicePiece a /= choicePiece b
     runs = [(c, runCase r c given) | c <- foldr (:) [] cases]
-    order f = (renderPath (failureAt f), checkKindName (failureCheck f), failureValue f)
+    taken = [x | (_, x) <- runs, caseTaken x]
+    -- The failures that every taken case reports, or, when none is taken, every case.
+    shared = case if null taken then map snd runs else taken of
+        x : xs -> foldl (\fs y -> filter (`elem` caseFailures y) fs) (caseFailures x) xs
+        [] -> []
+    -- Each variable's clean values in the taken cases.
+    clean =
+        Map.map nub (Map.unionsWith (<>) (concat [[[] <$ caseValues x, pure <$> caseClean x] | x <- taken]))
+    one = \case
+        [q] -> Just q
+        _ -> Nothing
     -- The piecewise term where two cases' choices part.
     parting c1 c2 =
         case [ choiceAt a
@@ -169,32 +233,51 @@ run r cases given = case [(c, x) | (c, Holds x) <- runs] of
             at : _ -> at
             [] -> error "DimSolve.Run.run: two cases part at a split"
 
--- | How one case runs: it holds, with its solution, or it fails, with its failures on the boundary.
-data CaseRun
-    = Holds ProcessSolution
-    | Fails [Failure]
+{- | How one case runs: whether it is taken, its failures on the boundary,
+each once and in order, its variables' values, and its solution when it holds.
+-}
+data CaseRun = CaseRun
+    { caseTaken :: Bool
+    , caseFailures :: [Failure]
+    , caseValues :: Map Name Value
+    , caseHolds :: Maybe ProcessSolution
+    }
+
+-- | A case's variables with a clean value, with it.
+caseClean :: CaseRun -> Map Name Rational
+caseClean x = Map.mapMaybe (\v -> if isClean v then numberOf v else Nothing) (caseValues x)
 
 -- | Runs one case's concrete schedule.
 runCase :: Resolved -> ConcreteSchedule -> Named [Rational] -> CaseRun
-runCase r concrete given = case [f | (f, True) <- failures] of
-    fs@(_ : _) -> Fails fs
-    [] ->
-        Holds
-            ProcessSolution
-                { solutionWitness =
-                    Map.fromList
-                        [ (v, x)
-                        | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf)
-                        , Just x <- [numberOf (final (VarNode v))]
-                        ]
-                , solutionShapes =
-                    given
-                        <> [ (y, mapMaybe (\i -> numberOf (final (YieldedDim y i))) [0 .. length es - 1])
-                           | (y, es) <- resolvedYields r
-                           ]
-                }
+runCase r concrete given =
+    CaseRun
+        { caseTaken = taken
+        , caseFailures = boundary
+        , caseValues = Map.fromList [(v, final (VarNode v)) | v <- variables]
+        , caseHolds = case boundary of
+            _ : _ -> Nothing
+            [] | not taken -> error "DimSolve.Run.runCase: a false guard is a failure, or follows from one"
+            [] -> Just accepted
+        }
   where
+    boundary = nub (sortOn order [f | (f, True) <- failures])
+    variables = mapMaybe variableOf (Map.keys bindings <> Map.keys blockOf)
+    accepted =
+        ProcessSolution
+            { solutionWitness = Map.fromList [(v, x) | v <- variables, Just x <- [numberOf (final (VarNode v))]]
+            , solutionShapes =
+                given
+                    <> [ (y, mapMaybe (\i -> numberOf (final (YieldedDim y i))) [0 .. length es - 1])
+                       | (y, es) <- resolvedYields r
+                       ]
+            }
     s = concreteSystem concrete
+    -- Whether no guard is false of the values computed, tainted or not.
+    taken =
+        and
+            [ fromMaybe True (holds rel <$> numberOf (operand a) <*> numberOf (operand b))
+            | GuardCheck rel a b _ <- concreteChecks concrete
+            ]
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
     ranges = Map.fromList [(n, divisor) | RangeCheck n divisor _ _ <- concreteChecks concrete]
@@ -340,13 +423,8 @@ runCase r concrete given = case [f | (f, True) <- failures] of
     checkFailure = \case
         MemberCheck{} -> []
         RangeCheck{} -> []
-        RuleCheck n rel a b ->
-            let (va, vb) = (operand a, operand b)
-             in [ (Failure RuleKind (inDocument (contractAt "rules" n)) Nothing, isClean va && isClean vb)
-                | Just x <- [numberOf va]
-                , Just y <- [numberOf vb]
-                , not (holds rel x y)
-                ]
+        RuleCheck n rel a b -> relationFailure (inDocument (contractAt "rules" n)) rel a b
+        GuardCheck rel a b at -> relationFailure at rel a b
         RequiredCheck n m term gs -> case guarded gs of
             Just sides
                 | let vt = operand term
@@ -358,6 +436,14 @@ runCase r concrete given = case [f | (f, True) <- failures] of
                         )
                     ]
             _ -> []
+
+    relationFailure at rel a b =
+        let (va, vb) = (operand a, operand b)
+         in [ (Failure RuleKind at Nothing, isClean va && isClean vb)
+            | Just x <- [numberOf va]
+            , Just y <- [numberOf vb]
+            , not (holds rel x y)
+            ]
 
     -- The guards' sides, when every guard has a value and holds.
     guarded = go []
@@ -383,6 +469,7 @@ runCase r concrete given = case [f | (f, True) <- failures] of
             MemberCheck n _ _ -> [Of n]
             RangeCheck n _ _ _ -> [Of n]
             RuleCheck _ _ a b -> [a, b]
+            GuardCheck _ a b _ -> [a, b]
             RequiredCheck _ _ term gs ->
                 concat [[a, b] | (_, a, b) <- takeHolding gs] <> [term | isJust (guarded gs)]
         takeHolding = \case
@@ -412,6 +499,10 @@ runCase r concrete given = case [f | (f, True) <- failures] of
                                     _ -> seen''
               where
                 seen' = Set.insert n seen
+
+-- | The order of a rejection's failures: by @at@, then by @check@, then by @value@, with no value first.
+order :: Failure -> (Text, Text, Maybe Rational)
+order f = (renderPath (failureAt f), checkKindName (failureCheck f), failureValue f)
 
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n

@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Instantiate
-Description : The instantiate stage at L0 to L3: the parameter domain, determinacy, and the schedule an instance runs
+Description : The instantiate stage at L0 to L4: the parameter domain, determinacy, and the schedule an instance runs
 
-The instantiate stage of @spec/stages.md@, at level L0, L1, L2 or L3. It takes the
+The instantiate stage of @spec/stages.md@, at level L0, L1, L2, L3 or L4. It takes the
 parameter values of one instance.
 
 * 'refusal' checks them against the parameter domain, in the order the spec
@@ -12,8 +12,9 @@ parameter values of one instance.
   path order ('discoveredRules'). The first check that fails is the
   'Refusal'. A check whose terms have no value is passed over: an implied rule
   inside them fails, and is the one reported.
-* 'instantiate' then checks, in each case ('SolveCase'), the determinacy
-  conditions, none left out by pruning: the requirements of inversions
+* 'instantiate' then drops each case ('SolveCase') with a guard over
+  parameters that is false (@spec/levels.md@, L4). It checks, in each case
+  left, the determinacy conditions, none left out by pruning: the requirements of inversions
   ('conditions'), and the blocks whose determinant reads parameters
   ('blockTime'), which must be nonsingular. When some fail, the instance
   'LeavesFree' the variables whose inversion or block needs one, and those
@@ -69,7 +70,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Algebra (evalRatFun)
-import DimSolve.Eval (evalExpr, evalRelation)
+import DimSolve.Eval (evalExpr, evalRelation, holds)
 import DimSolve.Expr
 import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
@@ -99,14 +100,16 @@ data CheckKind
       EqualityKind
     | -- | A rule that is false.
       RuleKind
-    | -- | A block that is singular at the call.
+    | -- | A block that is singular at the call, or several cases that hold.
       DeterminacyKind
+    | -- | No case that holds, and no failure that every taken case shares.
+      CasesKind
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name the format writes a check kind with.
 
 >>> map checkKindName [minBound ..]
-["membership","equality","rule","determinacy"]
+["membership","equality","rule","determinacy","cases"]
 -}
 checkKindName :: CheckKind -> Text
 checkKindName = \case
@@ -114,6 +117,7 @@ checkKindName = \case
     EqualityKind -> "equality"
     RuleKind -> "rule"
     DeterminacyKind -> "determinacy"
+    CasesKind -> "cases"
 
 -- | The first check over parameters that an instance's values fail.
 data Refusal = Refusal
@@ -238,18 +242,25 @@ instantiate r cases values
         Left (LeavesFree (Set.toList (Set.fromList free)))
     | otherwise = case nonEmpty [c | Right c <- settled] of
         Just cs -> Right cs
-        Nothing -> Left (Vacuous (head [at | Left (CaseVacuous at) <- settled]))
+        Nothing -> case [at | Left (CaseVacuous at) <- settled] of
+            at : _ -> Left (Vacuous at)
+            [] -> error "DimSolve.Instantiate.instantiate: the guards of one case of each split hold"
   where
     settled = [instantiateCase c values | c <- foldr (:) [] cases]
 
--- | Why one case is not settled: the variables it leaves free, or the quotient that drops it.
+-- | Why one case is not settled: a false guard drops it, it leaves variables free, or a quotient drops it.
 data CaseUnsettled
-    = CaseFree [Name]
+    = CaseDropped
+    | CaseFree [Name]
     | CaseVacuous Path
 
 -- | Settles one case with an instance's values, which are inside the parameter domain.
 instantiateCase :: SolveCase -> Map Name Rational -> Either CaseUnsettled ConcreteSchedule
 instantiateCase (SolveCase s choices schedule) values
+    | or
+        [ Just False == (holds rel <$> known a <*> known b) | GuardCheck rel a b _ <- scheduleChecks schedule
+        ] =
+        Left CaseDropped
     | not (Set.null leftFree) = Left (CaseFree (mapMaybe variableOf (Set.toList leftFree)))
     | at : _ <- vacuous = Left (CaseVacuous at)
     | otherwise =
@@ -331,3 +342,4 @@ instantiateCase (SolveCase s choices schedule) values
         RuleCheck _ _ a b -> [a, b]
         RequiredCheck _ _ o gs -> o : concat [[a, b] | (_, a, b) <- gs]
         RangeCheck n _ _ _ -> [Of n]
+        GuardCheck _ a b _ -> [a, b]

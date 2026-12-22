@@ -3,6 +3,7 @@ module DimSolve.RunSpec (tests) where
 
 import Data.ByteString qualified as B
 import Data.List (sort)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -13,7 +14,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership (dimMembership, member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Plan
-import DimSolve.PlanSpec (Planned (..), genDivided, genPlannedWith, withSyms)
+import DimSolve.PlanSpec (Planned (..), genDivided, genPiecewise, genPlannedWith, withSyms)
 import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax
@@ -109,9 +110,39 @@ solveEvalAt l gen = forAll gen $ \(Invoked (Planned _ values) r given) ->
   where
     isAccepted = \case
         Accepted _ -> True
-        Rejected _ -> False
+        _ -> False
     renderValue = renderNumber
     sortText = sort
+
+{- | At L4, with the accepted shapes evaluated forward from a witness: when
+every dim is a member of the dims' membership, an invocation is accepted with
+that witness, or, when another case holds too, rejected with one
+@determinacy@ failure; otherwise it is rejected, at the dims that are not,
+among others.
+-}
+solveEvalCases :: Property
+solveEvalCases = forAll (invokedFrom genPiecewise) $ \(Invoked (Planned _ values) r given) ->
+    let outside =
+            [ "membership at contract.accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderNumber v
+            | (x, vs) <- given
+            , (i, v) <- zip [0 :: Int ..] vs
+            , not (member dimMembership v)
+            ]
+        witness = Map.fromList [(v, values Map.! v) | (v, _) <- resolvedVariables r]
+        outcome = outcomeAt SolveL4 r values given
+        ambiguous = \case
+            Just (Rejected (Failure DeterminacyKind _ Nothing :| [])) -> True
+            _ -> False
+     in checkCoverage
+            . cover 30 (case outcome of Just (Accepted _) -> True; _ -> False) "accepted"
+            . cover 10 (ambiguous outcome) "several cases hold"
+            . cover 5 (not (null outside)) "a dim outside"
+            $ case outcome of
+                Nothing -> counterexample "not solvable" False
+                Just o@(Accepted solution) -> counterexample (show o) ((outside, solutionWitness solution) === ([], witness))
+                Just o
+                    | null outside -> counterexample (show o) (ambiguous outcome)
+                    | otherwise -> counterexample (show o) (all (`elem` renderOutcome o) outside)
 
 -- | Which failures a rejection reports doesn't depend on the order shapes and rules are written in.
 orderFree :: Property
@@ -165,6 +196,58 @@ tests =
             , testProperty
                 "at L3, given a witness's shapes through divisions, run gives it back, or the dims outside"
                 (solveEvalAt SolveL3 (invokedFrom genDivided))
+            , testProperty
+                "at L4, given a witness's shapes through piecewise terms, run gives it back, or determinacy"
+                solveEvalCases
+            ]
+        , testGroup
+            "L4"
+            [ testCase "levels.md: one case holds, two do, and none does, with what the call forces" $
+                outcomesAt
+                    SolveL4
+                    [ "contract:"
+                    , "  for_some: {w: {domain: int, ge: 1}, n: {domain: int, ge: 10}}"
+                    , "  accepts: {x: [(abs (- w 4))], y: [(abs (- n 4))]}"
+                    , "invocations:"
+                    , "  one: {shapes: {x: [5], y: [6]}}"
+                    , "  two: {shapes: {x: [3], y: [6]}}"
+                    , "  none: {shapes: {x: [5], y: [3]}}"
+                    ]
+                    @?= [ ("one", ["accepted"])
+                        , ("two", ["determinacy at contract.accepts.x[0]"])
+                        ,
+                            ( "none"
+                            ,
+                                [ "cases at contract.accepts.x[0]"
+                                , "forced w: 9"
+                                , "inadmissible n"
+                                ]
+                            )
+                        ]
+            , testCase "when no case is taken, the failures every case shares: a false guard" $
+                outcomesAt
+                    SolveL4
+                    [ "contract:"
+                    , "  for_some: {k: {domain: int}, w: {domain: int}}"
+                    , "  rules: {r: (= k (abs w))}"
+                    , "  accepts: {x: [(+ k 5)]}"
+                    , "invocations:"
+                    , "  below: {shapes: {x: [3]}}"
+                    , "  above: {shapes: {x: [7]}}"
+                    ]
+                    @?= [("below", ["rule at contract.rules.r/1"]), ("above", ["determinacy at contract.rules.r/1"])]
+            , testCase "a case dropped by a guard over parameters doesn't run" $
+                outcomesAt
+                    SolveL4
+                    [ "contract:"
+                    , "  params: {pad: {domain: int, ge: 0}}"
+                    , "  for_some: {h: {domain: int, ge: 1}}"
+                    , "  accepts: {x: [(if (> pad 0) (+ h pad) (- h 3))]}"
+                    , "instances: {p: {pad: 2}}"
+                    , "invocations:"
+                    , "  short: {instance: p, shapes: {x: [3]}}"
+                    ]
+                    @?= [("short", ["accepted"])]
             ]
         , testGroup
             "L1"

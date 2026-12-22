@@ -30,7 +30,7 @@ own, and its own types:
   evaluation (@spec/levels.md@).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
   reading them from S-expressions (@spec/format.md@, Expressions).
-* "DimSolve.Instantiate": the instantiate stage at L0 to L3: the parameter domain,
+* "DimSolve.Instantiate": the instantiate stage at L0 to L4: the parameter domain,
   and the schedule an instance runs (@spec/stages.md@, instantiate).
 * "DimSolve.Membership": memberships, a class and a range in it, and the rules
   of their form (@spec/format.md@, Membership).
@@ -41,15 +41,15 @@ own, and its own types:
   Operand memberships).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
-* "DimSolve.Plan": the analyze stage at L0 to L3: the profile a contract needs,
+* "DimSolve.Plan": the analyze stage at L0 to L4: the profile a contract needs,
   and which equations bind each variable (@spec/stages.md@, analyze).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
 * "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' case
   they give (@spec/format.md@, Resolving a case).
-* "DimSolve.Result": a case solved at L0 to L3, and its result written as YAML
+* "DimSolve.Result": a case solved at L0 to L4, and its result written as YAML
   (@spec/format.md@, Results).
-* "DimSolve.Run": the invoke stage at L0 to L3: running a concrete schedule on an
+* "DimSolve.Run": the invoke stage at L0 to L4: running a concrete schedule on an
   invocation's values, and the failures a rejection reports (@spec/stages.md@,
   invoke).
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
