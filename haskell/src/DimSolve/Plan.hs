@@ -1,9 +1,10 @@
 {- |
 Module      : DimSolve.Plan
-Description : The determine stage at L0 to L4: the profile a contract needs, and which equations define each variable
+Description : The determine stage at L0 to L5, with latent: the profile a contract needs, and which equations define each variable
 
-The determine stage of @spec/stages.md@, at level L0, L1, L2, L3 or L4 (@spec/levels.md@).
-It takes a purified 'System' and decides, from its structure alone, whether it
+The determine stage of @spec/stages.md@, with a 'Solver': a level, L0 to L5,
+and from L2 the @latent@ extension too (@spec/levels.md@). It takes a purified
+'System' and decides, from its structure alone, whether it
 is within the level, and if so how each variable is defined: its __reference
 determination__.
 
@@ -29,8 +30,16 @@ determination__.
   split ('splitting'): each of its pieces gives a 'SolveCase', whose system
   has the term as that piece ('choose'), and the rounds go on in each. At L5,
   L1's inversion goes through powers too: a root, whose base's 'Sign' picks
-  one of an even power's two, or a log. The other equations, and every check,
-  are checked.
+  one of an even power's two, or a log. With @latent@, a latent variable is
+  an unknown the rounds may leave unbound: when they are stuck, the first
+  equation in path order with a sym or a term over latent variables alone on
+  one side, and known values on the other, seals the node ('seal'), and the
+  rounds go on. The other equations, and every check, are checked.
+* With @latent@, what reads a latent variable left unbound other than through
+  a sealed node leaves it free: the contract is 'Undetermined'. Each sealed
+  node must be a sealed product, whose 'Existence' condition is a membership
+  at the node: one of the checks, and one of the complete template's
+  requirements ('existenceRules').
 
 An inversion needs some values to lie in a membership ('Need'): nonzero, for
 most, and more for a power (@spec/levels.md@, L5). Those over
@@ -51,8 +60,19 @@ module DimSolve.Plan (
     -- * Determination
     SolverLevel (..),
     solverLevel,
+    Solver,
+    atLevel,
+    solverAt,
+    solverLatent,
+    solvers,
+    solverProfile,
+    solverFor,
     Determination (..),
     determine,
+    determineWith,
+    Existence (..),
+    existenceRules,
+    isLatent,
     needs,
 
     -- * Cases
@@ -120,6 +140,7 @@ import DimSolve.Path
 import DimSolve.Profile
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (
+    ImpliedRule (..),
     Time (..),
  )
 import DimSolve.System
@@ -132,7 +153,8 @@ import DimSolve.System
 >>> import DimSolve.SExpr (renderSExpr)
 >>> import Data.Text qualified as T
 >>> import DimSolve.Path (inDocument, renderPath)
->>> import DimSolve.Profile (Level (..), profileLevel)
+>>> import DimSolve.Profile (Extension (..), Level (..), level, mkProfile, profileLevel)
+>>> import DimSolve.Conformance (resultLabel)
 >>> import DimSolve.System (Equation (..), purify)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
@@ -169,6 +191,48 @@ solverLevel = \case
     SolveL4 -> L4
     SolveL5 -> L5
 
+{- | A profile this implementation solves at: a level, and whether it
+implements @latent@ there (@spec/levels.md@, Extensions). Every one it has is
+in 'solvers'.
+-}
+data Solver = Solver SolverLevel Bool
+    deriving stock (Eq, Show)
+
+-- | The solver at a level, with no extension.
+atLevel :: SolverLevel -> Solver
+atLevel l = Solver l False
+
+-- | A solver's level.
+solverAt :: Solver -> SolverLevel
+solverAt (Solver l _) = l
+
+-- | Whether a solver implements @latent@.
+solverLatent :: Solver -> Bool
+solverLatent (Solver _ latent) = latent
+
+{- | Every solver this implementation has: each level with no extension, then
+each level from L2 with @latent@.
+
+>>> map (resultLabel . solverProfile) solvers
+["L0","L1","L2","L3","L4","L5","L2-latent","L3-latent","L4-latent","L5-latent"]
+-}
+solvers :: [Solver]
+solvers = map atLevel [minBound .. maxBound] <> [Solver l True | l <- [SolveL2 .. maxBound]]
+
+-- | The profile a solver implements.
+solverProfile :: Solver -> Profile
+solverProfile (Solver l latent) = foldr ((<>) . extension) (level (solverLevel l)) [Latent | latent]
+
+{- | The solver that implements a profile exactly, if this implementation has one.
+
+>>> fmap solverAt (solverFor (level L3))
+Just SolveL3
+>>> solverFor (either (error . show) id (mkProfile L2 [Monomial]))
+Nothing
+-}
+solverFor :: Profile -> Maybe Solver
+solverFor p = listToMaybe [x | x <- solvers, solverProfile x == p]
+
 -- | The determination's outcome (@spec/format.md@, The determination's outcome).
 data Determination
     = -- | Every variable is defined, in each case: the cases, in case order.
@@ -193,8 +257,48 @@ data SolveCase = SolveCase
     -- ^ The pieces chosen on the way to it, in split order.
     , caseSchedule :: GenericSchedule
     -- ^ Its generic schedule, over its system.
+    , caseExistence :: [Existence]
+    -- ^ The existence conditions of its sealed nodes, in path order: none without latent variables.
     }
     deriving stock (Eq, Show)
+
+{- | A sealed node's existence condition (@spec/levels.md@, @latent@): a
+membership its sealed value must be in, for the latent variables it reads to
+have values. It is among the system's checks, as a 'MemberCheck' at the node.
+-}
+data Existence = Existence
+    { existenceNode :: Node
+    -- ^ The sealed node.
+    , existenceAt :: Path
+    -- ^ Where the node is written: a sym's path, or a term's term path.
+    , existenceOperand :: Expr
+    -- ^ The node, as written.
+    , existenceFrom :: Operand
+    -- ^ The equation's other side, whose value the node takes.
+    , existenceValue :: Maybe Expr
+    -- ^ That side, as written, when it is an expression: never for a dim.
+    , existenceTime :: Time
+    -- ^ The binding time of that side.
+    , existenceReads :: [Name]
+    -- ^ The parameters that side reads, in name order.
+    , existenceMembership :: Membership
+    -- ^ The membership the node's value must be in.
+    }
+    deriving stock (Eq, Show)
+
+{- | The existence conditions of a solvable contract's cases, as requirements
+on their sealed nodes (@spec/stages.md@, The complete template): those whose
+value reads only parameters, which are implied rules, then the others, which
+are call requirements, each in path order. A condition in more than one case
+is given once.
+-}
+existenceRules :: NonEmpty SolveCase -> ([ImpliedRule], [ImpliedRule])
+existenceRules cases = (map rule overParameters, map rule atCall)
+  where
+    found = sortOn (renderPath . existenceAt) (nub (concatMap caseExistence (foldr (:) [] cases)))
+    overParameters = [c | c <- found, existenceTime c <= ParameterTime]
+    atCall = [c | c <- found, existenceTime c > ParameterTime]
+    rule c = ImpliedRule (existenceAt c) (existenceOperand c) (existenceMembership c) [] (existenceReads c)
 
 -- | A piece chosen for a split piecewise term.
 data Choice = Choice
@@ -314,36 +418,50 @@ Right ["2"]
 Left (L4,"contract.for_some.h")
 -}
 determine :: SolverLevel -> System -> Determination
-determine l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers` p)] of
+determine = determineWith . atLevel
+
+-- | 'determine', with a solver: at its level, with the extensions it implements.
+determineWith :: Solver -> System -> Determination
+determineWith solver@(Solver l _) s = case [n | n@(p, _) <- needs s, not (solverProfile solver `covers` p)] of
     ns@((_, at) : _) -> BeyondProfile (foldr ((<>) . fst) (level L0) ns) at
-    [] -> either id Solvable (settle l s [] (continue l s (start s)))
+    [] -> either id Solvable (uncurry (\s' -> settle l s' []) (continue l s (start s)))
 
 {- | The cases that follow from where the rounds are stuck, in a system with
 the choices made on the way to it: the one case, when they leave no unknown
 unbound; the cases of a split; or why there are none.
 -}
 settle :: SolverLevel -> System -> [Choice] -> Rounds -> Either Determination (NonEmpty SolveCase)
-settle l s choices st = case [v | v <- variables s <> divisionUnknowns s, v `Set.notMember` roundBound st] of
-    [] ->
-        Right
-            ( SolveCase
-                { caseSystem = s
-                , caseChoices = choices
-                , caseSchedule =
-                    GenericSchedule
-                        { scheduleBindings = roundBindings st
-                        , scheduleBlocks = roundBlocks st
-                        , scheduleEquations = left
-                        , scheduleChecks = systemChecks s
-                        }
-                }
-                :| []
-            )
+settle l s choices st = case [ v
+                             | v <- variables s <> divisionUnknowns s
+                             , not (isLatent s v)
+                             , v `Set.notMember` roundBound st
+                             ] of
+    []
+        | not (null escaped) -> undetermined []
+        | otherwise -> case existence of
+            Left d -> Left d
+            Right found ->
+                let sealed = withChecks [MemberCheck (existenceNode c) (existenceMembership c) (existenceAt c) | c <- found] s
+                 in Right
+                        ( SolveCase
+                            { caseSystem = sealed
+                            , caseChoices = choices
+                            , caseSchedule =
+                                GenericSchedule
+                                    { scheduleBindings = roundBindings st
+                                    , scheduleBlocks = roundBlocks st
+                                    , scheduleEquations = left
+                                    , scheduleChecks = systemChecks sealed
+                                    }
+                            , caseExistence = found
+                            }
+                            :| []
+                        )
     unbound@(v : _) -> case l of
         SolveL0 -> Left (BeyondProfile (level L1) (unknownAt s v))
         SolveL1 -> case free unbound [readsAmong unbound e | e <- left] of
             [] -> Left (BeyondProfile (level L2) (unknownAt s v))
-            vs -> Left (Undetermined (mapMaybe variableOf vs))
+            vs -> undetermined (mapMaybe variableOf vs)
         _ ->
             let (basis, others) = basisOf s unbound left
              in case free unbound (map snd basis <> [readsAmong unbound e | e <- others]) of
@@ -352,19 +470,79 @@ settle l s choices st = case [v | v <- variables s <> divisionUnknowns s, v `Set
                         , Just d <- splitting s (roundBound st) left ->
                             fmap
                                 sconcat
-                                ( traverse (\c -> settle l (choose s d c) (choices <> [choice d c]) (continue l (choose s d c) st))
+                                ( traverse (\c -> uncurry (\s' -> settle l s' (choices <> [choice d c])) (continue l (choose s d c) st))
                                     =<< alive d
                                 )
                         | otherwise -> Left (BeyondProfile (level (solverLevel l) <> extension Monomial) (unknownAt s v))
                     vs
                         | not (null choices) -> Left (BeyondProfile (level L4 <> extension Propagate) (unknownAt s v))
-                        | all (isJust . variableOf) vs -> Left (Undetermined (mapMaybe variableOf vs))
+                        | all (isJust . variableOf) vs -> undetermined (mapMaybe variableOf vs)
                         | otherwise -> Left (BeyondProfile (level L3 <> extension Propagate) (unknownAt s v))
   where
     used =
         map (equationAt . bindingEquation) (roundBindings st)
             <> concatMap (map equationAt . blockEquations) (roundBlocks st)
     left = [e | e <- systemEquations s, equationAt e `notElem` used]
+    -- Undetermined, with the variables left free and the latent variables that escape.
+    undetermined vs = Left (Undetermined (sortOn nameText (nub (vs <> mapMaybe variableOf escaped))))
+    latentLeft = Set.fromList [v | v <- variables s, isLatent s v, v `Set.notMember` roundBound st]
+    -- The latent variables left unbound that an equation, a check or a yield reads (non-escape).
+    escaped =
+        Set.toList
+            ( Set.intersection
+                latentLeft
+                (Set.unions (map (unknownsRead s) exposed))
+            )
+    exposed =
+        concat [[equationLeft e, equationRight e] | e <- left]
+            <> concatMap checkOperands (systemChecks s)
+            <> [Of n | d <- systemDefinitions s, let n = definedNode d, isYielded n]
+    isYielded = \case
+        YieldedDim{} -> True
+        _ -> False
+    checkOperands = \case
+        MemberCheck (VarNode _) _ _ -> []
+        MemberCheck n _ _ -> [Of n]
+        RuleCheck _ _ a b -> [a, b]
+        RequiredCheck _ _ o gs -> o : concat [[a, b] | (_, a, b) <- gs]
+        RangeCheck n _ _ _ -> [Of n]
+        GuardCheck _ a b _ -> [a, b]
+    -- Each sealed node's existence condition, or beyond profile at the first not a sealed product.
+    existence = case [x | (x, Nothing) <- products] of
+        x : _ -> Left (BeyondProfile (level (solverLevel l) <> extension Latent) (sealedAt x))
+        [] ->
+            Right
+                [ Existence
+                    { existenceNode = sealedNode x
+                    , existenceAt = sealedAt x
+                    , existenceOperand = e
+                    , existenceFrom = sealedFrom x
+                    , existenceValue = operandExpr s (sealedFrom x)
+                    , existenceTime = timeOf (sealedFrom x)
+                    , existenceReads = sortOn nameText [p | ParamNode p <- Set.toList (inputsOf s (sealedFrom x))]
+                    , existenceMembership = m
+                    }
+                | (x, Just m) <- products
+                , Just e <- [sealedExpr x]
+                ]
+    timeOf = \case
+        Const _ -> ConstantTime
+        Of n -> nodeTime s n
+    products = [(x, sealedProduct x) | x <- sortOn (renderPath . sealedAt) (roundSealed st)]
+    sealedProduct x = case sealedDefinition x of
+        Applied Mul os
+            | Just vs <- traverse asVariable os
+            , length (nub vs) == length vs
+            , all (`Set.member` latentLeft) vs
+            , not (any (\v -> any (\y -> sealedNode y /= sealedNode x && v `Set.member` sealedReads y) (roundSealed st)) vs)
+            , Just ms <- traverse (fmap (\m -> m{membershipLatent = False}) . membershipOf s) vs ->
+                if all (== positiveIntegers) ms
+                    then Just positiveIntegers
+                    else if all (`elem` [positiveIntegers, positiveRationals]) ms then Just positiveRationals else Nothing
+        _ -> Nothing
+    asVariable = \case
+        Of v@(VarNode _) -> Just v
+        _ -> Nothing
     readsAmong unbound e =
         [ x
         | x <- unbound
@@ -431,7 +609,7 @@ needs s =
         Same _ -> level L0
         Opened op _ _ -> level (operatorLevel op)
     checkNeeds = \case
-        MemberCheck (VarNode _) m at | membershipLatent m -> [(extension Latent, inDocument at)]
+        MemberCheck (VarNode _) m at | membershipLatent m -> [(extension Latent, at)]
         MemberCheck{} -> []
         RuleCheck n rel _ _ -> [(level (relationLevel rel), inDocument (contractAt "rules" n))]
         RequiredCheck n _ _ gs ->
@@ -439,6 +617,28 @@ needs s =
         RangeCheck{} -> []
         GuardCheck{} -> []
     joinAll = foldr (<>) (level L0)
+
+{- | Whether a node is a latent variable: a variable whose membership is
+written with @latent: true@.
+-}
+isLatent :: System -> Node -> Bool
+isLatent s n = or [membershipLatent m | MemberCheck n' m _ <- systemChecks s, n' == n, isVariable n']
+  where
+    isVariable = \case
+        VarNode _ -> True
+        _ -> False
+
+-- | The membership a variable is declared with, if it is one.
+membershipOf :: System -> Node -> Maybe Membership
+membershipOf s n = listToMaybe [m | MemberCheck n' m _ <- systemChecks s, n' == n]
+
+-- | @{domain: int, ge: 1}@, a latent variable's membership in a sealed product of integers.
+positiveIntegers :: Membership
+positiveIntegers = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing False
+
+-- | @{domain: rat, gt: 0}@.
+positiveRationals :: Membership
+positiveRationals = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing False
 
 -- | The variables, in name order.
 variables :: System -> [Node]
@@ -480,11 +680,29 @@ data Rounds = Rounds
     -- ^ The bindings, by round, then in path order.
     , roundBlocks :: [Block]
     -- ^ The blocks, by round, then in path order.
+    , roundSealed :: [Sealed]
+    -- ^ The sealed nodes, in the order they were sealed.
+    }
+
+-- | A node sealed by an equation (@spec/levels.md@, @latent@).
+data Sealed = Sealed
+    { sealedNode :: Node
+    -- ^ The node: a sym or a term.
+    , sealedAt :: Path
+    -- ^ Where it is written.
+    , sealedDefinition :: Formula
+    -- ^ Its definition, as written, which is not evaluated.
+    , sealedExpr :: Maybe Expr
+    -- ^ The node, as written.
+    , sealedFrom :: Operand
+    -- ^ The equation's other side, whose value it takes.
+    , sealedReads :: Set Node
+    -- ^ The latent variables it read, not bound, when it was sealed.
     }
 
 -- | Round 0: each variable read from an accepted dim that is the variable alone, from the first in path order.
 start :: System -> Rounds
-start s = Rounds 1 False (forward s (Set.fromList (map bindingUnknown round0))) round0 []
+start s = Rounds 1 False (forward s (Set.fromList (map bindingUnknown round0))) round0 [] []
   where
     round0 =
         firstEach
@@ -498,10 +716,13 @@ defining equations run until one binds nothing, then at L1 a round of
 inversion, and at L2, when that binds nothing, a round of blocks, and so on.
 At L3, the quotients and remainders of the opened divisions then join the
 unknowns, and the rounds go on. Each round binds with it every opened division
-whose dividend it binds, and whose quotient and remainder are not bound.
+whose dividend it binds, and whose quotient and remainder are not bound. Then,
+with latent variables, the first equation in path order that seals a node
+seals it, and the rounds go on in the system it is sealed in. Gives that
+system, and the rounds.
 -}
-continue :: SolverLevel -> System -> Rounds -> Rounds
-continue l s st@(Rounds k joined bound bs ks)
+continue :: SolverLevel -> System -> Rounds -> (System, Rounds)
+continue l s st@(Rounds k joined bound bs ks sealed)
     | not (null alone) = next alone
     | l >= SolveL1, not (null inverted) = next inverted
     | l >= SolveL2
@@ -515,16 +736,20 @@ continue l s st@(Rounds k joined bound bs ks)
                 (forward s (bound <> Set.fromList (concatMap blockUnknowns blocks)))
                 bs
                 (ks <> blocks)
+                sealed
             )
     | l >= SolveL3, not joined = continue l s st{roundJoined = True}
-    | otherwise = st
+    | (x, e) : _ <- sealable =
+        let s' = seal s (sealedNode x) e (sealedFrom x)
+         in continue l s' (Rounds (k + 1) joined (forward s' bound) bs ks (sealed <> [x]))
+    | otherwise = (s, st)
   where
     eligible = Set.fromList (variables s <> [u | joined, u <- divisionUnknowns s])
     next new =
         continue
             l
             s
-            (Rounds (k + 1) joined (forward s (bound <> Set.fromList (map bindingUnknown new))) (bs <> new) ks)
+            (Rounds (k + 1) joined (forward s (bound <> Set.fromList (map bindingUnknown new))) (bs <> new) ks sealed)
     used =
         Set.fromList
             (map (equationAt . bindingEquation) bs <> concatMap (map equationAt . blockEquations) ks)
@@ -553,6 +778,24 @@ continue l s st@(Rounds k joined bound bs ks)
         DimEquation{} -> True
         _ -> False
     readsOf e = unknownsRead s (equationLeft e) <> unknownsRead s (equationRight e)
+    -- Each equation, in path order, that seals a node: a sym or a term alone on one side, reading, among the
+    -- unknowns not bound, only latent variables, with the other side reading none.
+    sealable =
+        [ (Sealed n (nodePath s n) (definedBy d) (operandExpr s (Of n)) from latentReads, e)
+        | e <- ordered s
+        , equationAt e `Set.notMember` used
+        , (Of n, from) <- [(equationLeft e, equationRight e), (equationRight e, equationLeft e)]
+        , isSymOrTerm n
+        , Just d <- [Map.lookup n (definitionsOf s)]
+        , let latentReads = Set.filter (`Set.notMember` bound) (unknownsRead s (Of n))
+        , not (Set.null latentReads)
+        , all (isLatent s) latentReads
+        , all (`Set.member` bound) (unknownsRead s from)
+        ]
+    isSymOrTerm = \case
+        SymNode _ -> True
+        Term _ -> True
+        _ -> False
 
 -- | The equations, in path order.
 ordered :: System -> [Equation]
@@ -1240,7 +1483,7 @@ determinacy cases =
             <> distinctBy
                 (\(b, w) -> (map (renderPath . equationAt) (blockEquations b), printed w))
                 [ (b, whenAt choices (blockRound b))
-                | SolveCase s choices schedule <- foldr (:) [] cases
+                | SolveCase s choices schedule _ <- foldr (:) [] cases
                 , b <- scheduleBlocks schedule
                 , blockTime s b == ParameterTime
                 ]
@@ -1251,7 +1494,7 @@ determinacy cases =
         distinctBy
             (\(_, c, w) -> ([renderPath (conditionAt c)], printed w))
             [ (s, c, whenAt choices (roundOf schedule c))
-            | SolveCase s choices schedule <- foldr (:) [] cases
+            | SolveCase s choices schedule _ <- foldr (:) [] cases
             , c <- conditions s schedule
             ]
             id

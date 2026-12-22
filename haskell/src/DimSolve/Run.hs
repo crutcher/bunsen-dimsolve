@@ -76,6 +76,7 @@ import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Path
 import DimSolve.Plan (
+    isLatent,
     Binding (..),
     Block (..),
     BlockSolution (..),
@@ -261,7 +262,8 @@ runCase r concrete given =
         }
   where
     boundary = nub (sortOn order [f | (f, True) <- failures])
-    variables = mapMaybe variableOf (Map.keys bindings <> Map.keys blockOf)
+    -- The determined variables bound: a latent variable's value is never given.
+    variables = [v | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf), not (isLatent s (VarNode v))]
     accepted =
         ProcessSolution
             { solutionWitness = Map.fromList [(v, x) | v <- variables, Just x <- [numberOf (final (VarNode v))]]
@@ -279,7 +281,7 @@ runCase r concrete given =
             | GuardCheck rel a b _ <- concreteChecks concrete
             ]
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
-    memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
+    memberships = Map.fromListWith (<>) [(n, [m]) | MemberCheck n m _ <- concreteChecks concrete]
     ranges = Map.fromList [(n, divisor) | RangeCheck n divisor _ _ <- concreteChecks concrete]
     divisionOf =
         Map.fromList
@@ -318,7 +320,7 @@ runCase r concrete given =
         Just x | not (passes n x) -> Value (Just x) False
         _ -> v
     -- Whether a value passes its node's own membership, or its range.
-    passes n x = maybe True (`member` x) (Map.lookup n memberships) && inRange n x
+    passes n x = all (`member` x) (Map.findWithDefault [] n memberships) && inRange n x
     inRange n x = case Map.lookup n ranges of
         Just Nothing -> denominator x == 1
         Just (Just divisor) -> maybe True (\c -> 0 <= x && x < c) (numberOf (operand divisor))
@@ -367,7 +369,7 @@ runCase r concrete given =
     failures :: [(Failure, Bool)]
     failures =
         concat
-            [ [ (Failure MembershipKind (inDocument at) (Just x), isClean v)
+            [ [ (Failure MembershipKind at (Just x), isClean v)
               | MemberCheck n m at <- concreteChecks concrete
               , let v = computed n
               , Just x <- [numberOf v]

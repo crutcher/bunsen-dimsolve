@@ -7,8 +7,7 @@ import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareResults, renderDifference)
 import DimSolve.Number (parseNumber)
-import DimSolve.Plan (SolverLevel (..))
-import DimSolve.Profile (Extension (..), Level (..), mkProfile)
+import DimSolve.Plan (SolverLevel (..), atLevel)
 import DimSolve.Result
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import Test.Tasty (TestTree, testGroup)
@@ -90,7 +89,7 @@ differencesAt :: SolverLevel -> B.ByteString -> B.ByteString -> [Text]
 differencesAt l caseText expected =
     either (\e -> [T.pack (show e)]) (map renderDifference) $ do
         e <- readYaml expected
-        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase l caseText))))
+        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase (atLevel l) caseText))))
         pure (compareResults [minBound ..] e a)
 
 -- | Checks an example of @conformance/examples@ against its expected result with a label.
@@ -140,9 +139,8 @@ tests =
     testGroup
         "DimSolve.Result"
         [ testProperty "a value written reads back as itself" readsBack
-        , testCase "golden: all-features.yaml is skipped, since its result is under L5 and latent" $
-            golden "all-features" "L5-latent"
-                >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
+        , testCase "golden: all-features.yaml, under L5 and latent" $
+            golden "all-features" "L5-latent" >>= (@?= Right (Compared []))
         , testCase "format.md's running example, at L1: format.md's result" $
             differencesAt
                 SolveL1
@@ -251,7 +249,7 @@ tests =
         , testCase "all-features at L1: its result's signature, instances and implied" $ do
             caseText <- B.readFile "../conformance/examples/all-features.yaml"
             expected <- B.readFile "../conformance/examples/all-features.L5-latent.result.yaml"
-            let actual = renderOut (resultOut (solveCase SolveL1 caseText))
+            let actual = renderOut (resultOut (solveCase (atLevel SolveL1) caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->
                     sequence_
@@ -289,7 +287,7 @@ tests =
                         , "  apart: {instance: one, shapes: {x: [3, 4]}}"
                         , "  unrun: {instance: zero, shapes: {x: [3, 3]}}"
                         ]
-            T.lines (renderOut (resultOut (solveCase SolveL0 text)))
+            T.lines (renderOut (resultOut (solveCase (atLevel SolveL0) text)))
                 @?= [ "profile: {level: L0, extensions: []}"
                     , "outcome: valid"
                     , "signature:"

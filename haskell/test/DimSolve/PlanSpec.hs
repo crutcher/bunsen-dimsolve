@@ -714,6 +714,31 @@ beyondAt sl ls l es at = case mkProfile l es of
     Right p -> analyzedAt sl ls @?= Left (Left (p, at))
     Left e -> assertFailure (show e)
 
+-- | The solver at L5 with @latent@.
+latentSolver :: Solver
+latentSolver = fromMaybe (error "no L5 + latent solver") (solverFor latentProfile)
+
+latentProfile :: Profile
+latentProfile = level L5 <> extension Latent
+
+-- | A latent variable's membership: @{domain: int, ge: 1, latent: true}@.
+latentInt :: Text
+latentInt = "{domain: int, ge: 1, latent: true}"
+
+positiveInt, positiveRat :: Membership
+positiveInt = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing False
+positiveRat = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing False
+
+-- | The determination at L5 with @latent@, as a summary.
+latentSummary :: [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
+latentSummary = summary . determineWith latentSolver . systemOf
+
+-- | The existence conditions at L5 with @latent@: where, the membership, and when its value is known.
+existing :: [Text] -> Either (Either (Profile, Text) [Text]) [(Text, Membership, Time)]
+existing ls = case determineWith latentSolver (systemOf ls) of
+    Solvable (c :| _) -> Right [(renderPath (existenceAt x), existenceMembership x, existenceTime x) | x <- caseExistence c]
+    d -> Left (either id (error "solvable") (summary d))
+
 -- | The paths of a solvable system's determinacy conditions, all, then those pruning keeps.
 conditionPaths :: [Text] -> ([Text], [Text])
 conditionPaths ls = case determine SolveL1 s of
@@ -1228,6 +1253,85 @@ tests =
                     L5
                     []
                     "contract.accepts.x[0]"
+            ]
+        , testGroup
+            "latent, at L5"
+            [ testCase "all-features: tokens, a sealed product, needs {int, ge: 1} at the call" $
+                existing
+                    [ "for_some: {b: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "let: {tokens: (* gh gw)}"
+                    , "accepts: {t: [b, tokens]}"
+                    ]
+                    @?= Right [("contract.let.tokens", positiveInt, CallTime)]
+            , testCase "a sealed term, at its term path; a rational variable gives {rat, gt: 0}" $
+                existing
+                    [ "for_some: {gh: {domain: rat, gt: 0, latent: true}, gw: " <> latentInt <> "}"
+                    , "accepts: {t: [(* gh gw)]}"
+                    ]
+                    @?= Right [("contract.accepts.t[0]", positiveRat, CallTime)]
+            , testCase "sealed by a rule over a parameter: an implied rule" $
+                existing
+                    [ "params: {n: {domain: rat}}"
+                    , "for_some: {b: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "let: {tokens: (* gh gw)}"
+                    , "rules: {fit: (= tokens n)}"
+                    , "accepts: {t: [b]}"
+                    ]
+                    @?= Right [("contract.let.tokens", positiveInt, ParameterTime)]
+            , testCase "a latent variable the rounds bind is computed, and nothing is sealed" $
+                existing ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "accepts: {t: [gh, (* gh gw)]}"]
+                    @?= Right []
+            , testCase "a latent variable nothing reads needs nothing" $
+                existing ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
+                    @?= Right []
+            , testCase "non-escape: a yield reading a latent variable leaves it free" $
+                latentSummary
+                    [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "let: {tokens: (* gh gw)}"
+                    , "accepts: {t: [tokens]}"
+                    , "yields: {z: [gh]}"
+                    ]
+                    @?= Left (Right ["gh"])
+            , testCase "non-escape: escaping latent variables join the determined ones left free" $
+                latentSummary
+                    [ "for_some: {h: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "let: {tokens: (* gh gw)}"
+                    , "accepts: {t: [tokens]}"
+                    , "yields: {z: [(+ gh h)]}"
+                    ]
+                    @?= Left (Right ["gh", "h"])
+            , testCase "a sum is not a sealed product: beyond profile at it" $
+                latentSummary
+                    ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "let: {s: (+ gh gw)}", "accepts: {t: [s]}"]
+                    @?= Left (Left (latentProfile, "contract.let.s"))
+            , testCase "an upper limit is not one of the product's memberships" $
+                latentSummary
+                    [ "for_some: {gh: {domain: int, ge: 1, le: 8, latent: true}, gw: " <> latentInt <> "}"
+                    , "let: {tokens: (* gh gw)}"
+                    , "accepts: {t: [tokens]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.tokens"))
+            , testCase "a latent variable in two sealed nodes: beyond profile at the first" $
+                latentSummary
+                    [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> ", gd: " <> latentInt <> "}"
+                    , "let: {a: (* gh gw), c: (* gh gd)}"
+                    , "accepts: {t: [a, c]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.a"))
+            , testCase "a sealed node whose variables the rounds bind later: beyond profile" $
+                latentSummary
+                    [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "let: {tokens: (* gh gw)}"
+                    , "accepts: {t: [tokens, (+ gh tokens), (+ gw tokens)]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.tokens"))
+            , testCase "without latent, a latent variable is beyond profile at its declaration" $
+                beyondAt
+                    SolveL5
+                    ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
+                    L2
+                    [Latent]
+                    "contract.for_some.gh"
             ]
         ]
 

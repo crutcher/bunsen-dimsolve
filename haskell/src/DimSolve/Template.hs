@@ -28,9 +28,11 @@ module DimSolve.Template (
     pruneMarks,
 ) where
 
+import Data.List (sortOn)
 import DimSolve.Expr
+import DimSolve.Path (renderPath)
 import DimSolve.Membership (Membership)
-import DimSolve.Plan (Determination (..), Published, determinacy)
+import DimSolve.Plan (Determination (..), Published, determinacy, existenceRules)
 import DimSolve.Resolve (Required (..), Resolved (..))
 import DimSolve.Signature (ImpliedRule (..), callRequirements, coversRequirement, discoveredRules)
 
@@ -74,8 +76,11 @@ completeTemplate r d =
         , templateCall = zipWith Marked calls callMarks
         }
   where
-    implied = discoveredRules r
-    calls = callRequirements r
+    implied = sortOn (renderPath . impliedAt) (discoveredRules r <> fst existing)
+    calls = sortOn (renderPath . impliedAt) (callRequirements r <> snd existing)
+    existing = case d of
+        Solvable cases -> existenceRules cases
+        _ -> ([], [])
     conditions = case d of
         Solvable cases -> Just (determinacy cases)
         _ -> Nothing
