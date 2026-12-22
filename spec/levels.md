@@ -344,15 +344,64 @@ Class F of #3, and constant powers: `^`, inverted by exact roots and exact discr
 | Extension | Requires | Adds | Issue |
 |----|----|----|----|
 | `monomial` | L2 | Simultaneous systems of pure products, quotients and constant powers of unknowns (class D), solved as linear systems over prime valuations. Never mixed with `+` in one block. | #3 |
-| `latent` | L2 | Latent `for_some` variables: the non-escape check, and compile-time existence projection, by Hermite normal form over the integer variables, with the congruences that integrality induces on the accepted dims (#2). A determined variable still needs L1 or L2 determinacy. | #5 |
+| `latent` | L2 | Latent `for_some` variables, below: nodes over them sealed by known values, the non-escape rule, and the existence of their values, decided at compile time for sealed products. A determined variable still needs L1 or L2 determinacy. | #5 |
 | `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts the accepted shapes do not determine: a sound, incomplete forward and backward sweep. | #6 |
 | `symbolic` | L2 | Observed shapes that are themselves expressions: affine unification over ℚ, and Hermite normal form with integrality. | #6 |
 
 **Open:**
 
 - whether `monomial` is worth committing to at all (#3);
-- which existence projections `latent` admits, since positivity-binding affine systems are hard (#5);
+- which existence projections `latent` admits beyond products: affine systems, by Hermite normal form, with the
+  congruences that integrality induces, and whether bounds may bind, since positivity-binding affine systems are hard
+  (#5);
 - whether `propagate` needs a relational domain alongside stride-intervals (#6).
+
+### `latent`
+
+A **latent** variable is a `for_some` variable written with `latent: true` ([`format.md`](format.md)). Only its
+existence is asserted: a value that satisfies the contract exists. A **determined** variable, any other, is
+exposed, and must be determined, as at the level (#5).
+
+- **The rounds.** A latent variable is an unknown, as a determined one is, and the rounds bind it where they can. A
+  latent variable they bind is computed and checked as any other, and never given in a witness.
+- **Sealing.** When the rounds bind nothing more, before a split, a node over latent variables may be **sealed**: a
+  sym or a term that reads, among the unknowns not bound, only latent variables, and that an equation defining
+  nothing has alone on one side, with no unknown not bound on its other side. It is bound by the first such
+  equation in path order, as a variable is bound by an equality rule (L0), and the rounds go on. Its value is the
+  other side's, and what reads it reads that value: its definition is not evaluated. For example, with
+  `let: {tokens: (* gh gw)}` and `accepts: {t: [b, tokens]}`, `t₁` seals `tokens`.
+- **What follows the rounds.** A split (L4), the under-determined part and beyond profile consider only the
+  determined variables and the quotients and remainders. Latent variables the rounds leave unbound are left out.
+- **Non-escape.** Every equation, check and yielded dim reads a latent variable that the rounds leave unbound only
+  through a sealed node, apart from the variable's own membership. One that reads one otherwise exposes a choice of
+  its value: the determination is `undetermined`, and its `free` lists these latent variables, with any determined
+  variables left free.
+- **Existence.** Each latent variable left unbound must have a value, given the sealed values. That is decided at
+  compile time, as a requirement on each sealed node: a membership at its path, which its value must be in. A
+  **sealed product** is a sealed node whose definition is the product of latent variables, each occurring once,
+  each left unbound by the rounds, and each read, when a node is sealed, by no other sealed node. Its values are the
+  products of its variables' values:
+  - when each variable's membership is `{domain: int, ge: 1}`, every integer at or above 1: the requirement is
+    `{domain: int, ge: 1}`;
+  - when each is `{domain: int, ge: 1}` or `{domain: rat, gt: 0}`, and one at least is the second, every positive
+    rational: the requirement is `{domain: rat, gt: 0}`.
+
+  A membership that sets more, such as an upper limit or a residue, isn't one of these. Every sealed node must be a
+  sealed product: otherwise the determination is beyond profile, needing the level and `latent`, at the first
+  sealed node in path order that isn't one. A latent variable left unbound that no sealed node reads is read by
+  nothing, by non-escape, apart from its own membership, and needs no requirement. Non-escape is decided first.
+
+  The requirement is the sealed node's existence condition. Where its value reads only parameters, it is an implied
+  rule, checked at instantiate, and a failure refuses the instance; otherwise it is a call requirement, checked at
+  invoke, and fails as `membership` at the sealed node's path, with its value
+  ([`stages.md`](stages.md), The complete template).
+- **Results** give no latent variable's value. A witness holds only determined variables.
+
+For example, `all-features` ([`format.md`](format.md), Examples) has `gh` and `gw` latent, with
+`{domain: int, ge: 1}`, and `tokens: (* gh gw)`, which `t₁` seals. `gh` and `gw` are left unbound, and are read only
+through `tokens`, so nothing exposes them. `tokens` is a sealed product, so its existence condition is
+`{domain: int, ge: 1}` at `contract.let.tokens`, checked at invoke. With `yields: {z: [gh]}`, `z₀` reads `gh` other
+than through `tokens`: the determination is `undetermined`, with `free: [gh]`.
 
 ## Outside every profile
 
