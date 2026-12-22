@@ -545,7 +545,7 @@ A failure is a map:
 |----|----|
 | `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), or `rule` (a rule is false). |
 | `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, or the rule. |
-| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from. It is absent for `rule`. |
+| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side. It is absent for `rule`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
 as for problems. Above L0, the reference determination is not fixed yet ([`levels.md`](levels.md)). Until it is,

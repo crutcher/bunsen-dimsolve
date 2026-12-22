@@ -1,0 +1,237 @@
+-- | Tests of "DimSolve.Run".
+module DimSolve.RunSpec (tests) where
+
+import Data.ByteString qualified as B
+import Data.List (sort)
+import Data.Map.Strict qualified as Map
+import Data.Text (Text)
+import Data.Text qualified as T
+import DimSolve.Diagnostic (renderDiagnostic)
+import DimSolve.Eval (evalExpr)
+import DimSolve.Expr
+import DimSolve.Instantiate
+import DimSolve.Membership (dimMembership, member)
+import DimSolve.Number (renderNumber)
+import DimSolve.Plan
+import DimSolve.PlanSpec (Planned (..), genPlannedWith, withSyms)
+import DimSolve.Resolve
+import DimSolve.Run
+import DimSolve.Syntax
+import DimSolve.System
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.QuickCheck (
+    Gen,
+    Property,
+    checkCoverage,
+    chooseInt,
+    counterexample,
+    cover,
+    elements,
+    forAll,
+    frequency,
+    testProperty,
+    vectorOf,
+    (===),
+ )
+
+-- * Generated invocations
+
+-- | A witness value: most often a small positive integer, so that dims are often valid.
+genWitness :: Gen Rational
+genWitness = frequency [(6, fromInteger <$> elements [1 .. 4]), (1, elements [0, -1, 1 / 2])]
+
+-- | A contract at L0, its parameters' values, and its accepted shapes evaluated forward from the witness.
+data Invoked = Invoked Planned Resolved (Named [Rational])
+    deriving stock (Show)
+
+genInvoked :: Gen Invoked
+genInvoked = do
+    p@(Planned c values) <- genPlannedWith genWitness
+    let r = resolved c
+        env = withSyms [(n, symExpr x) | (n, x) <- resolvedSyms r] values
+        forward e = either (error . show) id (evalExpr env e)
+    pure (Invoked p r [(x, map forward es) | (x, es) <- resolvedAccepts r])
+
+resolved :: Case -> Resolved
+resolved = either (error . show . map renderDiagnostic) id . resolve
+
+-- | Runs an invocation of a contract at L0, when the contract is solvable.
+outcomeOf :: Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
+outcomeOf r values given =
+    let s = purify r
+     in case analyze s of
+            BeyondProfile{} -> Nothing
+            Solvable generic -> case instantiate r s generic (Map.filterWithKey (\k _ -> isParam k) values) of
+                Left _ -> Nothing
+                Right concrete -> Just (run r s concrete given)
+  where
+    isParam k = k `elem` map fst (resolvedParams r)
+
+-- * Laws
+
+{- | With the accepted shapes evaluated forward from a witness, an invocation is
+accepted, with that witness, exactly when every dim is a member of the dims'
+membership; otherwise it is rejected at exactly the dims that are not.
+-}
+solveEval :: Property
+solveEval = forAll genInvoked $ \(Invoked (Planned _ values) r given) ->
+    let outside =
+            [ "membership at contract.accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderValue v
+            | (x, vs) <- given
+            , (i, v) <- zip [0 :: Int ..] vs
+            , not (member dimMembership v)
+            ]
+        outcome = outcomeOf r values given
+     in checkCoverage
+            . cover 15 (fmap isAccepted outcome == Just True) "accepted"
+            . cover 15 (fmap isAccepted outcome == Just False) "rejected"
+            $ case outcome of
+                Nothing -> True === True
+                Just o@(Accepted solution) ->
+                    counterexample (show o) $
+                        (outside, solutionWitness solution)
+                            === ([], Map.fromList [(v, values Map.! v) | (v, _) <- resolvedVariables r])
+                Just o -> counterexample (show o) (renderOutcome o === sortText outside)
+  where
+    isAccepted = \case
+        Accepted _ -> True
+        Rejected _ -> False
+    renderValue = renderNumber
+    sortText = sort
+
+-- | Which failures a rejection reports doesn't depend on the order shapes and rules are written in.
+orderFree :: Property
+orderFree = forAll genInvoked $ \(Invoked (Planned c values) r given) ->
+    forAll (perturbed given) $ \given' ->
+        let k = caseContract c
+            r' =
+                resolved
+                    c
+                        { caseContract =
+                            k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}
+                        }
+         in fmap renderOutcome (outcomeOf r values given')
+                === fmap renderOutcome (outcomeOf r' values (reverse given'))
+  where
+    perturbed given = do
+        k <- chooseInt (0, 2)
+        changes <- vectorOf k ((,) <$> chooseInt (0, 19) <*> elements [0, 1, 2, 5])
+        pure
+            [ (x, [maybe v id (lookup (j + 10 * n) changes) | (j, v) <- zip [0 ..] vs])
+            | (n, (x, vs)) <- zip [0 ..] given
+            ]
+
+-- * Fixed examples
+
+-- | The outcome of each invocation of a case at L0, as text.
+outcomes :: [Text] -> [(Text, [Text])]
+outcomes ls = case resolve =<< readCase (B.concat [encode l <> "\n" | l <- ls]) of
+    Left ds -> error (show (map renderDiagnostic ds))
+    Right r ->
+        [ (nameText n, maybe ["not run"] renderOutcome (outcomeOf r values (invocationGivenShapes i)))
+        | (n, i) <- resolvedInvocations r
+        , let values = maybe Map.empty Map.fromList (invocationInstanceOf i >>= (`lookup` resolvedInstances r))
+        ]
+  where
+    encode = B.pack . map (fromIntegral . fromEnum) . T.unpack
+
+-- | The tests.
+tests :: TestTree
+tests =
+    testGroup
+        "DimSolve.Run"
+        [ testGroup
+            "laws"
+            [ testProperty "given a witness's shapes, run gives it back, or the dims outside" solveEval
+            , testProperty "the order shapes and rules are written in doesn't matter" orderFree
+            ]
+        , testGroup
+            "the spec's examples"
+            [ testCase "levels.md: x₁ is a check" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}"
+                    , "  rules: {wide: (= w (* 2 n))}"
+                    , "  accepts: {x: [b, b, n]}"
+                    , "  yields: {y: [w]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {x: [2, 2, 5]}}"
+                    , "  wrong: {shapes: {x: [2, 3, 5]}}"
+                    ]
+                    @?= [("fits", ["accepted"]), ("wrong", ["equality at contract.accepts.x[1]: 2"])]
+            , testCase "stages.md: n is tainted, so its own membership is not reported" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {b: {domain: int}, n: {domain: int, ge: 1}}"
+                    , "  accepts: {x: [b, b, n]}"
+                    , "invocations: {k: {shapes: {x: [2, 3, 0]}}}"
+                    ]
+                    @?= [("k", ["equality at contract.accepts.x[1]: 2", "membership at contract.accepts.x[2]: 0"])]
+            ]
+        , testGroup
+            "failures"
+            [ testCase "an operator's requirement, at its operand, unless the operand is tainted" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {b: {domain: int}, c: {domain: int}}"
+                    , "  accepts: {x: [b, c]}"
+                    , "  yields: {y: [(/ b (- c 2)), (/ c b)]}"
+                    , "invocations:"
+                    , "  divisor: {shapes: {x: [2, 2]}}"
+                    , "  tainted: {shapes: {x: [0, 3]}}"
+                    ]
+                    @?= [ ("divisor", ["membership at contract.yields.y[0]/1: 0"])
+                        , ("tainted", ["membership at contract.accepts.x[0]: 0"])
+                        ]
+            , testCase "an equality rule that binds nothing: the value of its right side" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {b: {domain: int}, c: {domain: int}}"
+                    , "  rules: {twice: (= c (* 2 b))}"
+                    , "  accepts: {x: [b, c]}"
+                    , "invocations: {k: {shapes: {x: [2, 5]}}}"
+                    ]
+                    @?= [("k", ["equality at contract.rules.twice: 4"])]
+            , testCase "a declared requirement, where its guards hold" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {b: {domain: int}, c: {domain: int}}"
+                    , "  requires: {wide: {term: (- c b), domain: int, ge: 0, when: [(= b 2)]}}"
+                    , "  accepts: {x: [b, c]}"
+                    , "invocations:"
+                    , "  guarded: {shapes: {x: [2, 1]}}"
+                    , "  unguarded: {shapes: {x: [3, 1]}}"
+                    ]
+                    @?= [("guarded", ["membership at contract.requires.wide: -1"]), ("unguarded", ["accepted"])]
+            , testCase "a yielded dim and a sym, each against its membership" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {b: {domain: int}}"
+                    , "  let: {half: {be: (/ b 2), domain: int}}"
+                    , "  accepts: {x: [b]}"
+                    , "  yields: {y: [(- b 3), half]}"
+                    , "invocations: {k: {shapes: {x: [3]}}}"
+                    ]
+                    @?= [
+                            ( "k"
+                            ,
+                                [ "membership at contract.let.half: 3/2"
+                                , "membership at contract.yields.y[0]: 0"
+                                ]
+                            )
+                        ]
+            , testCase "an accepted invocation gives the witness and every shape" $ do
+                let text =
+                        "contract: {for_some: {b: {domain: int}}, let: {d: (* b 2)}, accepts: {x: [b]}, yields: {y: [d, 1]}}"
+                case resolve =<< readCase text of
+                    Left ds -> assertFailure (show (map renderDiagnostic ds))
+                    Right r -> case outcomeOf r Map.empty [(unsafeName "x", [3])] of
+                        Just (Accepted (ProcessSolution w shapes)) -> do
+                            Map.toList w @?= [(unsafeName "b", 3)]
+                            shapes @?= [(unsafeName "x", [3]), (unsafeName "y", [6, 1])]
+                        o -> assertFailure (show o)
+            ]
+        ]
+  where
+    unsafeName = either (error . show) id . mkName

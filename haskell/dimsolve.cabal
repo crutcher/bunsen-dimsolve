@@ -43,6 +43,7 @@ library
     DimSolve.Plan
     DimSolve.Profile
     DimSolve.Resolve
+    DimSolve.Run
     DimSolve.SExpr
     DimSolve.Signature
     DimSolve.Syntax
@@ -75,6 +76,7 @@ test-suite spec
     DimSolve.PlanSpec
     DimSolve.ProfileSpec
     DimSolve.ResolveSpec
+    DimSolve.RunSpec
     DimSolve.SExprSpec
     DimSolve.SignatureSpec
     DimSolve.SyntaxSpec

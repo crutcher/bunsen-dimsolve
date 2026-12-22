@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Plan": the reference determination at L0, and what is beyond it.
-module DimSolve.PlanSpec (tests) where
+module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, withSyms) where
 
 import Data.ByteString qualified as B
 import Data.List (sort)
@@ -72,14 +72,18 @@ variables directly or through expressions, and each of its equality rules
 holds under the witness.
 -}
 genPlanned :: Gen Planned
-genPlanned = do
+genPlanned = genPlannedWith genSmall
+
+-- | 'genPlanned', with the parameters' and the variables' values from a generator.
+genPlannedWith :: Gen Rational -> Gen Planned
+genPlannedWith genWitness = do
     nParams <- chooseInt (0, 2)
     nVars <- chooseInt (1, 4)
     nSyms <- chooseInt (0, 1)
     let ps = map (name "p") [0 .. nParams - 1]
         vs = map (name "v") [0 .. nVars - 1]
         ss = map (name "s") [0 .. nSyms - 1]
-    values <- Map.fromList . zip (ps <> vs) <$> vectorOf (nParams + nVars) genSmall
+    values <- Map.fromList . zip (ps <> vs) <$> vectorOf (nParams + nVars) genWitness
     lets <- vectorOf nSyms (genL0 (ps <> vs))
     let env = withSyms (zip ss lets) values
         valueOf e = either (error . show) id (evalExpr env e)
