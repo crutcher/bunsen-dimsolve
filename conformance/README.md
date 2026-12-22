@@ -27,6 +27,7 @@ lower ones whose outcome is `beyond_profile`, which pin how far each level gets.
 | `l0/` | L0's reference determination, in rounds (`rounds`); the failures on the boundary, and taint (`boundary`). |
 | `l1/` | Inversion's requirements by binding time: a determinacy condition, pruned or not, and vacuity (`requirements`); what the accepted shapes never determine (`undetermined`). |
 | `l2/` | Exact rank, not structure (`rank`); a repeated unknown, and a divisor of 0 in a coefficient at the call (`repeated`); a product of unknowns, beyond L2 (`product`). |
+| `l3/` | A div and mod pair by a parameter, and a remainder out of its range (`pair`); a quotient that is not an integer, and a ceil's division (`ranges`); variables first, with a division bound with its dividend (`forward`); a defining equation checked (`defining`); a block of a variable and its quotient (`block`); a stride family, beyond L3 (`stride`). |
 
 **The label** is the result's profile, then `-no-prune` when the result's `prune` is `false`. A profile is written as
 its level, then each of its extensions in the order of [`levels.md`](../spec/levels.md#extensions), joined by `-`:

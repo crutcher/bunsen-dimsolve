@@ -1,0 +1,20 @@
+# The result of ranges.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {g: 4, h: 13, r: 3}
+    shapes:
+      a: [6, 1]
+      c: [2, 1]
+  odd:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.rules.half/0, value: "3/2"}
+  over:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.c[1]/0", value: 1}

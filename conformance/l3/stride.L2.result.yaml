@@ -1,0 +1,8 @@
+# The result of stride.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis:
+  outcome: beyond_profile
+  needs: {level: L3, extensions: []}
+  at: "contract.accepts.a[0]"

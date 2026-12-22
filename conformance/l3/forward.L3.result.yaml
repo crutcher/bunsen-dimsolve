@@ -1,0 +1,17 @@
+# The result of forward.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {n: 7}
+    shapes:
+      x: [8]
+      y: [3]
+      z: [2]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.y[0]", value: 4}

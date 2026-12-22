@@ -1,0 +1,15 @@
+# The result of block.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: [], implied: []}
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 9}
+    shapes:
+      a: [20, 11, 1]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.a[1]", value: 11}
