@@ -1,0 +1,12 @@
+{
+  "//": "Type-checks every package's sources and tests in one program, each @dimsolve/* import resolved to its source. Each package builds alone with its own tsconfig.build.json.",
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@dimsolve/*": ["./packages/*/src/index.ts"]
+    }
+  },
+  "include": ["packages/*/src", "vitest.config.mts"]
+}

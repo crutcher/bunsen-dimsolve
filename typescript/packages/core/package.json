@@ -1,0 +1,23 @@
+{
+  "name": "@dimsolve/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "dimsolve's core: read, resolve, determine, the complete template, instantiate, invoke and the result format, at L0. Pure TypeScript, no Node APIs.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
+}
