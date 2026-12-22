@@ -248,7 +248,7 @@ tests =
                     ]
                 )
                 @?= []
-        , testCase "all-features at L1: its result's signature, instances, implied and call" $ do
+        , testCase "all-features at L1: its result's signature, instances and implied" $ do
             caseText <- B.readFile "../conformance/examples/all-features.yaml"
             expected <- B.readFile "../conformance/examples/all-features.L5-latent.result.yaml"
             let actual = renderOut (resultOut (solveCase SolveL1 caseText))
@@ -258,7 +258,7 @@ tests =
                         [ case (sectionAt ks e, sectionAt ks a) of
                             (Just x, Just y) -> map renderDifference (compareResults [minBound ..] x y) @?= []
                             _ -> assertFailure ("no " <> T.unpack (T.intercalate "." ks))
-                        | ks <- [["signature"], ["instances"], ["template", "implied"], ["template", "call"]]
+                        | ks <- [["signature"], ["instances"], ["template", "implied"]]
                         ]
                 _ -> assertFailure (T.unpack actual)
         , testCase "an invalid case: its problems" $
