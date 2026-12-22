@@ -420,7 +420,9 @@ signature:
 determination: {outcome: solvable}
 template:
   implied: []
-  determinacy: []
+  determinacy:
+    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "contract.accepts.a[2]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
   call:
     - {at: "contract.yields.b[0]", membership: {domain: int, ge: 1}, pruned: true}
     - {at: "contract.yields.b[1]", membership: {domain: int, ge: 1}, pruned: true}
@@ -449,10 +451,10 @@ invocations:
 **Notes on this result.**
 
 - `tile_0` is refused once, when it is instantiated, against `tile`'s membership. Its invocation is not run.
-- Solving `h_win` from `a₁` inverts `(* h_win tile)`, which is one-to-one only when `tile ≠ 0`. `tile`'s
-  membership already implies that, so `determinacy` is empty. With `tile: {domain: int}`, determine would
-  publish `tile ≠ 0` as a determinacy condition. Under `tile_0` that condition fails, and the instance is
-  `undetermined`, with `free: [h_win, w_win]`. The value `0` breaks no rule of the parameter domain, but with it
+- Solving `h_win` from `a₁` inverts `(* h_win tile)`, which is one-to-one only when `tile ≠ 0`, and so does
+  solving `w_win` from `a₂`. `tile`'s membership already implies that, so pruning marks both conditions. With
+  `tile: {domain: int}`, nothing covers the first, and the first covers the second. Under `tile_0` the first fails,
+  and the instance is `undetermined`, with `free: [h_win, w_win]`. The value `0` breaks no rule of the parameter domain, but with it
   the accepted shape doesn't determine `h_win`.
 - Each yielded dim must be an integer ≥ 1, at the call. For `b`, `h_win` and `w_win`, each variable's own membership
   covers that, so pruning marks them; nothing covers `(* c 8)`.
