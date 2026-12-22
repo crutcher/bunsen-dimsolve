@@ -56,7 +56,8 @@ genSmallExpr = resize 8 genExpr
 genMembership :: Gen Written
 genMembership =
     Written
-        <$> elements ["int", "rat", "float"]
+        <$> elements ["int", "rat", "float", "int_ge_1", "rat_ne_0"]
+        <*> maybeOf genRational
         <*> maybeOf genRational
         <*> maybeOf genRational
         <*> maybeOf genRational
@@ -132,11 +133,11 @@ docCase (Case c is ks) =
         Number q | plainInteger q -> DExpr (T.pack (show (numerator q)))
         e -> DExpr ("\"" <> renderSExpr (exprSExpr e) <> "\"")
     membership m = DRecord (membershipFields m)
-    membershipFields (Written d ge gt le lt md rm lat) =
+    membershipFields (Written d ge gt le lt ne md rm lat) =
         [("domain", DWord d)]
             <> concat
                 [ [(k, number q) | Just q <- [v]]
-                | (k, v) <- zip ["ge", "gt", "le", "lt", "mod", "rem"] [ge, gt, le, lt, md, rm]
+                | (k, v) <- zip ["ge", "gt", "le", "lt", "ne", "mod", "rem"] [ge, gt, le, lt, ne, md, rm]
                 ]
             <> [("latent", DWord (if b then "true" else "false")) | Just b <- [lat]]
     definition (Definition e m) = case m of

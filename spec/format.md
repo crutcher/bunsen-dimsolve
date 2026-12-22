@@ -174,8 +174,8 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
   name, as `b` does in the example.
 - A shape name is used once, across `accepts` and `yields`.
 
-**Dims.** Each dim is an expression. A dim position is implicitly a member of ℤ ∩ [1, ∞), whatever its
-expression.
+**Dims.** Each dim is an expression. A dim position is implicitly a member of ℤ ∩ [1, ∞) (`int_ge_1`), whatever
+its expression.
 
 **Definitions.** A `let` entry names an internal node of the system. It is written in one of two ways:
 
@@ -208,15 +208,36 @@ rules:
 
 | Key | Holds |
 |----|----|
-| `domain` | `int` or `rat`. Required. |
+| `domain` | `int`, `rat`, or a named class (below). Required. |
 | `ge`, `gt` | Optional, at most one of the two: a lower bound, inclusive or exclusive. A number. |
 | `le`, `lt` | Optional, at most one of the two: an upper bound, inclusive or exclusive. A number. |
+| `ne` | Optional: a value excluded from the membership. A number. |
 | `mod`, `rem` | Optional, only with `domain: int`: a residue class. The value is `rem` modulo `mod`. `mod` is an integer ≥ 1, and `rem` is an integer with 0 ≤ `rem` < `mod`, default 0. Together with the bounds, it gives a stride-interval ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). |
 | `latent` | Optional, `for_some` only, default `false`. With `true`, the variable is latent ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)), which needs the `latent` extension. |
 
 A membership holds a class (its `domain`, and its residue class if it has one) and a range in that class (its
 bounds). Parameters, variables and syms all take one. For example, `{domain: int, ge: 1, mod: 32, rem: 2}` is
 {2 + 32k : k ∈ ℤ} ∩ [1, ∞), so it is {2, 34, 66, …}.
+
+**Named classes.** A `domain` may name a class, which is short for a domain and the keys beside it:
+
+| Name | Short for | The set |
+|----|----|----|
+| `int_ge_1` | `{domain: int, ge: 1}` | ℤ ∩ [1, ∞): the implicit membership of dims |
+| `int_ge_0` | `{domain: int, ge: 0}` | ℤ ∩ [0, ∞) |
+| `int_ne_0` | `{domain: int, ne: 0}` | ℤ ∖ {0} |
+| `rat_gt_0` | `{domain: rat, gt: 0}` | ℚ ∩ (0, ∞) |
+| `rat_ge_0` | `{domain: rat, ge: 0}` | ℚ ∩ [0, ∞) |
+| `rat_ne_0` | `{domain: rat, ne: 0}` | ℚ ∖ {0} |
+
+- **The names spell their meaning:** `<domain>_<key>_<value>`, with the membership's own keys. Words whose meaning
+  depends on a convention, such as "positive" or "natural", are not used.
+- **Expansion.** Resolve replaces a named class by what it is short for, and keeps the other keys written beside
+  it: `{domain: int_ge_1, le: 64}` is `{domain: int, ge: 1, le: 64}`. No later stage sees a name. A key the class
+  already sets, or that key's pair (`ge` and `gt`, `le` and `lt`), may not be written beside it.
+- **Printing.** A result always writes a membership expanded. An implementation may print one with a name for a
+  reader, in messages or docs: it takes the first class in the table whose keys and values the membership holds,
+  and writes the rest beside it. Expanding what it prints gives back the same membership.
 
 ### `instances`
 
@@ -262,9 +283,9 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 | Position | Where | Holds | Otherwise |
 |----|----|----|----|
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
-| **number** | a membership's bounds, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
+| **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
 | **name** | the keys of `params`, `for_some`, `let`, `rules`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
-| **word** | `domain`; `latent` | `int` or `rat`; a YAML bool | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
+| **word** | `domain`; `latent` | `int`, `rat` or a named class; a YAML bool | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
 Every name, not only the names that expressions refer to, follows the `name` grammar and the reserved-word rule, so
@@ -305,7 +326,8 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | `relation_position` | a rule whose expression is not a relation | the rule |
 | | a relation that is neither a rule's whole expression nor the first argument of an `if` | its term path |
 | | an `if` whose first argument is not a relation | the argument's term path |
-| `membership_form` | a `domain` other than `int` or `rat` | the `domain` key |
+| `membership_form` | a `domain` other than `int`, `rat` or a named class | the `domain` key |
+| | a key that the named class in `domain` sets, or that key's pair | the key |
 | | `gt` with `ge`; `lt` with `le` | the `gt` or `lt` key |
 | | `mod` or `rem` with `domain: rat`; `mod` other than an integer ≥ 1; `rem` without `mod`, or other than an integer in [0, `mod`) | the `mod` or `rem` key |
 | | `latent` outside `for_some` | the `latent` key |
@@ -322,7 +344,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 - A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A division
   by zero among constants, or a negative constant divisor of `div` or `mod`, is reported wherever it is written,
   even in an `if` branch that no input takes, and whatever the dividend.
-- A membership whose `domain` is not `int` or `rat` is not checked for the rules that depend on its domain: those
+- A membership whose `domain` is not `int`, `rat` or a named class is not checked for the rules that depend on its domain: those
   of `mod` and `rem`.
 
 ## Results
@@ -410,7 +432,7 @@ invocations:
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
-| `membership_form` | A membership that breaks its own rules: a `domain` other than `int` or `rat`; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
+| `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `division_by_zero` | A division by zero among constants alone. |
 | `negative_divisor` | A `div` or `mod` whose divisor is a negative constant. |

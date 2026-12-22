@@ -23,8 +23,19 @@ import Test.Tasty.QuickCheck (
 genRational :: Gen Rational
 genRational = (%) <$> chooseInteger (-40, 40) <*> chooseInteger (1, 3)
 
+-- | A limit, often one that a named class sets.
 genLimit :: Gen (Maybe Limit)
-genLimit = oneof [pure Nothing, Just . Inclusive <$> genRational, Just . Exclusive <$> genRational]
+genLimit =
+    oneof
+        [ pure Nothing
+        , Just . Inclusive <$> genRational
+        , Just . Exclusive <$> genRational
+        , Just <$> elements [Inclusive 0, Inclusive 1, Exclusive 0]
+        ]
+
+-- | An excluded value, often 0.
+genExcluded :: Gen (Maybe Rational)
+genExcluded = oneof [pure Nothing, pure (Just 0), Just <$> genRational]
 
 -- | Any membership.
 genMembership :: Gen Membership
@@ -33,7 +44,7 @@ genMembership = do
     res <- case d of
         Integers -> oneof [pure Nothing, residue]
         Rationals -> pure Nothing
-    Membership d res <$> genLimit <*> genLimit <*> elements [False, True]
+    Membership d res <$> genLimit <*> genLimit <*> genExcluded <*> elements [False, True]
   where
     residue = do
         m <- chooseInteger (1, 12)
@@ -42,7 +53,7 @@ genMembership = do
 
 -- | A written membership of a domain, with no other key.
 written :: Text -> Written
-written d = Written d Nothing Nothing Nothing Nothing Nothing Nothing Nothing
+written = onlyDomain
 
 -- | The keys a written membership's form breaks.
 problems :: Owner -> Written -> [Text]
@@ -56,12 +67,20 @@ tests =
         [ testProperty "a membership reads back from how it is written" $
             forAll genMembership $ \m ->
                 fromWritten InForSome (toWritten m) === Right m
-        , testProperty "a member is in the domain, the residue class, and both limits" memberLaw
+        , testProperty "a resugared membership expands to itself" $
+            forAll genMembership $ \m ->
+                let named = writtenDomain (resugar (toWritten m)) `notElem` ["int", "rat"]
+                 in checkCoverage
+                        . cover 10 named "written with a named class"
+                        $ fromWritten InForSome (resugar (toWritten m)) === Right m
+        , testProperty
+            "a member is in the domain, the residue class, and both limits, and is not excluded"
+            memberLaw
         , testCase "the spec's stride-interval" $ do
-            let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing False
+            let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing Nothing False
             filter (member m) [0 .. 70] @?= [2, 34, 66]
         , testCase "open limits" $ do
-            let m = Membership Rationals Nothing (Just (Exclusive 0)) (Just (Exclusive 4)) False
+            let m = Membership Rationals Nothing (Just (Exclusive 0)) (Just (Exclusive 4)) Nothing False
             map (member m) [0, 1 % 1000, 3 / 2, 4] @?= [False, True, True, False]
         , testCase "the dims' membership" $
             map (member dimMembership) [-1, 0, 1, 1 % 2, 64] @?= [False, False, True, False, True]
@@ -88,6 +107,23 @@ tests =
                 problems InParams (written "int"){writtenLatent = Just False} @?= ["latent"]
                 problems InLet (written "int"){writtenLatent = Just True} @?= ["latent"]
                 problems InForSome (written "int"){writtenLatent = Just True} @?= []
+            , testCase "a named class expands to what it is short for" $
+                sequence
+                    [fromWritten InParams (onlyDomain n) | (n, _) <- namedClasses]
+                    @?= sequence [fromWritten InParams c | (_, c) <- namedClasses]
+            , testCase "the named classes' sets" $
+                [ filter (member m) [-1, 0, 1 / 2, 1, 2]
+                | Right m <- [fromWritten InParams (onlyDomain n) | (n, _) <- namedClasses]
+                ]
+                    @?= [[1, 2], [0, 1, 2], [-1, 1, 2], [1 / 2, 1, 2], [0, 1 / 2, 1, 2], [-1, 1 / 2, 1, 2]]
+            , testCase "a key a class sets, or its pair, may not be written beside it" $ do
+                problems InParams (written "int_ge_1"){writtenGe = Just 2} @?= ["ge"]
+                problems InParams (written "int_ge_1"){writtenGt = Just 2, writtenLe = Just 9} @?= ["gt"]
+                problems InParams (written "rat_ne_0"){writtenNe = Just 1} @?= ["ne"]
+                problems InParams (written "rat_gt_0"){writtenMod = Just 2} @?= ["mod"]
+            , testCase "a class keeps the keys written beside it" $
+                fromWritten InParams (written "int_ge_1"){writtenLe = Just 64}
+                    @?= fromWritten InParams (written "int"){writtenGe = Just 1, writtenLe = Just 64}
             , testCase "rem defaults to 0" $
                 (membershipResidue <$> fromWritten InParams (residue "int" (Just 2) Nothing))
                     @?= Right (mkResidue 2 0)
@@ -114,7 +150,8 @@ memberLaw = forAll genMembership $ \m -> forAll (genValue m) $ \q ->
             Just r -> denominator q == 1 && numerator q `mod` residueModulus r == residueRemainder r
         above = maybe True (\case Inclusive a -> q >= a; Exclusive a -> q > a) (membershipLower m)
         below = maybe True (\case Inclusive a -> q <= a; Exclusive a -> q < a) (membershipUpper m)
+        kept = membershipExcluded m /= Just q
      in checkCoverage
             . cover 10 (member m q) "a member"
             . cover 3 (isJust (membershipResidue m) && member m q) "a member of a residue class"
-            $ member m q === (inDomain && inResidue && above && below)
+            $ member m q === (inDomain && inResidue && above && below && kept)
