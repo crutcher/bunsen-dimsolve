@@ -2,9 +2,10 @@
 Module      : DimSolve.Run
 Description : The invoke stage at L0 to L3: run a concrete schedule on an invocation's values
 
-The invoke stage of @spec/stages.md@, at level L0, L1, L2 or L3. It runs a
-'ConcreteSchedule' on the values of the accepted shapes, and gives the
-'Outcome': a 'ProcessSolution', or the failures of a rejection.
+The invoke stage of @spec/stages.md@, at level L0, L1, L2 or L3. It runs the
+'ConcreteSchedule' of each case of an instance on the values of the accepted
+shapes, and gives the 'Outcome': a 'ProcessSolution', or the failures of a
+rejection.
 
 Each value is computed from the values it reads: a variable from its binding,
 inverting each operator on the way down to it ('descend'), or with the other
@@ -17,16 +18,21 @@ hold, the term only where all do), and the dims.
 A value is __tainted__ when it fails its own membership, when an operand of its
 operator fails a requirement (and it has no value), when it is a variable
 whose inversion fails a requirement, or whose block is singular or has a
-divisor of 0 in a coefficient, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean,
-and a rejection reports exactly those, ordered by @at@ and then by @check@.
+divisor of 0 in a coefficient, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean.
 Which failures are reported doesn't depend on the order checks run in.
+
+A case __holds__ when it has no failure. When one case holds, the invocation is
+accepted, with its solution. When several do, it is rejected, with
+@determinacy@ at the piecewise term where the first two part (@spec/levels.md@,
+L4). When none does, it is rejected with every case's failures on the
+boundary, each once, ordered by @at@, then by @check@, then by @value@.
 
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let s = purify r
->>> let Solvable generic = analyze SolveL0 s
->>> let Right concrete = instantiate r s generic Map.empty
->>> let outcome given = renderOutcome (run r s concrete [(unsafeName "x", given)])
+>>> let Solvable cases = analyze SolveL0 s
+>>> let Right concrete = instantiate r cases Map.empty
+>>> let outcome given = renderOutcome (run r concrete [(unsafeName "x", given)])
 >>> outcome [2, 2, 5]
 ["accepted"]
 >>> outcome [2, 3, 5]
@@ -47,7 +53,7 @@ module DimSolve.Run (
 ) where
 
 import Data.List (nub, sortOn)
-import Data.List.NonEmpty (NonEmpty, nonEmpty)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -66,6 +72,7 @@ import DimSolve.Plan (
     Binding (..),
     Block (..),
     BlockSolution (..),
+    Choice (..),
     Descent (..),
     Nonzero (..),
     bindingReads,
@@ -95,7 +102,7 @@ import DimSolve.System
 data Outcome
     = -- | Every check passed: the process solution.
       Accepted ProcessSolution
-    | -- | The failures on the boundary, ordered by @at@ and then by @check@.
+    | -- | The failures, ordered by @at@, then by @check@, then by @value@.
       Rejected (NonEmpty Failure)
     deriving stock (Eq, Show)
 
@@ -139,14 +146,40 @@ numberOf (Value v _) = v
 isClean :: Value -> Bool
 isClean (Value _ c) = c
 
-{- | Runs a concrete schedule on the values of the accepted shapes, which give
-every accepted shape, each with as many dims as its declaration.
+{- | Runs the concrete schedules of an instance's cases on the values of the
+accepted shapes, which give every accepted shape, each with as many dims as
+its declaration.
 -}
-run :: Resolved -> System -> ConcreteSchedule -> Named [Rational] -> Outcome
-run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- failures])) of
-    Just fs -> Rejected fs
-    Nothing ->
-        Accepted
+run :: Resolved -> NonEmpty ConcreteSchedule -> Named [Rational] -> Outcome
+run r cases given = case [(c, x) | (c, Holds x) <- runs] of
+    [(_, x)] -> Accepted x
+    (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
+    [] -> case nonEmpty (nub (sortOn order (concat [fs | (_, Fails fs) <- runs]))) of
+        Just fs -> Rejected fs
+        Nothing -> error "DimSolve.Run.run: a case that doesn't hold has a failure"
+  where
+    runs = [(c, runCase r c given) | c <- foldr (:) [] cases]
+    order f = (renderPath (failureAt f), checkKindName (failureCheck f), failureValue f)
+    -- The piecewise term where two cases' choices part.
+    parting c1 c2 =
+        case [ choiceAt a
+             | (a, b) <- zip (concreteChoices c1) (concreteChoices c2)
+             , choicePiece a /= choicePiece b
+             ] of
+            at : _ -> at
+            [] -> error "DimSolve.Run.run: two cases part at a split"
+
+-- | How one case runs: it holds, with its solution, or it fails, with its failures on the boundary.
+data CaseRun
+    = Holds ProcessSolution
+    | Fails [Failure]
+
+-- | Runs one case's concrete schedule.
+runCase :: Resolved -> ConcreteSchedule -> Named [Rational] -> CaseRun
+runCase r concrete given = case [f | (f, True) <- failures] of
+    fs@(_ : _) -> Fails fs
+    [] ->
+        Holds
             ProcessSolution
                 { solutionWitness =
                     Map.fromList
@@ -161,7 +194,7 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
                            ]
                 }
   where
-    order f = (renderPath (failureAt f), checkKindName (failureCheck f))
+    s = concreteSystem concrete
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
     ranges = Map.fromList [(n, divisor) | RangeCheck n divisor _ _ <- concreteChecks concrete]

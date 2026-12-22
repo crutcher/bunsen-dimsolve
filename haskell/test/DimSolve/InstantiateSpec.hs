@@ -2,6 +2,7 @@
 module DimSolve.InstantiateSpec (tests) where
 
 import Data.ByteString qualified as B
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -195,9 +196,9 @@ settledAt l text = case resolve =<< readCase text of
     Right r ->
         let s = purify r
          in case analyze l s of
-                Solvable schedule ->
+                Solvable cases ->
                     [ ( nameText n
-                      , either renderUnsettled (const "instantiated") (instantiate r s schedule (Map.fromList vs))
+                      , either renderUnsettled (const "instantiated") (instantiate r cases (Map.fromList vs))
                       )
                     | (n, vs) <- resolvedInstances r
                     ]
@@ -288,9 +289,9 @@ tests =
                         case analyze SolveL0 s of
                             BeyondProfile{} -> assertFailure "beyond profile"
                             Undetermined{} -> assertFailure "undetermined"
-                            Solvable schedule -> case instantiate r s schedule (Map.fromList [(unsafeName "k", 1)]) of
+                            Solvable cases -> case instantiate r cases (Map.fromList [(unsafeName "k", 1)]) of
                                 Left x -> assertFailure (show x)
-                                Right i -> do
+                                Right (i :| _) -> do
                                     [nodeOf c | c <- concreteChecks i]
                                         @?= ["h", "a[0]", "a[1]", "y[1]", "tall"]
                                     length (concreteEquations i) @?= 1

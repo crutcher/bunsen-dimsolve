@@ -149,25 +149,24 @@ solved l pruning r =
         { solvedSignature = signature pruning r
         , solvedAnalysis = analysis
         , solvedDeterminacy = case analysis of
-            Solvable generic -> determinacy pruning r s generic
+            Solvable cases -> determinacy pruning r cases
             _ -> []
         , solvedInstances = [(n, instanced (Map.fromList vs)) | (n, vs) <- resolvedInstances r]
         , solvedInvocations = case analysis of
-            Solvable generic -> Just [(k, invoked generic i) | (k, i) <- resolvedInvocations r]
+            Solvable cases -> Just [(k, invoked cases i) | (k, i) <- resolvedInvocations r]
             _ -> Nothing
         }
   where
-    s = purify r
-    analysis = analyze l s
+    analysis = analyze l (purify r)
     -- An instance is undetermined or vacuous only when the analysis is solvable.
     instanced values = case analysis of
-        Solvable generic -> either NotInstantiated (const Instantiated) (instantiate r s generic values)
+        Solvable cases -> either NotInstantiated (const Instantiated) (instantiate r cases values)
         _ -> maybe Instantiated (NotInstantiated . Refused) (refusal r values)
-    invoked generic i =
+    invoked cases i =
         let values = maybe [] (\n -> concat (lookup n (resolvedInstances r))) (invocationInstanceOf i)
-         in case instantiate r s generic (Map.fromList values) of
+         in case instantiate r cases (Map.fromList values) of
                 Left _ -> NotRun
-                Right concrete -> Ran (run r s concrete (invocationGivenShapes i))
+                Right concrete -> Ran (run r concrete (invocationGivenShapes i))
 
 -- | A YAML value to write.
 data Out

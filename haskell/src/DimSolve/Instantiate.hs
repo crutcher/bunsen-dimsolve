@@ -12,17 +12,19 @@ parameter values of one instance.
   path order ('discoveredRules'). The first check that fails is the
   'Refusal'. A check whose terms have no value is passed over: an implied rule
   inside them fails, and is the one reported.
-* 'instantiate' then checks the determinacy conditions, none left out by
-  pruning: the requirements of inversions ('conditions'), and the blocks whose
-  determinant reads parameters ('blockTime'), which must be nonsingular. When
-  some fail, the instance 'LeavesFree' the variables whose inversion or block
-  needs one, and those defined from them, directly or not. Then it
-  checks the value each quotient over a variable must take, where the
-  parameters give it: when one is 0, the instance is 'Vacuous', at the first
-  such quotient in path order. Otherwise it gives the 'ConcreteSchedule' an
-  invocation runs: the generic schedule's bindings and blocks, with the equations and
-  checks that read a call-time value. Every other check has run, at resolve
-  or here (rule 1).
+* 'instantiate' then checks, in each case ('SolveCase'), the determinacy
+  conditions, none left out by pruning: the requirements of inversions
+  ('conditions'), and the blocks whose determinant reads parameters
+  ('blockTime'), which must be nonsingular. When some fail, the instance
+  'LeavesFree' the variables whose inversion or block needs one, and those
+  defined from them, directly or not, in every case. Then it checks the value
+  each quotient over a variable must take, where the parameters give it: a case
+  where one is 0 is dropped, and when every case is, the instance is
+  'Vacuous', at the first such quotient in path order of the first case.
+  Otherwise it gives a 'ConcreteSchedule' for each case left, which an
+  invocation runs: the generic schedule's bindings and blocks, with the
+  equations and checks that read a call-time value. Every other check has run,
+  at resolve or here (rule 1).
 
 >>> let declared = "params: {tile: {domain: int, ge: 1}, pad: {domain: int, ge: 0}}, for_some: {h: {domain: int}}"
 >>> let text = "contract: {" <> declared <> ", rules: {fits: (< (* 2 pad) tile)}, accepts: {a: [h]}}\ninstances: {}"
@@ -48,6 +50,8 @@ module DimSolve.Instantiate (
     Unsettled (..),
     renderUnsettled,
     ConcreteSchedule,
+    concreteSystem,
+    concreteChoices,
     concreteValues,
     concreteBindings,
     concreteBlocks,
@@ -57,6 +61,7 @@ module DimSolve.Instantiate (
 ) where
 
 import Data.List (sortOn)
+import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
@@ -75,10 +80,11 @@ import DimSolve.Signature
 import DimSolve.System
 
 {- $setup
+>>> import Data.List.NonEmpty (NonEmpty (..))
 >>> import Data.Map.Strict qualified as Map
 >>> import DimSolve.Expr (mkName)
 >>> import DimSolve.Path (inDocument, renderPath)
->>> import DimSolve.Plan (Analysis (..), SolverLevel (..), analyze)
+>>> import DimSolve.Plan (Analysis (..), SolveCase (..), SolverLevel (..), analyze)
 >>> import DimSolve.System (Equation (..), purify)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
@@ -189,12 +195,16 @@ renderUnsettled = \case
     LeavesFree vs -> "undetermined: " <> T.intercalate ", " (map nameText vs)
     Vacuous at -> "vacuous at " <> renderPath at
 
-{- | The concrete schedule of an instance: the parameter values, and the
-generic schedule less what reads no call-time value. Only 'instantiate' makes
-one.
+{- | The concrete schedule of one case of an instance: the case's system and
+choices, the parameter values, and its generic schedule less what reads no
+call-time value. Only 'instantiate' makes one.
 -}
 data ConcreteSchedule = ConcreteSchedule
-    { concreteValues :: Map Name Rational
+    { concreteSystem :: System
+    -- ^ The case's system.
+    , concreteChoices :: [Choice]
+    -- ^ The case's choices.
+    , concreteValues :: Map Name Rational
     -- ^ The parameters' values.
     , concreteBindings :: [Binding]
     -- ^ The generic schedule's bindings.
@@ -207,29 +217,47 @@ data ConcreteSchedule = ConcreteSchedule
     }
     deriving stock (Eq, Show)
 
-{- | Instantiates a solvable contract with an instance's values: why it is not
-instantiated, or the instance an invocation runs.
+{- | Instantiates a solvable contract's cases with an instance's values: why it
+is not instantiated, or the concrete schedule of each case an invocation runs,
+in case order.
 
 >>> let text = "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, rules: {one: (= k 1)}, accepts: {a: [h, k]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> let system = purify r
->>> let Solvable schedule = analyze SolveL0 system
->>> let Right i = instantiate r system schedule (Map.fromList [(unsafeName "k", 1)])
+>>> let Solvable cases = analyze SolveL0 (purify r)
+>>> let Right (i :| []) = instantiate r cases (Map.fromList [(unsafeName "k", 1)])
 >>> map (renderPath . equationAt) (concreteEquations i)
 ["contract.accepts.a[1]"]
 >>> length (concreteChecks i)
 3
 -}
 instantiate
-    :: Resolved -> System -> GenericSchedule -> Map Name Rational -> Either Unsettled ConcreteSchedule
-instantiate r s schedule values
+    :: Resolved -> NonEmpty SolveCase -> Map Name Rational -> Either Unsettled (NonEmpty ConcreteSchedule)
+instantiate r cases values
     | Just x <- refusal r values = Left (Refused x)
-    | not (Set.null leftFree) = Left (LeavesFree (mapMaybe variableOf (Set.toList leftFree)))
-    | at : _ <- vacuous = Left (Vacuous at)
+    | free@(_ : _) <- concat [vs | Left (CaseFree vs) <- settled] =
+        Left (LeavesFree (Set.toList (Set.fromList free)))
+    | otherwise = case nonEmpty [c | Right c <- settled] of
+        Just cs -> Right cs
+        Nothing -> Left (Vacuous (head [at | Left (CaseVacuous at) <- settled]))
+  where
+    settled = [instantiateCase c values | c <- foldr (:) [] cases]
+
+-- | Why one case is not settled: the variables it leaves free, or the quotient that drops it.
+data CaseUnsettled
+    = CaseFree [Name]
+    | CaseVacuous Path
+
+-- | Settles one case with an instance's values, which are inside the parameter domain.
+instantiateCase :: SolveCase -> Map Name Rational -> Either CaseUnsettled ConcreteSchedule
+instantiateCase (SolveCase s choices schedule) values
+    | not (Set.null leftFree) = Left (CaseFree (mapMaybe variableOf (Set.toList leftFree)))
+    | at : _ <- vacuous = Left (CaseVacuous at)
     | otherwise =
         Right
             ConcreteSchedule
-                { concreteValues = values
+                { concreteSystem = s
+                , concreteChoices = choices
+                , concreteValues = values
                 , concreteBindings = scheduleBindings schedule
                 , concreteBlocks = scheduleBlocks schedule
                 , concreteEquations =

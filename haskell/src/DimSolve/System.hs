@@ -236,6 +236,7 @@ data System = System
     , systemTimes :: Map Node Time
     , systemIndex :: Map Node Defined
     }
+    deriving stock (Eq, Show)
 
 {- | A node's binding time: a parameter's is 'ParameterTime'; a variable's and
 an accepted dim's 'CallTime'; a defined node's, the latest of its operands',
