@@ -15,7 +15,7 @@ on:
 * Each accepted dim, and each equality rule, is an 'Equation' between two
   operands. Analysis chooses the equations that assign a variable; the others
   are checked.
-* Each membership, and each ordering rule, is a 'Check'.
+* Each membership, and each comparison rule, is a 'Check'.
 
 Every node, equation and check keeps the path it was written at, so that
 whatever fails is reported at a written term or at a given value.
@@ -150,8 +150,8 @@ variable's, a sym's that declares one, or a dim's implicit one.
 data Check
     = -- | A node's membership, reported at the path.
       MemberCheck Node Membership DocPath
-    | -- | An ordering rule: its name, its relation, and its two sides.
-      OrderCheck Name Relation Operand Operand
+    | -- | A comparison rule (any relation but @=@): its name, its relation, and its two sides.
+      RuleCheck Name Relation Operand Operand
     deriving stock (Eq, Show)
 
 {- | A contract, purified. Only 'purify' makes one.
@@ -161,7 +161,7 @@ data Check
 * 'systemEquations' are the accepted dims, in the order of @accepts@, then the
   equality rules, in the order of @rules@.
 * 'systemChecks' are the memberships of the parameters, the variables, the syms
-  and the dims, accepted then yielded, then the ordering rules, each in the
+  and the dims, accepted then yielded, then the comparison rules, each in the
   order written.
 -}
 data System = System
@@ -170,7 +170,7 @@ data System = System
     , systemEquations :: [Equation]
     -- ^ The equations: accepted dims and equality rules.
     , systemChecks :: [Check]
-    -- ^ The checks: memberships and ordering rules.
+    -- ^ The checks: memberships and comparison rules.
     , systemTimes :: Map Node Time
     , systemIndex :: Map Node Defined
     }
@@ -250,7 +250,7 @@ purify r =
                 ds' = ds <> da <> db
              in case rel of
                     Eq -> (kb, ds', eqs <> [Equation (RuleEquation n) oa ob at], checks)
-                    _ -> (kb, ds', eqs, checks <> [OrderCheck n rel oa ob])
+                    _ -> (kb, ds', eqs, checks <> [RuleCheck n rel oa ob])
         _ -> (k, ds, eqs, checks)
 
     accepted (k, ds, eqs) (n, es) = foldl dim (k, ds, eqs) (zip [0 ..] es)

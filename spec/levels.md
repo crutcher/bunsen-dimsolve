@@ -133,6 +133,8 @@ Class C of #3.
 
 - **Operators:** `min`, `max`, `abs`, and `if p then e₁ else e₂`, where `p` compares quasi-affine terms.
   Comparisons and `∈` also appear as side conditions.
+- **Relations:** `<`, `<=`, `>`, `>=` and `!=`, in rules and as an `if`'s condition. Each is only ever a check:
+  `!=` gives no bound and no value, so analysis, bounds and propagation may ignore it.
 - **Forward:** always.
 - **Inversion:** by case split into L3. Each branch's solution is checked against its guard. If more than one
   branch yields a witness, the variable is not determined.

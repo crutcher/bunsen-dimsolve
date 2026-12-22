@@ -104,7 +104,12 @@ tests =
                 map (\k -> applyOperator Pow [0, k]) [0, 3] @?= [Right 1, Right 0]
             , testCase "the relations" $
                 [[holds r a b | r <- [minBound ..]] | (a, b) <- [(1, 1), (2, 1)]]
-                    @?= [[True, False, True, False, True], [False, False, False, True, True]]
+                    @?= [ [True, False, True, False, True, False]
+                        , [False, False, False, True, True, True]
+                        ]
+            , testCase "!= is the negation of =" $
+                [holds Ne a b == not (holds Eq a b) | a <- [-1, 0, 1 / 2], b <- [-1, 0, 1 / 2]]
+                    @?= replicate 9 True
             ]
         , testGroup
             "expressions"
@@ -122,6 +127,13 @@ tests =
                     pick c = Apply If [Compare Lt (Number c) (Number 1), Number 7, bad]
                 evalExpr env (pick 0) @?= Right 7
                 evalExpr env (pick 2) @?= Left (EvalError [2] DividedByZero)
+            , testCase "a != condition guards a division" $ do
+                let guarded t =
+                        Apply
+                            If
+                            [Compare Ne (Number t) (Number 0), Apply Quot [Number 1, Number t], Number 0]
+                evalExpr env (guarded 0) @?= Right 0
+                evalExpr env (guarded 4) @?= Right (1 / 4)
             , testCase "a relation in a value's place, and a value in a relation's" $ do
                 evalExpr env (Apply Add [Number 1, Compare Eq (Number 1) (Number 1)])
                     @?= Left (EvalError [1] RelationAsValue)

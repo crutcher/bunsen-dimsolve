@@ -159,6 +159,8 @@ data Relation
       Gt
     | -- | @>=@
       Ge
+    | -- | @!=@
+      Ne
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | A relation's spelling.
@@ -169,6 +171,7 @@ relationWord = \case
     Le -> "<="
     Gt -> ">"
     Ge -> ">="
+    Ne -> "!="
 
 -- | How many arguments an operator takes.
 data Arity
