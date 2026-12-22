@@ -1,0 +1,16 @@
+# Read's problems, each at its path: a number that isn't one, a key the format
+# doesn't give, a list in place of a map, a required key absent, text that is
+# not one S-expression, a token that is not a name or a number, an operator with
+# the wrong number of arguments, and a reserved word as an argument. Read
+# reports them all, ordered by path, and resolve doesn't run.
+contract:
+  params:
+    k: {domain: int, ge: two}
+  for_some:
+    h: {domain: int, colour: red}
+    w: [int]
+    d: {ge: 1}
+  accepts:
+    a: ["(+ h", (+ h w $x), (neg h w), (+ h true)]
+instances:
+  i: {k: 1}

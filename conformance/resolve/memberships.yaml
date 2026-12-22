@@ -1,0 +1,18 @@
+# Resolve's membership problems: a domain that is no class; `mod` on a
+# rational; `gt` with `ge`; `rem` without `mod`; `rem` outside [0, mod); a key
+# that the named class sets; `latent` outside for_some.
+contract:
+  params:
+    p: {domain: real}
+    q: {domain: rat, mod: 2}
+    r: {domain: int, gt: 0, ge: 1}
+    s: {domain: int, rem: 1}
+    t: {domain: int, mod: 4, rem: 4}
+    u: {domain: int_ge_1, ge: 2}
+    v: {domain: int, latent: true}
+  for_some:
+    h: {domain: int}
+  accepts:
+    a: [(+ h p q r s t u v)]
+instances:
+  i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}

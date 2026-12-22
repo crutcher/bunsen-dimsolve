@@ -1,0 +1,15 @@
+# Integers as YAML 1.2's core schema reads them, where a YAML 1.1 reader
+# differs: `017` is 17, not octal 15; `0o17` is octal 15; `0x10` is 16. So
+# x = 17, y = 15, and pad = 16, and the invocation is accepted.
+contract:
+  params:
+    pad: {domain: int}
+  for_some:
+    x: {domain: int}
+    y: {domain: int}
+  accepts:
+    a: [x, y, (+ x pad)]
+instances:
+  i: {pad: 0x10}
+invocations:
+  octal: {instance: i, shapes: {a: [017, 0o17, 33]}}

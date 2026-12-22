@@ -1,0 +1,12 @@
+# Words a YAML 1.1 reader takes for booleans are reserved, as names and in
+# expressions, in any letter case, so that a case reads the same either way:
+# `off` as a variable, and `On` as a rule's name. `n` and `y` are left free.
+contract:
+  for_some:
+    off: {domain: int}
+    n: {domain: int}
+  rules:
+    On: (= n 1)
+  accepts:
+    a: [off, n]
+    y: [(+ off 1)]

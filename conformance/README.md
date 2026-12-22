@@ -21,6 +21,9 @@ lower ones whose outcome is `beyond_profile`, which pin how far each level gets.
 | Topic | What it pins |
 |----|----|
 | `examples/` | The spec's examples, which [`format.md`](../spec/format.md#examples) explains: every feature in one case (`all-features`), and a case for each of L0 (`ground`), L1 (`inversion`) and L2 (`blocks`). |
+| `read/` | Read's problems, each code at its path (`problems`); a key written twice (`duplicate-key`); integers as YAML 1.2 reads them (`integers`); the reserved words (`reserved`). |
+| `resolve/` | Resolve's problems: names (`names`), memberships (`memberships`), given values (`givens`), and constant operands outside their operator's membership (`operand-domain`). |
+| `instantiate/` | The parameter domain, in the order its checks run, and the refusal each gives (`refusals`). |
 
 **The label** is the result's profile, then `-no-prune` when the result's `prune` is `false`. A profile is written as
 its level, then each of its extensions in the order of [`levels.md`](../spec/levels.md#extensions), joined by `-`:

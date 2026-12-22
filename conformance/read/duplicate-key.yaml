@@ -1,0 +1,7 @@
+# A key written twice is a YAML problem, reported alone, at (root): nothing
+# else in the case is read, so the unknown key below is not reported.
+contract:
+  for_some: {h: {domain: int}}
+  accepts: {a: [h]}
+  accepts: {b: [h]}
+  colour: red
