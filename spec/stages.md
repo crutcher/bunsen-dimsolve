@@ -198,7 +198,8 @@ inversion is admissible in L1.
 
 Analysis decides everything that depends only on structure ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)):
 
-- the admissible edges, the maximum matching, the Dulmage–Mendelsohn decomposition, and the block order;
+- the reference determination: which equation defines each variable, in which order, as the level gives it
+  ([`levels.md`](levels.md)), and so the block order;
 - whether the contract is within the implementation's profile;
 - whether the parameters and the accepted shapes determine every determined variable;
 - the non-escape rule for latent variables ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)).
@@ -210,13 +211,17 @@ parameter values, analysis records the condition, in the form of a requirement (
 path, with its guards. For example, `rat_ne_0` at `tile` to solve `h_win` from `(* h_win tile)`;
 `{domain: rat, ne: 1}` at `c` in `c ^ e`; or, when `e`'s sign is not known, `{domain: int, mod: 2, rem: 1}` at `k`
 in `e ^ k`. Evaluating an expression needs none of these: they come from solving for a variable, so they are not
-rules of the parameter domain. They are published with the analysis result.
+rules of the parameter domain. They are published with the analysis result, ordered by `at`, and pruned as implied
+rules are (Pruning): a condition is left out when a parameter's membership, a declared requirement, an implied
+rule, or a condition kept before it covers it. Where the condition holds of a constant, there is none; where it
+fails of one, the inversion is not admitted. Where it reads a call-time value, invoke checks it.
 
 A determinacy condition is not a rule. When one fails, the parameter values break no rule of the parameter domain,
 but with them the accepted shapes don't determine every variable.
 
 An error at this stage holds for every instantiation: "the accepted shapes never determine `h`", "`w` escapes", or
-"beyond profile".
+"beyond profile". Analysis reports a contract `undetermined` only where structure alone proves it: the variables
+it names outnumber the equations that read them ([`levels.md`](levels.md), L1).
 
 ### 4. instantiate (after parameter binding)
 
@@ -227,10 +232,14 @@ An error at this stage holds for every instantiation: "the accepted shapes never
    reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
    implied rule inside them fails, and is reported.
 2. Substitute the values and fold constants.
-3. Check the determinacy conditions.
+3. Check the determinacy conditions, none left out by pruning. When some fail, the instance is undetermined: the
+   variables left free are those whose defining equation needs a condition that fails, and those defined from
+   them, directly or not.
 4. Settle what depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)): the numeric rank
    and Hermite normal form of each affine block, the congruences that integrality induces on observed nodes
-   (`$1 ≡ 2 (mod 32)`), and the existence projections of latent variables.
+   (`$1 ≡ 2 (mod 32)`), and the existence projections of latent variables. At L1, this is the value that a
+   quotient must take when its divisor is solved for, where that value is known here: if it is 0, the instance is
+   vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.
 
 The result is the **concrete schedule**: a straight-line program of assignments and checks, with no solver left in
 it.
@@ -263,11 +272,13 @@ The **reference determination** assigns each variable from one defining equation
 ([`levels.md`](levels.md)). Each accepted dim and each equality rule that defines no variable is an `equality`
 check. Each value is then computed from the values it reads: a variable from its defining equation, a sym from its
 definition, a yielded dim from its expression, and a sub-expression from its arguments. The given dims are the
-inputs.
+inputs. A variable defined by inversion reads the equation's other side and every other operand on the way down
+to it.
 
 - A value is **tainted** when it fails its own membership (a variable's, a sym's, or a dim's implicit one), when
-  an operand of its operator fails a requirement (a `membership` failure at the operand's term path), or when it
-  reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
+  an operand of its operator fails a requirement (a `membership` failure at the operand's term path), when it is
+  a variable whose inversion fails a requirement checked at the call (a `membership` failure at the operand, or
+  at the quotient), or when it reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
   operand's. An `equality` check, a rule or a declared requirement taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
   boundary, and no other: a failure that reads a tainted value follows from one already reported.
@@ -320,8 +331,6 @@ as an invocation, consumes them.
 ## Open
 
 - What each level must prove when it checks for vacuity.
-- The reference determination above L0: which equation defines a variable when several could, and so which
-  determinacy conditions analysis publishes ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
 - The shared part's serialized form, for shipping a template or an instance between platforms.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
   errors it reports are instantiation's.

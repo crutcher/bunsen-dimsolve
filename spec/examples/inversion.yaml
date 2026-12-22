@@ -1,0 +1,31 @@
+# What L1 adds: inversion, each variable defined by one equation, from values
+# already bound. Its result under L1 is inversion.result.yaml.
+contract:
+  params:
+    tile: {domain: int}                         # may be 0, so tile != 0 is a determinacy condition
+    pad: {domain: int, ge: 0}
+  for_some:
+    b: {domain: int, ge: 1}
+    h: {domain: int, ge: 1}
+    d: {domain: int, ge: 0}
+    n: {domain: int}
+    s: {domain: rat}
+  rules:
+    after: (= n (+ b 1))                        # binds n, as L0 does, though x[0] comes first in path order
+  accepts:
+    a: [b, (+ (* h tile) (* 2 pad)), (+ d 1)]   # h := (a₁ - 2 pad) / tile, and d := a₂ - 1
+    x: [(- n 1)]                                # a check: n is bound by after
+    p: [(* s d)]                                # s := p₀ / d, once d is bound: d != 0 is checked at the call
+  yields:
+    y: [h, n, (* s 2)]
+
+instances:
+  base: {tile: 4, pad: 1}
+  flat: {tile: 0, pad: 1}                       # undetermined: a₁ doesn't determine h
+
+invocations:
+  fits:    {instance: base, shapes: {a: [3, 14, 3], x: [3], p: [5]}}
+  untiled: {instance: base, shapes: {a: [3, 15, 3], x: [3], p: [5]}}   # h is 13/4
+  empty:   {instance: base, shapes: {a: [3, 14, 1], x: [3], p: [5]}}   # d is 0: no s
+  shifted: {instance: base, shapes: {a: [3, 14, 3], x: [4], p: [5]}}   # x₀ differs from n - 1
+  unrun:   {instance: flat, shapes: {a: [3, 14, 3], x: [3], p: [5]}}

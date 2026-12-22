@@ -460,7 +460,7 @@ integer, and otherwise as a quoted number atom, such as `"129/32"`; either way, 
 | Key | Holds |
 |----|----|
 | `profile` | `{level, extensions}`: the profile the result was made under. |
-| `prune` | Optional, default `true`. With `false`, the result was made without pruning, and `signature.implied` lists every implied rule ([`stages.md`](stages.md), Pruning). Nothing else depends on it. |
+| `prune` | Optional, default `true`. With `false`, the result was made without pruning, and `signature.implied` lists every implied rule, and `analysis.determinacy` every determinacy condition ([`stages.md`](stages.md), Pruning). Nothing else depends on it. |
 | `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
 | `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `requires`, the names of the declared requirements over parameters alone, sorted; `implied`, the implied rules that no requirement covers ([`stages.md`](stages.md), Pruning), each a requirement, below, ordered by `at`. |
@@ -494,8 +494,8 @@ implied:
 With `prune: false`, it publishes all three. The second can never apply, since its guards can't both hold, but
 guards are not solved: it is left out only because the first covers it.
 
-`determinacy` is for information only, and is not compared, until the reference determination above L0 is fixed
-([`stages.md`](stages.md), Open).
+`determinacy` lists the determinacy conditions ([`stages.md`](stages.md), analyze) that pruning keeps, each a
+requirement, ordered by `at`.
 
 **Problem codes:**
 
@@ -535,7 +535,7 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | `instantiated` | Nothing more. |
 | `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the analysis is `solvable`. |
-| `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
+| `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only: at L1, the quotient whose value must be nonzero. |
 
 ### An invocation's outcome
 
@@ -550,13 +550,12 @@ A failure is a map:
 | Key | Holds |
 |----|----|
 | `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), or `rule` (a rule is false). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, or the rule. |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), or the rule. |
 | `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side. It is absent for `rule`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
-as for problems. Above L0, the reference determination is not fixed yet ([`levels.md`](levels.md)). Until it is,
-write each invocation that needs more than L0 and expects a rejection so that its failures don't depend on which
-equation defines a variable.
+as for problems. Which equation defines each variable is the level's reference determination
+([`levels.md`](levels.md)).
 
 ## Comparing results
 
@@ -576,7 +575,9 @@ detail under keys starting with `x_`. They are skipped too.
 [`examples/all-features.result.yaml`](examples/all-features.result.yaml) is its result under `L5 + latent`.
 [`examples/ground.yaml`](examples/ground.yaml) is a case that L0 solves whole, with refused and instantiated
 instances, and accepted, rejected and unrun invocations; [`examples/ground.result.yaml`](examples/ground.result.yaml)
-is its result under `L0`.
+is its result under `L0`. [`examples/inversion.yaml`](examples/inversion.yaml) is a case that needs L1: inversion,
+a determinacy condition, a requirement checked at the call, and the reference determination;
+[`examples/inversion.result.yaml`](examples/inversion.result.yaml) is its result under `L1`.
 
 ## Not covered yet
 
