@@ -4,7 +4,7 @@ Description : Exact polynomials, rational functions, and the linear algebra L2 n
 
 L2 solves blocks of affine equations (@spec/levels.md@, L2). Their
 coefficients are read from constants, parameters and bound variables, so the
-rank that analysis takes is over those values treated as symbols: each
+rank that determination takes is over those values treated as symbols: each
 coefficient is a 'RatFun', a quotient of two 'Poly's with rational
 coefficients. Instantiate and invoke then work with numbers.
 

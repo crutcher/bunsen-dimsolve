@@ -35,7 +35,7 @@ it leaves no clean value.
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let s = purify r
->>> let Solvable cases = analyze SolveL0 s
+>>> let Solvable cases = determine SolveL0 s
 >>> let Right concrete = instantiate r cases Map.empty
 >>> let outcome given = renderOutcome (run r concrete [(unsafeName "x", given)])
 >>> outcome [2, 2, 5]
@@ -98,7 +98,7 @@ import DimSolve.System
 >>> import Data.Map.Strict qualified as Map
 >>> import DimSolve.Expr (mkName)
 >>> import DimSolve.Instantiate (instantiate)
->>> import DimSolve.Plan (Analysis (..), SolverLevel (..), analyze)
+>>> import DimSolve.Plan (Determination (..), SolverLevel (..), determine)
 >>> import DimSolve.System (purify)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)

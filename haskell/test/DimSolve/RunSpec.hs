@@ -69,7 +69,7 @@ outcomeOf = outcomeAt SolveL0
 outcomeAt :: SolverLevel -> Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
 outcomeAt l r values given =
     let s = purify r
-     in case analyze l s of
+     in case determine l s of
             BeyondProfile{} -> Nothing
             Undetermined{} -> Nothing
             Solvable cases -> case instantiate r cases (Map.filterWithKey (\k _ -> isParam k) values) of

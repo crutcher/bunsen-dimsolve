@@ -1,15 +1,15 @@
 {- |
 Module      : DimSolve.Plan
-Description : The analyze stage at L0 to L4: the profile a contract needs, and which equations define each variable
+Description : The determine stage at L0 to L4: the profile a contract needs, and which equations define each variable
 
-The analyze stage of @spec/stages.md@, at level L0, L1, L2, L3 or L4 (@spec/levels.md@).
+The determine stage of @spec/stages.md@, at level L0, L1, L2, L3 or L4 (@spec/levels.md@).
 It takes a purified 'System' and decides, from its structure alone, whether it
 is within the level, and if so how each variable is defined: its __reference
 determination__.
 
 * 'needs' is the least profile a contract needs: the level of each operator and
   relation it writes, and the @latent@ extension for a latent variable.
-* 'analyze' gives 'Solvable', with its 'SolveCase's, each a 'GenericSchedule';
+* 'determine' gives 'Solvable', with its 'SolveCase's, each a 'GenericSchedule';
   'Undetermined', with the variables the accepted shapes never determine; or
   'BeyondProfile'. At L0 an undetermined contract can't be told from one that
   needs inversion, so both are beyond profile.
@@ -38,18 +38,18 @@ computes a block's, by exact elimination ("DimSolve.Algebra").
 
 >>> let text = "contract: {params: {t: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}}, accepts: {x: [b, (+ (* h t) b)]}}\ninstances: {}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
->>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL1 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL1 system
 >>> [(renderPath (unknownAt system (bindingUnknown b)), bindingRound b, length (bindingSteps b)) | b <- scheduleBindings s]
 [("contract.for_some.b",0,0),("contract.for_some.h",1,2)]
 >>> [renderPath (conditionAt c) | c <- conditions system s]
 ["contract.accepts.x[1]/0/1"]
 -}
 module DimSolve.Plan (
-    -- * Analysis
+    -- * Determination
     SolverLevel (..),
     solverLevel,
-    Analysis (..),
-    analyze,
+    Determination (..),
+    determine,
     needs,
 
     -- * Cases
@@ -138,7 +138,7 @@ import DimSolve.System
 >>> let systemOf text = purify (either (error . show) id (resolve =<< readCase text))
 -}
 
--- | The levels this implementation analyzes at.
+-- | The levels this implementation determines at.
 data SolverLevel
     = -- | L0: ground evaluation, no inversion.
       SolveL0
@@ -165,8 +165,8 @@ solverLevel = \case
     SolveL3 -> L3
     SolveL4 -> L4
 
--- | The analysis's outcome (@spec/format.md@, The analysis's outcome).
-data Analysis
+-- | The determination's outcome (@spec/format.md@, The determination's outcome).
+data Determination
     = -- | Every variable is defined, in each case: the cases, in case order.
       Solvable (NonEmpty SolveCase)
     | -- | The variables the parameters and the accepted shapes never determine, sorted.
@@ -245,7 +245,7 @@ formulaOperands = \case
     Same o -> [o]
     Opened _ _ n -> [Of n]
 
-{- | A generic schedule. Only 'analyze' makes one.
+{- | A generic schedule. Only 'determine' makes one.
 
 * 'scheduleBindings' and 'scheduleBlocks' define every variable, by round,
   then in the path order of their equations. Each reads only constants,
@@ -283,7 +283,7 @@ variables. At L1, an edge is wherever an equation reads a variable. At L2, the
 affine equations are their first basis ('firstBasis'), with an edge wherever a
 coefficient is not 0, and the others have an edge wherever they read one.
 
->>> let outcome l text = case analyze l (systemOf text) of BeyondProfile p at -> Left (profileLevel p, renderPath at); Undetermined vs -> Right (map nameText vs); Solvable cs -> Right [T.pack (show (length cs))]
+>>> let outcome l text = case determine l (systemOf text) of BeyondProfile p at -> Left (profileLevel p, renderPath at); Undetermined vs -> Right (map nameText vs); Solvable cs -> Right [T.pack (show (length cs))]
 >>> outcome SolveL0 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(* h 2)]}}"
 Left (L1,"contract.for_some.h")
 >>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w)]}}"
@@ -299,8 +299,8 @@ Right ["2"]
 >>> outcome SolveL4 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(max h 1)]}}"
 Left (L4,"contract.for_some.h")
 -}
-analyze :: SolverLevel -> System -> Analysis
-analyze l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers` p)] of
+determine :: SolverLevel -> System -> Determination
+determine l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers` p)] of
     ns@((_, at) : _) -> BeyondProfile (foldr ((<>) . fst) (level L0) ns) at
     [] -> either id Solvable (settle l s [] (continue l s (start s)))
 
@@ -308,7 +308,7 @@ analyze l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers`
 the choices made on the way to it: the one case, when they leave no unknown
 unbound; the cases of a split; or why there are none.
 -}
-settle :: SolverLevel -> System -> [Choice] -> Rounds -> Either Analysis (NonEmpty SolveCase)
+settle :: SolverLevel -> System -> [Choice] -> Rounds -> Either Determination (NonEmpty SolveCase)
 settle l s choices st = case [v | v <- variables s <> divisionUnknowns s, v `Set.notMember` roundBound st] of
     [] ->
         Right
@@ -376,7 +376,7 @@ settle l s choices st = case [v | v <- variables s <> divisionUnknowns s, v `Set
                 ]
             }
 
-{- | The piecewise term a stuck analysis splits (@spec/levels.md@, L4): the
+{- | The piecewise term a stuck determination splits (@spec/levels.md@, L4): the
 first in path order that reads an unknown not bound, and that an equation
 left reads, directly or through definitions.
 -}
@@ -726,7 +726,7 @@ contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
 
 {- | Unknowns that a block of equations defines together, by exact
 elimination (@spec/levels.md@, L2). Each equation is affine in them, and reads
-no other unbound variable. 'analyze' makes them.
+no other unbound variable. 'determine' makes them.
 -}
 data Block = Block
     { blockRound :: Int
@@ -906,7 +906,7 @@ when its determinant is a constant, else the latest time of what the
 determinant's numerator reads.
 
 >>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}"
->>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL2 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> [(map renderPath (map (unknownAt system) (blockUnknowns b)), blockTime system b) | b <- scheduleBlocks s]
 [(["contract.for_some.h","contract.for_some.w"],ParameterTime)]
 -}
@@ -934,7 +934,7 @@ data BlockSolution
 {- | Solves a block, given the values of what it reads, by exact elimination.
 
 >>> let system = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* 2 w)), (- h w)]}}"
->>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL2 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> let given xs = \case Of (GivenDim _ i) -> Just (xs !! i); Const q -> Just q; _ -> Nothing
 >>> [solveBlock system (given [6, 3]) b | b <- scheduleBlocks s]
 [BlockSolved (fromList [(VarNode (Name "h"),4 % 1),(VarNode (Name "w"),1 % 1)])]
@@ -1013,7 +1013,7 @@ requirements are checked first ('nonzeros'); where some fail, the way stops.
 
 >>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, (+ (* h b) 2)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
->>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL1 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL1 system
 >>> let h = last (scheduleBindings s)
 >>> let given b = \case Of (GivenDim _ i) -> Just ([b, 14] !! i); Const q -> Just q; Of (VarNode _) -> Just b; _ -> Nothing
 >>> descend (given 3) h
@@ -1110,10 +1110,10 @@ parameters ('blockTime'), each once at each path for each @when@, the
 guards of the splits made before the round that binds it (@spec/levels.md@,
 L4). With 'Prune', a requirement is left out when a parameter's membership, a
 declared requirement, an implied rule, or a requirement kept before it covers
-it (@spec/stages.md@, analyze). No block is.
+it (@spec/stages.md@, determine). No block is.
 
 >>> let declared t = "params: {t: {domain: " <> t <> "}}, for_some: {h: {domain: int}}"
->>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); Solvable cs = analyze SolveL1 (purify r) in map (renderPath . publishedAt) (determinacy Prune r cs)
+>>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); Solvable cs = determine SolveL1 (purify r) in map (renderPath . publishedAt) (determinacy Prune r cs)
 >>> map published ["int", "int_ge_1"]
 [["contract.accepts.a[0]/1"],[]]
 -}

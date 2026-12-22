@@ -195,7 +195,7 @@ settledAt l text = case resolve =<< readCase text of
     Left ds -> error (show (map renderDiagnostic ds))
     Right r ->
         let s = purify r
-         in case analyze l s of
+         in case determine l s of
                 Solvable cases ->
                     [ ( nameText n
                       , either renderUnsettled (const "instantiated") (instantiate r cases (Map.fromList vs))
@@ -286,7 +286,7 @@ tests =
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> do
                         let s = purify r
-                        case analyze SolveL0 s of
+                        case determine SolveL0 s of
                             BeyondProfile{} -> assertFailure "beyond profile"
                             Undetermined{} -> assertFailure "undetermined"
                             Solvable cases -> case instantiate r cases (Map.fromList [(unsafeName "k", 1)]) of
