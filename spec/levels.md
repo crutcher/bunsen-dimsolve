@@ -68,6 +68,10 @@ inversion.
   - each later round binds each variable still unbound that an equality rule can bind from the variables bound
     in earlier rounds, from the first such rule in path order.
 
+  Paths are in **path order** when compared as text, by code point, as a result orders `at`
+  ([`format.md`](format.md)): `x[10]` comes before `x[2]`, and a shape named `a` before one named `x`, whatever
+  the order they are written in.
+
   An accepted dim or an equality rule that binds no variable is a check. For example, with
   `accepts: {x: [b, b, n]}` and `rules: {wide: (= w (* 2 n))}`, round 0 binds `b := x₀` and `n := x₂`, and round 1
   binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with one failure:
@@ -75,7 +79,8 @@ inversion.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, including one an operator puts on an operand, or a failed equality. Each
   carries the origin term and the values that reached it.
-- **Beyond profile:** an unknown that L0 cannot bind.
+- **Beyond profile:** an unknown that L0 cannot bind; an operator or a relation of a later level; a latent
+  variable, which needs the `latent` extension.
 
 ### L1: Triangular inversion
 
