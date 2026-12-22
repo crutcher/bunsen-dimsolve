@@ -1,0 +1,13 @@
+# The result of escape.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: undetermined
+  free: [gh, h]
+template:
+  implied: []
+  call:
+    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}

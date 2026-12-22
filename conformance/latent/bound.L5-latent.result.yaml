@@ -1,0 +1,18 @@
+# The result of bound.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  whole:
+    outcome: accepted
+    witness: {b: 4}
+    shapes:
+      t: [2, 6, 4]
+  fraction:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.gw, value: "3/2"}

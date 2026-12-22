@@ -1,0 +1,12 @@
+# A sealed node that isn't a sealed product: s, a sum of latent variables,
+# is sealed by t[0], but whether gh and gw exist for its value is not a
+# projection latent decides. Beyond profile, at s. Without latent, beyond
+# profile at the first latent variable's declaration.
+contract:
+  for_some:
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  let:
+    s: (+ gh gw)
+  accepts:
+    t: [s]

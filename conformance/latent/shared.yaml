@@ -1,0 +1,13 @@
+# Two sealed nodes that share gh: a and c are each sealed, but gh is read by
+# both, so neither is a sealed product. Beyond profile, at a, the first in
+# path order.
+contract:
+  for_some:
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+    gd: {domain: int, ge: 1, latent: true}
+  let:
+    a: (* gh gw)
+    c: (* gh gd)
+  accepts:
+    t: [a, c]
