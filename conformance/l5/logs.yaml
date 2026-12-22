@@ -1,0 +1,14 @@
+# Logs. The exponent is the one integer n with c^n the value: by a base of 2,
+# of 1/2, whose logs are negative, and of 3, with no log of 6. A log of 1 is
+# 0. A log's value is an integer, so the exponent's own membership holds.
+contract:
+  for_some:
+    n: {domain: int}
+    m: {domain: int}
+    k: {domain: int, ge: 0}
+  accepts:
+    x: [(^ 2 n), (^ (/ 1 2) m), (^ 3 (+ k 1))]
+invocations:
+  logs: {shapes: {x: [8, 4, 27]}}
+  none: {shapes: {x: [8, 4, 6]}}
+  ones: {shapes: {x: [1, 1, 3]}}

@@ -1,0 +1,40 @@
+# The result of parameters.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+    c: {domain: rat}
+  rules: []
+  requires: []
+determination: {outcome: solvable}
+template:
+  implied:
+    - {at: "contract.accepts.x[0]/1", membership: {domain: int}, pruned: true}
+    - {at: "contract.accepts.x[1]/1", membership: {domain: int}, pruned: true}
+  determinacy:
+    - {at: "contract.accepts.x[0]/1", membership: {domain: int, ne: 0}}
+    - {at: "contract.accepts.x[1]/1", membership: {domain: int, mod: 2, rem: 1}}
+    - {at: "contract.accepts.x[2]/0", membership: {domain: rat, gt: 0, ne: 1}}
+  call:
+    - {at: "contract.accepts.x[0]/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"], pruned: true}
+    - {at: "contract.accepts.x[1]/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+    - {at: "contract.accepts.x[2]/0", membership: {domain: rat, ne: 0}, when: ["(< n 0)"], pruned: true}
+    - {at: "contract.accepts.x[2]/1", membership: {domain: int}, pruned: true}
+instances:
+  odd: {outcome: instantiated}
+  even:
+    outcome: undetermined
+    free: [w]
+  zero:
+    outcome: undetermined
+    free: [h, w]
+  one:
+    outcome: undetermined
+    free: [n]
+invocations:
+  cubes:
+    outcome: accepted
+    witness: {h: 2, n: 2, w: 3}
+    shapes:
+      x: [8, 27, 4]

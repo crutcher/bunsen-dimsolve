@@ -1,0 +1,11 @@
+# The result of unsigned.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs:
+    level: L5
+    extensions: [monomial]
+  at: contract.for_some.h
+template: {implied: [], call: []}

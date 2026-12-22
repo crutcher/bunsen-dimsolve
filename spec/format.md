@@ -636,6 +636,10 @@ The spec's examples are in the conformance corpus, in [`conformance/examples/`](
   holds, two that do, none with a failure they share, and none with nothing shared; and a `max` evaluated forward.
   [`piecewise.L4.result.yaml`](../conformance/examples/piecewise.L4.result.yaml) is its result under `L4`, and
   [`piecewise.L3.result.yaml`](../conformance/examples/piecewise.L3.result.yaml) how far L3 gets.
+- [`powers.yaml`](../conformance/examples/powers.yaml) is the example of [`levels.md`](levels.md), L5: a root and a
+  log, and a value with none of each. [`powers.L5.result.yaml`](../conformance/examples/powers.L5.result.yaml) is
+  its result under `L5`, and [`powers.L4.result.yaml`](../conformance/examples/powers.L4.result.yaml) how far L4
+  gets.
 
 ## Not covered yet
 

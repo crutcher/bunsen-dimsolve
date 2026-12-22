@@ -1,0 +1,21 @@
+# Roots. A variable's membership gives its sign: h's upper limit takes the
+# root at or below 0. A sym's membership gives its sign too, so w is solved
+# through s. An odd root needs no sign, and takes a negative value's. A
+# negative exponent is a root of the reciprocal, and a value of 0 has none.
+# A root may be a fraction.
+contract:
+  for_some:
+    h: {domain: int, le: -1}
+    w: {domain: int}
+    c: {domain: int}
+    r: {domain: rat, gt: 0}
+    f: {domain: rat, ge: 0}
+  let:
+    s: {be: (+ w 1), domain: int, ge: 0}
+  accepts:
+    x: [(+ (^ h 2) 1), (^ s 2), (+ (^ c 3) 10), (+ (^ r -2) 1), (* 9 (^ f 2))]
+  yields:
+    y: [(neg h), (* 2 r), (* 3 f)]
+invocations:
+  solved: {shapes: {x: [10, 16, 2, 5, 4]}}
+  none: {shapes: {x: [10, 15, 2, 1, 4]}}

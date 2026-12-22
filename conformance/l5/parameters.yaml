@@ -1,0 +1,21 @@
+# A parameter exponent and a parameter base: determinacy conditions with
+# their memberships. h's sign is known, so its exponent must be nonzero; w's
+# isn't, so its exponent must be odd; c must be positive and not 1. Each
+# instance that fails one leaves free what that inversion would bind.
+contract:
+  params:
+    k: {domain: int}
+    c: {domain: rat}
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int}
+    n: {domain: int}
+  accepts:
+    x: [(^ h k), (^ w k), (^ c n)]
+instances:
+  odd: {k: 3, c: 2}
+  even: {k: 2, c: 2}
+  zero: {k: 0, c: 2}
+  one: {k: 3, c: 1}
+invocations:
+  cubes: {instance: odd, shapes: {x: [8, 27, 4]}}

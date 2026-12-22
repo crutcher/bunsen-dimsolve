@@ -20,7 +20,7 @@ lower ones whose outcome is `beyond_profile`, which pin how far each level gets.
 
 | Topic | What it pins |
 |----|----|
-| `examples/` | The spec's examples, which [`format.md`](../spec/format.md#examples) explains: every feature in one case (`all-features`), and a case for each of L0 (`ground`), L1 (`inversion`), L2 (`blocks`), L3 (`divisions`) and L4 (`piecewise`). |
+| `examples/` | The spec's examples, which [`format.md`](../spec/format.md#examples) explains: every feature in one case (`all-features`), and a case for each of L0 (`ground`), L1 (`inversion`), L2 (`blocks`), L3 (`divisions`), L4 (`piecewise`) and L5 (`powers`). |
 | `read/` | Read's problems, each code at its path (`problems`); a key written twice (`duplicate-key`); integers as YAML 1.2 reads them (`integers`); the reserved words (`reserved`). |
 | `resolve/` | Resolve's problems: names (`names`), memberships (`memberships`), given values (`givens`), and constant operands outside their operator's membership (`operand-domain`). |
 | `instantiate/` | The parameter domain, in the order its checks run, and the refusal each gives (`refusals`). |
@@ -29,6 +29,7 @@ lower ones whose outcome is `beyond_profile`, which pin how far each level gets.
 | `l2/` | Exact rank, not structure (`rank`); a repeated unknown, and a divisor of 0 in a coefficient at the call (`repeated`); a product of unknowns, beyond L2 (`product`). |
 | `l3/` | A div and mod pair by a parameter, and a remainder out of its range (`pair`); a quotient that is not an integer, and a ceil's division (`ranges`); variables first, with a division bound with its dividend (`forward`); a defining equation checked (`defining`); a block of a variable and its quotient (`block`); a stride family, beyond L3 (`stride`). |
 | `l4/` | Piecewise terms over bound values, evaluated forward, and a comparison rule (`forward`); an abs split, with one case, two and none holding, and a dim failing in the one case taken (`split`); no case taken, and a tie (`guards`); a max and a min whose ties go to the first argument (`ties`); an if over a parameter, with a determinacy condition under its guard (`parameters`); variables first, then the split (`lowest`); a case left under-determined, beyond L4 (`open`); a variable that no case binds (`free`). |
+| `l5/` | Roots, with the sign from a variable's or a sym's membership, an odd root, a root of a reciprocal, and values with none (`roots`); logs by bases above and below 1, and a value with none (`logs`); an even root with no known sign, beyond L5 (`unsigned`); a parameter exponent and base, with their determinacy conditions (`parameters`); an exponent and a base bound at the call (`call`); powers in a block's coefficients (`coefficients`). |
 
 **The label** is the result's profile, written as its level, then each of its extensions in the order of
 [`levels.md`](../spec/levels.md#extensions), joined by `-`: `L2`, `L5-latent`. A result whose label doesn't match its

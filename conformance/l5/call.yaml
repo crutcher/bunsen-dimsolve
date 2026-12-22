@@ -1,0 +1,15 @@
+# Exponents and bases bound at the call: an inversion's need is checked at
+# the call, and fails as membership at its operand, with its value. w's sign
+# isn't known, so k must be odd; c must be positive and not 1.
+contract:
+  for_some:
+    k: {domain: int}
+    c: {domain: int}
+    w: {domain: int}
+    n: {domain: int}
+  accepts:
+    x: [k, c, (^ w k), (^ c n)]
+invocations:
+  solved: {shapes: {x: [3, 2, 8, 16]}}
+  even: {shapes: {x: [2, 2, 4, 16]}}
+  one: {shapes: {x: [3, 1, 8, 1]}}
