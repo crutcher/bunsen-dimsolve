@@ -143,9 +143,9 @@ data Scoped = ScopedParam | ScopedVariable | ScopedSym Int
 -- | Where a value or a relation is expected.
 data Expected = AValue | ARelation
 
--- | Checks a case, and gives it resolved, or gives its problems.
+-- | Checks a case, and gives it resolved, with the short forms of @if@ written out ('expandIf'), or gives its problems.
 resolve :: Case -> Either [Diagnostic] Resolved
-resolve (Case c instances invocations) =
+resolve (Case written instances invocations) =
     runChecked $
         report problems
             *> ( Resolved
@@ -159,6 +159,14 @@ resolve (Case c instances invocations) =
                     <*> pure [(k, ResolvedInvocation i s) | (k, Invocation i s) <- invocations]
                )
   where
+    -- Every expression with the short forms of @if@ written out: no later check sees one.
+    c =
+        written
+            { contractLet = [(n, d{definitionBe = expandIf (definitionBe d)}) | (n, d) <- contractLet written]
+            , contractRules = map (fmap expandIf) (contractRules written)
+            , contractAccepts = map (fmap (map expandIf)) (contractAccepts written)
+            , contractYields = map (fmap (map expandIf)) (contractYields written)
+            }
     contract = docRoot ./ "contract"
     paramsPath = contract ./ "params"
     forSomePath = contract ./ "for_some"

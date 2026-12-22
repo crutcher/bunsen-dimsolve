@@ -146,6 +146,9 @@ tests =
         , testCase "a condition's own operands are under the if's guards, not its own" $
             rendered (Apply If [Compare Gt (Apply Quot [Number 1, ref "a"]) (Number 0), Number 1, Number 2])
                 @?= [([0, 0, 1], [])]
+        , testCase "a short if guards its one branch" $
+            rendered (Apply If [Compare Lt (ref "a") (Number 1), Apply Quot [Number 1, ref "b"]])
+                @?= [([1, 1], ["(< a 1)"])]
         , testCase "an if whose first argument is not a relation gives its branches none" $
             rendered (Apply If [ref "a", Apply Quot [Number 1, ref "b"], Number 2]) @?= []
         ]

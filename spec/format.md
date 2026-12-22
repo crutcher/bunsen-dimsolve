@@ -113,11 +113,16 @@ Each operator's meaning, and the conditions under which it can be inverted, are 
 | `floor`, `ceil` | 1 | Rounding to an integer | L3 |
 | `min`, `max` | ≥ 2 | Least and greatest of its arguments | L4 |
 | `abs` | 1 | Absolute value | L4 |
-| `if` | 3 | `(if relation then else)` | L4 |
+| `if` | 1 to 3 | `(if relation then else)`, or a short form, below | L4 |
 | `^` | 2 | Power | L5 |
 
 `+` and `*` are the group sum and the group product. `(+ a b c)` is one node with three arguments, not a chain of
 binary nodes. There is no empty or one-argument form.
+
+**Short forms of `if`.** An `if` may leave out its branches: `(if p e)` is `(if p e 0)`, and `(if p)` is
+`(if p 1 0)`. A missing else branch is 0, and a missing then branch is 1, so `(if p)` is 1 when `p` holds and 0
+otherwise, and `(if p e)` is `e` when `p` holds and 0 otherwise, without `e` being evaluated. Resolve writes the
+short forms out, so no later stage sees one, and a result prints the long form.
 
 **Operand memberships.** Some operators take only some values of an operand, as a dim position takes only
 `int_ge_1`. Each puts a membership (below) on that operand:

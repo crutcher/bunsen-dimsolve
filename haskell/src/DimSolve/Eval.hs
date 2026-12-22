@@ -131,7 +131,11 @@ data EvalProblem
 
 {- | Evaluates an expression, given the values of its names. Arguments are
 evaluated from first to last, and the first fault is reported; @if@ evaluates
-only the branch its condition picks.
+only the branch its condition picks, and a short form's missing then branch is
+1, its missing else branch 0 ('expandIf').
+
+>>> evalExpr (const Nothing) (Apply If [Compare Lt (Number 0) (Number 1)])
+Right (1 % 1)
 
 >>> let undefined' = Apply Quot [Number 1, Number 0]
 >>> let ifLess a = Apply If [Compare Lt (Number a) (Number 1), Number 7, undefined']
@@ -145,9 +149,13 @@ evalExpr env = go []
         Number q -> Right q
         Ref n -> maybe (failAt path (Unbound n)) Right (env n)
         Compare{} -> failAt path RelationAsValue
-        Apply If [c, t, e] -> do
+        Apply If (c : branches) | length branches <= 2 -> do
             picked <- relation path c
-            if picked then go (path <> [1]) t else go (path <> [2]) e
+            case (picked, branches) of
+                (True, t : _) -> go (path <> [1]) t
+                (True, []) -> Right 1
+                (False, [_, e]) -> go (path <> [2]) e
+                (False, _) -> Right 0
         Apply op args -> do
             values <- traverse (\(i, a) -> go (path <> [i]) a) (zip [0 ..] args)
             either (operatorFault path values) Right (applyOperator op values)

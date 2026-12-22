@@ -131,7 +131,8 @@ Class B of #3: `div`, `mod`, `floor` and `ceil` by bound constants.
 
 Class C of #3.
 
-- **Operators:** `min`, `max`, `abs`, and `if p then e₁ else e₂`, where `p` compares quasi-affine terms.
+- **Operators:** `min`, `max`, `abs`, and `if p then e₁ else e₂`, with its short forms, where `p` compares
+  quasi-affine terms.
   Comparisons and `∈` also appear as side conditions.
 - **Relations:** `<`, `<=`, `>`, `>=` and `!=`, in rules and as an `if`'s condition. Each is only ever a check:
   `!=` gives no bound and no value, so analysis, bounds and propagation may ignore it.
