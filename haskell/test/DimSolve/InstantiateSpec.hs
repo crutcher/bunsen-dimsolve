@@ -216,7 +216,7 @@ tests =
         , testGroup
             "refusals"
             [ testCase "the all-features example: a residue class, a rule, a bound" $ do
-                text <- B.readFile "../spec/examples/all-features.yaml"
+                text <- B.readFile "../conformance/examples/all-features.yaml"
                 refusals text
                     @?= [ ("base", Nothing)
                         , ("sparse", Nothing)

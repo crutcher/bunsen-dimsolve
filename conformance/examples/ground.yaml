@@ -1,6 +1,6 @@
 # What L0 solves, with no inversion: each variable is read directly from an
 # accepted dim, or bound by an equality rule from variables already bound.
-# Its result under L0 is ground.result.yaml.
+# Its result under L0 is ground.L0.result.yaml.
 contract:
   params:
     tile:  {domain: int_ge_1}                  # a named class, written expanded in the result

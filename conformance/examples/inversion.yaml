@@ -1,5 +1,6 @@
 # What L1 adds: inversion, each variable defined by one equation, from values
-# already bound. Its result under L1 is inversion.result.yaml.
+# already bound. Its result under L1 is inversion.L1.result.yaml, and under L0,
+# where it is beyond the profile, inversion.L0.result.yaml.
 contract:
   params:
     tile: {domain: int}                         # may be 0, so tile != 0 is a determinacy condition

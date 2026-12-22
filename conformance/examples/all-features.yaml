@@ -1,7 +1,7 @@
 # Every feature of spec/format.md in one case: a padded, tiled feature map
 # `x`, with a token sequence `t` over latent groups. It yields a pooled,
 # rescaled pyramid `y`, and a shifted token map `z`. Its result under
-# L5 + latent is all-features.result.yaml.
+# L5 + latent is all-features.L5-latent.result.yaml.
 contract:
   params:                                          # bound once, at instantiation
     tile:   {domain: int, ge: 2, mod: 2}           # residue class: even (rem defaults to 0)

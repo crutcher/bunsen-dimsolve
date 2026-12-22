@@ -587,21 +587,24 @@ detail under keys starting with `x_`. They are skipped too.
 
 ## Examples
 
-[`examples/all-features.yaml`](examples/all-features.yaml) uses every feature of this page in one case, and
-[`examples/all-features.result.yaml`](examples/all-features.result.yaml) is its result under `L5 + latent`.
-[`examples/ground.yaml`](examples/ground.yaml) is a case that L0 solves whole, with refused and instantiated
-instances, and accepted, rejected and unrun invocations; [`examples/ground.result.yaml`](examples/ground.result.yaml)
-is its result under `L0`. [`examples/inversion.yaml`](examples/inversion.yaml) is a case that needs L1: inversion,
-a determinacy condition, a requirement checked at the call, and the reference determination;
-[`examples/inversion.result.yaml`](examples/inversion.result.yaml) is its result under `L1`.
-[`examples/blocks.yaml`](examples/blocks.yaml) is a case that needs L2: blocks, a block condition, a block over a
-call-time value, and a surplus equation; [`examples/blocks.result.yaml`](examples/blocks.result.yaml) is its result
-under `L2`.
+The spec's examples are in the conformance corpus, in [`conformance/examples/`](../conformance/examples/), each next to its results
+([`conformance/README.md`](../conformance/README.md)):
+
+- [`all-features.yaml`](../conformance/examples/all-features.yaml) uses every feature of this page in one case;
+  [`all-features.L5-latent.result.yaml`](../conformance/examples/all-features.L5-latent.result.yaml) is its result under `L5 + latent`.
+- [`ground.yaml`](../conformance/examples/ground.yaml) is a case that L0 solves whole, with refused and instantiated instances, and
+  accepted, rejected and unrun invocations; [`ground.L0.result.yaml`](../conformance/examples/ground.L0.result.yaml) is its result under
+  `L0`.
+- [`inversion.yaml`](../conformance/examples/inversion.yaml) is a case that needs L1: inversion, a determinacy condition, a requirement
+  checked at the call, and the reference determination;
+  [`inversion.L1.result.yaml`](../conformance/examples/inversion.L1.result.yaml) is its result under `L1`, and
+  [`inversion.L0.result.yaml`](../conformance/examples/inversion.L0.result.yaml) how far L0 gets.
+- [`blocks.yaml`](../conformance/examples/blocks.yaml) is a case that needs L2: blocks, a block condition, a block over a call-time value,
+  and a surplus equation; [`blocks.L2.result.yaml`](../conformance/examples/blocks.L2.result.yaml) is its result under `L2`, and
+  [`blocks.L1.result.yaml`](../conformance/examples/blocks.L1.result.yaml) how far L1 gets.
 
 ## Not covered yet
 
 - **Partly given shapes**, where only some of an accepted shape's dims are known, and symbolic given values, as in
   fdl's flow validation ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). The solve is still forward.
 - **Rank variables and ellipsis dims.**
-- **Conformance metadata**: the profile a case needs, and where expected results are stored. These belong to the
-  conformance corpus.

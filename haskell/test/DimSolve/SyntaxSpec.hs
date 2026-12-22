@@ -235,7 +235,7 @@ tests =
             "documents"
             [ testProperty "a case reads back from its document" roundTrip
             , testCase "the spec's example problem reads" $ do
-                text <- B.readFile "../spec/examples/all-features.yaml"
+                text <- B.readFile "../conformance/examples/all-features.yaml"
                 case readCase text of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right p -> do

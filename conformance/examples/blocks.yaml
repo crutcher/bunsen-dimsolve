@@ -1,5 +1,6 @@
 # What L2 adds: blocks of affine equations, solved together. Its result under
-# L2 is blocks.result.yaml.
+# L2 is blocks.L2.result.yaml, and under L1, where it is beyond the profile,
+# blocks.L1.result.yaml.
 contract:
   params:
     k: {domain: int}

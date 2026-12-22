@@ -1,0 +1,18 @@
+# The result of inversion.yaml under L0: L0 can't invert, so the analysis is
+# beyond its profile, and no invocation runs.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int}
+    pad: {domain: int, ge: 0}
+  rules: []
+  requires: []
+  implied: []
+analysis:
+  outcome: beyond_profile
+  needs: {level: L1, extensions: []}
+  at: contract.for_some.d
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: instantiated}

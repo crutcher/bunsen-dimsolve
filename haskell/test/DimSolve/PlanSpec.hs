@@ -574,7 +574,7 @@ tests =
                     [Latent]
                     "contract.for_some.w"
             , testCase "the all-features example needs L5 and latent" $ do
-                text <- B.readFile "../spec/examples/all-features.yaml"
+                text <- B.readFile "../conformance/examples/all-features.yaml"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
                     Right r -> case analyze SolveL1 (purify r) of
@@ -730,7 +730,7 @@ tests =
             ]
         ]
 
--- | The contract of @spec/examples/blocks.yaml@.
+-- | The contract of @conformance/examples/blocks.yaml@.
 blocksCase :: [Text]
 blocksCase =
     [ "params: {k: {domain: int}}"
