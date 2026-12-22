@@ -220,7 +220,7 @@ rules:
 ```
 
 - An **equality rule** is an equation of the system, like a dim's or a definition's. The schedule may use it to
-  determine an unknown, if analysis matches it to one. Otherwise, it is a check.
+  determine an unknown, if determine matches it to one. Otherwise, it is a check.
 - A **comparison rule** (`!=`, `<`, `<=`, `>`, `>=`) is a check, never an equation: no value is solved from it.
   Whether a level may use an ordering rule (`<`, `<=`, `>`, `>=`) to bound a solve is
   [`levels.md`](levels.md)'s.
@@ -249,7 +249,7 @@ requires:
   over parameters alone is part of the signature.
 - **Promoting.** An implied rule `{at, membership, when}` becomes a declared requirement with `term`, the term at
   `at`, printed; the membership's keys; and the same `when`. The declared requirement then covers the implied rule,
-  so the signature leaves the implied rule out ([`stages.md`](stages.md), Pruning). The values accepted are the
+  so pruning leaves the implied rule out ([`stages.md`](stages.md), prune). The values accepted are the
   same.
 
 **Membership.** A membership is a map:
@@ -403,7 +403,8 @@ A result follows the stages ([`stages.md`](stages.md)):
 |----|----|
 | `outcome`, `problems` | read and resolve |
 | `signature` | resolve |
-| `analysis` | analyze |
+| `determination` | determine |
+| `template` | determine, and prune's marks |
 | `instances` | instantiate |
 | `invocations` | invoke |
 
@@ -416,10 +417,17 @@ signature:
   params: {tile: {domain: int, ge: 1}}
   rules: []
   requires: []
+determination: {outcome: solvable}
+template:
   implied: []
-analysis:
-  outcome: solvable
-  determinacy: []
+  determinacy:
+    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "contract.accepts.a[2]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
+  call:
+    - {at: "contract.yields.b[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.b[1]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.b[2]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.b[3]", membership: {domain: int, ge: 1}}
 instances:
   tile_32: {outcome: instantiated}
   tile_0:
@@ -443,12 +451,14 @@ invocations:
 **Notes on this result.**
 
 - `tile_0` is refused once, when it is instantiated, against `tile`'s membership. Its invocation is not run.
-- Solving `h_win` from `a₁` inverts `(* h_win tile)`, which is one-to-one only when `tile ≠ 0`. `tile`'s
-  membership already implies that, so `determinacy` is empty. With `tile: {domain: int}`, the analysis would
-  publish `tile ≠ 0` as a determinacy condition. Under `tile_0` that condition fails, and the instance is
-  `undetermined`, with `free: [h_win, w_win]`. The value `0` breaks no rule of the parameter domain, but with it
+- Solving `h_win` from `a₁` inverts `(* h_win tile)`, which is one-to-one only when `tile ≠ 0`, and so does
+  solving `w_win` from `a₂`. `tile`'s membership already implies that, so pruning marks both conditions. With
+  `tile: {domain: int}`, nothing covers the first, and the first covers the second. Under `tile_0` the first fails,
+  and the instance is `undetermined`, with `free: [h_win, w_win]`. The value `0` breaks no rule of the parameter domain, but with it
   the accepted shape doesn't determine `h_win`.
-- Under `L0`, the analysis is `beyond_profile`: solving `h_win` from `a₁` is an inversion.
+- Each yielded dim must be an integer ≥ 1, at the call. For `b`, `h_win` and `w_win`, each variable's own membership
+  covers that, so pruning marks them; nothing covers `(* c 8)`.
+- Under `L0`, the determination is `beyond_profile`: solving `h_win` from `a₁` is an inversion.
 
 **Writing YAML.** A result is a YAML document, read as a case is ([Reading YAML](#reading-yaml)). A string that
 YAML would read as something else is quoted: a path that holds `[` or `]` inside a flow collection, as in
@@ -460,13 +470,13 @@ integer, and otherwise as a quoted number atom, such as `"129/32"`; either way, 
 | Key | Holds |
 |----|----|
 | `profile` | `{level, extensions}`: the profile the result was made under. |
-| `prune` | Optional, default `true`. With `false`, the result was made without pruning, and `signature.implied` lists every implied rule, and `analysis.determinacy` every determinacy condition ([`stages.md`](stages.md), Pruning). Nothing else depends on it. |
 | `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
-| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `requires`, the names of the declared requirements over parameters alone, sorted; `implied`, the implied rules that no requirement covers ([`stages.md`](stages.md), Pruning), each a requirement, below, ordered by `at`. |
-| `analysis` | Present only when `valid`. The analysis's outcome. |
+| `signature` | Present only when `valid`. The parameters' domain as written: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `requires`, the names of the declared requirements over parameters alone, sorted. |
+| `determination` | Present only when `valid`. The determination's outcome. |
+| `template` | Present only when `valid`. The complete template ([`stages.md`](stages.md), The complete template): `implied`, every implied rule; `determinacy`, every determinacy condition, present only when the determination is `solvable`; and `call`, every call requirement. Each is a requirement, below, or a block condition, ordered by `at`. Each item that pruning leaves out is marked ([`stages.md`](stages.md), prune). |
 | `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
-| `invocations` | Present only when `valid`, and the analysis is `solvable`. One invocation outcome for each invocation. |
+| `invocations` | Present only when `valid`, and the determination is `solvable`. One invocation outcome for each invocation. |
 
 A **requirement**, an implied rule or a determinacy condition, is a map:
 
@@ -475,6 +485,7 @@ A **requirement**, an implied rule or a determinacy condition, is a map:
 | `at` | The operand's term path; for a position's requirement, the sym's `let` entry or the yielded dim ([`stages.md`](stages.md), resolve). |
 | `membership` | The membership its value must be in, written expanded. |
 | `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. A determinacy condition's are its case's, in split order ([`levels.md`](levels.md), L4). |
+| `pruned` | Present, and `true`, only when the cover rule leaves it out ([`stages.md`](stages.md), prune). |
 
 For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, with `t` and `k` parameters of
 `domain: rat`, gives three requirements:
@@ -483,18 +494,19 @@ For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, 
 - `rat_ne_0` at `/2/0`, the base `t`, under `(>= k 0)` and `(< k 0)`;
 - `int` at `/2/1`, the exponent `k`, under `(>= k 0)`.
 
-The first covers the second ([`stages.md`](stages.md), Pruning), so the signature publishes two:
+The first covers the second ([`stages.md`](stages.md), prune), so pruning marks the second:
 
 ```yaml
 implied:
   - {at: "contract.yields.y[0]/1/1", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+  - {at: "contract.yields.y[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(>= k 0)", "(< k 0)"], pruned: true}
   - {at: "contract.yields.y[0]/2/1", membership: {domain: int}, when: ["(>= k 0)"]}
 ```
 
-With `prune: false`, it publishes all three. The second can never apply, since its guards can't both hold, but
-guards are not solved: it is left out only because the first covers it.
+The second can never apply, since its guards can't both hold, but guards are not solved: it is left out only
+because the first covers it.
 
-`determinacy` lists the determinacy conditions ([`stages.md`](stages.md), analyze) that pruning keeps, ordered by
+`determinacy` lists every determinacy condition ([`stages.md`](stages.md), determine), with those pruning leaves out marked, ordered by
 `at`, or a block by its first equation's path, and then in case order ([`levels.md`](levels.md), L4). Each is a
 requirement, or a **block condition** ([`levels.md`](levels.md), L2), which is a map:
 
@@ -534,11 +546,11 @@ Pruning leaves out no block condition.
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
 
-### The analysis's outcome
+### The determination's outcome
 
 | Outcome | Holds |
 |----|----|
-| `solvable` | `determinacy`: the determinacy conditions ([`stages.md`](stages.md), analyze). |
+| `solvable` | Nothing more. Its determinacy conditions are in `template`. |
 | `undetermined` | `free`: the determined variables that the parameters and the accepted shapes never determine, sorted. |
 | `beyond_profile` | `needs?` (`{level, extensions}`) and `at?` (a path). Both are for information only, and are not compared. |
 
@@ -551,7 +563,7 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 |----|----|
 | `instantiated` | Nothing more. |
 | `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
-| `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the analysis is `solvable`. |
+| `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only: at L1, the quotient whose value must be nonzero. |
 
 ### An invocation's outcome
@@ -585,6 +597,17 @@ Two results are compared by structure:
 
 Fields that this page marks as for information only are skipped. An implementation may add its own messages or
 detail under keys starting with `x_`. They are skipped too.
+
+**Guarantees.** A result in the corpus holds the reference's outcomes and reports. A runner compares the parts its
+implementation guarantees ([`stages.md`](stages.md), Outcomes and reports), and skips the others:
+
+| Without | These are skipped |
+|----|----|
+| `diagnostics` | The reports: `problems`; an `undetermined` determination's or instance's `free`; a `refused` instance's `check`, `at` and `value`; a `rejected` invocation's `failures`, `forced` and `inadmissible`. |
+| `pruning` | Every `pruned` mark in `template`. |
+
+Everything else is an outcome, and is compared whatever the guarantees. A runner reports which guarantees it ran
+with, so that a result compared without one is never mistaken for one compared in full.
 
 ## Examples
 
