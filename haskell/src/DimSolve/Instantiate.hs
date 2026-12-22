@@ -230,7 +230,8 @@ in case order.
 >>> length (concreteChecks i)
 3
 -}
-instantiate :: Resolved -> NonEmpty SolveCase -> Map Name Rational -> Either Unsettled (NonEmpty ConcreteSchedule)
+instantiate
+    :: Resolved -> NonEmpty SolveCase -> Map Name Rational -> Either Unsettled (NonEmpty ConcreteSchedule)
 instantiate r cases values
     | Just x <- refusal r values = Left (Refused x)
     | free@(_ : _) <- concat [vs | Left (CaseFree vs) <- settled] =
