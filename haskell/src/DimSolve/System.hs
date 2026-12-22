@@ -144,10 +144,11 @@ data Equation = Equation
     }
     deriving stock (Eq, Show)
 
--- | A check that a value must pass.
+{- | A check that a value must pass. A membership is a parameter's, a
+variable's, a sym's that declares one, or a dim's implicit one.
+-}
 data Check
-    = -- | A node's membership, reported at the path: a parameter's, a variable's, a sym's that
-      -- declares one, or a dim's implicit one.
+    = -- | A node's membership, reported at the path.
       MemberCheck Node Membership DocPath
     | -- | An ordering rule: its name, its relation, and its two sides.
       OrderCheck Name Relation Operand Operand
