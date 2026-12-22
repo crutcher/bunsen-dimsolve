@@ -190,8 +190,8 @@ Class B of #3: `div`, `mod`, `floor` and `ceil`, solved by opening each division
   not opened is evaluated forward, as at L2: an unknown under it is not solved through it.
 - **Reference determination:** lowest level first. The rounds of L0, L1 and L2 run as before, over the variables.
   An equation that reads a quotient or a remainder not yet bound defines nothing. An opened division whose dividend
-  is bound is bound with it, in the same round: its quotient and remainder are computed forward, and its defining
-  equation holds. When a round of blocks binds nothing, the quotients and remainders join the variables as
+  is bound, and whose quotient and remainder are not, is bound with it, in the same round: its quotient and
+  remainder are computed forward, and its defining equation holds. When a round of blocks binds nothing, the quotients and remainders join the variables as
   unknowns, and the rounds go on, L0's, inversion and blocks, with the defining equations among the equations,
   until a round of blocks binds nothing again.
 
@@ -213,6 +213,8 @@ Class B of #3: `div`, `mod`, `floor` and `ceil`, solved by opening each division
   remainder's range may still pin (`(floor h)`, with `h` an integer, is `h`). L3 doesn't decide that: the contract
   is beyond profile, needing `propagate`. With `accepts: {a: [(div h 32)]}` alone, the quotient is bound, and `h`
   and the remainder are left.
+- **Beyond profile:** unknowns left unbound with no under-determined part, as at L2: `monomial`, or worse. A
+  division whose divisor reads a variable is not opened, so `(div h w)` with `w` bound defines nothing.
 - **Results** name no quotient or remainder: a witness, `free`, and a block condition's `variables` hold only
   variables. A block condition's `block` lists a defining equation by its path.
 
