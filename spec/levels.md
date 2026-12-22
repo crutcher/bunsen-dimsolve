@@ -220,16 +220,79 @@ Class B of #3: `div`, `mod`, `floor` and `ceil`, solved by opening each division
 
 ### L4: Piecewise quasi-affine
 
-Class C of #3.
+Class C of #3: `min`, `max`, `abs` and `if`, solved by splitting into cases.
 
-- **Operators:** `min`, `max`, `abs`, and `if p then e₁ else e₂`, with its short forms, where `p` compares
-  quasi-affine terms.
-  Comparisons and `∈` also appear as side conditions.
-- **Relations:** `<`, `<=`, `>`, `>=` and `!=`, in rules and as an `if`'s condition. Each is only ever a check:
-  `!=` gives no bound and no value, so analysis, bounds and propagation may ignore it.
+- **Operators:** `(min e₁ … eₙ)` and `(max e₁ … eₙ)`, with two arguments or more; `(abs e)`; and `(if p e₁ e₂)`,
+  with its short forms ([`format.md`](format.md)), where `p` is a relation. Each is a **piecewise term**.
+- **Relations:** `<`, `<=`, `>`, `>=` and `!=`, in rules, in declared requirements' guards, and as an `if`'s
+  condition. A comparison rule is only ever a check: no value is solved from it. `!=` gives no bound either, so
+  analysis, bounds and propagation may ignore it.
 - **Forward:** always.
-- **Inversion:** by case split into L3. Each branch's solution is checked against its guard. If more than one
-  branch yields a witness, the variable is not determined.
+- **Pieces.** A piecewise term is one of its **pieces** wherever that piece's **guards** hold. The guards of one
+  term's pieces never hold together, and one piece's always hold:
+  - `(if p e₁ e₂)` is `e₁` where `p` holds, and `e₂` where its negation does: `(< a b)` negates to `(>= a b)`,
+    and `(= a b)` to `(!= a b)`;
+  - `(min e₁ … eₙ)` is `eᵢ` where `eᵢ` is less than each argument before it, and no greater than each after it, so
+    that a tie goes to the first: `(min a b)` is `a` where `(<= a b)`, and `b` where `(< b a)`;
+  - `(max e₁ … eₙ)` likewise, with greater for less: `(max a b)` is `a` where `(>= a b)`, and `b` where `(> b a)`;
+  - `(abs e)` is `e` where `(>= e 0)`, and `(neg e)` where `(< e 0)`.
+- **Inversion:** none through a piecewise term. An equation that reads one over an unknown not yet bound defines
+  nothing through it, and is not affine in that unknown.
+- **Reference determination:** lowest level first. L3's rounds run as before, and a piecewise term whose operands
+  are bound is evaluated forward. When they bind nothing more, and the unknowns left have no under-determined part
+  (Undetermined, below), the first piecewise term in path order that reads an unknown not yet bound, and that an
+  equation defining nothing reads, directly or through syms, is **split**. There is a **case** for each of its
+  pieces: in it, the term is that piece, and the piece's guards are checks. A case with a guard that is false of
+  constants is dropped. In each case, the rounds go on from the bindings made so far, and split again when they
+  are stuck, so the cases form a tree. A case's **choices** are the pieces chosen on the way to it, in split
+  order, and cases are in **case order**: by their choices, each split's pieces in the order above.
+
+  For example, with `accepts: {x: [(abs (- w 4))]}`, the rounds bind nothing, and the `abs` term is split. In the
+  first case, it is `(- w 4)`, with the guard `(>= (- w 4) 0)`, and L1 binds `w = x₀ + 4`. In the second, it is
+  `(neg (- w 4))`, with the guard `(< (- w 4) 0)`, and `w = 4 − x₀`. With `accepts: {x: [h, (max h 1)]}`, round 0
+  binds `h`, the `max` is evaluated forward, and `x₁` is an `equality` check, as at L3.
+- **Guards** are checked at the earliest stage that has the values they read ([`stages.md`](stages.md), rule 1):
+  of constants, at analysis, as above; of parameters, at instantiate, where a case with a false guard is dropped
+  from the instance; otherwise at invoke. A false guard is reported as `rule`, at its piecewise term, with no
+  value.
+- **At a call,** every case of the instance runs. A case is **taken** unless one of its guards is false of the
+  values it computes, tainted or not; a guard with a side that has no value doesn't decide. A case **holds** when
+  it is taken and none of its checks fails. Then:
+  - when one case holds, the invocation is accepted, with its witness;
+  - when several hold, it is rejected, with one failure: `determinacy`, with no value, at the piecewise term
+    where the first two of them in case order part, the term whose split gave them different pieces;
+  - when none holds, it is rejected, with the failures on the boundary that every taken case reports, or, when
+    no case is taken, that every case reports. A failure that every case reports doesn't depend on the split, and
+    is reported as at L3;
+  - when none holds and no failure is shared, it is rejected with one failure: `cases`, with no value, at the
+    first piecewise term whose split gave the cases different pieces. With it, `forced` gives each determined
+    variable whose clean values in the taken cases are one value, with that value, and `inadmissible` the
+    determined variables with a clean value in no taken case. When no case is taken, both are empty.
+
+  Every value of a case that holds is clean, so a variable's value in any solution is among its clean values: a
+  forced variable can have no other value, and an inadmissible one has none. The rejection names the variables
+  the call fixes, and leaves the rest of the diagnosis to its reader, who has the contract and the given values.
+  An implementation may add each case's own failures, under a key starting with `x_` ([`format.md`](format.md),
+  Comparing results).
+
+  In the `abs` example above, with `w: {domain: int, ge: 1}`, `x: [5]` gives `w = 9` in the first case, and
+  `w = −1` in the second, which fails `w`'s membership: the first alone holds, and `w` is 9. `x: [3]` gives
+  `w = 7` and `w = 1`, which both hold: the invocation is rejected, with `determinacy` at `x₀`. With
+  `w: {domain: int, ge: 10}`, `x: [3]` gives `w = 7` and `w = 1`, which fail `w`'s membership with different
+  values: the invocation is rejected with `cases` at `x₀`, nothing forced, and `w` inadmissible.
+- **Determinacy.** A determinacy condition or a block condition of an inversion or a block bound after a split
+  holds in its case: it is published with the guards of the splits before it, as its `when`, in split order, and
+  only once for each `when`. At instantiate, a condition is checked in each case that is not dropped. When one
+  fails, the instance is undetermined, as at L1: the variables left free are those of every such case. A case in
+  which a quotient that must be nonzero is 0 holds for no input, and is dropped; when every case is, the instance
+  is vacuous.
+- **Undetermined:** as at L3, before any split. A case whose rounds leave unknowns unbound with an
+  under-determined part, as `(max h 1)` does where `(< h 1)`, leaves a family of values that its guards and the
+  memberships may still pin. L4 doesn't decide that: the contract is beyond profile, needing `propagate`.
+- **Beyond profile:** a case left with an under-determined part, as above; or one left with unknowns unbound, no
+  under-determined part, and no term to split, as at L3: `monomial`, or worse.
+- **Results** name no case. A determinacy condition's `when` holds its case's guards, and a failure's `at` a
+  piecewise term.
 
 ### L5: Powers
 
