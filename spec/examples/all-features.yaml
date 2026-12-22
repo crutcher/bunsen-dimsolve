@@ -9,13 +9,13 @@ contract:
     stride: {domain: int, ge: 1, le: 4}
     levels: {domain: int, ge: 0, le: 6}
     scale:  {domain: rat, gt: 0, lt: 4}            # rational, exclusive on both sides
+    offset: {domain: int, ge: -2, le: 2}           # signed
+    r:      {domain: rat, ge: 0, le: 1}            # a rational knob
   for_some:
     b:     {domain: int, ge: 1}
     h_win: {domain: int, ge: 1}
     w_win: {domain: int, ge: 1}
     c:     {domain: int, ge: 8, mod: 8}            # a multiple of 8
-    offset: {domain: int, ge: -2, le: 2}           # signed
-    r:     {domain: rat, ge: 0, le: 1}             # rational variable
     gh:    {domain: int, ge: 1, latent: true}      # only their product is observable
     gw:    {domain: int, ge: 1, latent: true}
   let:                                             # ordered: each uses only earlier syms
@@ -36,7 +36,7 @@ contract:
     edge:        (= (mod side tile) (* 2 pad))
     whole:       (>= (div side tile) 1)
     budget:      (<= (* area c) 1048576)
-    centred:     (> (+ offset 3) 0)
+    centred:     (> (+ offset 3) 0)                # parameters only: part of the signature
     pad_fits:    (< (* 2 pad) tile)                # parameters only: part of the signature
   accepts:
     x: [b, side, width, c]
@@ -46,17 +46,13 @@ contract:
     z: [b, tokens, (+ c shift), margin, inner]
 
 instances:
-  base:     {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2}
-  odd_tile: {tile: 31, pad: 1, stride: 2, levels: 3, scale: 3/2}   # refused: tile's residue class
-  tight:    {tile: 2,  pad: 1, stride: 2, levels: 3, scale: 3/2}   # refused: rule pad_fits
+  base:     {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}
+  sparse:   {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/32}
+  odd_tile: {tile: 31, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}   # refused: tile's residue class
+  tight:    {tile: 2,  pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}   # refused: rule pad_fits
+  far:      {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: 3,  r: 1/4}   # refused: offset's bound
 
-modes:
-  forward:
-    bound: {shapes: [x, t], variables: [offset, r]}
-    cases:
-      fits:          {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}, variables: {offset: -1, r: 1/4}}
-      nothing_kept:  {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}, variables: {offset: -1, r: 1/32}}
-      off_too_far:   {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}, variables: {offset: 3,  r: 1/4}}
-      odd_tile_case: {instance: odd_tile, shapes: {x: [2, 126, 126, 16], t: [2, 12, 16]}, variables: {offset: 0,  r: 1/4}}
-  from_output:                                     # no cases: static questions only
-    bound: {shapes: [y, z], variables: [offset, r]}
+cases:                                             # each gives exactly the accepted shapes
+  fits:          {instance: base,     shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}}
+  nothing_kept:  {instance: sparse,   shapes: {x: [2, 130, 130, 16], t: [2, 12, 16]}}
+  odd_tile_case: {instance: odd_tile, shapes: {x: [2, 126, 126, 16], t: [2, 12, 16]}}

@@ -27,7 +27,6 @@ import Test.Tasty.QuickCheck (
     oneof,
     resize,
     sized,
-    sublistOf,
     suchThat,
     testProperty,
     vectorOf,
@@ -89,21 +88,14 @@ genResolvable = resize 6 $ do
     rules <- vectorOfNames "r" (chooseInt (0, 2)) (genRelation known)
     accepts <- vectorOfNames "a" (chooseInt (1, 2)) (dims known)
     yields <- vectorOfNames "b" (chooseInt (0, 2)) (dims known)
-    let shapes = accepts <> yields
     instances <-
         if null params
             then pure Nothing
             else Just <$> vectorOfNames "i" (chooseInt (1, 2)) (mapM (\p -> (p,) <$> number) params)
-    modes <- vectorOfNames "m" (chooseInt (0, 2)) $ do
-        boundShapes <- sublistOf (map fst shapes)
-        boundVars <- sublistOf vars
-        cases <- vectorOfNames "k" (chooseInt (0, 2)) $ do
-            inst <- traverse (elements . map fst) instances
-            let dimsOf s = concat (lookup s shapes)
-            given <- mapM (\s -> (s,) <$> mapM (const number) (dimsOf s)) boundShapes
-            values <- mapM (\v -> (v,) <$> number) boundVars
-            pure (Case inst given values)
-        pure (Mode (Bound boundShapes boundVars) cases)
+    cases <- vectorOfNames "k" (chooseInt (0, 3)) $ do
+        inst <- traverse (elements . map fst) instances
+        given <- mapM (\(s, ds) -> (s,) <$> mapM (const number) ds) accepts
+        pure (Case inst given)
     let contract =
             Contract
                 (if null params then Nothing else Just (zip params paramMs))
@@ -112,7 +104,7 @@ genResolvable = resize 6 $ do
                 rules
                 accepts
                 yields
-    pure (Problem contract instances modes)
+    pure (Problem contract instances cases)
   where
     membership mayBeLatent = do
         m <- genMembership
@@ -221,7 +213,9 @@ tests =
                             @?= [Just Parameter, Just Variable, Just LetSym, Nothing]
                         let given = lookup (unsafeName "odd_tile") (resolvedInstances r)
                         map (nameText . fst) <$> given
-                            @?= Just ["tile", "pad", "stride", "levels", "scale"]
+                            @?= Just ["tile", "pad", "stride", "levels", "scale", "offset", "r"]
+                        map (nameText . fst) (resolvedCases r)
+                            @?= ["fits", "nothing_kept", "odd_tile_case"]
             ]
         , testGroup
             "faults, each found at its path, alone"
@@ -246,13 +240,10 @@ tests =
                         , "yields: {a: [n]}"
                         ]
                         <> "\ninstances: {i: {n: 1}}"
-                        <> "\nmodes: {m: {bound: {variables: [c, c], shapes: [a, a]}}}"
                     )
                     [ "contract.for_some.n: duplicate_name"
                     , "contract.let.c: duplicate_name"
                     , "contract.yields.a: duplicate_name"
-                    , "modes.m.bound.shapes[1]: duplicate_name"
-                    , "modes.m.bound.variables[1]: duplicate_name"
                     ]
             , testCase "unknown_name" $
                 hasProblems
@@ -263,17 +254,11 @@ tests =
                         , "accepts: {a: [(+ c q)]}"
                         ]
                         <> "\ninstances: {i: {t: 1}}"
-                        <> "\nmodes:"
-                        <> "\n  m:"
-                        <> "\n    bound: {shapes: [z], variables: [s, w]}"
-                        <> "\n    cases: {k: {instance: j}}"
+                        <> "\ncases: {k: {instance: j, shapes: {a: [1], z: [2]}}}"
                     )
-                    [ "contract.accepts.a[0]/1: unknown_name"
-                    , "modes.m.bound.shapes[0]: unknown_name"
-                    , "modes.m.bound.variables[0]: unknown_name"
-                    , "modes.m.bound.variables[1]: unknown_name"
-                    , "modes.m.cases.k: given_mismatch"
-                    , "modes.m.cases.k.instance: unknown_name"
+                    [ "cases.k.instance: unknown_name"
+                    , "cases.k.shapes.z: unknown_name"
+                    , "contract.accepts.a[0]/1: unknown_name"
                     ]
             , testCase "let_order" $
                 hasProblems
@@ -308,13 +293,6 @@ tests =
                     , "contract.let.s.latent: membership_form"
                     , "contract.params.t.domain: membership_form"
                     ]
-            , testCase "parameter_in_mode" $
-                hasProblems
-                    ( contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"]
-                        <> "\ninstances: {i: {t: 1}}"
-                        <> "\nmodes: {m: {bound: {variables: [t]}}}"
-                    )
-                    ["modes.m.bound.variables[0]: parameter_in_mode"]
             , testCase "given_mismatch" $ do
                 hasProblems
                     (contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"])
@@ -330,19 +308,16 @@ tests =
                 hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int}}", "accepts: {a: [c, 2]}", "yields: {b: [c]}"]
-                        <> "\nmodes:"
-                        <> "\n  m:"
-                        <> "\n    bound: {shapes: [a], variables: [c]}"
-                        <> "\n    cases:"
-                        <> "\n      k1: {instance: i, shapes: {a: [1, 2]}, variables: {c: 1}}"
-                        <> "\n      k2: {shapes: {a: [1]}}"
-                        <> "\n      k3: {shapes: {a: [1, 2], b: [1]}, variables: {c: 1, d: 2}}"
+                        <> "\ncases:"
+                        <> "\n  k1: {instance: i, shapes: {a: [1, 2]}}"
+                        <> "\n  k2: {shapes: {a: [1]}}"
+                        <> "\n  k3: {shapes: {a: [1, 2], b: [1]}}"
+                        <> "\n  k4: {}"
                     )
-                    [ "modes.m.cases.k1.instance: given_mismatch"
-                    , "modes.m.cases.k2: given_mismatch"
-                    , "modes.m.cases.k2.shapes.a: given_mismatch"
-                    , "modes.m.cases.k3.shapes.b: given_mismatch"
-                    , "modes.m.cases.k3.variables.d: given_mismatch"
+                    [ "cases.k1.instance: given_mismatch"
+                    , "cases.k2.shapes.a: given_mismatch"
+                    , "cases.k3.shapes.b: given_mismatch"
+                    , "cases.k4: given_mismatch"
                     ]
             , testCase "division_by_zero" $
                 hasProblems
@@ -364,11 +339,10 @@ unsafeName :: Text -> Name
 unsafeName = either (error . show) id . mkName
 
 kept :: Property
-kept = forAll genResolvable $ \p@(Problem c _ modes) ->
+kept = forAll genResolvable $ \p@(Problem c _ cases) ->
     checkCoverage
         . cover 20 (not (null (contractLet c))) "syms"
-        . cover 20 (not (null modes)) "modes"
-        . cover 10 (any (not . null . modeCases . snd) modes) "cases"
+        . cover 20 (not (null cases)) "cases"
         $ fmap summary (resolve p) === Right (summary' p)
   where
     summary r =

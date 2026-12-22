@@ -27,16 +27,11 @@ module DimSolve.Resolve (
     resolvedAccepts,
     resolvedYields,
     resolvedInstances,
-    resolvedModes,
+    resolvedCases,
     Sym (..),
-    ResolvedMode,
-    modeBoundShapes,
-    modeBoundVariables,
-    modeResolvedCases,
     ResolvedCase,
     caseInstanceOf,
     caseGivenShapes,
-    caseGivenVariables,
     Kind (..),
     kindOf,
     expressions,
@@ -83,25 +78,12 @@ data Sym = Sym
     }
     deriving stock (Eq, Show)
 
--- | A mode, resolved.
-data ResolvedMode = ResolvedMode
-    { modeBoundShapes :: [Name]
-    -- ^ The shapes it binds: each a shape, once.
-    , modeBoundVariables :: [Name]
-    -- ^ The variables it binds: each a variable, once.
-    , modeResolvedCases :: Named ResolvedCase
-    -- ^ Its cases, each giving exactly what the mode binds.
-    }
-    deriving stock (Eq, Show)
-
 -- | A case, resolved.
 data ResolvedCase = ResolvedCase
     { caseInstanceOf :: Maybe Name
     -- ^ Its instance: present exactly when the problem has instances.
     , caseGivenShapes :: Named [Rational]
-    -- ^ The given shapes, each with as many dims as its declaration.
-    , caseGivenVariables :: Named Rational
-    -- ^ The given variables.
+    -- ^ The accepted shapes, every one, each with as many dims as its declaration.
     }
     deriving stock (Eq, Show)
 
@@ -126,8 +108,8 @@ data Resolved = Resolved
     -- ^ The yielded shapes.
     , resolvedInstances :: Named (Named Rational)
     -- ^ The instances, each giving every parameter, in the parameters' order.
-    , resolvedModes :: Named ResolvedMode
-    -- ^ The modes.
+    , resolvedCases :: Named ResolvedCase
+    -- ^ The cases.
     }
     deriving stock (Eq, Show)
 
@@ -162,7 +144,7 @@ data Expected = AValue | ARelation
 
 -- | Checks a problem, and gives it resolved, or gives its problems.
 resolve :: Problem -> Either [Diagnostic] Resolved
-resolve (Problem c instances modes) =
+resolve (Problem c instances cases) =
     runChecked $
         report problems
             *> ( Resolved
@@ -173,7 +155,7 @@ resolve (Problem c instances modes) =
                     <*> pure (contractAccepts c)
                     <*> pure (contractYields c)
                     <*> pure (map (fmap inParamOrder) (concat instances))
-                    <*> pure (map (fmap resolvedMode) modes)
+                    <*> pure [(k, ResolvedCase i s) | (k, Case i s) <- cases]
                )
   where
     contract = docRoot ./ "contract"
@@ -224,7 +206,7 @@ resolve (Problem c instances modes) =
               | hasParams /= hasInstances
               ]
             , concat [instanceProblems n vs | (n, vs) <- concat instances]
-            , concat [modeProblems m mode | (m, mode) <- modes]
+            , concat [caseProblems (docRoot ./ "cases" ./ nameText k) k' | (k, k') <- cases]
             ]
 
     membershipAt owner path (n, w) = case fromWritten owner w of
@@ -310,49 +292,22 @@ resolve (Problem c instances modes) =
 
     inParamOrder vs = mapMaybe (\(p, _) -> (p,) <$> lookup p vs) params
 
-    shapeDims = contractAccepts c <> contractYields c
-
-    modeProblems m (Mode (Bound shapes variables) cases) =
-        duplicateItems "shapes" shapes
-            <> duplicateItems "variables" variables
-            <> [ problemAt (boundPath "shapes" .! i) UnknownName
-               | (i, s) <- zip [0 ..] shapes
-               , isNothing (lookup s shapeDims)
-               ]
-            <> concat
-                [ case Map.lookup v scope of
-                    Just ScopedParam -> [problemAt (boundPath "variables" .! i) ParameterInMode]
-                    Just ScopedVariable -> []
-                    _ -> [problemAt (boundPath "variables" .! i) UnknownName]
-                | (i, v) <- zip [0 ..] variables
-                ]
-            <> concat
-                [ caseProblems (modePath ./ "cases" ./ nameText k) shapes variables k'
-                | (k, k') <- cases
-                ]
-      where
-        modePath = docRoot ./ "modes" ./ nameText m
-        boundPath list = modePath ./ "bound" ./ list
-        duplicateItems list items =
-            [ problemAt (boundPath list .! i) DuplicateName
-            | (i, n) <- zip [0 :: Int ..] items
-            , n `elem` take i items
-            ]
-
-    caseProblems path shapes variables (Case inst givenShapes givenVariables) =
+    -- A case gives every accepted shape, with its declared number of dims, and nothing else.
+    caseProblems path (Case inst givenShapes) =
         instanceProblem
-            <> [given (path ./ "shapes" ./ nameText s) | (s, _) <- givenShapes, s `notElem` shapes]
-            <> [ given (path ./ "variables" ./ nameText v)
-               | (v, _) <- givenVariables
-               , v `notElem` variables
-               ]
-            <> [given path | s <- nub shapes, isNothing (lookup s givenShapes)]
-            <> [given path | v <- nub variables, isNothing (lookup v givenVariables)]
-            <> [ given (path ./ "shapes" ./ nameText s)
-               | (s, dims) <- givenShapes
-               , s `elem` shapes
-               , Just declared <- [lookup s shapeDims]
-               , length dims /= length declared
+            <> concat
+                [ case (lookup s (contractAccepts c), lookup s (contractYields c)) of
+                    (Just declared, _)
+                        | length dims /= length declared -> [given shapePath]
+                        | otherwise -> []
+                    (Nothing, Just _) -> [given shapePath]
+                    (Nothing, Nothing) -> [problemAt shapePath UnknownName]
+                | (s, dims) <- givenShapes
+                , let shapePath = path ./ "shapes" ./ nameText s
+                ]
+            <> [ given path
+               | s <- nub (map fst (contractAccepts c))
+               , isNothing (lookup s givenShapes)
                ]
       where
         given p = problemAt p GivenMismatch
@@ -362,9 +317,6 @@ resolve (Problem c instances modes) =
                 | isNothing (lookup i is) -> [problemAt (path ./ "instance") UnknownName]
             (Nothing, Just _) -> [given path]
             _ -> []
-
-    resolvedMode (Mode (Bound shapes variables) cases) =
-        ResolvedMode shapes variables [(k, ResolvedCase i s v) | (k, Case i s v) <- cases]
 
 -- | A problem at a document path.
 problemAt :: DocPath -> Code -> Diagnostic

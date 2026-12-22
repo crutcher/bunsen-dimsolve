@@ -70,16 +70,11 @@ genMembership =
 genDefinition :: Gen Definition
 genDefinition = Definition <$> genSmallExpr <*> oneof [pure Nothing, Just <$> genMembership]
 
-genMode :: Gen Mode
-genMode = Mode <$> genBound <*> genNamed genCase
-  where
-    genBound = Bound <$> names <*> names
-    names = resize 3 (listOf genName)
-    genCase =
-        Case
-            <$> oneof [pure Nothing, Just <$> genName]
-            <*> genNamed (resize 4 (listOf genRational))
-            <*> genNamed genRational
+genCase :: Gen Case
+genCase =
+    Case
+        <$> oneof [pure Nothing, Just <$> genName]
+        <*> genNamed (resize 4 (listOf genRational))
 
 -- | Any problem the read stage accepts.
 genProblem :: Gen Problem
@@ -99,7 +94,7 @@ genProblem = do
             | otherwise = contract
     Problem contract'
         <$> oneof [pure Nothing, Just <$> genNamed (genNamed genRational)]
-        <*> genNamed genMode
+        <*> genNamed genCase
 
 -- * Writing problems
 
@@ -121,11 +116,11 @@ data Doc
     deriving stock (Show)
 
 docProblem :: Problem -> Doc
-docProblem (Problem c is ms) =
+docProblem (Problem c is ks) =
     DRecord $
         [("contract", docContract c)]
             <> maybe [] (\i -> [("instances", names (names number) i)]) is
-            <> nonEmpty "modes" (names mode) ms
+            <> nonEmpty "cases" (names case') ks
   where
     names f xs = DNames [(nameText n, f x) | (n, x) <- xs]
     nonEmpty k f xs = [(k, f xs) | not (null xs)]
@@ -155,16 +150,10 @@ docProblem (Problem c is ms) =
                 <> nonEmpty "rules" (names expr) rs
                 <> nonEmpty "accepts" (names (DList . map expr)) as
                 <> nonEmpty "yields" (names (DList . map expr)) ys
-    mode (Mode (Bound ss vs) cs) =
-        DRecord $
-            [("bound", DRecord (nonEmpty "shapes" nameList ss <> nonEmpty "variables" nameList vs))]
-                <> nonEmpty "cases" (names case') cs
-    nameList = DList . map (DName . nameText)
-    case' (Case i ss vs) =
+    case' (Case i ss) =
         DRecord $
             [("instance", DName (nameText n)) | Just n <- [i]]
                 <> nonEmpty "shapes" (names (DList . map number)) ss
-                <> nonEmpty "variables" (names number) vs
 
 -- | Writes a document in flow style.
 renderDoc :: Doc -> Text
@@ -261,7 +250,8 @@ tests =
                         (lookupName "gh" (contractForSome c) >>= writtenLatent) @?= Just True
                         (problemInstances p >>= lookupName "base" >>= lookupName "scale")
                             @?= Just (3 % 2)
-                        map (nameText . fst) (problemModes p) @?= ["forward", "from_output"]
+                        map (nameText . fst) (problemCases p)
+                            @?= ["fits", "nothing_kept", "odd_tile_case"]
             ]
         , testGroup
             "faults, each found at its path, alone"
@@ -293,7 +283,7 @@ tests =
                 hasProblems
                     (contractOf ["for_some: {c: {domain: 5}}", "accepts: {a: {x: 1}}"])
                     ["contract.accepts.a: wrong_kind", "contract.for_some.c.domain: wrong_kind"]
-                hasProblems (withBase "modes: {m: {bound: [a]}}") ["modes.m.bound: wrong_kind"]
+                hasProblems (withBase "cases: {k: {shapes: [a]}}") ["cases.k.shapes: wrong_kind"]
                 hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int, latent: 'yes'}}", "accepts: {a: [[]]}"]
@@ -305,7 +295,7 @@ tests =
                     (contractOf ["for_some: {c: {domain: int, step: 2}}", "accepts: {a: [c]}"])
                     ["contract.for_some.c.step: unknown_key"]
             , testCase "missing_key" $ do
-                hasProblems "modes: {}" ["contract: missing_key"]
+                hasProblems "cases: {}" ["contract: missing_key"]
                 hasProblems (contractOf ["accepts: {a: [1]}"]) ["contract.for_some: missing_key"]
                 hasProblems
                     (contractOf ["for_some: {c: {ge: 1}}", "accepts: {a: [c]}"])
@@ -316,7 +306,6 @@ tests =
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {}"])
                     ["contract.accepts: missing_key"]
-                hasProblems (withBase "modes: {m: {cases: {}}}") ["modes.m.bound: missing_key"]
             , testCase "syntax" $ do
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {a: [(+ a, 1.5, (+ a a-b), (f 1)]}"])
@@ -335,10 +324,10 @@ tests =
                     ( yaml
                         [ "contract: " <> base
                         , "instances: {i: {t: 1.5}}"
-                        , "modes: {m: {bound: {}, cases: {k: {shapes: {a: ['007']}}}}}"
+                        , "cases: {k: {shapes: {a: ['007']}}}"
                         ]
                     )
-                    ["instances.i.t: not_a_number", "modes.m.cases.k.shapes.a[0]: not_a_number"]
+                    ["cases.k.shapes.a[0]: not_a_number", "instances.i.t: not_a_number"]
             , testCase "reserved_name" $
                 hasProblems
                     ( contractOf
@@ -384,7 +373,7 @@ lookupName t xs = lookup t [(nameText n, x) | (n, x) <- xs]
 roundTrip :: Property
 roundTrip = forAll genProblem $ \p ->
     checkCoverage
-        . cover 30 (not (null (problemModes p))) "modes"
+        . cover 30 (not (null (problemCases p))) "cases"
         . cover 30 (isJust (problemInstances p)) "instances"
         . cover 30 (any (isJust . definitionMembership . snd) (lets p)) "a long let"
         $ readDoc (docProblem p) === Right p

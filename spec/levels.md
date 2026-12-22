@@ -16,19 +16,22 @@ An implementation's **profile** is its level plus its extensions. For example: `
 - **One meaning.** Forward evaluation is total (apart from division by zero) and the same at every level. An
   expression has the same value in every implementation whose profile admits it. A higher level adds operators
   and solving power. It never changes an answer that a lower level gives.
-- **Solvability depends on the mode, not only on the syntax.** Within a profile, whether an expression can be
+- **Solvability depends on what is bound, not only on the syntax.** Within a profile, whether an expression can be
   solved depends on what is bound when it is reached (#3). For example, `h * w * c` with `w` and `c` bound is
   solvable at L1. So a level does not classify expressions. It sets which operators may appear, and which
   inversions the solver must perform.
-- **Three outcomes, never mixed up.** For a contract, a mode and an input, an implementation returns one of:
+- **Three outcomes, never mixed up.** For a contract and an input, an implementation returns one of:
   - **accepted**: the witness and the evaluated shapes;
   - **rejected**: the input fails a check, and the diagnostic names the origin term;
-  - **beyond profile**: the contract or the mode needs a level or an extension that the implementation lacks, and
-    it names which.
+  - **beyond profile**: the contract needs a level or an extension that the implementation lacks, and it names
+    which.
 
   An unsatisfiable input is *rejected*. A solve the implementation can't perform is *beyond profile*.
-- **Static where possible.** At every level, whether a (contract, mode) pair is within the profile is decided
-  before any input or parameter value is seen, at the *analyze* stage ([`stages.md`](stages.md)).
+- **Static where possible.** At every level, whether a contract is within the profile is decided before any input
+  or parameter value is seen, at the *analyze* stage ([`stages.md`](stages.md)).
+- **Forward only.** A contract is solved from its parameters and its accepted shapes to its yields, never the
+  reverse ([`stages.md`](stages.md), rule 3). Solving means finding the variables from the accepted dims; the
+  yields are then evaluated.
 
 ## The running example
 
@@ -39,11 +42,10 @@ accepts:   a: [b, (h_win * tile) + 2, (w_win * tile) + 2, c]
 yields:    b: [b, h_win, w_win, c * 8]
 ```
 
-| Mode (what is bound) | Schedule | Needs |
-|----|----|----|
-| `b, h_win, w_win, c` | evaluate `a` and `b` forward, then check memberships | L0 |
-| `a`'s dims | `b := a₀`, `h_win := (a₁ − 2) / tile` with an integrality check, likewise `w_win`, `c := a₃` | L1 |
-| `b`'s dims (the output) | `c := b₃ / 8` with an integrality check, then read the rest directly | L1 |
+The solve binds `a`'s dims. Its schedule is `b := a₀`, `h_win := (a₁ − 2) / tile` with an integrality check,
+likewise `w_win`, and `c := a₃`; then `b` is evaluated, and the memberships checked. It needs L1, for the
+inversions of `h_win` and `w_win`, so at L0 it is beyond profile. With `a: [b, h_win, w_win, c]` instead, every
+variable is read directly, and L0 solves it.
 
 ## Levels
 
@@ -56,8 +58,8 @@ inversion.
   bounds allowed (`[1, ..)`). Dim positions are implicitly ℤ ∩ [1, ∞).
 - **Operators:** integer and rational literals; variable and sym names; `+`, binary and unary `−`, `*`, and exact
   `/`, between any expressions; parentheses.
-- **Binding:** a variable is bound only by the mode, by a **direct read** (a dim position whose expression is that
-  variable alone, so `b := a₀`), or by an equality rule `(= x e)` whose `e` is ground.
+- **Binding:** a variable is bound only by a **direct read** (an accepted dim whose expression is that variable
+  alone, so `b := a₀`), or by an equality rule `(= x e)` whose `e` is ground.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, a failed equality, or division by zero. Each carries the origin term and
   the values that reached it.
@@ -65,7 +67,7 @@ inversion.
 
 ### L1: Triangular inversion
 
-The committed *triangular / mode-directed* family: one unknown per equation.
+The committed *triangular* family: one unknown per equation.
 
 - **Operators:** as L0.
 - **Inversion:** for each operator, by the conditions in #3:
@@ -80,7 +82,7 @@ The committed *triangular / mode-directed* family: one unknown per equation.
   checks. Each assignment is followed by its exactness and membership checks.
 - **Beyond profile:** a block of more than one equation (needs L2). An under-determined part is an error that
   names the free unknowns, unless an extension takes it.
-- **Open:** whether modes are declared or inferred, and the tie-break rule between matchings (#4).
+- **Open:** the tie-break rule between matchings (#4).
 
 ### L2: Simultaneous affine systems
 
@@ -93,9 +95,9 @@ The committed *linear Diophantine* family.
   - congruences induced by integrality are reported (#2).
 - **Determinacy:** a determined variable needs a block of full column rank (#5).
 - **Parameters:** a coefficient that is a parameter (`tile`) is not known at analysis. A block's numeric rank then
-  depends on the parameter's values, and is settled at instantiation, where a singular block leaves the mode
-  undetermined for that instance ([`stages.md`](stages.md)). A coefficient bound only at call time needs a small
-  runtime solve of the block (#4).
+  depends on the parameter's values, and is settled at instantiation, where a singular block leaves the instance
+  undetermined ([`stages.md`](stages.md)). A coefficient bound only at call time needs a small runtime solve of the
+  block (#4).
 
 ### L3: Quasi-affine
 
@@ -140,7 +142,7 @@ The exponent operators of #3, class F.
 |----|----|----|----|
 | `monomial` | L2 | Simultaneous systems of pure products, quotients and constant powers of unknowns (class D), solved as linear systems over prime valuations. Never mixed with `+` in one block. | #3 |
 | `latent` | L2 | Latent `for_some` variables: the non-escape check, and compile-time existence projection. A determined variable still needs L1 or L2 determinacy. | #5 |
-| `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts a mode does not determine: a sound, incomplete forward and backward sweep. | #6 |
+| `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts the accepted shapes do not determine: a sound, incomplete forward and backward sweep. | #6 |
 | `symbolic` | L2 | Observed shapes that are themselves expressions: affine unification over ℚ, and Hermite normal form with integrality. | #6 |
 
 **Open:**

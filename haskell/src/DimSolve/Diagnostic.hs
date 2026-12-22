@@ -11,9 +11,9 @@ Problems are compared by structure, never by message (@AGENTS.md@), so a
 
 >>> codeName MissingKey
 "missing_key"
->>> let modes = Diagnostic (inDocument (docRoot ./ "modes")) WrongKind
->>> map renderDiagnostic (sortDiagnostics [modes, Diagnostic (inDocument docRoot) Yaml])
-["(root): yaml","modes: wrong_kind"]
+>>> let cases = Diagnostic (inDocument (docRoot ./ "cases")) WrongKind
+>>> map renderDiagnostic (sortDiagnostics [cases, Diagnostic (inDocument docRoot) Yaml])
+["(root): yaml","cases: wrong_kind"]
 -}
 module DimSolve.Diagnostic (
     -- * Codes
@@ -71,8 +71,6 @@ data Code
       LetOrder
     | -- | A membership that breaks its own rules.
       MembershipForm
-    | -- | A mode's @bound@ names a parameter.
-      ParameterInMode
     | -- | Given values that don't match what they give.
       GivenMismatch
     | -- | A division by zero among constants alone.
@@ -95,7 +93,6 @@ codeName = \case
     RelationPosition -> "relation_position"
     LetOrder -> "let_order"
     MembershipForm -> "membership_form"
-    ParameterInMode -> "parameter_in_mode"
     GivenMismatch -> "given_mismatch"
     DivisionByZero -> "division_by_zero"
 
@@ -127,7 +124,6 @@ codeStage = \case
     RelationPosition -> Resolve
     LetOrder -> Resolve
     MembershipForm -> Resolve
-    ParameterInMode -> Resolve
     GivenMismatch -> Resolve
     DivisionByZero -> Resolve
 

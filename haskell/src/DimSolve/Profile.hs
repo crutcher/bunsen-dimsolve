@@ -85,7 +85,7 @@ data Extension
       Monomial
     | -- | Latent variables: non-escape, and existence projection.
       Latent
-    | -- | Stride-interval propagation over what a mode leaves undetermined.
+    | -- | Stride-interval propagation over what the accepted shapes leave undetermined.
       Propagate
     | -- | Given shapes that are expressions: affine unification.
       Symbolic

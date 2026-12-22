@@ -26,8 +26,6 @@ module DimSolve.Syntax (
     Problem (..),
     Contract (..),
     Definition (..),
-    Mode (..),
-    Bound (..),
     Case (..),
     Named,
 
@@ -56,14 +54,14 @@ import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 -- | Named things, in document order.
 type Named a = [(Name, a)]
 
--- | A problem: a contract, its instances, and the modes it exercises.
+-- | A problem: a contract, its instances, and the cases it solves.
 data Problem = Problem
     { problemContract :: Contract
     -- ^ @contract@.
     , problemInstances :: Maybe (Named (Named Rational))
     -- ^ @instances@, if present: each instance's parameter values.
-    , problemModes :: Named Mode
-    -- ^ @modes@, or none.
+    , problemCases :: Named Case
+    -- ^ @cases@, or none.
     }
     deriving stock (Eq, Show)
 
@@ -93,32 +91,14 @@ data Definition = Definition
     }
     deriving stock (Eq, Show)
 
--- | A mode: what it binds, and its cases.
-data Mode = Mode
-    { modeBound :: Bound
-    -- ^ @bound@.
-    , modeCases :: Named Case
-    -- ^ @cases@, or none.
-    }
-    deriving stock (Eq, Show)
-
--- | What a mode binds at call time.
-data Bound = Bound
-    { boundShapes :: [Name]
-    -- ^ @shapes@, or none.
-    , boundVariables :: [Name]
-    -- ^ @variables@, or none.
-    }
-    deriving stock (Eq, Show)
-
--- | A case: its instance, and its given values.
+{- | A case: its instance, and the values of the contract's accepted shapes.
+A contract is solved forward only, so these are a case's only given values.
+-}
 data Case = Case
     { caseInstance :: Maybe Name
     -- ^ @instance@, if named.
     , caseShapes :: Named [Rational]
     -- ^ @shapes@: each given shape's dims, or none.
-    , caseVariables :: Named Rational
-    -- ^ @variables@: each given variable's value, or none.
     }
     deriving stock (Eq, Show)
 
@@ -299,24 +279,15 @@ contract = record ["params", "for_some", "let", "rules", "accepts", "yields"] $ 
         Mapping [] -> True
         _ -> False
 
-bound :: Reader Bound
-bound = record ["shapes", "variables"] $ \fs ->
-    Bound <$> orNone "shapes" (items name) fs <*> orNone "variables" (items name) fs
-
 case' :: Reader Case
-case' = record ["instance", "shapes", "variables"] $ \fs ->
+case' = record ["instance", "shapes"] $ \fs ->
     Case
         <$> optional "instance" name fs
         <*> orNone "shapes" (named (items number)) fs
-        <*> orNone "variables" (named number) fs
-
-mode :: Reader Mode
-mode = record ["bound", "cases"] $ \fs ->
-    Mode <$> required "bound" bound fs <*> orNone "cases" (named case') fs
 
 problem :: Reader Problem
-problem = record ["contract", "instances", "modes"] $ \fs ->
+problem = record ["contract", "instances", "cases"] $ \fs ->
     Problem
         <$> required "contract" contract fs
         <*> optional "instances" (named (named number)) fs
-        <*> orNone "modes" (named mode) fs
+        <*> orNone "cases" (named case') fs
