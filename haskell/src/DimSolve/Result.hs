@@ -1,11 +1,11 @@
 {- |
 Module      : DimSolve.Result
-Description : A conformance case solved at L0 or L1, and its result written as spec/format.md gives it
+Description : A conformance case solved at L0 to L2, and its result written as spec/format.md gives it
 
 A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
 Results): the read and resolve problems, or the signature, the analysis, each
 instance's outcome and, when the analysis is solvable, each invocation's.
-'solveCase' makes one at a level this implementation solves at: L0 or L1,
+'solveCase' makes one at a level this implementation solves at: L0, L1 or L2,
 with no extensions.
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
@@ -59,7 +59,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership (Membership, Written (..), toWritten)
 import DimSolve.Number (renderNumber)
 import DimSolve.Operand (ratNe0)
-import DimSolve.Path (renderPath)
+import DimSolve.Path (inDocument, renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
@@ -67,7 +67,7 @@ import DimSolve.Run
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Syntax (Named, readCase)
-import DimSolve.System (purify)
+import DimSolve.System (Equation (..), purify)
 import DimSolve.Yaml (
     Entry (..),
     Node (..),
@@ -102,7 +102,7 @@ data Solved = Solved
     -- ^ The signature.
     , solvedAnalysis :: Analysis
     -- ^ The analysis's outcome.
-    , solvedDeterminacy :: [Condition]
+    , solvedDeterminacy :: [Published]
     -- ^ The determinacy conditions it publishes, when solvable ('determinacy').
     , solvedInstances :: Named InstanceOutcome
     -- ^ Each instance's outcome, in the order written.
@@ -130,7 +130,7 @@ data InvocationOutcome
 {- | The profile of a level this implementation solves at: the level, with no extensions.
 
 >>> map (profileLevel . solverProfile) [minBound ..]
-[L0,L1]
+[L0,L1,L2]
 -}
 solverProfile :: SolverLevel -> Profile
 solverProfile = level . solverLevel
@@ -229,13 +229,20 @@ resultOut (Result l pruning body) =
                    | not (null (impliedWhen q))
                    ]
     names = OList . map (OText . nameText)
+    publishedOut = \case
+        PublishedRequirement c -> OMap [("at", path (conditionAt c)), ("membership", membershipOut ratNe0)]
+        PublishedBlock b ->
+            OMap
+                [ ("block", OList [path (inDocument (equationAt e)) | e <- blockEquations b])
+                , ("variables", names (blockVariables b))
+                ]
     analysisOut conditions' = \case
         Solvable _ ->
             OMap
                 [ ("outcome", OText "solvable")
                 ,
                     ( "determinacy"
-                    , OList [OMap [("at", path (conditionAt c)), ("membership", membershipOut ratNe0)] | c <- conditions']
+                    , OList (map publishedOut conditions')
                     )
                 ]
         Undetermined vs -> OMap [("outcome", OText "undetermined"), ("free", names vs)]
@@ -359,14 +366,14 @@ data Comparison
 {- | Solves a case and compares its result with an expected one, both given as
 YAML text. The result is made at the expected result's profile, and with its
 @prune@. Gives the differences; that the case is skipped, when the profile is
-beyond L1 or has extensions; or why the expected result can't be read.
+beyond L2 or has extensions; or why the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
 >>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable, determinacy: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase text expected
 Right (Compared [])
->>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L2, extensions: []}}"
-Just L2
+>>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L3, extensions: []}}"
+Just L3
 -}
 checkCase :: ByteString -> ByteString -> Either Text Comparison
 checkCase text expectedText = case readYaml expectedText of

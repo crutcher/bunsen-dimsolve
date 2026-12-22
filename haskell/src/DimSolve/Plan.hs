@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Plan
-Description : The analyze stage at L0 and L1: the profile a contract needs, and which equation defines each variable
+Description : The analyze stage at L0 to L2: the profile a contract needs, and which equations define each variable
 
-The analyze stage of @spec/stages.md@, at level L0 or L1 (@spec/levels.md@).
+The analyze stage of @spec/stages.md@, at level L0, L1 or L2 (@spec/levels.md@).
 It takes a purified 'System' and decides, from its structure alone, whether it
 is within the level, and if so how each variable is defined: its __reference
 determination__.
@@ -19,11 +19,16 @@ determination__.
   variable alone on one side, and on the other only constants, parameters and
   variables bound before. When those bind nothing more, at L1, one round of
   inversion binds each variable that an equation defines ('Step'), and L0's
-  rounds run again. The other equations, and every check, are checked.
+  rounds run again. At L2, when L1's round binds nothing, a round of blocks
+  binds the variables of each 'Block' of affine equations that reads only its
+  own, solved together, and L0's rounds run again. The other equations, and
+  every check, are checked.
 
 An inversion needs some values to be nonzero ('Nonzero'). Those over
-parameters are the 'Condition's of determinacy, which 'determinacy' publishes;
-'descend' computes a variable's value, and finds the requirements that fail.
+parameters are the 'Condition's of determinacy, which 'determinacy' publishes,
+with each block whose determinant reads parameters ('blockTime'). 'descend'
+computes a variable's value, and finds the requirements that fail; 'solveBlock'
+computes a block's, by exact elimination ("DimSolve.Algebra").
 
 >>> let text = "contract: {params: {t: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}}, accepts: {x: [b, (+ (* h t) b)]}}\ninstances: {}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
@@ -46,10 +51,20 @@ module DimSolve.Plan (
     scheduleBindings,
     scheduleEquations,
     scheduleChecks,
+    scheduleBlocks,
     Binding (..),
     Step (..),
     bindingReads,
     variablesRead,
+
+    -- * Blocks
+    Block (..),
+    blockAt,
+    blockReads,
+    blockDeterminant,
+    blockTime,
+    BlockSolution (..),
+    solveBlock,
 
     -- * Inversion
     Nonzero (..),
@@ -62,16 +77,20 @@ module DimSolve.Plan (
     -- * Determinacy
     Condition (..),
     conditions,
+    Published (..),
+    publishedAt,
     determinacy,
 ) where
 
-import Data.List (sortOn)
+import Data.Graph (flattenSCC, stronglyConnComp)
+import Data.List (nub, sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
+import DimSolve.Algebra
 import DimSolve.Expr
 import DimSolve.Membership (Membership (..))
 import DimSolve.Operand (ratNe0)
@@ -106,17 +125,20 @@ data SolverLevel
       SolveL0
     | -- | L1: triangular inversion.
       SolveL1
+    | -- | L2: blocks of affine equations, solved together.
+      SolveL2
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The language level a solver level is.
 
 >>> map solverLevel [minBound ..]
-[L0,L1]
+[L0,L1,L2]
 -}
 solverLevel :: SolverLevel -> Level
 solverLevel = \case
     SolveL0 -> L0
     SolveL1 -> L1
+    SolveL2 -> L2
 
 -- | The analysis's outcome (@spec/format.md@, The analysis's outcome).
 data Analysis
@@ -171,16 +193,18 @@ formulaOperands = \case
 
 {- | A generic schedule. Only 'analyze' makes one.
 
-* 'scheduleBindings' define every variable, by round, then in the path order
-  of their equations. A binding reads only constants, parameters, accepted
-  dims, and variables bound in earlier rounds.
+* 'scheduleBindings' and 'scheduleBlocks' define every variable, by round,
+  then in the path order of their equations. Each reads only constants,
+  parameters, accepted dims, and variables bound in earlier rounds.
 * 'scheduleEquations' are the equations that define no variable, each an
   @equality@ check, in the system's order.
 * 'scheduleChecks' are the system's checks, in its order.
 -}
 data GenericSchedule = GenericSchedule
     { scheduleBindings :: [Binding]
-    -- ^ The bindings, one for each variable.
+    -- ^ The bindings, one for each variable that one equation defines.
+    , scheduleBlocks :: [Block]
+    -- ^ The blocks, which define the other variables.
     , scheduleEquations :: [Equation]
     -- ^ The equations that define no variable.
     , scheduleChecks :: [Check]
@@ -192,10 +216,15 @@ data GenericSchedule = GenericSchedule
 an operator or a relation above the level, or a latent variable, with the join
 of what each needs, at the first in path order. Otherwise, when the rounds
 leave variables unbound: at L0, 'BeyondProfile', with L1, at the first such
-variable's @for_some@ entry; at L1, 'Undetermined' when the
+variable's @for_some@ entry; above L0, 'Undetermined' when the
 Dulmage–Mendelsohn decomposition of what is left has an under-determined part,
-with its variables, or else 'BeyondProfile', with L2. Otherwise it is
-'Solvable'.
+with its variables, or else 'BeyondProfile': with L2 at L1, and with L2 and
+@monomial@ at L2. Otherwise it is 'Solvable'.
+
+What is left is the equations that define no variable, and the unbound
+variables. At L1, an edge is wherever an equation reads a variable. At L2, the
+affine equations are their first basis ('firstBasis'), with an edge wherever a
+coefficient is not 0, and the others have an edge wherever they read one.
 
 >>> let outcome l text = case analyze l (systemOf text) of BeyondProfile p at -> Left (profileLevel p, renderPath at); Undetermined vs -> Right (map nameText vs); Solvable _ -> Right []
 >>> outcome SolveL0 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(* h 2)]}}"
@@ -204,6 +233,10 @@ Left (L1,"contract.for_some.h")
 Right ["h","w"]
 >>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
 Left (L2,"contract.for_some.h")
+>>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+Right []
+>>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (* 2 (+ w h))]}}"
+Right ["h","w"]
 -}
 analyze :: SolverLevel -> System -> Analysis
 analyze l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers` p)] of
@@ -211,21 +244,30 @@ analyze l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers`
     [] -> case [v | v <- variables s, v `Set.notMember` boundNames] of
         unbound@(v : _) -> case l of
             SolveL0 -> BeyondProfile (level L1) (forSome v)
-            SolveL1 -> case free s bindings unbound of
+            SolveL1 -> case free unbound [readsAmong unbound e | e <- left] of
                 [] -> BeyondProfile (level L2) (forSome v)
                 vs -> Undetermined vs
+            SolveL2 ->
+                let (basis, others) = basisOf s boundNames left
+                 in case free unbound (map snd basis <> [readsAmong unbound e | e <- others]) of
+                        [] -> BeyondProfile (level L2 <> extension Monomial) (forSome v)
+                        vs -> Undetermined vs
         [] ->
             Solvable
                 GenericSchedule
                     { scheduleBindings = bindings
-                    , scheduleEquations = [e | e <- systemEquations s, equationAt e `notElem` used]
+                    , scheduleBlocks = blocks
+                    , scheduleEquations = left
                     , scheduleChecks = systemChecks s
                     }
   where
-    bindings = reference l s
-    boundNames = Set.fromList (map bindingVariable bindings)
-    used = map (equationAt . bindingEquation) bindings
+    (bindings, blocks) = reference l s
+    boundNames = Set.fromList (map bindingVariable bindings <> concatMap blockVariables blocks)
+    used = map (equationAt . bindingEquation) bindings <> concatMap (map equationAt . blockEquations) blocks
+    left = [e | e <- systemEquations s, equationAt e `notElem` used]
     forSome v = inDocument (contractAt "for_some" v)
+    readsAmong unbound e =
+        [x | x <- unbound, x `Set.member` (variablesRead s (equationLeft e) <> variablesRead s (equationRight e))]
 
 {- | The least profile a system needs, as written, with where each need is
 written: an operator or a relation above L0, or a latent variable. The list
@@ -259,13 +301,14 @@ needs s =
 variables :: System -> [Name]
 variables s = sortOn nameText [v | MemberCheck (VarNode v) _ _ <- systemChecks s]
 
-{- | The reference determination (@spec/levels.md@): the bindings, by round,
-then in path order. Round 0 reads from accepted dims; then L0's rounds of
-equality rules run until one binds nothing, then at L1 a round of inversion,
-and so on, until a round of inversion binds nothing.
+{- | The reference determination (@spec/levels.md@): the bindings and the
+blocks, by round, then in path order. Round 0 reads from accepted dims; then
+L0's rounds of equality rules run until one binds nothing, then at L1 a round
+of inversion, and at L2, when that binds nothing, a round of blocks, and so on,
+until no round binds more.
 -}
-reference :: SolverLevel -> System -> [Binding]
-reference l s = rounds 1 (Set.fromList (map bindingVariable round0)) round0
+reference :: SolverLevel -> System -> ([Binding], [Block])
+reference l s = rounds 1 (Set.fromList (map bindingVariable round0)) (round0, [])
   where
     ordered = sortOn (renderPath . inDocument . equationAt) (systemEquations s)
     round0 =
@@ -273,12 +316,16 @@ reference l s = rounds 1 (Set.fromList (map bindingVariable round0)) round0
             [ (v, Binding v 0 e (equationLeft e) [])
             | e@Equation{equationOrigin = DimEquation{}, equationRight = Of (VarNode v)} <- ordered
             ]
-    rounds k bound acc = case (alone, l) of
-        (_ : _, _) -> next alone
-        ([], SolveL1) | not (null inverted) -> next inverted
-        _ -> acc
+    rounds k bound acc@(bs, ks)
+        | not (null alone) = next alone
+        | l >= SolveL1, not (null inverted) = next inverted
+        | l >= SolveL2, not (null blocks) =
+            rounds (k + 1) (bound <> Set.fromList (concatMap blockVariables blocks)) (bs, ks <> blocks)
+        | otherwise = acc
       where
-        next new = rounds (k + 1) (bound <> Set.fromList (map bindingVariable new)) (acc <> new)
+        next new = rounds (k + 1) (bound <> Set.fromList (map bindingVariable new)) (bs <> new, ks)
+        used = Set.fromList (map (equationAt . bindingEquation) bs <> concatMap (map equationAt . blockEquations) ks)
+        blocks = [b{blockRound = k} | b <- sources s bound [e | e <- ordered, equationAt e `Set.notMember` used]]
         candidates es =
             [ (x, Binding x k e from steps)
             | e <- es
@@ -359,27 +406,21 @@ definitionsOf :: System -> Map Node Defined
 definitionsOf s = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
 
 {- | The variables of the under-determined part of the Dulmage–Mendelsohn
-decomposition of the equations that define no variable and the unbound
-variables, with an edge wherever an equation reads a variable: those that an
-alternating path reaches from a variable some maximum matching leaves
-unmatched. Sorted.
+decomposition of equations, given as the variables each has an edge to, and
+the variables: those that an alternating path reaches from a variable some
+maximum matching leaves unmatched. Sorted.
 -}
-free :: System -> [Binding] -> [Name] -> [Name]
-free s bindings unbound = sortOn nameText (Set.toList (reach Set.empty unmatched))
+free :: [Name] -> [[Name]] -> [Name]
+free vars adjacency = sortOn nameText (Set.toList (fst (parts vars adjacency (matching vars adjacency))))
+
+{- | A maximum matching of equations, by index, to variables, by augmenting
+paths, from each variable in order.
+-}
+matching :: [Name] -> [[Name]] -> Map Int Name
+matching vars adjacency = foldl augment Map.empty vars
   where
-    used = map (equationAt . bindingEquation) bindings
-    left = [e | e <- systemEquations s, equationAt e `notElem` used]
-    unboundSet = Set.fromList unbound
-    readsOf e =
-        [ v
-        | VarNode v <- Set.toList (inputsOf s (equationLeft e) <> inputsOf s (equationRight e))
-        , v `Set.member` unboundSet
-        ]
-    edges :: Map Name [Int]
-    edges = Map.fromListWith (flip (<>)) [(v, [i]) | (i, e) <- zip [0 ..] left, v <- readsOf e]
+    edges = Map.fromListWith (flip (<>)) [(v, [i]) | (i, vs) <- zip [0 ..] adjacency, v <- vs]
     adjacent v = Map.findWithDefault [] v edges
-    -- A maximum matching, by augmenting paths, from each variable in name order: equation to variable.
-    matching = foldl augment Map.empty unbound
     augment m v = fromMaybe m (try Set.empty m v)
       where
         try seen m' u = go (adjacent u)
@@ -392,14 +433,34 @@ free s bindings unbound = sortOn nameText (Set.toList (reach Set.empty unmatched
                     Just w -> case try (Set.insert i seen) m' w of
                         Just m'' -> Just (Map.insert i u m'')
                         Nothing -> go is
-    matched = Set.fromList (Map.elems matching)
-    unmatched = [v | v <- unbound, v `Set.notMember` matched]
+
+{- | The under-determined variables, and the equations that are not
+well-determined: those an alternating path reaches from an unmatched variable,
+and from an unmatched equation.
+-}
+parts :: [Name] -> [[Name]] -> Map Int Name -> (Set Name, Set Int)
+parts vars adjacency m = (under, Set.fromList underEquations <> overEquations)
+  where
+    edges = Map.fromListWith (flip (<>)) [(v, [i]) | (i, vs) <- zip [0 ..] adjacency, v <- vs]
+    adjacent v = Map.findWithDefault [] v edges
+    matched = Set.fromList (Map.elems m)
+    under = reach Set.empty [v | v <- vars, v `Set.notMember` matched]
     reach seen = \case
         [] -> seen
         v : rest
             | v `Set.member` seen -> reach seen rest
+            | otherwise -> reach (Set.insert v seen) ([w | i <- adjacent v, Just w <- [Map.lookup i m]] <> rest)
+    underEquations = [i | v <- Set.toList under, i <- adjacent v]
+    byVariable = Map.fromList [(v, i) | (i, v) <- Map.toList m]
+    overEquations = overReach Set.empty [i | (i, _) <- zip [0 ..] adjacency, i `Map.notMember` m]
+    overReach seen = \case
+        [] -> seen
+        i : rest
+            | i `Set.member` seen -> overReach seen rest
             | otherwise ->
-                reach (Set.insert v seen) ([w | i <- adjacent v, Just w <- [Map.lookup i matching]] <> rest)
+                overReach
+                    (Set.insert i seen)
+                    ([j | v <- adjacency !! i, Just j <- [Map.lookup v byVariable]] <> rest)
 
 -- | The first entry for each name, in the list's order.
 firstEach :: [(Name, b)] -> [b]
@@ -429,6 +490,217 @@ inputsOf s = go Set.empty . pure
 
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
+
+{- | Variables that a block of equations defines together, by exact
+elimination (@spec/levels.md@, L2). Each equation is affine in them, and reads
+no other unbound variable. 'analyze' makes them.
+-}
+data Block = Block
+    { blockRound :: Int
+    -- ^ The round that binds them.
+    , blockEquations :: [Equation]
+    -- ^ The equations, in path order: as many as the variables.
+    , blockVariables :: [Name]
+    -- ^ The variables, sorted.
+    }
+    deriving stock (Eq, Show)
+
+-- | Where a block is reported: its first equation.
+blockAt :: Block -> Path
+blockAt b = case blockEquations b of
+    e : _ -> inDocument (equationAt e)
+    [] -> inDocument docRoot
+
+-- | An equation's left side less its right, @Σ cᵥ·v + d@: the coefficients, and the rest @d@.
+data Affine a = Affine (Map Name a) a
+
+coefficient :: Field a => Name -> Affine a -> a
+coefficient v (Affine m _) = Map.findWithDefault zero v m
+
+-- | Why an operand has no affine form.
+data Stop
+    = -- | It is not affine in the unknowns.
+      NotAffine
+    | -- | A value it reads has none.
+      Missing
+    | -- | A divisor's value is 0: the term path of the divisor, and the divisor.
+      ZeroDivisor Path Operand
+
+{- | An operand's affine form in some unknowns, given the value of each operand
+that reads none of them: their coefficients, read through syms and terms.
+-}
+affineOf :: Field a => System -> Set Name -> (Operand -> Maybe a) -> Operand -> Either Stop (Affine a)
+affineOf s xs leaf = go
+  where
+    table = definitionsOf s
+    unknown o = not (Set.null (Set.intersection xs (variablesRead s o)))
+    known o = maybe (Left Missing) Right (leaf o)
+    go o
+        | not (unknown o) = Affine Map.empty <$> known o
+        | Of (VarNode v) <- o = Right (Affine (Map.singleton v one) zero)
+        | Of n <- o, Just d <- Map.lookup n table = case definedBy d of
+            Same o' -> go o'
+            Applied Add os -> foldr add (Affine Map.empty zero) <$> traverse go os
+            Applied Sub [a, b] -> (\x y -> add x (scale (minus zero one) y)) <$> go a <*> go b
+            Applied Neg [a] -> scale (minus zero one) <$> go a
+            Applied Mul os -> case [o' | o' <- os, unknown o'] of
+                [u] -> scale <$> (productOf <$> traverse known [o' | o' <- os, not (unknown o')]) <*> go u
+                _ -> Left NotAffine
+            Applied Quot [a, divisor]
+                | not (unknown divisor) -> do
+                    q <- known divisor
+                    if isZero q
+                        then Left (ZeroDivisor (inTerm (definedIn d) (definedSteps d <> [1])) divisor)
+                        else scale (over one q) <$> go a
+            _ -> Left NotAffine
+        | otherwise = Left NotAffine
+    add (Affine m c) (Affine n e) = Affine (Map.unionWith plus m n) (plus c e)
+    scale k (Affine m c) = Affine (Map.map (times k) m) (times k c)
+
+-- | An equation's affine form in some unknowns: its left side less its right.
+equationForm :: Field a => System -> Set Name -> (Operand -> Maybe a) -> Equation -> Either Stop (Affine a)
+equationForm s xs leaf e = sub <$> affineOf s xs leaf (equationLeft e) <*> affineOf s xs leaf (equationRight e)
+  where
+    sub (Affine m c) (Affine n d) = Affine (Map.unionWith plus m (Map.map (minus zero) n)) (minus c d)
+
+{- | An operand as a rational function of the inputs it reads: parameters,
+variables and accepted dims, each a symbol. None when it applies an operator
+that is not a field operation, or divides by 0 as a function.
+-}
+symbolic :: System -> Operand -> Maybe (RatFun Node)
+symbolic s = go
+  where
+    table = definitionsOf s
+    go = \case
+        Const q -> Just (ratConst q)
+        Of n -> case Map.lookup n table of
+            Nothing -> Just (ratVar n)
+            Just d -> case definedBy d of
+                Same o -> go o
+                Applied Add os -> sumOf <$> traverse go os
+                Applied Sub [a, b] -> minus <$> go a <*> go b
+                Applied Neg [a] -> minus zero <$> go a
+                Applied Mul os -> productOf <$> traverse go os
+                Applied Quot [a, b] -> do
+                    q <- go b
+                    if isZero q then Nothing else (`over` q) <$> go a
+                _ -> Nothing
+
+{- | The first basis of the affine equations among some, in the variables not
+bound, in path order, each with the variables its coefficient is not 0 for;
+and the equations that are not affine in them.
+-}
+basisOf :: System -> Set Name -> [Equation] -> ([(Equation, [Name])], [Equation])
+basisOf s bound eqs =
+    ( [ (e, [v | (v, c) <- zip unbound row, not (isZero c)])
+      | i <- firstBasis (map snd affine)
+      , (e, row) <- take 1 (drop i affine)
+      ]
+    , [e | (e, Left _) <- forms]
+    )
+  where
+    unbound = [v | v <- variables s, v `Set.notMember` bound]
+    forms = [(e, equationForm s (Set.fromList unbound) (symbolic s) e) | e <- sortOn (renderPath . inDocument . equationAt) eqs]
+    affine = [(e, [coefficient v f | v <- unbound]) | (e, Right f) <- forms]
+
+{- | The blocks an L2 round binds: the blocks of the well-determined part of
+the Dulmage–Mendelsohn decomposition of the first basis, each of whose
+equations reads, among the unbound variables, only the block's own. In path
+order of their first equations.
+-}
+sources :: System -> Set Name -> [Equation] -> [Block]
+sources s bound eqs = sortOn (renderPath . blockAt) (filter readsOwn blocks)
+  where
+    (basis, _) = basisOf s bound eqs
+    unbound = [v | v <- variables s, v `Set.notMember` bound]
+    adjacency = map snd basis
+    m = matching unbound adjacency
+    (_, notWell) = parts unbound adjacency m
+    well = [i | i <- Map.keys m, i `Set.notMember` notWell]
+    byVariable = Map.fromList [(v, i) | (i, v) <- Map.toList m]
+    graph = [(i, i, [j | v <- adjacency !! i, Just j <- [Map.lookup v byVariable], j /= i, j `elem` well]) | i <- well]
+    blocks =
+        [ Block 0 [fst (basis !! i) | i <- is] (sortOn nameText [v | i <- is, Just v <- [Map.lookup i m]])
+        | component <- stronglyConnComp graph
+        , let is = sortOn id (flattenSCC component)
+        ]
+    readsOwn b =
+        all
+            (\e -> all (`elem` blockVariables b) (filter (`Set.notMember` bound) (readsOf e)))
+            (blockEquations b)
+    readsOf e = Set.toList (variablesRead s (equationLeft e) <> variablesRead s (equationRight e))
+
+{- | What a block reads: each operand of its equations that reads none of its
+variables, outermost first, in order.
+-}
+blockReads :: System -> Block -> [Operand]
+blockReads s b = nub (concatMap leaves (concat [[equationLeft e, equationRight e] | e <- blockEquations b]))
+  where
+    xs = Set.fromList (blockVariables b)
+    table = definitionsOf s
+    leaves o
+        | Set.null (Set.intersection xs (variablesRead s o)) = [o]
+        | Of n <- o, Just d <- Map.lookup n table = concatMap leaves (formulaOperands (definedBy d))
+        | otherwise = []
+
+{- | The determinant of a block's coefficients, as a rational function of what
+they read. It is not 0 as a function.
+-}
+blockDeterminant :: System -> Block -> RatFun Node
+blockDeterminant s b =
+    determinant
+        [ [coefficient v f | v <- blockVariables b]
+        | Right f <- map (equationForm s (Set.fromList (blockVariables b)) (symbolic s)) (blockEquations b)
+        ]
+
+{- | The binding time at which a block's nonsingularity is decided: constant
+when its determinant is a constant, else the latest time of what the
+determinant's numerator reads.
+
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}"
+>>> let Solvable s = analyze SolveL2 system
+>>> [(map nameText (blockVariables b), blockTime system b) | b <- scheduleBlocks s]
+[(["h","w"],ParameterTime)]
+-}
+blockTime :: System -> Block -> Time
+blockTime s b = case isConstant det of
+    Just _ -> ConstantTime
+    Nothing ->
+        maximum (ConstantTime : [nodeTime s n | (mono, _) <- polyTerms (ratNumerator det), n <- Map.keys mono])
+  where
+    det = blockDeterminant s b
+
+-- | How solving a block at a call ends.
+data BlockSolution
+    = -- | Each variable's value.
+      BlockSolved (Map Name Rational)
+    | -- | A value it reads has none.
+      BlockBlocked
+    | -- | Divisors whose values are 0: each one's term path, and the divisor, in path order.
+      BlockDivisors [(Path, Operand)]
+    | -- | Its coefficients are singular.
+      BlockSingular
+    deriving stock (Eq, Show)
+
+{- | Solves a block, given the values of what it reads, by exact elimination.
+
+>>> let system = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* 2 w)), (- h w)]}}"
+>>> let Solvable s = analyze SolveL2 system
+>>> let given xs = \case Of (GivenDim _ i) -> Just (xs !! i); Const q -> Just q; _ -> Nothing
+>>> [solveBlock system (given [6, 3]) b | b <- scheduleBlocks s]
+[BlockSolved (fromList [(Name "h",4 % 1),(Name "w",1 % 1)])]
+-}
+solveBlock :: System -> (Operand -> Maybe Rational) -> Block -> BlockSolution
+solveBlock s value b = case (divisors, sequence forms) of
+    (_ : _, _) -> BlockDivisors divisors
+    (_, Left _) -> BlockBlocked
+    (_, Right fs) -> case solve [[coefficient v f | v <- vs] | f <- fs] [negate c | Affine _ c <- fs] of
+        Nothing -> BlockSingular
+        Just xs -> BlockSolved (Map.fromList (zip vs xs))
+  where
+    vs = blockVariables b
+    forms = map (equationForm s (Set.fromList vs) value) (blockEquations b)
+    divisors = sortOn (renderPath . fst) [(at, o) | Left (ZeroDivisor at o) <- forms]
 
 -- | What an inversion needs to be nonzero (@spec/levels.md@, L1).
 data NonzeroKind
@@ -508,11 +780,11 @@ descend value b = maybe Blocked (go 0 (bindingSteps b)) (value (bindingFrom b))
         Same _ -> go (k + 1) rest v
         Applied op os -> case traverse value [o | (j, o) <- zip [0 ..] os, j /= i] of
             Nothing -> Blocked
-            Just xs -> case filter (zero v) [n | n <- nonzeros b, nonzeroStep n == k] of
+            Just xs -> case filter (isZeroAt v) [n | n <- nonzeros b, nonzeroStep n == k] of
                 [] -> go (k + 1) rest (inverse op i v xs)
                 fs -> Failed fs
         Chosen{} -> Blocked
-    zero v n = case nonzeroOperand n of
+    isZeroAt v n = case nonzeroOperand n of
         Just o -> value o == Just 0
         Nothing -> v == 0
 
@@ -562,21 +834,42 @@ conditions s schedule =
         Const _ -> ConstantTime
         Of node -> nodeTime s node
 
-{- | The determinacy conditions a result publishes, in path order: one at each
-path. With 'Prune', each is left out when a parameter's membership, a declared
-requirement, an implied rule, or a condition kept before it covers it
-(@spec/stages.md@, analyze).
+-- | A determinacy condition a result publishes: a requirement of an inversion, or a block that must be nonsingular.
+data Published
+    = -- | A requirement @rat_ne_0@ of an inversion.
+      PublishedRequirement Condition
+    | -- | A block whose determinant reads parameters.
+      PublishedBlock Block
+    deriving stock (Eq, Show)
+
+-- | Where a published condition is: the requirement's operand, or the block's first equation.
+publishedAt :: Published -> Path
+publishedAt = \case
+    PublishedRequirement c -> conditionAt c
+    PublishedBlock b -> blockAt b
+
+{- | The determinacy conditions a result publishes, in path order: the
+requirements, one at each path, and the blocks whose determinant reads
+parameters ('blockTime'). With 'Prune', a requirement is left out when a
+parameter's membership, a declared requirement, an implied rule, or a
+requirement kept before it covers it (@spec/stages.md@, analyze). No block is.
 
 >>> let declared t = "params: {t: {domain: " <> t <> "}}, for_some: {h: {domain: int}}"
->>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); system = purify r; Solvable s = analyze SolveL1 system in map (renderPath . conditionAt) (determinacy Prune r system s)
+>>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); system = purify r; Solvable s = analyze SolveL1 system in map (renderPath . publishedAt) (determinacy Prune r system s)
 >>> map published ["int", "int_ge_1"]
 [["contract.accepts.a[0]/1"],[]]
 -}
-determinacy :: Pruning -> Resolved -> System -> GenericSchedule -> [Condition]
-determinacy pruning r s schedule = case pruning of
-    NoPrune -> distinct
-    Prune -> go [] distinct
+determinacy :: Pruning -> Resolved -> System -> GenericSchedule -> [Published]
+determinacy pruning r s schedule =
+    sortOn
+        (renderPath . publishedAt)
+        ( map PublishedRequirement requirements
+            <> [PublishedBlock b | b <- scheduleBlocks schedule, blockTime s b == ParameterTime]
+        )
   where
+    requirements = case pruning of
+        NoPrune -> distinct
+        Prune -> go [] distinct
     distinct = firstAt (conditions s schedule)
     firstAt = go' Set.empty
       where
