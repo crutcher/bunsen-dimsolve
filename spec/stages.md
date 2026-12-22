@@ -31,6 +31,12 @@ live in strategy sections, so conformance never compares them.
 | `ProcessTemplate` | **source:** the contract, as written. **names:** the parameters, variables and syms, and the accepted and yielded shapes with each one's number of dims, as resolve gives them. **signature:** the parameter domain (resolve). **determinacy:** the determinacy conditions (analyze). **target:** the strategies the compile may use, and their restrictions. |
 | `ProcessInstance` | **template:** the `ProcessTemplate` it was instantiated from. **params:** its parameter values, checked against the parameter domain. |
 
+A compile takes a **target config**: the strategies it may use, and their restrictions, so that one compiler can
+serve runtimes with different limits. Each permitted strategy that accepts the contract adds its section, and a
+strategy may decline a contract by its own restrictions. A contract that every permitted strategy declines is
+beyond profile. A strategy and the code that runs its plans are built together, so conformance compares only
+results and errors, never sections.
+
 The shared part is what a result reports for compile and instantiate ([`format.md`](format.md), Results), and what
 a caller, such as fdl composing a flow, may read without instantiating or invoking.
 
@@ -181,8 +187,8 @@ order to find vacuity. What each level is required to prove is open.
 ### 5. invoke (per call)
 
 Runs the concrete schedule on the invocation's values: assignments, then checks. The outcome is **accepted** (the
-process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value).
-There is no search, and the cost is linear in the length of the schedule.
+process solution: a witness and the evaluated shapes) or **rejected** (its failures, below). There is no search,
+and the cost is linear in the length of the schedule (rule 5).
 
 **Which failures are reported.** Whether an invocation is accepted does not depend on the schedule: every
 equation and every membership is checked, in whatever order. Which failures a rejection reports is fixed by the
@@ -237,6 +243,14 @@ as an invocation, consumes them.
    - a path into the contract, for its author;
    - `$values.<name>`, for whoever instantiates;
    - the call's given values, for the caller.
+5. **Plan, then run.** Planning, at analyze and instantiate, is where the complexity of solving lives. Invoke only
+   runs a plan, and is kept as simple and as fast as possible:
+   - It runs assignments and checks. Where a level inverts by case split, it tries a fixed set of branches, each
+     planned ahead, against their guards.
+   - It never searches, never factors a block, and never chooses a method.
+   - An implementation always takes the two phases, even when it keeps no strategy section: it plans first, then
+     runs the plan. A strategy section is a plan made ahead of time, and replaces only the planning. The outcome is
+     the same either way.
 
 ## Open
 
