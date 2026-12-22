@@ -1,0 +1,10 @@
+# The result of givens.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: instances.extra.j, code: given_mismatch}
+  - {at: instances.short, code: given_mismatch}
+  - {at: invocations.lost.instance, code: unknown_name}
+  - {at: invocations.narrow.shapes.a, code: given_mismatch}
+  - {at: invocations.stray.shapes.b, code: unknown_name}
+  - {at: invocations.yielded.shapes.y, code: given_mismatch}

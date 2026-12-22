@@ -1,0 +1,21 @@
+# Resolve's problems with given values: an instance that lacks a parameter, and
+# one that gives a name that is not one; an invocation of an instance that
+# doesn't exist; one that gives a yielded shape, and one that gives a shape
+# with the wrong number of dims; a given shape that is not a shape.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+  accepts:
+    a: [h, (+ h k)]
+  yields:
+    y: [(* 2 h)]
+instances:
+  short: {}
+  extra: {k: 1, j: 2}
+invocations:
+  lost: {instance: missing, shapes: {a: [1, 2]}}
+  yielded: {instance: extra, shapes: {a: [1, 2], y: [2]}}
+  narrow: {instance: extra, shapes: {a: [1]}}
+  stray: {instance: extra, shapes: {a: [1, 2], b: [3]}}

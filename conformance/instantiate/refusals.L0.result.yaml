@@ -1,0 +1,26 @@
+# The result of refusals.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    k: {domain: int}
+  rules: [fits]
+  requires: [whole]
+  implied:
+    - {at: "contract.accepts.a[1]/1", membership: {domain: rat, ne: 0}}
+analysis: {outcome: solvable, determinacy: []}
+instances:
+  base: {outcome: instantiated}
+  negative: {outcome: refused, check: membership, at: $values.pad, value: -1}
+  crowded: {outcome: refused, check: rule, at: contract.rules.fits}
+  ragged: {outcome: refused, check: membership, at: contract.requires.whole, value: "3/2"}
+  zero: {outcome: refused, check: membership, at: "contract.accepts.a[1]/1", value: 0}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 6}
+    shapes:
+      a: [6, 3]
+  unrun: {outcome: not_run}

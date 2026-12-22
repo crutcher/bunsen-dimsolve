@@ -1,0 +1,11 @@
+# A constant operand outside its operator's membership is refused at resolve,
+# at its term path: a divisor that is 0, written as an expression of constants,
+# and a sym that is a constant. A guard that is false excuses the one inside
+# the if's other branch.
+contract:
+  for_some:
+    h: {domain: rat}
+  let:
+    none: (- 3 3)
+  accepts:
+    a: [(/ h (- 2 2)), (/ h none), (+ h (if (< 1 0) (/ 1 0) 2))]
