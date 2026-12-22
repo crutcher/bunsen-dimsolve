@@ -296,15 +296,48 @@ Class C of #3: `min`, `max`, `abs` and `if`, solved by splitting into cases.
 
 ### L5: Powers
 
-The exponent operators of #3, class F.
+Class F of #3, and constant powers: `^`, inverted by exact roots and exact discrete logs.
 
-- **Operators:**
-  - `e ^ k`, with `k` a bound integer;
-  - `c ^ e`, with `c` bound and `> 0`, and `e` integral.
+- **Operators:** `(^ b e)`, the power, with its operand memberships ([`format.md`](format.md)): the exponent `e` is an
+  integer, and the base `b` is nonzero where the exponent is negative.
 - **Forward:** always, within ℚ.
-- **Inversion:**
-  - `e ^ k` with `k ≠ 0`: by exact k-th root. An even `k` needs a known sign, which dim positions supply;
-  - `c ^ e` with `c ≠ 1`: by exact discrete log.
+- **Inversion:** L1's inversion goes through `^` too, in L1's round. With the value `v` that the power must take:
+  - **a root,** with the unknown in the base and the exponent `k` bound: the base is a `k`-th root of `v`. When
+    `k` is negative, it is a `−k`-th root of `1/v`. Where `k` is odd, there is at most one. Where `k` is even, a
+    positive `v` has two, `r` and `−r`, and the base's **sign** picks one. It is known when the base is a variable,
+    or a sym, whose declared membership excludes the negative numbers (`ge` or `gt` at 0 or above): the root is
+    `r`; or excludes the positive numbers (`le` or `lt` at 0 or below): the root is `−r`. So the requirement on
+    the exponent is `{domain: int, ne: 0}` where the base's sign is known, and `{domain: int, mod: 2, rem: 1}`
+    where it isn't;
+  - **a log,** with the unknown in the exponent and the base `c` bound: the exponent is the integer `n` with
+    `cⁿ = v`. There is at most one when `c` is positive and not 1, so the requirement on the base is
+    `{domain: rat, gt: 0, ne: 1}`.
+
+  Each requirement is decided as L1's are, at the earliest stage at which its value is known: of a constant, a
+  failure means that the equation never defines the unknown; of a parameter, it is a determinacy condition, with
+  its membership; at a call, it fails as `membership` at the operand, with its value. An unknown that occurs in
+  both the base and the exponent occurs twice, and is not inverted.
+
+  Where the requirements hold, a value `v` may still have no root or log. For a positive `k`, a rational has a
+  rational `k`-th root only when the absolute values of its numerator and its denominator are `k`-th powers, and
+  it is not negative where `k` is even; `1/v` has no value when `v` is 0; and a rational is a power of `c` only
+  when it is `cⁿ` for some integer `n`. Then the step fails as `inverse` at the power's term path, with the value
+  `v`, and the unknown has no value. Like a requirement, it is checked on the way down, after the requirements at
+  its step, and the way stops there.
+- **Coefficients** (L2): a power whose exponent is a constant integer is a product of its base with itself, or the
+  reciprocal of one, and `(^ b 0)` is 1. Any other power is one symbol, the same for powers written the same way.
+- **Reference determination:** as at L4, with L1's rounds of inversion going through `^`.
+
+  For example, with `for_some: {h: {domain: int, ge: 1}, n: {domain: int}}` and
+  `accepts: {a: [(^ h 2), (^ 2 n)]}`, round 0 binds nothing, and the round of inversion binds `h` by `a₀` and `n`
+  by `a₁`. `h`'s membership excludes the negative numbers, so `h` is the root at or above 0. Given `[9, 8]`, `h` is
+  3 and `n` is 3. Given `[7, 8]`, the invocation is rejected with `inverse` at `contract.accepts.a[0]`, with the
+  value 7; given `[9, 6]`, with `inverse` at `contract.accepts.a[1]`, with 6. With `h: {domain: int}`, `h`'s sign
+  isn't known, so the exponent 2 fails `{domain: int, mod: 2, rem: 1}`: `a₀` never defines `h`, and the contract
+  is beyond profile. With a parameter `k: {domain: int}` for the exponent, it is a determinacy condition at
+  `contract.accepts.a[0]/1`.
+- **Undetermined and beyond profile:** as at L4.
+- **Results** name no root or log: a failed one is reported at its power.
 
 ## Extensions
 

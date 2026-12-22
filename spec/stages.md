@@ -193,10 +193,11 @@ profile.
 An inversion is admitted on the assumption that its equation is one-to-one in the unknown. Where that depends on
 parameter values, determine records the condition, in the form of a requirement (resolve): a membership at a term
 path, with its guards. For example, `rat_ne_0` at `tile` to solve `h_win` from `(* h_win tile)`;
-`{domain: rat, ne: 1}` at `c` in `c ^ e`; or, when `e`'s sign is not known, `{domain: int, mod: 2, rem: 1}` at `k`
-in `e ^ k`. Evaluating an expression needs none of these: they come from solving for a variable, so they are not
-rules of the parameter domain. They are ordered by `at`. Where the condition holds of a constant, there is none;
-where it fails of one, the inversion is not admitted. Where it reads a call-time value, invoke checks it.
+`{domain: rat, gt: 0, ne: 1}` at `c` in `c ^ e`; or, when `e`'s sign is not known, `{domain: int, mod: 2, rem: 1}`
+at `k` in `e ^ k` ([`levels.md`](levels.md), L5). Evaluating an expression needs none of these: they come from
+solving for a variable, so they are not rules of the parameter domain. They are ordered by `at`. Where the
+condition holds of a constant, there is none; where it fails of one, the inversion is not admitted. Where it reads
+a call-time value, invoke checks it.
 
 A determinacy condition is not a rule. When one fails, the parameter values break no rule of the parameter domain,
 but with them the accepted shapes don't determine every variable.
