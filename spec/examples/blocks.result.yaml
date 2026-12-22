@@ -1,0 +1,38 @@
+# The result of blocks.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+  implied: []
+analysis:
+  outcome: solvable                            # h and w by a block, n by sum, then s and t by a block
+  determinacy:
+    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}   # singular when k is -1
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: undetermined, free: [h, n, s, t, w]}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 4, n: 5, s: 4, t: 1, w: 1}
+    shapes:
+      a: [6, 3, 5]
+      p: [4, 3]
+      y: [5]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.a[2]", value: 5}
+  thirds:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.h, value: "13/3"}
+      - {check: membership, at: contract.for_some.w, value: "4/3"}
+  singular:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: "contract.accepts.p[0]"}
+  unrun: {outcome: not_run}

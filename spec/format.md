@@ -494,8 +494,24 @@ implied:
 With `prune: false`, it publishes all three. The second can never apply, since its guards can't both hold, but
 guards are not solved: it is left out only because the first covers it.
 
-`determinacy` lists the determinacy conditions ([`stages.md`](stages.md), analyze) that pruning keeps, each a
-requirement, ordered by `at`.
+`determinacy` lists the determinacy conditions ([`stages.md`](stages.md), analyze) that pruning keeps, ordered by
+`at`, or a block by its first equation's path. Each is a requirement, or a **block condition**
+([`levels.md`](levels.md), L2), which is a map:
+
+| Key | Holds |
+|----|----|
+| `block` | The paths of the block's equations, in path order. |
+| `variables` | The variables it binds, sorted. |
+
+For example, with `accepts: {a: [(+ h (* k w)), (- h w)]}` and a parameter `k`, the block binds `h` and `w`, and is
+singular when `k` is `-1`:
+
+```yaml
+determinacy:
+  - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
+```
+
+Pruning leaves out no block condition.
 
 **Problem codes:**
 
@@ -549,9 +565,9 @@ A failure is a map:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), or `rule` (a rule is false). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), or the rule. |
-| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side. It is absent for `rule`. |
+| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), `rule` (a rule is false), or `determinacy` (a block is singular at the call: [`levels.md`](levels.md), L2). |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, or the first equation of a singular block, in path order. |
+| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side. It is absent for `rule` and `determinacy`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
 as for problems. Which equation defines each variable is the level's reference determination
@@ -578,6 +594,9 @@ instances, and accepted, rejected and unrun invocations; [`examples/ground.resul
 is its result under `L0`. [`examples/inversion.yaml`](examples/inversion.yaml) is a case that needs L1: inversion,
 a determinacy condition, a requirement checked at the call, and the reference determination;
 [`examples/inversion.result.yaml`](examples/inversion.result.yaml) is its result under `L1`.
+[`examples/blocks.yaml`](examples/blocks.yaml) is a case that needs L2: blocks, a block condition, a block over a
+call-time value, and a surplus equation; [`examples/blocks.result.yaml`](examples/blocks.result.yaml) is its result
+under `L2`.
 
 ## Not covered yet
 
