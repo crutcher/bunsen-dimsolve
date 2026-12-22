@@ -170,3 +170,44 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
   `feat(levels): …`, `docs(spec): …`, `test(conformance): …`.
 - **Link the issue.** A PR names the issue it works on. When a PR settles an open question, it updates the issue,
   as well as `spec/`.
+
+## Balancing the work
+
+A coding agent's work here is of three kinds. The time spent on each is kept near a budget of **10:30:60,
+introspection:meta:feature**. The budget binds agents. People choose their own work, and it counts in the audits.
+
+- **Feature** work moves the product: a level or an extension through spec, Haskell and conformance cases, or an
+  open question settled in its issue and written into `spec/`.
+- **Meta** work lowers the cost of feature work: the conformance runner, generators and shared test helpers,
+  oracles, formatting and CI, refactoring that makes the next level cheaper, and process (this file, the agent
+  definitions, the progress pages).
+- **Introspection** is the analysis of the process: what each kind of work costs, where time is lost, which meta
+  work would save the most, and whether past meta work did.
+
+The budget is of time. Pull request counts and lines changed are proxies for it. A layer's time runs from the
+previous layer's last commit to its own. Work that ends in no commit, such as an audit, a review, filing issues or
+rerunning CI, counts for the time it took. A layer that mixes kinds is split by share.
+
+- **The schedule project.** The GitHub project [Dimsolve schedule](https://github.com/users/crutcher/projects/5)
+  holds the order of open work, apart from the issues' sub-issue and blocked-by links. Its order is the one dragged
+  in the project, and the maintainer sets it. Each item has a Kind (Feature, Meta or Introspection), a Level where it
+  belongs to one, and a Stage (Question, Spec, Haskell, Conformance or Process).
+  - Add each new issue, and each new layer's pull request, last in the order, with its Kind, Level and Stage.
+  - Set an item's Status to In Progress when work on it starts, and a layer's pull request to In Review when it
+    is pushed and marked ready. The project's workflows move merged pull requests and closed issues to Done.
+- **Picking the next item.** Before starting a layer, read the last audit. Take the first item in the project's
+  order whose blockers are closed. While a kind is under its share, take the first item of that kind instead. Among
+  meta items, take the one the last cost-point review ranked highest by time saved.
+- **Meta layers land in the open stack**, below the feature layers they help, rather than in stacks of their own.
+- **Spills.** A spill is time lost because information wasn't at hand, though it could have been: a formatter round
+  from CI, a wrong assumption, a tool's surprise, a check that failed late. Write each at once in the git-ignored
+  `scratch/spill/`, as `NNN-slug.md`: its kind, its cost, what was missed, how it was found, and the fix that would
+  have prevented it.
+
+Each recurring review posts its result on [#80](https://github.com/crutcher/bunsen-dimsolve/issues/80):
+
+| Review | When | What it does |
+|----|----|----|
+| Audit | when a level's or an extension's stack is merged, and at least daily while work goes on | Classifies the work since the last audit by kind, as the project's Kind field gives it, and by time, against the budget. Files the meta items that would close a shortfall, in the project with Kind Meta. |
+| Cost points | with each audit | Ranks the open spills and other measured costs (formatter rounds, failed checks, slow builds) by time lost, and proposes the meta work that removes the largest. Checks that past fixes paid off: a fixed spill's kind doesn't recur. Deletes the spills it handled. |
+| Feature order | when a level's or an extension's stack is merged | Reviews the order of the next levels, extensions and trial implementations by what their gaps cost: cases skipped as beyond profile, questions that block a layer, work shaped around a missing piece. A change of order goes to the maintainer. |
