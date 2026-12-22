@@ -11,11 +11,11 @@ signature:
     offset: {domain: int, ge: -2, le: 2}
     r:      {domain: rat, ge: 0, le: 1}
   rules: [centred, pad_fits]
-  implied:                     # every parameter-time operand of / div mod ^, whether or not its membership implies it
-    - {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}}
-    - {at: contract.let.pyramid.be/1, membership: {domain: int}}
-    - {at: contract.rules.edge/0/1, membership: {domain: rat, gt: 0}}
-    - {at: contract.rules.whole/0/1, membership: {domain: rat, gt: 0}}
+  implied: []                  # each is covered by its parameter's membership; with prune: false, the result lists
+                               #   {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}}
+                               #   {at: contract.let.pyramid.be/1, membership: {domain: int}}
+                               #   {at: contract.rules.edge/0/1, membership: {domain: rat, gt: 0}}
+                               #   {at: contract.rules.whole/0/1, membership: {domain: rat, gt: 0}}
 analysis:
   outcome: solvable
   determinacy: []              # tile ≠ 0, for h_win and w_win, is implied by tile's membership

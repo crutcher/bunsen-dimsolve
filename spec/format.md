@@ -427,9 +427,10 @@ invocations:
 | Key | Holds |
 |----|----|
 | `profile` | `{level, extensions}`: the profile the result was made under. |
+| `prune` | Optional, default `true`. With `false`, the result was made without pruning, and `signature.implied` lists every implied rule ([`stages.md`](stages.md), Pruning). Nothing else depends on it. |
 | `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
-| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules ([`stages.md`](stages.md), resolve), each a requirement, below, ordered by `at`. |
+| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules that no requirement covers ([`stages.md`](stages.md), Pruning), each a requirement, below, ordered by `at`. |
 | `analysis` | Present only when `valid`. The analysis's outcome. |
 | `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
 | `invocations` | Present only when `valid`, and the analysis is `solvable`. One invocation outcome for each invocation. |
@@ -442,17 +443,23 @@ A **requirement**, an implied rule or a determinacy condition, is a map:
 | `membership` | The membership its value must be in, written expanded. |
 | `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. |
 
-For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, with `t` and `k` parameters, gives
-three implied rules:
+For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, with `t` and `k` parameters of
+`domain: rat`, gives three requirements:
+
+- `rat_ne_0` at `/1/1`, the divisor `t`, under `(< k 0)`;
+- `rat_ne_0` at `/2/0`, the base `t`, under `(>= k 0)` and `(< k 0)`;
+- `int` at `/2/1`, the exponent `k`, under `(>= k 0)`.
+
+The first covers the second ([`stages.md`](stages.md), Pruning), so the signature publishes two:
 
 ```yaml
 implied:
   - {at: contract.yields.y[0]/1/1, membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
-  - {at: contract.yields.y[0]/2/0, membership: {domain: rat, ne: 0}, when: ["(>= k 0)", "(< k 0)"]}
   - {at: contract.yields.y[0]/2/1, membership: {domain: int}, when: ["(>= k 0)"]}
 ```
 
-The second can never apply, since its guards can't both hold, but it is published: guards are not solved.
+With `prune: false`, it publishes all three. The second can never apply, since its guards can't both hold, but
+guards are not solved: it is left out only because the first covers it.
 
 `determinacy` is for information only, and is not compared, until the reference determination above L0 is fixed
 ([`stages.md`](stages.md), Open).
