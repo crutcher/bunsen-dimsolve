@@ -6,8 +6,8 @@ signature:
     pad: {domain: int}
   rules: []
   requires: []
-  implied: []
-analysis: {outcome: solvable, determinacy: []}
+determination: {outcome: solvable}
+template: {implied: [], determinacy: [], call: []}
 instances:
   i: {outcome: instantiated}
 invocations:

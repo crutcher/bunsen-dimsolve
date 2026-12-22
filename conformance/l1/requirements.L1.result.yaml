@@ -8,11 +8,17 @@ signature:
     k: {domain: rat}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: solvable
+template:
+  implied: []
   determinacy:
     - {at: "contract.accepts.a[0]/1", membership: {domain: rat, ne: 0}}
+    - {at: "contract.accepts.a[1]/1", membership: {domain: rat, ne: 0}, pruned: true}
+  call:
+    - {at: contract.rules.ratio/0/1, membership: {domain: rat, ne: 0}}
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: vacuous, at: contract.rules.ratio/0}

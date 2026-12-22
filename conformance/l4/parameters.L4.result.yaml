@@ -7,11 +7,13 @@ signature:
     s: {domain: int}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: solvable
+template:
+  implied: []
   determinacy:
     - {at: "contract.accepts.x[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}
+  call: []
 instances:
   padded: {outcome: instantiated}
   scaled: {outcome: instantiated}

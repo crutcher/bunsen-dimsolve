@@ -6,11 +6,14 @@ signature:
     k: {domain: int}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: solvable                            # h and w by a block, n by sum, then s and t by a block
+template:
+  implied: []
   determinacy:
     - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}   # singular when k is -1
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: undetermined, free: [h, n, s, t, w]}

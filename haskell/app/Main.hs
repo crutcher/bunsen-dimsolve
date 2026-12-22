@@ -25,9 +25,16 @@ import Data.Text.IO qualified as T
 import DimSolve.Compare (renderDifference)
 import DimSolve.Conformance
 import DimSolve.Plan (SolverLevel (..), solverLevel)
-import DimSolve.Profile (extensionName, levelName, profileExtensions, profileLevel)
+import DimSolve.Profile (
+    Guarantee,
+    extensionName,
+    guaranteeName,
+    levelName,
+    parseGuarantee,
+    profileExtensions,
+    profileLevel,
+ )
 import DimSolve.Result (Comparison (..), checkCase, renderOut, resultOut, solveCase, solverProfile)
-import DimSolve.Signature (Pruning (..))
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (dropExtension, takeFileName)
@@ -35,28 +42,40 @@ import System.IO (stderr)
 
 -- | Runs the command.
 main :: IO ()
-main = getArgs >>= either (failWith 2) command . options SolveL4 Prune []
+main = getArgs >>= either (failWith 2) command . options SolveL4 [minBound ..] []
 
--- | The level, the pruning, and the other arguments, in order.
+{- | The level, the guarantees to compare under, and the other arguments, in
+order. The reference makes every guarantee, so it compares under all of them
+unless told otherwise.
+-}
 options
-    :: SolverLevel -> Pruning -> [String] -> [String] -> Either T.Text (SolverLevel, Pruning, [String])
-options l pruning args = \case
-    [] -> Right (l, pruning, args)
-    "--no-prune" : rest -> options l NoPrune args rest
+    :: SolverLevel
+    -> [Guarantee]
+    -> [String]
+    -> [String]
+    -> Either T.Text (SolverLevel, [Guarantee], [String])
+options l guarantees args = \case
+    [] -> Right (l, guarantees, args)
     "--profile" : p : rest -> case [l' | l' <- [minBound .. maxBound], levelName (solverLevel l') == p] of
-        l' : _ -> options l' pruning args rest
+        l' : _ -> options l' guarantees args rest
         [] -> Left ("this implementation solves at L0, L1, L2, L3 or L4, not " <> T.pack p)
-    a : rest -> options l pruning (args <> [a]) rest
+    "--guarantees" : gs : rest
+        | gs == "none" -> options l [] args rest
+        | Just gs' <- traverse (parseGuarantee . T.unpack) (T.splitOn "," (T.pack gs)) ->
+            options l gs' args rest
+        | otherwise ->
+            Left ("guarantees are diagnostics and pruning, joined by commas, or none, not " <> T.pack gs)
+    a : rest -> options l guarantees (args <> [a]) rest
 
-command :: (SolverLevel, Pruning, [String]) -> IO ()
-command (l, pruning, args) = case args of
+command :: (SolverLevel, [Guarantee], [String]) -> IO ()
+command (l, guarantees, args) = case args of
     ["run", file] -> do
         text <- B.readFile file
-        T.putStr (renderOut (resultOut (solveCase l pruning text)))
+        T.putStr (renderOut (resultOut (solveCase l text)))
     ["check", file, expected] -> do
         text <- B.readFile file
         expectedText <- B.readFile expected
-        case checkCase text expectedText of
+        case checkCase guarantees text expectedText of
             Left problem -> failWith 2 problem
             Right (Skipped p) ->
                 T.putStrLn
@@ -71,26 +90,30 @@ command (l, pruning, args) = case args of
             Right (Compared ds) -> do
                 mapM_ (T.putStrLn . renderDifference) ds
                 exitWith (ExitFailure 1)
-    ["conformance", dir] -> runCorpus dir
+    ["conformance", dir] -> runCorpus guarantees dir
     ["bless", dir] -> blessCorpus dir
     ["bless", file, label] -> case parseLabel (T.pack label) of
-        Just (p, pruning') | [l'] <- [l' | l' <- [minBound .. maxBound], solverProfile l' == p] -> do
+        Just p | [l'] <- [l' | l' <- [minBound .. maxBound], solverProfile l' == p] -> do
             text <- B.readFile file
             let out = dropExtension file <> "." <> label <> ".result.yaml"
-            T.writeFile out (blessed (takeFileName file) l' pruning' text)
+            T.writeFile out (blessed (takeFileName file) l' text)
             T.putStrLn ("blessed " <> T.pack out)
         _ -> failWith 2 ("not a label this implementation solves at: " <> T.pack label)
     _ -> failWith 2 usage
 
--- | Checks every result of the corpus under a directory, and gives the counts.
-runCorpus :: FilePath -> IO ()
-runCorpus dir = do
+-- | Checks every result of the corpus under a directory, under the guarantees, and gives the counts.
+runCorpus :: [Guarantee] -> FilePath -> IO ()
+runCorpus guarantees dir = do
+    T.putStrLn
+        ( "guarantees: "
+            <> if null guarantees then "none" else T.intercalate ", " (map (T.pack . guaranteeName) guarantees)
+        )
     (malformed, cases) <- corpusOf <$> findCorpus dir
     mapM_ (T.putStrLn . ("malformed: " <>) . renderMalformed) malformed
     verdicts <- fmap concat . forM cases $ \(c, results) -> do
         text <- B.readFile c
         forM results $ \(r, label) -> do
-            verdict <- checkResult label text <$> B.readFile r
+            verdict <- checkResult guarantees label text <$> B.readFile r
             case verdict of
                 Passed -> T.putStrLn ("ok: " <> T.pack r)
                 Beyond p -> T.putStrLn ("skipped: " <> T.pack r <> ", under " <> profileText p <> ", beyond L4")
@@ -121,10 +144,10 @@ blessCorpus dir = do
     bad <- fmap concat . forM cases $ \(c, results) -> do
         text <- B.readFile c
         forM results $ \(r, label) -> do
-            verdict <- checkResult label text <$> B.readFile r
+            verdict <- checkResult [minBound ..] label text <$> B.readFile r
             case (verdict, parseLabel label) of
-                (Differs _, Just (p, pruning)) | [l] <- [l | l <- [minBound .. maxBound], solverProfile l == p] -> do
-                    T.writeFile r (blessed (takeFileName c) l pruning text)
+                (Differs _, Just p) | [l] <- [l | l <- [minBound .. maxBound], solverProfile l == p] -> do
+                    T.writeFile r (blessed (takeFileName c) l text)
                     T.putStrLn ("blessed: " <> T.pack r)
                     pure False
                 (MalformedResult why, _) -> T.putStrLn ("malformed: " <> T.pack r <> ": " <> why) >> pure True
@@ -134,9 +157,9 @@ blessCorpus dir = do
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE [--no-prune] [--profile L0|L1|L2|L3|L4]"
-        , "       dimsolve check CASE EXPECTED"
-        , "       dimsolve conformance DIR"
+        [ "usage: dimsolve run CASE [--profile L0|L1|L2|L3|L4]"
+        , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning|none]"
+        , "       dimsolve conformance DIR [--guarantees diagnostics,pruning|none]"
         , "       dimsolve bless DIR"
         , "       dimsolve bless CASE LABEL"
         ]

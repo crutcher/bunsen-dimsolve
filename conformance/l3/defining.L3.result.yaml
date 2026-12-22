@@ -1,8 +1,9 @@
 # The result of defining.yaml under L3.
 profile: {level: L3, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis: {outcome: solvable, determinacy: []}
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template: {implied: [], determinacy: [], call: []}
 invocations:
   fits:
     outcome: accepted

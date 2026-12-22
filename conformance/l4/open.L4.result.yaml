@@ -5,8 +5,8 @@ signature:
   params: {}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: beyond_profile
   needs: {level: L4, extensions: [propagate]}
   at: contract.for_some.h
+template: {implied: [], call: []}

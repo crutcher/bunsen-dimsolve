@@ -6,10 +6,15 @@ signature:
     tile: {domain: int, ge: 1}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: beyond_profile
   needs: {level: L3, extensions: []}
   at: "contract.accepts.a[0]"
+template:
+  implied:
+    - {at: "contract.accepts.a[0]/1", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "contract.accepts.a[1]/1", membership: {domain: rat, gt: 0}, pruned: true}
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}

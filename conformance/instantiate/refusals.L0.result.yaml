@@ -8,9 +8,12 @@ signature:
     k: {domain: int}
   rules: [fits]
   requires: [whole]
+determination: {outcome: solvable}
+template:
   implied:
     - {at: "contract.accepts.a[1]/1", membership: {domain: rat, ne: 0}}
-analysis: {outcome: solvable, determinacy: []}
+  determinacy: []
+  call: []
 instances:
   base: {outcome: instantiated}
   negative: {outcome: refused, check: membership, at: $values.pad, value: -1}

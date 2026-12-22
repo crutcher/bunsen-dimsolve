@@ -8,11 +8,16 @@ their keys, whatever their order; lists in order; anything else exactly.
 
 What the format marks as for information only is skipped: the determination's
 @needs@ and @at@, and a @vacuous@ instance's @at@; so is every key that starts
-with @x_@. A result's @prune@ is @true@ when it is left out.
+with @x_@. So is each part that the implementation doesn't guarantee
+(@spec/format.md@, Comparing results): without 'DiagnosticsGuarantee', the
+reports; without 'PruningGuarantee', the template's @pruned@ marks.
 
 >>> let node = either (error . show) id . readYaml
->>> map renderDifference (compareResults (node "{a: 10, b: [1, x]}") (node "{b: [1, y], a: \"20/2\", x_note: hi}"))
+>>> map renderDifference (compareResults [minBound ..] (node "{a: 10, b: [1, x]}") (node "{b: [1, y], a: \"20/2\", x_note: hi}"))
 ["b[1]: expected x, got y"]
+>>> let rejected f = node ("{invocations: {k: {outcome: rejected, failures: [" <> f <> "]}}}")
+>>> [length (compareResults g (rejected "{check: rule}") (rejected "")) | g <- [[DiagnosticsGuarantee], []]]
+[1,0]
 -}
 module DimSolve.Compare (
     Difference (..),
@@ -24,9 +29,11 @@ import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Number (parseNumber, renderNumber)
+import DimSolve.Profile (Guarantee (..))
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..))
 
 {- $setup
+>>> import DimSolve.Profile (Guarantee (..))
 >>> import DimSolve.Yaml (readYaml)
 -}
 
@@ -46,34 +53,30 @@ renderDifference :: Difference -> Text
 renderDifference (Difference at expected actual) =
     (if T.null at then "(root)" else at) <> ": expected " <> expected <> ", got " <> actual
 
-{- | The differences between an expected result and an actual one, in the
-expected result's order, then the actual result's.
+{- | The differences between an expected result and an actual one, under the
+guarantees an implementation makes, in the expected result's order, then the
+actual result's.
 -}
-compareResults :: Node -> Node -> [Difference]
-compareResults expected actual = go [] (withPrune expected) (withPrune actual)
-  where
-    withPrune (Node m v) = case v of
-        Mapping es
-            | all ((/= YStr "prune") . entryKey) es ->
-                Node m (Mapping (es <> [Entry m (YStr "prune") (Node m (Scalar (YBool True)))]))
-        _ -> Node m v
+compareResults :: [Guarantee] -> Node -> Node -> [Difference]
+compareResults guarantees = go guarantees []
 
 -- | The comparison below a place, given as the keys and indices that lead to it.
-go :: [Step] -> Node -> Node -> [Difference]
-go at (Node _ e) (Node _ a) = case (e, a) of
+go :: [Guarantee] -> [Step] -> Node -> Node -> [Difference]
+go guarantees at (Node _ e) (Node _ a) = case (e, a) of
     (Mapping es, Mapping as) ->
         let keys = keysOf es <> [k | k <- keysOf as, k `notElem` keysOf es]
          in concat
                 [ case (lookup k (entries es), lookup k (entries as)) of
-                    (Just x, Just y) -> go (at <> [Key k]) x y
+                    (Just x, Just y) -> go guarantees (at <> [Key k]) x y
                     (Just x, Nothing) -> [Difference (place (at <> [Key k])) (brief x) "nothing"]
                     (Nothing, Just y) -> [Difference (place (at <> [Key k])) "nothing" (brief y)]
                     (Nothing, Nothing) -> []
                 | k <- keys
-                , not (skipped at k (outcomeOf es) || skipped at k (outcomeOf as))
+                , not (skipped guarantees at k (outcomeOf es) || skipped guarantees at k (outcomeOf as))
                 ]
     (Sequence xs, Sequence ys)
-        | length xs == length ys -> concat (zipWith3 (\i x y -> go (at <> [Index i]) x y) [0 ..] xs ys)
+        | length xs == length ys ->
+            concat (zipWith3 (\i x y -> go guarantees (at <> [Index i]) x y) [0 ..] xs ys)
         | otherwise -> [Difference (place at) (count xs) (count ys)]
     (Scalar x, Scalar y)
         | sameScalar x y -> []
@@ -98,14 +101,27 @@ place = T.dropWhile (== '.') . T.concat . map step
         Key k -> "." <> k
         Index i -> "[" <> T.pack (show i) <> "]"
 
--- | Whether a key is skipped, below a place, in a map with this outcome.
-skipped :: [Step] -> Text -> Maybe Text -> Bool
-skipped at k outcome =
+{- | Whether a key is skipped, below a place, in a map with this outcome,
+under the guarantees an implementation makes.
+-}
+skipped :: [Guarantee] -> [Step] -> Text -> Maybe Text -> Bool
+skipped guarantees at k outcome =
     "x_" `T.isPrefixOf` k
         || case at of
-            [Key "analysis"] -> k `elem` ["needs", "at"]
-            [Key "instances", Key _] -> k == "at" && outcome == Just "vacuous"
+            [Key "determination"] -> k `elem` ["needs", "at"] || report (k == "free")
+            [Key "instances", Key _] ->
+                (k == "at" && outcome == Just "vacuous")
+                    || report
+                        ( (outcome == Just "refused" && k `elem` ["check", "at", "value"])
+                            || (outcome == Just "undetermined" && k == "free")
+                        )
+            [Key "invocations", Key _] ->
+                report (outcome == Just "rejected" && k `elem` ["failures", "forced", "inadmissible"])
+            [Key "template", Key _, Index _] -> k == "pruned" && PruningGuarantee `notElem` guarantees
+            [] -> report (k == "problems")
             _ -> False
+  where
+    report b = b && DiagnosticsGuarantee `notElem` guarantees
 
 -- | Whether two scalars are equal: numbers by value, anything else exactly.
 sameScalar :: Scalar -> Scalar -> Bool

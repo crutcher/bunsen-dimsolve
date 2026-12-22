@@ -5,8 +5,12 @@ signature:
   params: {}
   rules: []
   requires: []
-  implied: []
-analysis:
+determination:
   outcome: beyond_profile
   needs: {level: L4, extensions: []}
   at: "contract.accepts.x[2]"
+template:
+  implied: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}

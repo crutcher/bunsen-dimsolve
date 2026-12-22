@@ -1,8 +1,13 @@
 # The result of repeated.yaml under L2.
 profile: {level: L2, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis: {outcome: solvable, determinacy: []}
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.accepts.a[2]/1/1", membership: {domain: rat, ne: 0}}
 invocations:
   fits:
     outcome: accepted

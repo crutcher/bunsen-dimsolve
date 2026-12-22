@@ -12,19 +12,32 @@ signature:
     r:      {domain: rat, ge: 0, le: 1}
   rules: [centred, pad_fits]
   requires: [margin_fits]
-  implied:                     # a sym's declared membership, and a yielded dim's, over parameters alone
-    - {at: contract.let.pyramid, membership: {domain: int, ge: 1, le: 64}}
+determination: {outcome: solvable}
+template:
+  implied:                     # pruned: those a parameter's membership covers, and y[4], which pyramid's covers
+    - {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: contract.let.pyramid, membership: {domain: int, ge: 1, le: 64}}   # a sym's declared membership
+    - {at: contract.let.pyramid.be/1, membership: {domain: int}, pruned: true}
+    - {at: contract.rules.edge/0/1, membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: contract.rules.whole/0/1, membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "contract.yields.y[4]", membership: {domain: int, ge: 1}, pruned: true}
     - {at: "contract.yields.z[3]", membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
-                               # with prune: false, the result lists these too, each covered by a parameter's
-                               # membership, but y[4] by pyramid's:
-                               #   {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}}
-                               #   {at: contract.let.pyramid.be/1, membership: {domain: int}}
-                               #   {at: contract.rules.edge/0/1, membership: {domain: rat, gt: 0}}
-                               #   {at: contract.rules.whole/0/1, membership: {domain: rat, gt: 0}}
-                               #   {at: "contract.yields.y[4]", membership: {domain: int, ge: 1}}
-analysis:
-  outcome: solvable
-  determinacy: []              # tile ≠ 0, for h_win and w_win, is implied by tile's membership
+  determinacy:                 # tile ≠ 0, for h_win and w_win, is implied by tile's membership
+    - {at: contract.let.side/0/1, membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: contract.let.width.be/0/1, membership: {domain: rat, ne: 0}, pruned: true}
+  call:                        # y[0] and z[0] are b, whose membership covers them
+    - {at: contract.let.area, membership: {domain: int, ge: 1, le: "9007199254740993"}}
+    - {at: contract.let.up_h, membership: {domain: int}}
+    - {at: contract.let.width, membership: {domain: int, mod: 4, rem: 2}}
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[5]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.z[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.z[2]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.z[4]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   sparse: {outcome: instantiated}

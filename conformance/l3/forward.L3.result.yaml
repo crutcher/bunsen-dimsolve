@@ -1,8 +1,13 @@
 # The result of forward.yaml under L3.
 profile: {level: L3, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis: {outcome: solvable, determinacy: []}
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
 invocations:
   fits:
     outcome: accepted

@@ -6,7 +6,7 @@ import Data.List (sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Algebra (RatFun, rank, ratConst, ratVar)
@@ -20,9 +20,10 @@ import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
-import DimSolve.Signature (Pruning (..), Time (..))
+import DimSolve.Signature (Time (..))
 import DimSolve.Syntax
 import DimSolve.System
+import DimSolve.Template (Marked (..), Template (..), completeTemplate)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -641,12 +642,12 @@ beyondAt sl ls l es at = case mkProfile l es of
     Right p -> analyzedAt sl ls @?= Left (Left (p, at))
     Left e -> assertFailure (show e)
 
--- | The paths of a solvable system's determinacy conditions, all, then as published.
+-- | The paths of a solvable system's determinacy conditions, all, then those pruning keeps.
 conditionPaths :: [Text] -> ([Text], [Text])
 conditionPaths ls = case determine SolveL1 s of
-    Solvable cases@(SolveCase{caseSchedule = schedule} :| _) ->
+    d@(Solvable (SolveCase{caseSchedule = schedule} :| _)) ->
         ( map (renderPath . conditionAt) (conditions s schedule)
-        , map (renderPath . publishedAt) (determinacy Prune r cases)
+        , keptPaths r d
         )
     _ -> error "not solvable"
   where
@@ -1052,7 +1053,7 @@ tests =
                 case determine SolveL4 (purify r) of
                     Solvable cases ->
                         [ (renderPath (publishedAt q), map (renderSExpr . exprSExpr) (publishedWhen q))
-                        | q <- determinacy Prune r cases
+                        | (q, _) <- determinacy cases
                         ]
                             @?= [("contract.accepts.x[0]/2/0", ["(<= pad 0)"])]
                     other -> assertFailure (show (summary other))
@@ -1088,11 +1089,18 @@ blocksCase =
     , "yields: {y: [n]}"
     ]
 
--- | The paths of the determinacy conditions a system publishes at L2.
+-- | The paths of the determinacy conditions that pruning keeps, at L2.
 publishedL2 :: [Text] -> [Text]
 publishedL2 ls = case determine SolveL2 s of
-    Solvable cases -> map (renderPath . publishedAt) (determinacy Prune r cases)
+    d@(Solvable _) -> keptPaths r d
     _ -> error "not solvable"
   where
     r = either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls))
     s = purify r
+
+-- | The paths of the determinacy conditions of a complete template that pruning doesn't mark.
+keptPaths :: Resolved -> Determination -> [Text]
+keptPaths r d =
+    [ renderPath (publishedAt q)
+    | Marked q False <- fromMaybe [] (templateDeterminacy (completeTemplate r d))
+    ]

@@ -1,8 +1,12 @@
 # The result of repeated.yaml under L1.
 profile: {level: L1, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis:
+signature: {params: {}, rules: [], requires: []}
+determination:
   outcome: beyond_profile
   needs: {level: L2, extensions: []}
   at: contract.for_some.h
+template:
+  implied: []
+  call:
+    - {at: "contract.accepts.a[2]/1/1", membership: {domain: rat, ne: 0}}

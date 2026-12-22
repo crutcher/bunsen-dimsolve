@@ -10,7 +10,6 @@ import DimSolve.Number (parseNumber)
 import DimSolve.Plan (SolverLevel (..))
 import DimSolve.Profile (Extension (..), Level (..), mkProfile)
 import DimSolve.Result
-import DimSolve.Signature (Pruning (..))
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
@@ -91,21 +90,25 @@ differencesAt :: SolverLevel -> B.ByteString -> B.ByteString -> [Text]
 differencesAt l caseText expected =
     either (\e -> [T.pack (show e)]) (map renderDifference) $ do
         e <- readYaml expected
-        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase l Prune caseText))))
-        pure (compareResults e a)
+        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase l caseText))))
+        pure (compareResults [minBound ..] e a)
 
 -- | Checks an example of @conformance/examples@ against its expected result with a label.
 golden :: FilePath -> FilePath -> IO (Either Text Comparison)
 golden example label = do
     text <- B.readFile ("../conformance/examples/" <> example <> ".yaml")
     expected <- B.readFile ("../conformance/examples/" <> example <> "." <> label <> ".result.yaml")
-    pure (checkCase text expected)
+    pure (checkCase [minBound ..] text expected)
 
 -- | A section of a result.
 section :: Text -> Node -> Maybe Node
 section k (Node _ v) = case v of
     Mapping es -> lookup (YStr k) [(key, n) | Entry _ key n <- es]
     _ -> Nothing
+
+-- | The section of a result at a path of keys.
+sectionAt :: [Text] -> Node -> Maybe Node
+sectionAt ks n = foldl (\m k -> m >>= section k) (Just n) ks
 
 runningExample :: B.ByteString
 runningExample = runningExampleWith "{domain: int, ge: 1}"
@@ -152,10 +155,17 @@ tests =
                     , "  params: {tile: {domain: int, ge: 1}}"
                     , "  rules: []"
                     , "  requires: []"
+                    , "determination: {outcome: solvable}"
+                    , "template:"
                     , "  implied: []"
-                    , "analysis:"
-                    , "  outcome: solvable"
-                    , "  determinacy: []"
+                    , "  determinacy:"
+                    , "    - {at: \"contract.accepts.a[1]/0/1\", membership: {domain: rat, ne: 0}, pruned: true}"
+                    , "    - {at: \"contract.accepts.a[2]/0/1\", membership: {domain: rat, ne: 0}, pruned: true}"
+                    , "  call:"
+                    , "    - {at: \"contract.yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
                     , "  tile_0:"
@@ -185,11 +195,18 @@ tests =
                     "\n"
                     [ "profile: {level: L1, extensions: []}"
                     , "outcome: valid"
-                    , "signature: {params: {tile: {domain: int}}, rules: [], requires: [], implied: []}"
-                    , "analysis:"
-                    , "  outcome: solvable"
+                    , "signature: {params: {tile: {domain: int}}, rules: [], requires: []}"
+                    , "determination: {outcome: solvable}"
+                    , "template:"
+                    , "  implied: []"
                     , "  determinacy:"
                     , "    - {at: \"contract.accepts.a[1]/0/1\", membership: {domain: rat, ne: 0}}"
+                    , "    - {at: \"contract.accepts.a[2]/0/1\", membership: {domain: rat, ne: 0}, pruned: true}"
+                    , "  call:"
+                    , "    - {at: \"contract.yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
                     , "  tile_0: {outcome: undetermined, free: [h_win, w_win]}"
@@ -217,25 +234,31 @@ tests =
                     , "  params: {tile: {domain: int, ge: 1}}"
                     , "  rules: []"
                     , "  requires: []"
+                    , "determination: {outcome: beyond_profile}"
+                    , "template:"
                     , "  implied: []"
-                    , "analysis: {outcome: beyond_profile}"
+                    , "  call:"
+                    , "    - {at: \"contract.yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"contract.yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
                     , "  tile_0: {outcome: refused, check: membership, at: $values.tile, value: 0}"
                     ]
                 )
                 @?= []
-        , testCase "the all-features example, at L1: its signature and instances are its result's" $ do
+        , testCase "all-features at L1: its result's signature, instances, implied and call" $ do
             caseText <- B.readFile "../conformance/examples/all-features.yaml"
             expected <- B.readFile "../conformance/examples/all-features.L5-latent.result.yaml"
-            let actual = renderOut (resultOut (solveCase SolveL1 Prune caseText))
+            let actual = renderOut (resultOut (solveCase SolveL1 caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->
                     sequence_
-                        [ case (section k e, section k a) of
-                            (Just x, Just y) -> map renderDifference (compareResults x y) @?= []
-                            _ -> assertFailure ("no " <> T.unpack k)
-                        | k <- ["signature", "instances"]
+                        [ case (sectionAt ks e, sectionAt ks a) of
+                            (Just x, Just y) -> map renderDifference (compareResults [minBound ..] x y) @?= []
+                            _ -> assertFailure ("no " <> T.unpack (T.intercalate "." ks))
+                        | ks <- [["signature"], ["instances"], ["template", "implied"], ["template", "call"]]
                         ]
                 _ -> assertFailure (T.unpack actual)
         , testCase "an invalid case: its problems" $
@@ -251,7 +274,7 @@ tests =
                     ]
                 )
                 @?= []
-        , testCase "a solvable case: invocations, accepted and rejected, and prune: false" $ do
+        , testCase "a solvable case: invocations, accepted and rejected, and a pruned call requirement" $ do
             let text =
                     B.intercalate
                         "\n"
@@ -266,18 +289,21 @@ tests =
                         , "  apart: {instance: one, shapes: {x: [3, 4]}}"
                         , "  unrun: {instance: zero, shapes: {x: [3, 3]}}"
                         ]
-            T.lines (renderOut (resultOut (solveCase SolveL0 NoPrune text)))
+            T.lines (renderOut (resultOut (solveCase SolveL0 text)))
                 @?= [ "profile: {level: L0, extensions: []}"
-                    , "prune: false"
                     , "outcome: valid"
                     , "signature:"
                     , "  params:"
                     , "    t: {domain: rat}"
                     , "  rules: []"
                     , "  requires: []"
+                    , "determination: {outcome: solvable}"
+                    , "template:"
                     , "  implied:"
                     , "    - {at: \"contract.yields.y[0]/1\", membership: {domain: rat, ne: 0}}"
-                    , "analysis: {outcome: solvable, determinacy: []}"
+                    , "  determinacy: []"
+                    , "  call:"
+                    , "    - {at: \"contract.yields.y[0]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  one: {outcome: instantiated}"
                     , "  zero: {outcome: refused, check: membership, at: \"contract.yields.y[0]/1\", value: 0}"

@@ -9,17 +9,20 @@ resolve):
   parameters are bound, or on each call;
 * the 'ImpliedRule's: the requirements of the operators ("DimSolve.Operand"),
   and of the positions that put a membership on a value ('positions'), whose
-  operand and guards are parameter-time, and not all constant;
-* the 'Signature': the parameters' memberships, the written rules and the
-  declared requirements over parameters alone, and the implied rules that no requirement covers
-  ('Pruning'). Instantiate checks parameter values against the memberships,
-  the rules and every discovered rule ('discoveredRules').
+  operand and guards are parameter-time, and not all constant
+  ('discoveredRules'); and, in the same form, the call requirements, whose
+  operand or guards are call-time ('callRequirements');
+* whether one requirement covers another ('coversRequirement'), which pruning
+  goes by ("DimSolve.Template");
+* the 'Signature': the parameters' memberships, and the written rules and the
+  declared requirements over parameters alone. Instantiate checks parameter
+  values against them, and every implied rule.
 
 >>> let resolved = either (error . show) id . (resolve <=< readCase)
->>> let contract = "{params: {t: {domain: rat}}, for_some: {}, accepts: {a: [(/ 6 t)]}}"
+>>> let contract = "{params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [(/ 6 t)], b: [(/ 6 h)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
->>> map (renderPath . impliedAt) (signatureImplied (signature Prune r))
-["contract.accepts.a[0]/1"]
+>>> (map (renderPath . impliedAt) (discoveredRules r), map (renderPath . impliedAt) (callRequirements r))
+(["contract.accepts.a[0]/1"],["contract.accepts.b[0]/1"])
 -}
 module DimSolve.Signature (
     -- * Binding times
@@ -30,9 +33,8 @@ module DimSolve.Signature (
     -- * Implied rules
     ImpliedRule (..),
     discoveredRules,
+    callRequirements,
     positions,
-    Pruning (..),
-    impliedRules,
     coversRequirement,
 
     -- * The signature
@@ -142,6 +144,7 @@ parametersRead r = readsWith r (symFacts r)
 parameter-time, and not all constant (@spec/stages.md@, resolve). It is an
 operator's requirement on an operand, or a position's: a sym's declared
 membership, on its name, or a yielded dim's implicit one, on its expression.
+A call requirement, which invoke checks, has the same form.
 -}
 data ImpliedRule = ImpliedRule
     { impliedAt :: Path
@@ -153,7 +156,7 @@ data ImpliedRule = ImpliedRule
     , impliedWhen :: [Expr]
     -- ^ Its guards, outermost first, less those that are constant and hold.
     , impliedReads :: [Name]
-    -- ^ The parameters its operand and its guards read, in name order: never none.
+    -- ^ The parameters its operand and its guards read, in name order: never none, for an implied rule.
     }
     deriving stock (Eq, Show)
 
@@ -170,7 +173,23 @@ parameters are.
 [("contract.accepts.a[0]/1/1",["(> t 0)"])]
 -}
 discoveredRules :: Resolved -> [ImpliedRule]
-discoveredRules r =
+discoveredRules = discovered ParameterTime
+
+{- | Every call requirement: a requirement whose operand or guards read a
+call-time value, in the order of their paths as text (@spec/stages.md@,
+resolve). Invoke checks each, when its operand is evaluated.
+
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(* h 2)]}}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> [(renderPath at, renderSExpr (exprSExpr e)) | ImpliedRule at e _ _ _ <- callRequirements r]
+[("contract.yields.y[0]","(* h 2)")]
+-}
+callRequirements :: Resolved -> [ImpliedRule]
+callRequirements = discovered CallTime
+
+-- | The requirements whose operand and guards are known, at the latest, at a time, and not before it.
+discovered :: Time -> Resolved -> [ImpliedRule]
+discovered latest r =
     sortOn
         (renderPath . impliedAt)
         (concatMap fromExpression (expressions r) <> mapMaybe position (positions r))
@@ -195,7 +214,7 @@ discoveredRules r =
         let SymFacts time value reads' = factsOf operand
             guardFacts = map factsOf guards
             times = time : [t | SymFacts t _ _ <- guardFacts]
-        guard (maximum times == ParameterTime)
+        guard (maximum times == latest)
         guard (not (maybe False (member m) value))
         pure
             ImpliedRule
@@ -232,15 +251,7 @@ positions r =
     contractPath :: DocPath
     contractPath = docRoot ./ "contract"
 
--- | Whether a signature leaves out the implied rules that a requirement covers.
-data Pruning
-    = -- | Leave them out: the default.
-      Prune
-    | -- | Keep every implied rule: @prune: false@, for conformance testing.
-      NoPrune
-    deriving stock (Eq, Show, Enum, Bounded)
-
-{- | Whether requirement A covers requirement B (@spec/stages.md@, Pruning):
+{- | Whether requirement A covers requirement B (@spec/stages.md@, prune):
 their operands print the same, A's guards are among B's, and A's membership
 lies 'within' B's. Each is given as its operand, its guards and its membership.
 -}
@@ -252,33 +263,9 @@ coversRequirement (termA, whenA, a) (termB, whenB, b) =
   where
     printed = renderSExpr . exprSExpr
 
-{- | The implied rules a signature publishes, in the order of their paths. With
-'Prune', each is left out when a parameter's membership, as a requirement on
-its name, a declared requirement, or an implied rule kept before it covers it.
-
->>> let declared = "params: {t: {domain: rat}, u: {domain: int, ge: 1}}, for_some: {}"
->>> let text = "contract: {" <> declared <> ", accepts: {a: [(div 1 t), (/ 2 t), (/ 3 u)]}}\ninstances: {}"
->>> let r = either (error . show) id (resolve =<< readCase text)
->>> [map (renderPath . impliedAt) (impliedRules p r) | p <- [Prune, NoPrune]]
-[["contract.accepts.a[0]/1"],["contract.accepts.a[0]/1","contract.accepts.a[1]/1","contract.accepts.a[2]/1"]]
--}
-impliedRules :: Pruning -> Resolved -> [ImpliedRule]
-impliedRules pruning r = case pruning of
-    NoPrune -> discoveredRules r
-    Prune -> go [] (discoveredRules r)
-  where
-    declared =
-        [(Ref p, [], m) | (p, m) <- resolvedParams r]
-            <> [(requiredTerm q, requiredWhen q, requiredMembership q) | (_, q) <- resolvedRequires r]
-    asRequirement q = (impliedOperand q, impliedWhen q, impliedMembership q)
-    go kept = \case
-        [] -> reverse kept
-        q : rest
-            | any (`coversRequirement` asRequirement q) (declared <> map asRequirement kept) -> go kept rest
-            | otherwise -> go (q : kept) rest
-
-{- | The parameter domain a template publishes, so that a caller sees it before
-instantiating.
+{- | The parameter domain as written, which a template publishes, so that a
+caller sees it before instantiating. The implied rules complete it
+("DimSolve.Template").
 -}
 data Signature = Signature
     { signatureParams :: Named Membership
@@ -287,14 +274,12 @@ data Signature = Signature
     -- ^ The written rules that read no variable, in name order.
     , signatureRequires :: [Name]
     -- ^ The declared requirements whose term and guards read no variable, in name order.
-    , signatureImplied :: [ImpliedRule]
-    -- ^ The implied rules, in the order of their paths, pruned or not ('impliedRules').
     }
     deriving stock (Eq, Show)
 
 -- | A resolved case's signature.
-signature :: Pruning -> Resolved -> Signature
-signature pruning r =
+signature :: Resolved -> Signature
+signature r =
     Signature
         { signatureParams = resolvedParams r
         , signatureRules = sort [n | (n, e) <- resolvedRules r, bindingTime r e <= ParameterTime]
@@ -304,5 +289,4 @@ signature pruning r =
                 | (n, q) <- resolvedRequires r
                 , all ((<= ParameterTime) . bindingTime r) (requiredTerm q : requiredWhen q)
                 ]
-        , signatureImplied = impliedRules pruning r
         }

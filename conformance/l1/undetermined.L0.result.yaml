@@ -1,8 +1,9 @@
 # The result of undetermined.yaml under L0.
 profile: {level: L0, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis:
+signature: {params: {}, rules: [], requires: []}
+determination:
   outcome: beyond_profile
   needs: {level: L1, extensions: []}
   at: contract.for_some.h
+template: {implied: [], call: []}

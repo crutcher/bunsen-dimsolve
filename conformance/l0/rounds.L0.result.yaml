@@ -1,8 +1,14 @@
 # The result of rounds.yaml under L0.
 profile: {level: L0, extensions: []}
 outcome: valid
-signature: {params: {}, rules: [], requires: [], implied: []}
-analysis: {outcome: solvable, determinacy: []}
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}, pruned: true}
 invocations:
   fits:
     outcome: accepted
