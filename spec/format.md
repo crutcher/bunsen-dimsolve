@@ -466,7 +466,7 @@ A **requirement**, an implied rule or a determinacy condition, is a map:
 
 | Key | Holds |
 |----|----|
-| `at` | The operand's term path. |
+| `at` | The operand's term path; for a position's requirement, the sym's `let` entry or the yielded dim ([`stages.md`](stages.md), resolve). |
 | `membership` | The membership its value must be in, written expanded. |
 | `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. |
 
@@ -509,7 +509,7 @@ guards are not solved: it is left out only because the first covers it.
 | `let_order` | A `let` expression that uses a later sym, or itself. |
 | `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
-| `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold. |
+| `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
 
 ### The analysis's outcome
 
@@ -527,7 +527,7 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its operand's term path, with the operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
+| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the analysis is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
 
