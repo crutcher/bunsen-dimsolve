@@ -76,7 +76,6 @@ import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Path
 import DimSolve.Plan (
-    isLatent,
     Binding (..),
     Block (..),
     BlockSolution (..),
@@ -87,6 +86,7 @@ import DimSolve.Plan (
     blockAt,
     blockReads,
     descend,
+    isLatent,
     needReads,
     solveBlock,
     variableOf,
@@ -263,7 +263,8 @@ runCase r concrete given =
   where
     boundary = nub (sortOn order [f | (f, True) <- failures])
     -- The determined variables bound: a latent variable's value is never given.
-    variables = [v | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf), not (isLatent s (VarNode v))]
+    variables =
+        [v | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf), not (isLatent s (VarNode v))]
     accepted =
         ProcessSolution
             { solutionWitness = Map.fromList [(v, x) | v <- variables, Just x <- [numberOf (final (VarNode v))]]

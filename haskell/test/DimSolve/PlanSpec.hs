@@ -736,7 +736,8 @@ latentSummary = summary . determineWith latentSolver . systemOf
 -- | The existence conditions at L5 with @latent@: where, the membership, and when its value is known.
 existing :: [Text] -> Either (Either (Profile, Text) [Text]) [(Text, Membership, Time)]
 existing ls = case determineWith latentSolver (systemOf ls) of
-    Solvable (c :| _) -> Right [(renderPath (existenceAt x), existenceMembership x, existenceTime x) | x <- caseExistence c]
+    Solvable (c :| _) ->
+        Right [(renderPath (existenceAt x), existenceMembership x, existenceTime x) | x <- caseExistence c]
     d -> Left (either id (error "solvable") (summary d))
 
 -- | The paths of a solvable system's determinacy conditions, all, then those pruning keeps.
@@ -1279,7 +1280,8 @@ tests =
                     ]
                     @?= Right [("contract.let.tokens", positiveInt, ParameterTime)]
             , testCase "a latent variable the rounds bind is computed, and nothing is sealed" $
-                existing ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "accepts: {t: [gh, (* gh gw)]}"]
+                existing
+                    ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "accepts: {t: [gh, (* gh gw)]}"]
                     @?= Right []
             , testCase "a latent variable nothing reads needs nothing" $
                 existing ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
@@ -1302,7 +1304,10 @@ tests =
                     @?= Left (Right ["gh", "h"])
             , testCase "a sum is not a sealed product: beyond profile at it" $
                 latentSummary
-                    ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "let: {s: (+ gh gw)}", "accepts: {t: [s]}"]
+                    [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "let: {s: (+ gh gw)}"
+                    , "accepts: {t: [s]}"
+                    ]
                     @?= Left (Left (latentProfile, "contract.let.s"))
             , testCase "an upper limit is not one of the product's memberships" $
                 latentSummary

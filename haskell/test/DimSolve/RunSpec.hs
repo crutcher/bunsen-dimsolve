@@ -5,6 +5,7 @@ import Data.ByteString qualified as B
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
@@ -13,9 +14,7 @@ import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (dimMembership, member)
 import DimSolve.Number (renderNumber)
-import Data.Maybe (fromMaybe)
 import DimSolve.Plan
-import DimSolve.Profile (Extension (..), Level (..), extension, level)
 import DimSolve.PlanSpec (
     Planned (..),
     genDivided,
@@ -24,6 +23,7 @@ import DimSolve.PlanSpec (
     genPowered,
     withSyms,
  )
+import DimSolve.Profile (Extension (..), Level (..), extension, level)
 import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax
@@ -228,9 +228,15 @@ sealedExists = forAll gen $ \(rationals, v) ->
                 , "  accepts: {t: [b]}"
                 , "instances: {}"
                 ]
-        r = resolved (either (error . show) id (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text)))))
+        r =
+            resolved
+                (either (error . show) id (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text)))))
         instantiated = case determineWith latentSolver (purify r) of
-            Solvable cases -> either (const False) (const True) (instantiate r cases (Map.fromList [(either (error . show) id (mkName "n"), v)]))
+            Solvable cases ->
+                either
+                    (const False)
+                    (const True)
+                    (instantiate r cases (Map.fromList [(either (error . show) id (mkName "n"), v)]))
             d -> error (show d)
         exists = v `elem` map product (mapM candidates rationals)
      in checkCoverage
@@ -240,7 +246,10 @@ sealedExists = forAll gen $ \(rationals, v) ->
             . counterexample (T.unpack text <> "n = " <> show v)
             $ instantiated === exists
   where
-    candidates isRat = if isRat then nub [fromIntegral p / fromIntegral q | p <- [1 .. 6 :: Int], q <- [1 .. 6 :: Int]] else [1 .. 6]
+    candidates isRat =
+        if isRat
+            then nub [fromIntegral p / fromIntegral q | p <- [1 .. 6 :: Int], q <- [1 .. 6 :: Int]]
+            else [1 .. 6]
     gen = do
         k <- chooseInt (2, 3)
         rationals <- vectorOf k (elements [False, False, True])

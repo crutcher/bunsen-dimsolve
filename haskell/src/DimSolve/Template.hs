@@ -30,8 +30,8 @@ module DimSolve.Template (
 
 import Data.List (sortOn)
 import DimSolve.Expr
-import DimSolve.Path (renderPath)
 import DimSolve.Membership (Membership)
+import DimSolve.Path (renderPath)
 import DimSolve.Plan (Determination (..), Published, determinacy, existenceRules)
 import DimSolve.Resolve (Required (..), Resolved (..))
 import DimSolve.Signature (ImpliedRule (..), callRequirements, coversRequirement, discoveredRules)

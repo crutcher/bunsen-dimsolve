@@ -470,7 +470,8 @@ settle l s choices st = case [ v
                         , Just d <- splitting s (roundBound st) left ->
                             fmap
                                 sconcat
-                                ( traverse (\c -> uncurry (\s' -> settle l s' (choices <> [choice d c])) (continue l (choose s d c) st))
+                                ( traverse
+                                    (\c -> uncurry (\s' -> settle l s' (choices <> [choice d c])) (continue l (choose s d c) st))
                                     =<< alive d
                                 )
                         | otherwise -> Left (BeyondProfile (level (solverLevel l) <> extension Monomial) (unknownAt s v))
@@ -534,11 +535,16 @@ settle l s choices st = case [ v
             | Just vs <- traverse asVariable os
             , length (nub vs) == length vs
             , all (`Set.member` latentLeft) vs
-            , not (any (\v -> any (\y -> sealedNode y /= sealedNode x && v `Set.member` sealedReads y) (roundSealed st)) vs)
+            , not
+                ( any
+                    (\v -> any (\y -> sealedNode y /= sealedNode x && v `Set.member` sealedReads y) (roundSealed st))
+                    vs
+                )
             , Just ms <- traverse (fmap (\m -> m{membershipLatent = False}) . membershipOf s) vs ->
                 if all (== positiveIntegers) ms
                     then Just positiveIntegers
-                    else if all (`elem` [positiveIntegers, positiveRationals]) ms then Just positiveRationals else Nothing
+                    else
+                        if all (`elem` [positiveIntegers, positiveRationals]) ms then Just positiveRationals else Nothing
         _ -> Nothing
     asVariable = \case
         Of v@(VarNode _) -> Just v
@@ -749,7 +755,14 @@ continue l s st@(Rounds k joined bound bs ks sealed)
         continue
             l
             s
-            (Rounds (k + 1) joined (forward s (bound <> Set.fromList (map bindingUnknown new))) (bs <> new) ks sealed)
+            ( Rounds
+                (k + 1)
+                joined
+                (forward s (bound <> Set.fromList (map bindingUnknown new)))
+                (bs <> new)
+                ks
+                sealed
+            )
     used =
         Set.fromList
             (map (equationAt . bindingEquation) bs <> concatMap (map equationAt . blockEquations) ks)

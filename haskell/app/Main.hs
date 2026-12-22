@@ -116,7 +116,14 @@ runCorpus guarantees dir = do
             verdict <- checkResult guarantees label text <$> B.readFile r
             case verdict of
                 Passed -> T.putStrLn ("ok: " <> T.pack r)
-                Beyond p -> T.putStrLn ("skipped: " <> T.pack r <> ", under " <> profileText p <> ", which this implementation doesn't solve at")
+                Beyond p ->
+                    T.putStrLn
+                        ( "skipped: "
+                            <> T.pack r
+                            <> ", under "
+                            <> profileText p
+                            <> ", which this implementation doesn't solve at"
+                        )
                 Differs ds -> do
                     T.putStrLn ("FAILED: " <> T.pack r)
                     mapM_ (T.putStrLn . ("  " <>) . renderDifference) ds
