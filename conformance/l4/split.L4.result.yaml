@@ -1,0 +1,30 @@
+# The result of split.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+  implied: []
+analysis: {outcome: solvable, determinacy: []}   # two cases
+invocations:
+  one:
+    outcome: accepted
+    witness: {w: 1}
+    shapes:
+      x: [3]
+      y: [1]
+  two:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: "contract.accepts.x[0]"}                  # where the two cases part
+  none:
+    outcome: rejected
+    failures:                                   # both cases are taken, and they share no failure
+      - {check: cases, at: "contract.accepts.x[0]"}
+    forced: {}
+    inadmissible: [w]                           # 9 and -1 both fail w's membership
+  zero:
+    outcome: rejected
+    failures:                                   # the first case alone is taken; w reads x₀, and is tainted
+      - {check: membership, at: "contract.accepts.x[0]", value: 0}

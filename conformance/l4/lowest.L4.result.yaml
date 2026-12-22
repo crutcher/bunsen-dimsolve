@@ -1,0 +1,22 @@
+# The result of lowest.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+  implied: []
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  wide:
+    outcome: accepted
+    witness: {h: 3, w: 5}
+    shapes:
+      x: [4, 10]
+      y: [3]
+  narrow:
+    outcome: accepted
+    witness: {h: 3, w: 2}
+    shapes:
+      x: [4, 5]
+      y: [2]

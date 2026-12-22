@@ -1,0 +1,15 @@
+# levels.md's abs, split into two cases: w = x₀ + 4 where (>= (- w 4) 0), and
+# w = 4 - x₀ where (< (- w 4) 0). One case holds, two hold, none holds with no
+# failure shared, or a dim fails in the one case taken.
+contract:
+  for_some:
+    w: {domain: int, ge: 1, le: 6}
+  accepts:
+    x: [(abs (- w 4))]
+  yields:
+    y: [w]
+invocations:
+  one: {shapes: {x: [3]}}                       # w = 7 fails le 6; w = 1 holds
+  two: {shapes: {x: [1]}}                       # w = 5 and w = 3 both hold
+  none: {shapes: {x: [5]}}                      # w = 9 and w = -1 both fail
+  zero: {shapes: {x: [0]}}                      # the second case's guard, (< 0 0), is false

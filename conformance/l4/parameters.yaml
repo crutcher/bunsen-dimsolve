@@ -1,0 +1,21 @@
+# An if over a parameter: each instance drops the case whose guard is false.
+# Where (<= pad 0), h is solved from (* s h), so s != 0 is a determinacy
+# condition with that guard as its when: flat is undetermined, and padded,
+# where s is 0 too, is not.
+contract:
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [(if (> pad 0) (+ h pad) (* s h))]
+instances:
+  padded: {pad: 2, s: 0}
+  scaled: {pad: 0, s: 3}
+  flat: {pad: 0, s: 0}
+invocations:
+  pads: {instance: padded, shapes: {x: [5]}}
+  scales: {instance: scaled, shapes: {x: [6]}}
+  uneven: {instance: scaled, shapes: {x: [7]}}
+  flattened: {instance: flat, shapes: {x: [5]}}

@@ -1,0 +1,23 @@
+# The result of guards.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+  implied: []
+analysis: {outcome: solvable, determinacy: []}
+invocations:
+  below:
+    outcome: rejected
+    failures:
+      - {check: rule, at: contract.rules.r/1}   # no case is taken: both cases' false guards, given once
+  above:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: contract.rules.r/1}
+  level:
+    outcome: accepted
+    witness: {k: 0, n: 0}
+    shapes:
+      x: [5]

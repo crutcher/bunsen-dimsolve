@@ -1,0 +1,13 @@
+# Lowest level first: h is bound by inversion before the max is split, and
+# the max then reads only w. The min in the yields is evaluated forward.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    x: [(+ h 1), (max (* 2 w) (+ w h))]
+  yields:
+    y: [(min h w)]
+invocations:
+  wide: {shapes: {x: [4, 10]}}                  # w = 5 where (>= (* 2 w) (+ w h))
+  narrow: {shapes: {x: [4, 5]}}                 # w = 2 where (> (+ w h) (* 2 w))

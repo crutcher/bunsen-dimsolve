@@ -1,0 +1,17 @@
+# Piecewise terms over values already bound are evaluated forward, with no
+# split: x[2] and x[3] are equality checks, and tall, a comparison rule, is a
+# check. Under L3, min, max, if, abs and >= are beyond the profile.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  rules:
+    tall: (>= h w)
+  accepts:
+    x: [h, w, (max h w), (min h w)]
+  yields:
+    y: [(if (> h 4) (- h 4) 0), (abs (- h w))]
+invocations:
+  fits: {shapes: {x: [6, 2, 6, 2]}}
+  swapped: {shapes: {x: [2, 6, 6, 2]}}
+  wrong: {shapes: {x: [6, 2, 2, 6]}}
