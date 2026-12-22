@@ -9,10 +9,10 @@ determination__.
 
 * 'needs' is the least profile a contract needs: the level of each operator and
   relation it writes, and the @latent@ extension for a latent variable.
-* 'analyze' gives 'Solvable', with a 'Schedule', or 'BeyondProfile'. At L0 an
+* 'analyze' gives 'Solvable', with a 'GenericSchedule', or 'BeyondProfile'. At L0 an
   undetermined contract can't be told from one that needs inversion, so both
   are beyond profile.
-* A 'Schedule' binds each variable from one 'Equation', in rounds: round 0 from
+* A 'GenericSchedule' binds each variable from one 'Equation', in rounds: round 0 from
   an accepted dim that reads the variable alone, each later round from an
   equality rule with the variable alone on one side and, on the other,
   only constants, parameters and variables bound in earlier rounds. The other
@@ -34,7 +34,7 @@ module DimSolve.Plan (
     needs,
 
     -- * Schedules
-    Schedule,
+    GenericSchedule,
     scheduleBindings,
     scheduleEquations,
     scheduleChecks,
@@ -66,7 +66,7 @@ import DimSolve.System
 -- | The analysis's outcome (@spec/format.md@, The analysis's outcome).
 data Analysis
     = -- | Every variable is bound: the generic schedule.
-      Solvable Schedule
+      Solvable GenericSchedule
     | {- | The contract needs more than L0: the least profile it needs, as far as
       L0 can tell, and where the first need is written.
       -}
@@ -95,7 +95,7 @@ data Binding = Binding
   @equality@ check, in the system's order.
 * 'scheduleChecks' are the system's checks, in its order.
 -}
-data Schedule = Schedule
+data GenericSchedule = GenericSchedule
     { scheduleBindings :: [Binding]
     -- ^ The bindings, one for each variable.
     , scheduleEquations :: [Equation]
@@ -124,7 +124,7 @@ analyze s = case needs s of
         v : _ -> BeyondProfile (level L1) (inDocument (contractAt "for_some" v))
         [] ->
             Solvable
-                Schedule
+                GenericSchedule
                     { scheduleBindings = bindings
                     , scheduleEquations = [e | e <- systemEquations s, equationAt e `notElem` used]
                     , scheduleChecks = systemChecks s

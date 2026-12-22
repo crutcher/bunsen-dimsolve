@@ -127,7 +127,10 @@ resolved = either (error . show . map renderDiagnostic) id . resolve
 
 -- | Each variable's value, from its binding alone, given the parameters and the accepted dims.
 solve
-    :: System -> Schedule -> (Node -> Maybe Rational) -> Lazy.Map Name (Either SystemError Rational)
+    :: System
+    -> GenericSchedule
+    -> (Node -> Maybe Rational)
+    -> Lazy.Map Name (Either SystemError Rational)
 solve s schedule given = bound
   where
     bound = Lazy.fromList [(bindingVariable b, get (bindingFrom b)) | b <- scheduleBindings schedule]
