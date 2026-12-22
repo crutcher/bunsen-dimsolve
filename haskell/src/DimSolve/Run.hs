@@ -176,7 +176,7 @@ renderOutcome = \case
     NoCaseHolds report ->
         renderFailure (Failure CasesKind (casesAt report) Nothing)
             : ["forced " <> nameText v <> ": " <> renderNumber q | (v, q) <- Map.toList (casesForced report)]
-            <> ["inadmissible " <> nameText v | v <- casesInadmissible report]
+                <> ["inadmissible " <> nameText v | v <- casesInadmissible report]
 
 -- | A value as run computes it: the number, if it has one, and whether it is clean.
 data Value = Value (Maybe Rational) Bool
@@ -219,7 +219,8 @@ run r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs] of
         x : xs -> foldl (\fs y -> filter (`elem` caseFailures y) fs) (caseFailures x) xs
         [] -> []
     -- Each variable's clean values in the taken cases.
-    clean = Map.map nub (Map.unionsWith (<>) (concat [[[] <$ caseValues x, pure <$> caseClean x] | x <- taken]))
+    clean =
+        Map.map nub (Map.unionsWith (<>) (concat [[[] <$ caseValues x, pure <$> caseClean x] | x <- taken]))
     one = \case
         [q] -> Just q
         _ -> Nothing
