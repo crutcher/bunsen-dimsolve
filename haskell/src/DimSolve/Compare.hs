@@ -75,7 +75,8 @@ go guarantees at (Node _ e) (Node _ a) = case (e, a) of
                 , not (skipped guarantees at k (outcomeOf es) || skipped guarantees at k (outcomeOf as))
                 ]
     (Sequence xs, Sequence ys)
-        | length xs == length ys -> concat (zipWith3 (\i x y -> go guarantees (at <> [Index i]) x y) [0 ..] xs ys)
+        | length xs == length ys ->
+            concat (zipWith3 (\i x y -> go guarantees (at <> [Index i]) x y) [0 ..] xs ys)
         | otherwise -> [Difference (place at) (count xs) (count ys)]
     (Scalar x, Scalar y)
         | sameScalar x y -> []

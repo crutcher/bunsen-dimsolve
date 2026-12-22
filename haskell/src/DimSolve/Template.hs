@@ -85,7 +85,10 @@ completeTemplate r d =
             ( [(Ref p, [], m) | (p, m) <- resolvedParams r <> resolvedVariables r]
                 <> [(requiredTerm q, requiredWhen q, requiredMembership q) | (_, q) <- resolvedRequires r]
             )
-            (map (Just . asRequirement) implied <> maybe [] (map snd) conditions <> map (Just . asRequirement) calls)
+            ( map (Just . asRequirement) implied
+                <> maybe [] (map snd) conditions
+                <> map (Just . asRequirement) calls
+            )
     (impliedMarks, rest) = splitAt (length implied) marks
     (determinacyMarks, callMarks) = splitAt (maybe 0 length conditions) rest
 

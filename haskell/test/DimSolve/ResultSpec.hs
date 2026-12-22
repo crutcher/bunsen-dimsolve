@@ -248,7 +248,7 @@ tests =
                     ]
                 )
                 @?= []
-        , testCase "the all-features example, at L1: its signature, instances, implied rules and call requirements are its result's" $ do
+        , testCase "all-features at L1: its result's signature, instances, implied and call" $ do
             caseText <- B.readFile "../conformance/examples/all-features.yaml"
             expected <- B.readFile "../conformance/examples/all-features.L5-latent.result.yaml"
             let actual = renderOut (resultOut (solveCase SolveL1 caseText))

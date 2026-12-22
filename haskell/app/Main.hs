@@ -25,7 +25,15 @@ import Data.Text.IO qualified as T
 import DimSolve.Compare (renderDifference)
 import DimSolve.Conformance
 import DimSolve.Plan (SolverLevel (..), solverLevel)
-import DimSolve.Profile (Guarantee, extensionName, guaranteeName, levelName, parseGuarantee, profileExtensions, profileLevel)
+import DimSolve.Profile (
+    Guarantee,
+    extensionName,
+    guaranteeName,
+    levelName,
+    parseGuarantee,
+    profileExtensions,
+    profileLevel,
+ )
 import DimSolve.Result (Comparison (..), checkCase, renderOut, resultOut, solveCase, solverProfile)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
@@ -53,8 +61,10 @@ options l guarantees args = \case
         [] -> Left ("this implementation solves at L0, L1, L2, L3 or L4, not " <> T.pack p)
     "--guarantees" : gs : rest
         | gs == "none" -> options l [] args rest
-        | Just gs' <- traverse (parseGuarantee . T.unpack) (T.splitOn "," (T.pack gs)) -> options l gs' args rest
-        | otherwise -> Left ("guarantees are diagnostics and pruning, joined by commas, or none, not " <> T.pack gs)
+        | Just gs' <- traverse (parseGuarantee . T.unpack) (T.splitOn "," (T.pack gs)) ->
+            options l gs' args rest
+        | otherwise ->
+            Left ("guarantees are diagnostics and pruning, joined by commas, or none, not " <> T.pack gs)
     a : rest -> options l guarantees (args <> [a]) rest
 
 command :: (SolverLevel, [Guarantee], [String]) -> IO ()

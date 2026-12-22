@@ -19,7 +19,11 @@ contractOf :: [B.ByteString] -> Resolved
 contractOf fields =
     either (error . show . map renderDiagnostic) id (resolve =<< readCase text)
   where
-    text = "contract: {" <> B.intercalate ", " fields <> "}" <> if any ("params" `B.isPrefixOf`) fields then "\ninstances: {}" else ""
+    text =
+        "contract: {"
+            <> B.intercalate ", " fields
+            <> "}"
+            <> if any ("params" `B.isPrefixOf`) fields then "\ninstances: {}" else ""
 
 -- | A contract's complete template, at a level.
 templateAt :: SolverLevel -> [B.ByteString] -> Template
@@ -42,14 +46,20 @@ tests =
                 ( templateCall
                     ( templateAt
                         SolveL0
-                        ["for_some: {h: {domain: int, ge: 1}, w: {domain: int}}", "accepts: {a: [h, w]}", "yields: {y: [h, w, (+ h 1)]}"]
+                        [ "for_some: {h: {domain: int, ge: 1}, w: {domain: int}}"
+                        , "accepts: {a: [h, w]}"
+                        , "yields: {y: [h, w, (+ h 1)]}"
+                        ]
                     )
                 )
                 @?= [("contract.yields.y[0]", True), ("contract.yields.y[1]", False), ("contract.yields.y[2]", False)]
         , testCase "a call requirement covers a later one with the same operand" $
             impliedMarks
                 ( templateCall
-                    (templateAt SolveL0 ["for_some: {h: {domain: int}}", "accepts: {a: [h]}", "yields: {y: [(* h 2), (* h 2)]}"])
+                    ( templateAt
+                        SolveL0
+                        ["for_some: {h: {domain: int}}", "accepts: {a: [h]}", "yields: {y: [(* h 2), (* h 2)]}"]
+                    )
                 )
                 @?= [("contract.yields.y[0]", False), ("contract.yields.y[1]", True)]
         , testCase "every determinacy condition is listed; a block is never marked" $ do

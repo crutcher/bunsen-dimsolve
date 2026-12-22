@@ -16,7 +16,10 @@ differences = differencesUnder [minBound ..]
 -- | The differences between two results, given as YAML text, under some guarantees.
 differencesUnder :: [Guarantee] -> B.ByteString -> B.ByteString -> [Text]
 differencesUnder guarantees e a =
-    either (const ["unreadable"]) (map renderDifference) (compareResults guarantees <$> readYaml e <*> readYaml a)
+    either
+        (const ["unreadable"])
+        (map renderDifference)
+        (compareResults guarantees <$> readYaml e <*> readYaml a)
 
 -- | The tests.
 tests :: TestTree
@@ -50,7 +53,9 @@ tests =
             let under = differencesUnder [PruningGuarantee]
             under "{problems: [{at: x, code: syntax}], outcome: invalid}" "{outcome: invalid}" @?= []
             under "{outcome: valid}" "{outcome: invalid}" @?= ["outcome: expected valid, got invalid"]
-            under "{determination: {outcome: undetermined, free: [h]}}" "{determination: {outcome: undetermined}}"
+            under
+                "{determination: {outcome: undetermined, free: [h]}}"
+                "{determination: {outcome: undetermined}}"
                 @?= []
             under
                 "{instances: {i: {outcome: refused, check: rule, at: x}, j: {outcome: undetermined, free: [w]}}}"
@@ -62,14 +67,17 @@ tests =
                 @?= []
             under "{invocations: {k: {outcome: rejected}}}" "{invocations: {k: {outcome: accepted}}}"
                 @?= ["invocations.k.outcome: expected rejected, got accepted"]
-            differences "{instances: {i: {outcome: undetermined, free: [h]}}}" "{instances: {i: {outcome: undetermined}}}"
+            differences
+                "{instances: {i: {outcome: undetermined, free: [h]}}}"
+                "{instances: {i: {outcome: undetermined}}}"
                 @?= ["instances.i.free: expected a list of 1, got nothing"]
         , testCase "without pruning, the template's marks are skipped, and its items are not" $ do
             let marked = "{template: {call: [{at: x, pruned: true}, {at: y}]}}"
                 unmarked = "{template: {call: [{at: x}, {at: y}]}}"
             differencesUnder [DiagnosticsGuarantee] marked unmarked @?= []
             differences marked unmarked @?= ["template.call[0].pruned: expected true, got nothing"]
-            differencesUnder [] marked "{template: {call: [{at: x}]}}" @?= ["template.call: expected 2 items, got 1 item"]
+            differencesUnder [] marked "{template: {call: [{at: x}]}}"
+                @?= ["template.call: expected 2 items, got 1 item"]
         , testCase "scalars of different kinds" $
             differences "{a: true, b: null, c: x}" "{a: \"true\", b: null, c: 1}"
                 @?= ["a: expected true, got true", "c: expected x, got 1"]
