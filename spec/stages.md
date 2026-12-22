@@ -19,6 +19,21 @@ them. A one-shot use, such as solving a contract that has no parameters, is the 
 object keeps what it was made from, so that an error at any stage is reported at a path into the contract or at a
 given value (rule 4).
 
+### What a template and an instance hold
+
+A `ProcessTemplate` and a `ProcessInstance` each have a **shared part**, which this page defines and every
+implementation holds, and **strategy sections**: one for each strategy that planned it, named, with contents that
+are the implementation's own ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). Plans and schedules
+live in strategy sections, so conformance never compares them.
+
+| Object | Its shared part |
+|----|----|
+| `ProcessTemplate` | **source:** the contract, as written. **names:** the parameters, variables and syms, and the accepted and yielded shapes with each one's number of dims, as resolve gives them. **signature:** the parameter domain (resolve). **determinacy:** the determinacy conditions (analyze). **target:** the strategies the compile may use, and their restrictions. |
+| `ProcessInstance` | **template:** the `ProcessTemplate` it was instantiated from. **params:** its parameter values, checked against the parameter domain. |
+
+The shared part is what a result reports for compile and instantiate ([`format.md`](format.md), Results), and what
+a caller, such as fdl composing a flow, may read without instantiating or invoking.
+
 ## Binding times
 
 Every node of a contract's purified system has a **binding time**: the earliest point at which its value is
@@ -199,6 +214,7 @@ as an invocation, consumes them.
 - What each level must prove when it checks for vacuity.
 - A canonical form for relations, so that published implied rules and determinacy conditions can be compared
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
-- What a `ProcessTemplate` and a `ProcessInstance` hold, besides what their stages give.
+- Whether the shared part has a serialized form, so that a template or an instance can be shipped to another
+  runtime.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
   errors it reports are instantiation's.
