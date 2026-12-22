@@ -1,0 +1,33 @@
+# What L0 solves, with no inversion: each variable is read directly from an
+# accepted dim, or bound by an equality rule from variables already bound.
+# Its result under L0 is ground.result.yaml.
+contract:
+  params:
+    tile:  {domain: int_ge_1}                  # a named class, written expanded in the result
+    scale: {domain: rat}
+  for_some:
+    b: {domain: int, ge: 1}
+    n: {domain: int, ge: 1}
+    w: {domain: int}
+  let:
+    half: {be: (/ n 2), domain: int}           # call-time: n must be even
+    step: (/ tile scale)                       # parameter-time: scale is a divisor
+  rules:
+    wide: (= w (* n tile))                     # binds w, in round 1, from n
+  requires:
+    ordered: {term: (- n b), domain: int, ge: 0}
+  accepts:
+    x: [b, b, n]                               # x[1] is a check: b is read from x[0]
+  yields:
+    y: [b, w, half, step]                      # y[3] is over parameters alone
+
+instances:
+  base: {tile: 4, scale: 2}
+  flat: {tile: 4, scale: 0}                    # refused: scale is step's divisor
+
+invocations:
+  fits:    {instance: base, shapes: {x: [2, 2, 6]}}
+  apart:   {instance: base, shapes: {x: [2, 3, 6]}}   # x[1] differs from b
+  odd:     {instance: base, shapes: {x: [2, 2, 5]}}   # half is 5/2; y[2] reads it, so is not reported
+  zero:    {instance: base, shapes: {x: [2, 2, 0]}}   # x[2] is no dim; n, w, half and ordered read it
+  unrun:   {instance: flat, shapes: {x: [2, 2, 6]}}

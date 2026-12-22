@@ -14,7 +14,7 @@ GHC 9.4 and cabal 3.12 ([ghcup](https://www.haskell.org/ghcup/)), from this dire
 cabal build all --enable-tests --ghc-options=-Werror
 cabal test all --test-show-details=direct   # the unit and property tests, then the doctests
 cabal haddock --haddock-all
-fourmolu --mode check src test              # the formatter's settings are in fourmolu.yaml
+fourmolu --mode check app src test          # the formatter's settings are in fourmolu.yaml
 ```
 
 The `doctests` test suite runs every `>>>` example in the Haddock comments.

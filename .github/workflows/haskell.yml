@@ -48,5 +48,6 @@ jobs:
         with:
           version: "0.21.1.0"
           pattern: |
+            haskell/app/**/*.hs
             haskell/src/**/*.hs
             haskell/test/**/*.hs
