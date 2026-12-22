@@ -122,11 +122,14 @@ ordered = forAll genResolved $ \r ->
             ParamNode _ -> True
             VarNode _ -> True
             GivenDim _ _ -> True
+            Quotient _ -> True
+            Remainder _ -> True
             _ -> False
         readsOf = \case
             Applied _ os -> os
             Chosen _ a b t e -> [a, b, t, e]
             Same o -> [o]
+            Opened _ os n -> Of n : os
         early (i, d) = and [isInput n || n `elem` take i defined | Of n <- readsOf (definedBy d)]
      in (all early (zip [0 ..] definitions), nub defined == defined) === (True, True)
 

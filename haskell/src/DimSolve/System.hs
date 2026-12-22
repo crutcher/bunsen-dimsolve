@@ -16,6 +16,10 @@ on:
   operands. Analysis chooses the equations that assign a variable; the others
   are checked.
 * Each membership, and each comparison rule, is a 'Check'.
+* Each 'Division' whose dividend reads a variable, and whose divisor reads
+  none, is opened (@spec/levels.md@, L3): its quotient and remainder are
+  input nodes, which each of its terms reads ('Opened'); its defining
+  equation, @c·k + m = e@, is an equation; and their ranges are checks.
 
 Every node, equation and check keeps the path it was written at, so that
 whatever fails is reported at a written term or at a given value.
@@ -45,6 +49,8 @@ module DimSolve.System (
     systemDefinitions,
     systemEquations,
     systemChecks,
+    systemDivisions,
+    Division (..),
     Defined (..),
     definedAt,
     Formula (..),
@@ -61,10 +67,12 @@ module DimSolve.System (
     SystemError (..),
 ) where
 
+import Data.List (sortOn)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Set qualified as Set
 import DimSolve.Eval (EvalProblem (..), OperatorError (..), applyOperator, holds)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, dimMembership)
@@ -97,6 +105,10 @@ data Node
       YieldedDim Name Int
     | -- | The implicit sym of a compound sub-expression, numbered in the order it is met.
       Term Int
+    | -- | The quotient of an opened division, numbered in the path order of their first terms.
+      Quotient Int
+    | -- | The remainder of an opened division.
+      Remainder Int
     deriving stock (Eq, Ord, Show)
 
 -- | What a formula, an equation or a check reads: a node, or a constant.
@@ -115,6 +127,11 @@ data Formula
       Chosen Relation Operand Operand Operand Operand
     | -- | The operand itself: a sym or a yielded dim written as a name or a number.
       Same Operand
+    | {- | A term of an opened division: its operator and operands, as written,
+      and the division's quotient or remainder, whose value it takes, negated
+      for a @ceil@. Evaluated forward, it is the operator applied.
+      -}
+      Opened Operator [Operand] Node
     deriving stock (Eq, Show)
 
 -- | A node that has a definition: a sym, a term or a yielded dim.
@@ -140,6 +157,8 @@ data EquationOrigin
       DimEquation Name Int
     | -- | An equality rule: its name.
       RuleEquation Name
+    | -- | The defining equation of an opened division: its number.
+      DivisionEquation Int
     deriving stock (Eq, Show)
 
 -- | Two operands whose values must be equal.
@@ -147,11 +166,11 @@ data Equation = Equation
     { equationOrigin :: EquationOrigin
     -- ^ What it was written as.
     , equationLeft :: Operand
-    -- ^ An accepted dim's given value, or a rule's left side.
+    -- ^ An accepted dim's given value, a rule's left side, or a division's @c·k + m@.
     , equationRight :: Operand
-    -- ^ The dim's expression, or the rule's right side.
+    -- ^ The dim's expression, the rule's right side, or the division's dividend.
     , equationAt :: Path
-    -- ^ Where it is written: the dim, or the rule.
+    -- ^ Where it is written: the dim, the rule, or a division's first term's first argument.
     }
     deriving stock (Eq, Show)
 
@@ -165,6 +184,30 @@ data Check
       RuleCheck Name Relation Operand Operand
     | -- | A declared requirement: its name, membership, term, and guards, each with its two sides.
       RequiredCheck Name Membership Operand [(Relation, Operand, Operand)]
+    | {- | An opened division's quotient, which must be an integer, or its
+      remainder, which must lie in @[0, c)@: the node, the divisor for a
+      remainder, where a failure is reported, and the operand whose value it
+      reports.
+      -}
+      RangeCheck Node (Maybe Operand) Path Operand
+    deriving stock (Eq, Show)
+
+{- | A division whose dividend reads a variable, and whose divisor reads none:
+each set of @div@, @mod@, @floor@ and @ceil@ terms whose dividends are the
+same expression, and whose divisors are.
+-}
+data Division = Division
+    { divisionQuotient :: Node
+    -- ^ Its quotient.
+    , divisionRemainder :: Node
+    -- ^ Its remainder.
+    , divisionDividend :: Operand
+    -- ^ Its dividend: its first term's first operand, negated for a @ceil@.
+    , divisionDivisor :: Operand
+    -- ^ Its divisor: 1 for @floor@ and @ceil@.
+    , divisionAt :: Path
+    -- ^ Its first term, in path order.
+    }
     deriving stock (Eq, Show)
 
 {- | A contract, purified. Only 'purify' makes one.
@@ -175,7 +218,11 @@ data Check
   equality rules, in the order of @rules@.
 * 'systemChecks' are the memberships of the parameters, the variables, the syms
   and the dims, accepted then yielded, then the comparison rules, then the
-  declared requirements, each in the order written.
+  declared requirements, each in the order written, then the divisions'
+  ranges.
+* 'systemDivisions' are the opened divisions, in path order of their first
+  terms. Their defining equations follow the rules among the equations, and
+  the terms that build @c·k + m@ follow the other definitions.
 -}
 data System = System
     { systemDefinitions :: [Defined]
@@ -184,6 +231,8 @@ data System = System
     -- ^ The equations: accepted dims and equality rules.
     , systemChecks :: [Check]
     -- ^ The checks: memberships and comparison rules.
+    , systemDivisions :: [Division]
+    -- ^ The opened divisions.
     , systemTimes :: Map Node Time
     , systemIndex :: Map Node Defined
     }
@@ -214,6 +263,8 @@ nodePath s n = case Map.lookup n (systemIndex s) of
         YieldedDim y i -> contract ./ "yields" ./ nameText y .! i
         SymNode v -> contract ./ "let" ./ nameText v
         Term _ -> contract
+        Quotient _ -> contract
+        Remainder _ -> contract
 
 contract :: DocPath
 contract = docRoot ./ "contract"
@@ -237,10 +288,13 @@ operandExpr s = \case
         GivenDim{} -> Nothing
         YieldedDim{} -> Nothing
         Term _ -> Map.lookup n (systemIndex s) >>= formulaExpr . definedBy
+        Quotient _ -> Nothing
+        Remainder _ -> Nothing
   where
     formulaExpr = \case
         Same o -> operandExpr s o
         Applied op os -> Apply op <$> traverse (operandExpr s) os
+        Opened op os _ -> Apply op <$> traverse (operandExpr s) os
         Chosen rel a b t e -> do
             c <- Compare rel <$> operandExpr s a <*> operandExpr s b
             Apply If . (c :) <$> traverse (operandExpr s) [t, e]
@@ -257,13 +311,16 @@ operandExpr s = \case
 -}
 purify :: Resolved -> System
 purify r =
-    System
-        { systemDefinitions = definitions
-        , systemEquations = dimEquations <> ruleEquations
-        , systemChecks = memberChecks <> orderChecks <> requiredChecks
-        , systemTimes = foldl time Map.empty definitions
-        , systemIndex = Map.fromList [(definedNode d, d) | d <- definitions]
-        }
+    openDivisions
+        ( System
+            { systemDefinitions = definitions
+            , systemEquations = dimEquations <> ruleEquations
+            , systemChecks = memberChecks <> orderChecks <> requiredChecks
+            , systemDivisions = []
+            , systemTimes = indexTimes definitions
+            , systemIndex = Map.fromList [(definedNode d, d) | d <- definitions]
+            }
+        )
   where
     (k1, symDefs) = defineAll 0 [(SymNode n, symAt s, symExpr s) | (n, s) <- resolvedSyms r]
     (k2, ruleDefs, ruleEquations, orderChecks) = foldl rule (k1, [], [], []) (resolvedRules r)
@@ -336,15 +393,140 @@ purify r =
         , i <- [0 .. length es - 1]
         ]
 
+-- | Each defined node's binding time, the latest of its operands', in the order of the definitions.
+indexTimes :: [Defined] -> Map Node Time
+indexTimes = foldl time Map.empty
+  where
     time known (Defined n f _ _) = Map.insert n (formulaTime known f) known
     formulaTime known = \case
         Applied _ os -> latest known os
         Chosen _ a b t e -> latest known [a, b, t, e]
         Same o -> latest known [o]
+        Opened _ os _ -> latest known os
     latest known = maximum . (ConstantTime :) . map (operandTime known)
     operandTime known = \case
         Const _ -> ConstantTime
         Of n -> fromMaybe (inputTime n) (Map.lookup n known)
+
+{- | Opens each division whose dividend reads a variable, and whose divisor
+reads none (@spec/levels.md@, L3).
+
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}"
+>>> let system = purify (either (error . show) id (resolve =<< readCase text))
+>>> map (renderPath . divisionAt) (systemDivisions system)
+["contract.accepts.a[0]"]
+>>> [renderPath at | Equation (DivisionEquation _) _ _ at <- systemEquations system]
+["contract.accepts.a[0]/0"]
+>>> [(n, renderPath at) | RangeCheck n _ at _ <- systemChecks system]
+[(Quotient 0,"contract.accepts.a[0]"),(Remainder 0,"contract.accepts.a[1]")]
+-}
+openDivisions :: System -> System
+openDivisions s =
+    s
+        { systemDefinitions = definitions
+        , systemEquations = systemEquations s <> map defining numbered
+        , systemChecks = systemChecks s <> concatMap ranges numbered
+        , systemDivisions = map division numbered
+        , systemTimes = indexTimes definitions
+        , systemIndex = Map.fromList [(definedNode d, d) | d <- definitions]
+        }
+  where
+    -- Each division term: its definition, operator, dividend and divisor, as written.
+    terms =
+        [ (d, op, dividend, divisor)
+        | d <- systemDefinitions s
+        , Applied op os <- [definedBy d]
+        , (dividend, divisor) <- case (op, os) of
+            (Div, [e, c]) -> [(operandExpr s e, c)]
+            (Mod, [e, c]) -> [(operandExpr s e, c)]
+            (Floor, [e]) -> [(operandExpr s e, Const 1)]
+            (Ceil, [e]) -> [(Apply Neg . pure <$> operandExpr s e, Const 1)]
+            _ -> []
+        , readsVariable (operandOf d) && not (readsVariable divisor)
+        ]
+    operandOf d = case definedBy d of
+        Applied _ (e : _) -> e
+        _ -> Const 0
+    readsVariable o = not (null [v | VarNode v <- Set.toList (inputsRead o)])
+    inputsRead o = go Set.empty [o]
+      where
+        go seen = \case
+            [] -> seen
+            Const _ : rest -> go seen rest
+            Of n : rest
+                | n `Set.member` seen -> go seen rest
+                | otherwise -> go (Set.insert n seen) (maybe [] (operandsOf . definedBy) (Map.lookup n (systemIndex s)) <> rest)
+        operandsOf = \case
+            Applied _ os -> os
+            Chosen _ a b t e -> [a, b, t, e]
+            Same o' -> [o']
+            Opened _ os _ -> os
+    -- The divisions: their terms, grouped by dividend and divisor, in path order of their first terms.
+    groups =
+        sortOn
+            (renderPath . definedAt . firstTerm)
+            ( map snd
+                ( foldl
+                    group
+                    []
+                    [((dividend, operandExpr s divisor), (d, op, divisor)) | (d, op, dividend, divisor) <- terms]
+                )
+            )
+    group acc (key, t) = case break ((== key) . fst) acc of
+        (before, (k, ts) : after) -> before <> [(k, ts <> [t])] <> after
+        _ -> acc <> [(key, [t])]
+    firstTerm g = case sortOn (renderPath . definedAt . fst3) g of
+        (d, _, _) : _ -> d
+        [] -> error "DimSolve.System.openDivisions: a group has a term"
+    fst3 (d, _, _) = d
+    start = 1 + maximum (-1 : [k | Defined (Term k) _ _ _ <- systemDefinitions s])
+    numbered = zip3 [0 ..] (map (sortOn (renderPath . definedAt . fst3)) groups) [start, start + 3 ..]
+    opened = Map.fromList [(definedNode d, (i, op)) | (i, g, _) <- numbered, (d, op, _) <- g]
+    definitions =
+        [ case Map.lookup (definedNode d) opened of
+            Just (i, op) -> d{definedBy = Opened op (formulaOps (definedBy d)) (part i op)}
+            Nothing -> d
+        | d <- systemDefinitions s
+        ]
+            <> concatMap synthetic numbered
+    formulaOps = \case
+        Applied _ os -> os
+        _ -> []
+    part i = \case
+        Mod -> Remainder i
+        _ -> Quotient i
+    -- The terms of the defining equation's sides, written at the first term: its dividend, for a ceil,
+    -- and c·k and c·k + m.
+    synthetic (i, g, k) =
+        let (first, op, divisor) = head g
+            at d' f = Defined (Term d') f (definedIn first) (definedSteps first)
+         in [at k (Applied Neg [operandOf first]) | op == Ceil]
+                <> [ at (k + 1) (Applied Mul [Of (Quotient i), divisor])
+                   , at (k + 2) (Applied Add [Of (Term (k + 1)), Of (Remainder i)])
+                   ]
+    dividendOf (_, g, k) = case head g of
+        (_, Ceil, _) -> Of (Term k)
+        (first, _, _) -> operandOf first
+    division n@(i, g, _) =
+        let (first, _, divisor) = head g
+         in Division (Quotient i) (Remainder i) (dividendOf n) divisor (definedAt first)
+    defining n@(i, g, k) =
+        let (first, _, _) = head g
+         in Equation
+                (DivisionEquation i)
+                (Of (Term (k + 2)))
+                (dividendOf n)
+                (inTerm (definedIn first) (definedSteps first <> [0]))
+    ranges (i, g, _) =
+        let (first, _, divisor) = head g
+            writing ops node = case [d | (d, op, _) <- g, op `elem` ops] of
+                d : _ -> (definedAt d, Of (definedNode d))
+                [] -> (definedAt first, Of node)
+            (qAt, qReported) = writing [Div, Floor, Ceil] (Quotient i)
+            (mAt, mReported) = writing [Mod] (Remainder i)
+         in [ RangeCheck (Quotient i) Nothing qAt qReported
+            , RangeCheck (Remainder i) (Just divisor) mAt mReported
+            ]
 
 {- | The terms of an expression's compound sub-expressions, numbered from the
 given number, each after its arguments; and the formula of the expression
@@ -416,6 +598,9 @@ evaluate s inputs = value
     formula d = case definedBy d of
         Same o -> get o
         Applied op os -> do
+            values <- traverse get os
+            either (Left . fault d values) Right (applyOperator op values)
+        Opened op os _ -> do
             values <- traverse get os
             either (Left . fault d values) Right (applyOperator op values)
         Chosen rel a b t e -> do

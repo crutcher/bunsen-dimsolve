@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Run
-Description : The invoke stage at L0 to L2: run a concrete schedule on an invocation's values
+Description : The invoke stage at L0 to L3: run a concrete schedule on an invocation's values
 
-The invoke stage of @spec/stages.md@, at level L0, L1 or L2. It runs a
+The invoke stage of @spec/stages.md@, at level L0, L1, L2 or L3. It runs a
 'ConcreteSchedule' on the values of the accepted shapes, and gives the
 'Outcome': a 'ProcessSolution', or the failures of a rejection.
 
@@ -52,6 +52,7 @@ import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Ratio (denominator)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import Data.Text (Text)
@@ -163,6 +164,14 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
     order f = (renderPath (failureAt f), checkKindName (failureCheck f))
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
+    ranges = Map.fromList [(n, divisor) | RangeCheck n divisor _ _ <- concreteChecks concrete]
+    divisionOf =
+        Map.fromList
+            ( concat
+                [ [(divisionQuotient d, (Div, d)), (divisionRemainder d, (Mod, d))]
+                | d <- systemDivisions s
+                ]
+            )
     bindings = Map.fromList [(bindingUnknown b, b) | b <- concreteBindings concrete]
     blocks = concreteBlocks concrete
     blockOf = Map.fromList [(v, i) | (i, b) <- zip [0 :: Int ..] blocks, v <- blockUnknowns b]
@@ -179,6 +188,7 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
             <> Map.keys bindings
             <> Map.keys blockOf
             <> [GivenDim x i | (x, i) <- Map.keys givenValues]
+            <> Map.keys divisionOf
             <> Map.keys table
 
     -- Each node's value from what it reads, before its own membership; and after it.
@@ -188,9 +198,15 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
     final n = fromMaybe noValue (Lazy.lookup n finalTable)
     noValue = Value Nothing False
 
-    withMembership n v = case (numberOf v, Map.lookup n memberships) of
-        (Just x, Just m) | not (member m x) -> Value (Just x) False
+    withMembership n v = case numberOf v of
+        Just x | not (passes n x) -> Value (Just x) False
         _ -> v
+    -- Whether a value passes its node's own membership, or its range.
+    passes n x = maybe True (`member` x) (Map.lookup n memberships) && inRange n x
+    inRange n x = case Map.lookup n ranges of
+        Just Nothing -> denominator x == 1
+        Just (Just divisor) -> maybe True (\c -> 0 <= x && x < c) (numberOf (operand divisor))
+        Nothing -> True
 
     operand = \case
         Const q -> Value (Just q) True
@@ -203,6 +219,8 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
             | Just b <- Map.lookup n bindings -> solved b
             | Just (BlockSolved xs, c) <- Map.lookup n blockOf >>= (`Lazy.lookup` blockTable) ->
                 Value (Map.lookup n xs) c
+            | Map.member n blockOf -> noValue
+            | Just (op, d) <- Map.lookup n divisionOf -> formula (Applied op [divisionDividend d, divisionDivisor d])
             | otherwise -> maybe noValue (formula . definedBy) (Map.lookup n table)
     clean q = Value (Just q) True
 
@@ -224,6 +242,9 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
                         let branch = operand (if holds rel x y then t else e)
                          in Value (numberOf branch) (isClean va && isClean vb && isClean branch)
                     _ -> noValue
+        Opened op _ part
+            | op == Ceil -> let v = final part in Value (negate <$> numberOf v) (isClean v)
+            | otherwise -> final part
 
     -- Every failure, with whether it is on the boundary.
     failures :: [(Failure, Bool)]
@@ -234,6 +255,12 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
               , let v = computed n
               , Just x <- [numberOf v]
               , not (member m x)
+              ]
+            , [ (Failure MembershipKind at (numberOf (computedOperand reported)), isClean v)
+              | RangeCheck n _ at reported <- concreteChecks concrete
+              , let v = computed n
+              , Just x <- [numberOf v]
+              , not (inRange n x)
               ]
             , mapMaybe operatorFailure (Set.toList reached)
             , [ (Failure MembershipKind (nonzeroAt n) (Just 0), all (isClean . operand) (nonzeroReads b n))
@@ -272,8 +299,13 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
                 [] -> Nothing
             _ -> Nothing
 
+    computedOperand = \case
+        Const q -> Value (Just q) True
+        Of n -> computed n
+
     checkFailure = \case
         MemberCheck{} -> []
+        RangeCheck{} -> []
         RuleCheck n rel a b ->
             let (va, vb) = (operand a, operand b)
              in [ (Failure RuleKind (inDocument (contractAt "rules" n)) Nothing, isClean va && isClean vb)
@@ -315,6 +347,7 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
                 <> concatMap checkRoots (systemChecks s)
         checkRoots = \case
             MemberCheck n _ _ -> [Of n]
+            RangeCheck n _ _ _ -> [Of n]
             RuleCheck _ _ a b -> [a, b]
             RequiredCheck _ _ term gs ->
                 concat [[a, b] | (_, a, b) <- takeHolding gs] <> [term | isJust (guarded gs)]
@@ -330,11 +363,14 @@ run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- fail
                 | Just b <- Map.lookup n bindings -> foldl visit seen (bindingReads b)
                 | Just i <- Map.lookup n blockOf ->
                     foldl visit seen (concat [blockReads s b | (j, b) <- zip [0 ..] blocks, j == i])
+                | Just (_, d) <- Map.lookup n divisionOf ->
+                    foldl visit (Set.insert n seen) [divisionDividend d, divisionDivisor d]
                 | otherwise -> case Map.lookup n table of
                     Nothing -> seen
                     Just d -> case definedBy d of
                         Same o -> visit seen' o
                         Applied _ os -> foldl visit seen' os
+                        Opened _ _ part -> visit seen' (Of part)
                         Chosen rel a b t e ->
                             let seen'' = foldl visit seen' [a, b]
                              in case (numberOf (operand a), numberOf (operand b)) of

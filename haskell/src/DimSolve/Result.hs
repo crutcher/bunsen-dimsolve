@@ -1,11 +1,11 @@
 {- |
 Module      : DimSolve.Result
-Description : A conformance case solved at L0 to L2, and its result written as spec/format.md gives it
+Description : A conformance case solved at L0 to L3, and its result written as spec/format.md gives it
 
 A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
 Results): the read and resolve problems, or the signature, the analysis, each
 instance's outcome and, when the analysis is solvable, each invocation's.
-'solveCase' makes one at a level this implementation solves at: L0, L1 or L2,
+'solveCase' makes one at a level this implementation solves at: L0, L1, L2 or L3,
 with no extensions.
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
@@ -132,7 +132,7 @@ data InvocationOutcome
 {- | The profile of a level this implementation solves at: the level, with no extensions.
 
 >>> map (profileLevel . solverProfile) [minBound ..]
-[L0,L1,L2]
+[L0,L1,L2,L3]
 -}
 solverProfile :: SolverLevel -> Profile
 solverProfile = level . solverLevel
@@ -368,14 +368,14 @@ data Comparison
 {- | Solves a case and compares its result with an expected one, both given as
 YAML text. The result is made at the expected result's profile, and with its
 @prune@. Gives the differences; that the case is skipped, when the profile is
-beyond L2 or has extensions; or why the expected result can't be read.
+beyond L3 or has extensions; or why the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
 >>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: [], implied: []}, analysis: {outcome: solvable, determinacy: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase text expected
 Right (Compared [])
->>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L3, extensions: []}}"
-Just L3
+>>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase text "{profile: {level: L4, extensions: []}}"
+Just L4
 -}
 checkCase :: ByteString -> ByteString -> Either Text Comparison
 checkCase text expectedText = do

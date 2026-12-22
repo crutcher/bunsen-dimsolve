@@ -13,7 +13,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership (dimMembership, member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Plan
-import DimSolve.PlanSpec (Planned (..), genPlannedWith, withSyms)
+import DimSolve.PlanSpec (Planned (..), genDivided, genPlannedWith, withSyms)
 import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax
@@ -46,8 +46,12 @@ data Invoked = Invoked Planned Resolved (Named [Rational])
     deriving stock (Show)
 
 genInvoked :: Gen Invoked
-genInvoked = do
-    p@(Planned c values) <- genPlannedWith genWitness
+genInvoked = invokedFrom (genPlannedWith genWitness)
+
+-- | A contract from a generator, with its accepted shapes evaluated forward from the witness.
+invokedFrom :: Gen Planned -> Gen Invoked
+invokedFrom gen = do
+    p@(Planned c values) <- gen
     let r = resolved c
         env = withSyms [(n, symExpr x) | (n, x) <- resolvedSyms r] values
         forward e = either (error . show) id (evalExpr env e)
@@ -80,14 +84,18 @@ accepted, with that witness, exactly when every dim is a member of the dims'
 membership; otherwise it is rejected at exactly the dims that are not.
 -}
 solveEval :: Property
-solveEval = forAll genInvoked $ \(Invoked (Planned _ values) r given) ->
+solveEval = solveEvalAt SolveL0 genInvoked
+
+-- | 'solveEval', at a level, over invocations from a generator.
+solveEvalAt :: SolverLevel -> Gen Invoked -> Property
+solveEvalAt l gen = forAll gen $ \(Invoked (Planned _ values) r given) ->
     let outside =
             [ "membership at contract.accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderValue v
             | (x, vs) <- given
             , (i, v) <- zip [0 :: Int ..] vs
             , not (member dimMembership v)
             ]
-        outcome = outcomeOf r values given
+        outcome = outcomeAt l r values given
      in checkCoverage
             . cover 15 (fmap isAccepted outcome == Just True) "accepted"
             . cover 15 (fmap isAccepted outcome == Just False) "rejected"
@@ -154,6 +162,9 @@ tests =
             "laws"
             [ testProperty "given a witness's shapes, run gives it back, or the dims outside" solveEval
             , testProperty "the order shapes and rules are written in doesn't matter" orderFree
+            , testProperty
+                "at L3, given a witness's shapes through divisions, run gives it back, or the dims outside"
+                (solveEvalAt SolveL3 (invokedFrom genDivided))
             ]
         , testGroup
             "L1"
@@ -193,6 +204,56 @@ tests =
                         , ("untiled", ["membership at contract.for_some.h: 65/32"])
                         , ("small", ["membership at contract.for_some.h: 0"])
                         ]
+            ]
+        , testGroup
+            "L3"
+            [ testCase "levels.md: a remainder out of its range, at its term, and h tainted" $
+                outcomesAt
+                    SolveL3
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int}}"
+                    , "  accepts: {a: [(div h 32), (mod h 32)]}"
+                    , "  yields: {y: [(- h 100)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [3, 5]}}"
+                    , "  wide: {shapes: {a: [3, 40]}}"
+                    ]
+                    @?= [("fits", ["accepted"]), ("wide", ["membership at contract.accepts.a[1]: 40"])]
+            , testCase "a quotient that is not an integer, at its term in a rule" $
+                outcomesAt
+                    SolveL3
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int}, r: {domain: rat}}"
+                    , "  rules: {half: (= (div h 4) r)}"
+                    , "  accepts: {a: [(* 2 r), (mod h 4)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [6, 1]}}"
+                    , "  odd: {shapes: {a: [3, 1]}}"
+                    ]
+                    @?= [("fits", ["accepted"]), ("odd", ["membership at contract.rules.half/0: 3/2"])]
+            , testCase "a ceil reads its quotient negated; a remainder at a nested term" $
+                outcomesAt
+                    SolveL3
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int}}"
+                    , "  accepts: {a: [(ceil (/ h 2)), (+ (mod (neg (/ h 2)) 1) 1)]}"
+                    , "  yields: {y: [h]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [2, 1]}}"
+                    , "  over: {shapes: {a: [2, 2]}}"
+                    ]
+                    @?= [("fits", ["accepted"]), ("over", ["membership at contract.accepts.a[1]/0: 1"])]
+            , testCase "a defining equation that binds nothing is checked, with its dividend's value" $
+                outcomesAt
+                    SolveL3
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int}}"
+                    , "  accepts: {a: [(div h 4), (mod h 4), (div (+ h 1) 4), (mod (+ h 1) 4)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [2, 2, 2, 3]}}"
+                    , "  apart: {shapes: {a: [2, 3, 2, 1]}}"
+                    ]
+                    @?= [("fits", ["accepted"]), ("apart", ["equality at contract.accepts.a[2]/0: 12"])]
             ]
         , testGroup
             "L2"
