@@ -2,7 +2,7 @@
 Module      : DimSolve.Signature
 Description : Binding times, implied rules, and the parameter domain a template publishes
 
-What resolve knows about a contract before analysis (@spec/stages.md@,
+What resolve knows about a contract before determination (@spec/stages.md@,
 resolve):
 
 * the 'Time' at which each term's value is known: from the text, once the

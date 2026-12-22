@@ -85,7 +85,7 @@ import DimSolve.System
 >>> import Data.Map.Strict qualified as Map
 >>> import DimSolve.Expr (mkName)
 >>> import DimSolve.Path (inDocument, renderPath)
->>> import DimSolve.Plan (Analysis (..), SolveCase (..), SolverLevel (..), analyze)
+>>> import DimSolve.Plan (Determination (..), SolveCase (..), SolverLevel (..), determine)
 >>> import DimSolve.System (Equation (..), purify)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
@@ -227,7 +227,7 @@ in case order.
 
 >>> let text = "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, rules: {one: (= k 1)}, accepts: {a: [h, k]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> let Solvable cases = analyze SolveL0 (purify r)
+>>> let Solvable cases = determine SolveL0 (purify r)
 >>> let Right (i :| []) = instantiate r cases (Map.fromList [(unsafeName "k", 1)])
 >>> map (renderPath . equationAt) (concreteEquations i)
 ["contract.accepts.a[1]"]

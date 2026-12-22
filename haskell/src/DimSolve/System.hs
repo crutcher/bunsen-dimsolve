@@ -3,7 +3,7 @@ Module      : DimSolve.System
 Description : Purification: a resolved contract as nodes, definitions, equations and checks
 
 Purification, the last step of the resolve stage (@spec/stages.md@, resolve).
-It turns a 'Resolved' contract into a 'System', the form that analysis works
+It turns a 'Resolved' contract into a 'System', the form that determination works
 on:
 
 * Every value the contract names or writes is a 'Node': a parameter, a
@@ -13,7 +13,7 @@ on:
 * Each sym, each term and each yielded dim has one 'Defined' entry: a
   'Formula' over 'Operand's, which are other nodes and constants.
 * Each accepted dim, and each equality rule, is an 'Equation' between two
-  operands. Analysis chooses the equations that assign a variable; the others
+  operands. Determination chooses the equations that assign a variable; the others
   are checked.
 * Each membership, and each comparison rule, is a 'Check'.
 * Each 'Division' whose dividend reads a variable, and whose divisor reads

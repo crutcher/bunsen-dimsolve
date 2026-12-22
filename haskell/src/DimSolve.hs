@@ -41,8 +41,8 @@ own, and its own types:
   Operand memberships).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
-* "DimSolve.Plan": the analyze stage at L0 to L4: the profile a contract needs,
-  and which equations bind each variable (@spec/stages.md@, analyze).
+* "DimSolve.Plan": the determine stage at L0 to L4: the profile a contract needs,
+  and which equations bind each variable (@spec/stages.md@, determine).
 * "DimSolve.Profile": language levels, extensions, and profiles
   (@spec/levels.md@).
 * "DimSolve.Resolve": the resolve stage's checks, and the 'Resolved' case

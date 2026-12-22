@@ -3,8 +3,8 @@ Module      : DimSolve.Result
 Description : A conformance case solved at L0 to L4, and its result written as spec/format.md gives it
 
 A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
-Results): the read and resolve problems, or the signature, the analysis, each
-instance's outcome and, when the analysis is solvable, each invocation's.
+Results): the read and resolve problems, or the signature, the determination, each
+instance's outcome and, when the determination is solvable, each invocation's.
 'solveCase' makes one at a level this implementation solves at: L0, L1, L2, L3 or L4,
 with no extensions.
 
@@ -102,14 +102,14 @@ data Result = Result
 data Solved = Solved
     { solvedSignature :: Signature
     -- ^ The signature.
-    , solvedAnalysis :: Analysis
-    -- ^ The analysis's outcome.
+    , solvedDetermination :: Determination
+    -- ^ The determination's outcome.
     , solvedDeterminacy :: [Published]
     -- ^ The determinacy conditions it publishes, when solvable ('determinacy').
     , solvedInstances :: Named InstanceOutcome
     -- ^ Each instance's outcome, in the order written.
     , solvedInvocations :: Maybe (Named InvocationOutcome)
-    -- ^ Each invocation's outcome, when the analysis is solvable.
+    -- ^ Each invocation's outcome, when the determination is solvable.
     }
     deriving stock (Eq, Show)
 
@@ -147,19 +147,19 @@ solved :: SolverLevel -> Pruning -> Resolved -> Solved
 solved l pruning r =
     Solved
         { solvedSignature = signature pruning r
-        , solvedAnalysis = analysis
-        , solvedDeterminacy = case analysis of
+        , solvedDetermination = determination
+        , solvedDeterminacy = case determination of
             Solvable cases -> determinacy pruning r cases
             _ -> []
         , solvedInstances = [(n, instanced (Map.fromList vs)) | (n, vs) <- resolvedInstances r]
-        , solvedInvocations = case analysis of
+        , solvedInvocations = case determination of
             Solvable cases -> Just [(k, invoked cases i) | (k, i) <- resolvedInvocations r]
             _ -> Nothing
         }
   where
-    analysis = analyze l (purify r)
-    -- An instance is undetermined or vacuous only when the analysis is solvable.
-    instanced values = case analysis of
+    determination = determine l (purify r)
+    -- An instance is undetermined or vacuous only when the determination is solvable.
+    instanced values = case determination of
         Solvable cases -> either NotInstantiated (const Instantiated) (instantiate r cases values)
         _ -> maybe Instantiated (NotInstantiated . Refused) (refusal r values)
     invoked cases i =
@@ -201,7 +201,7 @@ resultOut (Result l pruning body) =
                 Right v ->
                     [ ("outcome", OText "valid")
                     , ("signature", signatureOut (solvedSignature v))
-                    , ("analysis", analysisOut (solvedDeterminacy v) (solvedAnalysis v))
+                    , ("analysis", determinationOut (solvedDeterminacy v) (solvedDetermination v))
                     ]
                         <> [("instances", named instanceOut (solvedInstances v)) | not (null (solvedInstances v))]
                         <> [ ("invocations", named invocationOut is)
@@ -241,7 +241,7 @@ resultOut (Result l pruning body) =
                     <> whenOut w
                 )
     whenOut w = [("when", OList [OText (renderSExpr (exprSExpr g)) | g <- w]) | not (null w)]
-    analysisOut conditions' = \case
+    determinationOut conditions' = \case
         Solvable _ ->
             OMap
                 [ ("outcome", OText "solvable")

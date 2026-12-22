@@ -326,8 +326,8 @@ solve s schedule given = bound
         VarNode v -> Lazy.lookup v bound >>= \case Reached x -> Just x; _ -> Nothing
         n -> given n
 
--- | What an analysis decides, apart from the order the system lists its equations and checks in.
-summary :: Analysis -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
+-- | What a determination decides, apart from the order the system lists its equations and checks in.
+summary :: Determination -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
 summary = \case
     BeyondProfile p at -> Left (Left (p, renderPath at))
     Undetermined vs -> Left (Right (map nameText vs))
@@ -370,7 +370,7 @@ givenBy r values = \case
             , (i, e) <- zip [0 ..] es
             ]
 
-isSolvable :: Analysis -> Bool
+isSolvable :: Determination -> Bool
 isSolvable = \case
     Solvable _ -> True
     _ -> False
@@ -393,17 +393,17 @@ solveEval = forAll genPlanned $ \(Planned c values) ->
             ParamNode p -> Map.lookup p values
             GivenDim x i -> Map.lookup (x, i) dims
             _ -> Nothing
-        analysis = analyze SolveL0 s
-        rounds = case analysis of
+        determination = determine SolveL0 s
+        rounds = case determination of
             Solvable (SolveCase{caseSchedule = schedule} :| _) -> map bindingRound (scheduleBindings schedule)
             _ -> []
      in checkCoverage
-            . cover 40 (isSolvable analysis) "solvable"
-            . cover 10 (not (isSolvable analysis)) "beyond profile"
+            . cover 40 (isSolvable determination) "solvable"
+            . cover 10 (not (isSolvable determination)) "beyond profile"
             . cover 10 (any (>= 1) rounds) "a rule binds"
             . cover 0.5 (any (>= 2) rounds) "a second round of rules"
             . within 2000000
-            $ case analysis of
+            $ case determination of
                 Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                     Lazy.toList (solve s schedule given)
                         === [(v, Reached (values Map.! v)) | v <- sort (map fst (resolvedVariables r))]
@@ -417,19 +417,19 @@ solveEvalL1 :: Property
 solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
     let r = resolved c
         s = purify r
-        analysis = analyze SolveL1 s
-        inverts = case analysis of
+        determination = determine SolveL1 s
+        inverts = case determination of
             Solvable (SolveCase{caseSchedule = schedule} :| _) -> any (not . null . bindingSteps) (scheduleBindings schedule)
             _ -> False
-        outcomes = case analysis of
+        outcomes = case determination of
             Solvable (SolveCase{caseSchedule = schedule} :| _) -> Lazy.elems (solve s schedule (givenBy r values))
             _ -> []
      in checkCoverage
-            . cover 70 (isSolvable analysis) "solvable"
+            . cover 70 (isSolvable determination) "solvable"
             . cover 50 inverts "an inversion"
             . cover 5 (any (\case Failed _ -> True; _ -> False) outcomes) "a requirement fails"
             . within 2000000
-            $ case analysis of
+            $ case determination of
                 Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                     counterexample
                         (show (map (\b -> (bindingUnknown b, length (bindingSteps b))) (scheduleBindings schedule)))
@@ -442,18 +442,18 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
                           ]
                 _ -> property True
 
--- | A level gives the same analysis as the one below it wherever that one solves.
+-- | A level gives the same determination as the one below it wherever that one solves.
 lowestFirst :: Gen Planned -> SolverLevel -> Property
 lowestFirst gen l = forAll gen $ \(Planned c _) ->
     let s = purify (resolved c)
-     in case analyze (pred l) s of
-            Solvable cases -> whole (analyze l s) === whole (Solvable cases)
+     in case determine (pred l) s of
+            Solvable cases -> whole (determine l s) === whole (Solvable cases)
             _ -> property True
   where
     whole a = (summary a, caseChoicesOf a)
 
 -- | Each case's choices, as the term's path and the piece, when solvable.
-caseChoicesOf :: Analysis -> [[(Text, Int)]]
+caseChoicesOf :: Determination -> [[(Text, Int)]]
 caseChoicesOf = \case
     Solvable cases -> [[(renderPath (choiceAt ch), choicePiece ch) | ch <- caseChoices c] | c <- foldr (:) [] cases]
     _ -> []
@@ -511,7 +511,7 @@ genPiecewise = do
 piecewiseSolve :: Property
 piecewiseSolve = forAll genPiecewise $ \(Planned c _) ->
     let s = purify (resolved c)
-        a = analyze SolveL4 s
+        a = determine SolveL4 s
      in case a of
             Solvable cases ->
                 checkCoverage
@@ -532,7 +532,7 @@ piecewiseSolve = forAll genPiecewise $ \(Planned c _) ->
 divisionsSolve :: Property
 divisionsSolve = forAll genDivided $ \(Planned c _) ->
     let s = purify (resolved c)
-     in case analyze SolveL3 s of
+     in case determine SolveL3 s of
             Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                 let unknowns =
                         map bindingUnknown (scheduleBindings schedule) <> concatMap blockUnknowns (scheduleBlocks schedule)
@@ -554,20 +554,20 @@ solveEvalL2 :: Property
 solveEvalL2 = forAll genAffine $ \(AffineCase (Planned c values) coefficients) ->
     let r = resolved c
         s = purify r
-        analysis = analyze SolveL2 s
+        determination = determine SolveL2 s
         full = rank coefficients == length (resolvedVariables r)
-        blocks = case analysis of
+        blocks = case determination of
             Solvable (SolveCase{caseSchedule = schedule} :| _) -> scheduleBlocks schedule
             _ -> []
      in checkCoverage
-            . cover 40 (isSolvable analysis) "solvable"
-            . cover 10 (not (isSolvable analysis)) "undetermined"
+            . cover 40 (isSolvable determination) "solvable"
+            . cover 10 (not (isSolvable determination)) "undetermined"
             . cover 20 (any ((>= 2) . length . blockUnknowns) blocks) "a block of two or more"
             . cover 5 (any ((== ParameterTime) . blockTime s) blocks) "a block over a parameter"
             . within 4000000
-            $ case analysis of
+            $ case determination of
                 Solvable (SolveCase{caseSchedule = schedule} :| _) ->
-                    counterexample (show (summary analysis)) . conjoin $
+                    counterexample (show (summary determination)) . conjoin $
                         property full
                             : [ case descended of
                                     Reached x -> x === values Map.! v
@@ -586,7 +586,7 @@ partitionOf :: Gen Planned -> SolverLevel -> Property
 partitionOf gen l = forAll gen $ \(Planned c _) ->
     let s = purify (resolved c)
         pathOf = renderPath . equationAt
-     in case analyze l s of
+     in case determine l s of
             Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                 sort
                     ( map (pathOf . bindingEquation) (scheduleBindings schedule)
@@ -596,7 +596,7 @@ partitionOf gen l = forAll gen $ \(Planned c _) ->
                     === sort (map pathOf (systemEquations s))
             _ -> True === True
 
--- | The analysis doesn't depend on the order shapes and rules are written in.
+-- | The determination doesn't depend on the order shapes and rules are written in.
 orderFree :: SolverLevel -> Property
 orderFree = orderFreeOf genPlanned
 
@@ -609,7 +609,7 @@ orderFreeOf gen l = forAll gen $ \(Planned c _) ->
                 { caseContract =
                     k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}
                 }
-        analysisOf = summary . analyze l . purify . resolved
+        analysisOf = summary . determine l . purify . resolved
      in counterexample (show c') (analysisOf c === analysisOf c')
 
 -- * Fixed examples
@@ -624,14 +624,14 @@ caseText ls =
   where
     encode = B.pack . map (fromIntegral . fromEnum) . T.unpack
 
--- | The analysis at L0, as a summary.
+-- | The determination at L0, as a summary.
 analyzed :: [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
 analyzed = analyzedAt SolveL0
 
--- | The analysis at a level, as a summary.
+-- | The determination at a level, as a summary.
 analyzedAt
     :: SolverLevel -> [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
-analyzedAt l = summary . analyze l . systemOf
+analyzedAt l = summary . determine l . systemOf
 
 beyond :: [Text] -> Level -> [Extension] -> Text -> Assertion
 beyond = beyondAt SolveL0
@@ -643,7 +643,7 @@ beyondAt sl ls l es at = case mkProfile l es of
 
 -- | The paths of a solvable system's determinacy conditions, all, then as published.
 conditionPaths :: [Text] -> ([Text], [Text])
-conditionPaths ls = case analyze SolveL1 s of
+conditionPaths ls = case determine SolveL1 s of
     Solvable cases@(SolveCase{caseSchedule = schedule} :| _) ->
         ( map (renderPath . conditionAt) (conditions s schedule)
         , map (renderPath . publishedAt) (determinacy Prune r cases)
@@ -774,7 +774,7 @@ tests =
                 text <- B.readFile "../conformance/examples/all-features.yaml"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
-                    Right r -> case analyze SolveL1 (purify r) of
+                    Right r -> case determine SolveL1 (purify r) of
                         BeyondProfile p _ -> p @?= either (error . show) id (mkProfile L5 [Latent])
                         _ -> assertFailure "within L1"
             ]
@@ -1049,7 +1049,7 @@ tests =
                         , "accepts: {x: [(if (> pad 0) (+ h (* 2 pad)) (* s h))]}"
                         ]
                     r = either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls))
-                case analyze SolveL4 (purify r) of
+                case determine SolveL4 (purify r) of
                     Solvable cases ->
                         [ (renderPath (publishedAt q), map (renderSExpr . exprSExpr) (publishedWhen q))
                         | q <- determinacy Prune r cases
@@ -1069,7 +1069,7 @@ tests =
 -- | Each case's choices and summary at L4, in case order; or, when not solvable, its summary.
 casesL4
     :: [Text] -> Either (Either (Profile, Text) [Text]) [([(Text, Int)], ([(Text, Int, Text)], [Text]))]
-casesL4 ls = case analyze SolveL4 (systemOf ls) of
+casesL4 ls = case determine SolveL4 (systemOf ls) of
     a@(Solvable cases) ->
         Right
             ( zip
@@ -1090,7 +1090,7 @@ blocksCase =
 
 -- | The paths of the determinacy conditions a system publishes at L2.
 publishedL2 :: [Text] -> [Text]
-publishedL2 ls = case analyze SolveL2 s of
+publishedL2 ls = case determine SolveL2 s of
     Solvable cases -> map (renderPath . publishedAt) (determinacy Prune r cases)
     _ -> error "not solvable"
   where

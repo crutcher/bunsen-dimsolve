@@ -6,7 +6,7 @@ Two results are compared by structure (@spec/format.md@, Comparing results):
 numbers by their value, so that @10@, @"10"@ and @"20/2"@ are equal; maps by
 their keys, whatever their order; lists in order; anything else exactly.
 
-What the format marks as for information only is skipped: the analysis's
+What the format marks as for information only is skipped: the determination's
 @needs@ and @at@, and a @vacuous@ instance's @at@; so is every key that starts
 with @x_@. A result's @prune@ is @true@ when it is left out.
 
