@@ -160,8 +160,7 @@ data Check
       MemberCheck Node Membership DocPath
     | -- | A comparison rule (any relation but @=@): its name, its relation, and its two sides.
       RuleCheck Name Relation Operand Operand
-    | -- | A declared requirement: its name, its membership, its term, and its guards, each a relation
-      -- and its two sides, in order.
+    | -- | A declared requirement: its name, membership, term, and guards, each with its two sides.
       RequiredCheck Name Membership Operand [(Relation, Operand, Operand)]
     deriving stock (Eq, Show)
 
