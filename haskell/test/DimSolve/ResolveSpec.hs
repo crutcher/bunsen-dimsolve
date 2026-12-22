@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Resolve".
-module DimSolve.ResolveSpec (tests) where
+module DimSolve.ResolveSpec (tests, genResolvable) where
 
 import Data.ByteString qualified as B
 import Data.Text (Text)

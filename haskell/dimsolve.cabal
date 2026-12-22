@@ -43,6 +43,7 @@ library
     DimSolve.SExpr
     DimSolve.Signature
     DimSolve.Syntax
+    DimSolve.System
     DimSolve.Yaml
 
   build-depends:
@@ -71,6 +72,7 @@ test-suite spec
     DimSolve.SExprSpec
     DimSolve.SignatureSpec
     DimSolve.SyntaxSpec
+    DimSolve.SystemSpec
     DimSolve.YamlSpec
 
   ghc-options:    -threaded -rtsopts -with-rtsopts=-N
