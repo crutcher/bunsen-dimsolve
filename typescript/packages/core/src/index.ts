@@ -5,6 +5,7 @@
  * @module
  */
 
+export * from "./determine.js";
 export * from "./evaluate.js";
 export * from "./membership.js";
 export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
@@ -16,4 +17,5 @@ export * from "./resolve.js";
 export { type Expr, parseExpr, printExpr } from "./sexpr.js";
 export * from "./syntax.js";
 export * from "./system.js";
+export * from "./template.js";
 export { isYamlFailure, MAX_INTEGER, readYaml, type YamlFailure, type YEntry, type YNode } from "./yaml.js";
