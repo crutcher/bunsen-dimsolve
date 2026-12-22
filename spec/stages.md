@@ -22,20 +22,27 @@ given value (rule 4).
 ### What a template and an instance hold
 
 A `ProcessTemplate` and a `ProcessInstance` each have a **shared part**, which this page defines and every
-implementation holds, and **strategy sections**: one for each strategy that planned it, named, with contents that
-are the implementation's own ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). Plans and schedules
+implementation holds, and **strategy sections**: the plans of the strategies the compile chose, below, each named
+by its strategy, with contents that are the implementation's own ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). Plans and schedules
 live in strategy sections, so conformance never compares them.
 
 | Object | Its shared part |
 |----|----|
-| `ProcessTemplate` | **source:** the contract, as written. **names:** the parameters, variables and syms, and the accepted and yielded shapes with each one's number of dims, as resolve gives them. **signature:** the parameter domain (resolve). **determinacy:** the determinacy conditions (analyze). **target:** the strategies the compile may use, and their restrictions. |
+| `ProcessTemplate` | **source:** the contract, as written. **names:** the parameters, variables and syms, and the accepted and yielded shapes with each one's number of dims, as resolve gives them. **signature:** the parameter domain (resolve). **determinacy:** the determinacy conditions (analyze). **target:** the target config, below. |
 | `ProcessInstance` | **template:** the `ProcessTemplate` it was instantiated from. **params:** its parameter values, checked against the parameter domain. |
 
-A compile takes a **target config**: the strategies it may use, and their restrictions, so that one compiler can
-serve runtimes with different limits. Each permitted strategy that accepts the contract adds its section, and a
-strategy may decline a contract by its own restrictions. A contract that every permitted strategy declines is
-beyond profile. A strategy and the code that runs its plans are built together, so conformance compares only
-results and errors, never sections.
+A compile takes a **target config**, so that one compiler can serve runtimes with different limits:
+
+- **strategies:** the strategies the compile may use, each with its restrictions, as an ordered list. A strategy is
+  **sufficient** for a contract when it can plan the contract within its restrictions.
+- **select:** `first`, the default, keeps one section: that of the first sufficient strategy in list order. `all`
+  keeps a section from every sufficient strategy.
+
+A contract for which no listed strategy is sufficient is beyond profile. The list's order is the only preference
+this spec knows: it defines no cost model. An implementation may order its lists by its own measurements, or take
+`all` and choose among the sections itself. A strategy and the code that runs its plans are built together, so
+conformance compares only results and errors, never sections. Rule 5 makes the outcome the same whichever section
+runs.
 
 The shared part is what a result reports for compile and instantiate ([`format.md`](format.md), Results), and what
 a caller, such as fdl composing a flow, may read without instantiating or invoking.
