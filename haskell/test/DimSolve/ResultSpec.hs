@@ -180,7 +180,7 @@ tests =
                     ]
                 )
                 @?= []
-        , testCase "format.md's running example with tile: {domain: int}: one condition, and tile_0 undetermined" $
+        , testCase "the running example, tile: {domain: int}: one condition, tile_0 undetermined" $
             differencesAt
                 SolveL1
                 (runningExampleWith "{domain: int}")

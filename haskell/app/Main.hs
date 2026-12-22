@@ -51,7 +51,10 @@ command (l, pruning, args) = case args of
             Right (Skipped p) ->
                 T.putStrLn
                     ( "skipped: the expected result is under "
-                        <> T.unwords (T.pack (levelName (profileLevel p)) : map (T.pack . extensionName) (foldr (:) [] (profileExtensions p)))
+                        <> T.unwords
+                            ( T.pack (levelName (profileLevel p))
+                                : map (T.pack . extensionName) (foldr (:) [] (profileExtensions p))
+                            )
                         <> ", beyond L1"
                     )
             Right (Compared []) -> T.putStrLn "ok"

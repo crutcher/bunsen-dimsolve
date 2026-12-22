@@ -236,7 +236,9 @@ instantiate r s schedule values
             | nodeTime s n <= ParameterTime ->
                 either (const Nothing) Just (evaluate s (\case ParamNode p -> Map.lookup p values; _ -> Nothing) n)
             | otherwise -> Nothing
-    failing = Set.fromList [conditionVariable c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
+    failing =
+        Set.fromList
+            [conditionVariable c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
     -- The variables left free: those whose inversion needs a condition that fails, and those defined from them.
     leftFree = foldl spread failing (scheduleBindings schedule)
     spread acc b

@@ -192,7 +192,9 @@ settled text = case resolve =<< readCase text of
         let s = purify r
          in case analyze SolveL1 s of
                 Solvable schedule ->
-                    [ (nameText n, either renderUnsettled (const "instantiated") (instantiate r s schedule (Map.fromList vs)))
+                    [ ( nameText n
+                      , either renderUnsettled (const "instantiated") (instantiate r s schedule (Map.fromList vs))
+                      )
                     | (n, vs) <- resolvedInstances r
                     ]
                 _ -> error "not solvable"

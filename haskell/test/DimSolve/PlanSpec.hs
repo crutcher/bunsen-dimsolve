@@ -13,9 +13,9 @@ import DimSolve.Expr
 import DimSolve.Membership (Written (..))
 import DimSolve.Path (inDocument, renderPath)
 import DimSolve.Plan
-import DimSolve.Signature (Pruning (..))
 import DimSolve.Profile
 import DimSolve.Resolve
+import DimSolve.Signature (Pruning (..))
 import DimSolve.Syntax
 import DimSolve.System
 import Test.Tasty (TestTree, testGroup)
@@ -137,7 +137,9 @@ genTriangular = (`suchThat` evaluates) $ do
     let ps = map (name "p") [0 .. nParams - 1]
         vs = map (name "v") [0 .. nVars - 1]
     values <- Map.fromList . zip (ps <> vs) <$> vectorOf (nParams + nVars) genSmall
-    dims <- sequence [chooseInt (0, 3) >>= \k -> wrap k (around (ps <> take i vs)) (Ref v) | (i, v) <- zip [0 ..] vs]
+    dims <-
+        sequence
+            [chooseInt (0, 3) >>= \k -> wrap k (around (ps <> take i vs)) (Ref v) | (i, v) <- zip [0 ..] vs]
     let rat = Written "rat" Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
         contract =
             Contract
@@ -289,12 +291,13 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
             . within 2000000
             $ case analysis of
                 Solvable schedule ->
-                    counterexample (show (map (\b -> (bindingVariable b, length (bindingSteps b))) (scheduleBindings schedule)))
+                    counterexample
+                        (show (map (\b -> (bindingVariable b, length (bindingSteps b))) (scheduleBindings schedule)))
                         . conjoin
                         $ [ case descended of
-                            Reached x -> x === values Map.! v
-                            Failed _ -> property True
-                            Blocked -> property True
+                                Reached x -> x === values Map.! v
+                                Failed _ -> property True
+                                Blocked -> property True
                           | (v, descended) <- Lazy.toList (solve s schedule (givenBy r values))
                           ]
                 _ -> property True
@@ -350,7 +353,8 @@ analyzed :: [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)
 analyzed = analyzedAt SolveL0
 
 -- | The analysis at a level, as a summary.
-analyzedAt :: SolverLevel -> [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
+analyzedAt
+    :: SolverLevel -> [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
 analyzedAt l = summary . analyze l . systemOf
 
 beyond :: [Text] -> Level -> [Extension] -> Text -> Assertion
@@ -490,7 +494,8 @@ tests =
                     , "rules: {twice: (= x (* 2 b))}"
                     , "accepts: {a: [b, (+ x b)]}"
                     ]
-                    @?= Right ([("b", 0, "contract.accepts.a[0]"), ("x", 1, "contract.rules.twice")], ["contract.accepts.a[1]"])
+                    @?= Right
+                        ([("b", 0, "contract.accepts.a[0]"), ("x", 1, "contract.rules.twice")], ["contract.accepts.a[1]"])
             , testCase "the running example: h_win and w_win by inversion, in one round" $
                 analyzedAt
                     SolveL1
@@ -515,7 +520,11 @@ tests =
                     , "accepts: {a: [(+ h 1)]}"
                     ]
                     @?= Right
-                        ( [("h", 1, "contract.accepts.a[0]"), ("z", 2, "contract.rules.same"), ("w", 3, "contract.rules.wider")]
+                        (
+                            [ ("h", 1, "contract.accepts.a[0]")
+                            , ("z", 2, "contract.rules.same")
+                            , ("w", 3, "contract.rules.wider")
+                            ]
                         , []
                         )
             , testCase "through a sym, and with the variable in a divisor" $
@@ -527,7 +536,12 @@ tests =
                     ]
                     @?= Right ([("b", 0, "contract.accepts.a[0]"), ("h", 1, "contract.accepts.a[1]")], [])
             , testCase "a constant zero factor, or a quotient that must be 0, defines nothing: beyond L1" $ do
-                beyondAt SolveL1 ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 0)]}"] L2 [] "contract.for_some.h"
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 0)]}"]
+                    L2
+                    []
+                    "contract.for_some.h"
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: rat}}", "rules: {r: (= (/ 6 h) (- 2 2))}", "accepts: {a: [3]}"]
@@ -535,7 +549,12 @@ tests =
                     []
                     "contract.for_some.h"
             , testCase "a repeated unknown, or a block of two equations, needs L2" $ do
-                beyondAt SolveL1 ["for_some: {h: {domain: int}}", "accepts: {a: [(+ h h)]}"] L2 [] "contract.for_some.h"
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(+ h h)]}"]
+                    L2
+                    []
+                    "contract.for_some.h"
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(+ h w), (- h w)]}"]
@@ -557,7 +576,10 @@ tests =
                         , "accepts: {a: [b, (* h tile), (/ k w), (* h b)]}"
                         ]
                 conditionPaths (ls "int")
-                    @?= (["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"], ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"])
-                conditionPaths (ls "int_ge_1") @?= (["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"], ["contract.accepts.a[2]/0"])
+                    @?= ( ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"]
+                        , ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"]
+                        )
+                conditionPaths (ls "int_ge_1")
+                    @?= (["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"], ["contract.accepts.a[2]/0"])
             ]
         ]

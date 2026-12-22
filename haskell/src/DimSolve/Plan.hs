@@ -78,7 +78,13 @@ import DimSolve.Operand (ratNe0)
 import DimSolve.Path
 import DimSolve.Profile
 import DimSolve.Resolve (Required (..), Resolved (..))
-import DimSolve.Signature (ImpliedRule (..), Pruning (..), Time (..), coversRequirement, discoveredRules)
+import DimSolve.Signature (
+    ImpliedRule (..),
+    Pruning (..),
+    Time (..),
+    coversRequirement,
+    discoveredRules,
+ )
 import DimSolve.System
 
 {- $setup
@@ -287,7 +293,9 @@ reference l s = rounds 1 (Set.fromList (map bindingVariable round0)) round0
                 , null (bindingSteps b)
                 ]
         inverted = firstEach (candidates ordered)
-    readsOf e = Set.fromList [v | VarNode v <- Set.toList (inputsOf s (equationLeft e) <> inputsOf s (equationRight e))]
+    readsOf e =
+        Set.fromList
+            [v | VarNode v <- Set.toList (inputsOf s (equationLeft e) <> inputsOf s (equationRight e))]
 
 {- | How an equation defines a variable, given the variables bound before: the
 variable occurs in it once, every other variable it reads is bound, and each
@@ -416,7 +424,8 @@ inputsOf s = go Set.empty . pure
         Const _ : rest -> go found rest
         Of n : rest
             | n `Set.member` found -> go found rest
-            | otherwise -> go (Set.insert n found) (maybe [] (formulaOperands . definedBy) (Map.lookup n table) <> rest)
+            | otherwise ->
+                go (Set.insert n found) (maybe [] (formulaOperands . definedBy) (Map.lookup n table) <> rest)
 
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
@@ -454,7 +463,8 @@ nonzeros b = concat (zipWith atStep [0 ..] (bindingSteps b))
         Applied Mul os -> [Nonzero InversionNonzero k (at j) (Just o) | (j, o) <- zip [0 ..] os, j /= i]
         Applied Quot [n, divisor]
             | i == 0 -> [Nonzero OperatorNonzero k (at 1) (Just divisor)]
-            | otherwise -> [Nonzero InversionNonzero k (at 0) (Just n), Nonzero QuotientNonzero k (definedAt d) Nothing]
+            | otherwise ->
+                [Nonzero InversionNonzero k (at 0) (Just n), Nonzero QuotientNonzero k (definedAt d) Nothing]
         _ -> []
       where
         at j = inTerm (definedIn d) (definedSteps d <> [j])
