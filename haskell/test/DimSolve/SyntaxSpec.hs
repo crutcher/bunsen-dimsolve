@@ -70,15 +70,15 @@ genMembership =
 genDefinition :: Gen Definition
 genDefinition = Definition <$> genSmallExpr <*> oneof [pure Nothing, Just <$> genMembership]
 
-genCase :: Gen Case
-genCase =
-    Case
+genInvocation :: Gen Invocation
+genInvocation =
+    Invocation
         <$> oneof [pure Nothing, Just <$> genName]
         <*> genNamed (resize 4 (listOf genRational))
 
--- | Any problem the read stage accepts.
-genProblem :: Gen Problem
-genProblem = do
+-- | Any case the read stage accepts.
+genCase :: Gen Case
+genCase = do
     contract <-
         Contract
             <$> oneof [pure Nothing, Just <$> genNamed genMembership]
@@ -92,13 +92,13 @@ genProblem = do
             | null (contractAccepts contract) && null (contractYields contract) =
                 contract{contractAccepts = [shape]}
             | otherwise = contract
-    Problem contract'
+    Case contract'
         <$> oneof [pure Nothing, Just <$> genNamed (genNamed genRational)]
-        <*> genNamed genCase
+        <*> genNamed genInvocation
 
 -- * Writing problems
 
--- | A problem document, each node tagged with the position it is.
+-- | A conformance case, each node tagged with the position it is.
 data Doc
     = -- | A map with fixed keys.
       DRecord [(Text, Doc)]
@@ -115,12 +115,12 @@ data Doc
       DWord Text
     deriving stock (Show)
 
-docProblem :: Problem -> Doc
-docProblem (Problem c is ks) =
+docCase :: Case -> Doc
+docCase (Case c is ks) =
     DRecord $
         [("contract", docContract c)]
             <> maybe [] (\i -> [("instances", names (names number) i)]) is
-            <> nonEmpty "cases" (names case') ks
+            <> nonEmpty "invocations" (names invocation) ks
   where
     names f xs = DNames [(nameText n, f x) | (n, x) <- xs]
     nonEmpty k f xs = [(k, f xs) | not (null xs)]
@@ -150,7 +150,7 @@ docProblem (Problem c is ks) =
                 <> nonEmpty "rules" (names expr) rs
                 <> nonEmpty "accepts" (names (DList . map expr)) as
                 <> nonEmpty "yields" (names (DList . map expr)) ys
-    case' (Case i ss) =
+    invocation (Invocation i ss) =
         DRecord $
             [("instance", DName (nameText n)) | Just n <- [i]]
                 <> nonEmpty "shapes" (names (DList . map number)) ss
@@ -189,14 +189,14 @@ replaceAt target new = go docRoot
             DList xs -> DList [go (path .! i) x | (i, x) <- zip [0 ..] xs]
             _ -> d
 
-readDoc :: Doc -> Either [Diagnostic] Problem
-readDoc = readProblem . encodeUtf8 . renderDoc
+readDoc :: Doc -> Either [Diagnostic] Case
+readDoc = readCase . encodeUtf8 . renderDoc
 
 -- * Tests
 
 -- | The problems a document has, as text.
 problemsOf :: B.ByteString -> [Text]
-problemsOf = either (map renderDiagnostic) (const []) . readProblem
+problemsOf = either (map renderDiagnostic) (const []) . readCase
 
 -- | That a document has exactly these problems.
 hasProblems :: B.ByteString -> [Text] -> Assertion
@@ -225,13 +225,13 @@ tests =
         "DimSolve.Syntax"
         [ testGroup
             "documents"
-            [ testProperty "a problem reads back from its document" roundTrip
+            [ testProperty "a case reads back from its document" roundTrip
             , testCase "the spec's example problem reads" $ do
                 text <- B.readFile "../spec/examples/all-features.yaml"
-                case readProblem text of
+                case readCase text of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right p -> do
-                        let c = problemContract p
+                        let c = caseContract p
                         map (nameText . fst) (contractLet c)
                             @?= [ "side"
                                 , "width"
@@ -248,10 +248,10 @@ tests =
                         (lookupName "area" (contractLet c) >>= definitionMembership >>= writtenLe)
                             @?= Just 9007199254740993
                         (lookupName "gh" (contractForSome c) >>= writtenLatent) @?= Just True
-                        (problemInstances p >>= lookupName "base" >>= lookupName "scale")
+                        (caseInstances p >>= lookupName "base" >>= lookupName "scale")
                             @?= Just (3 % 2)
-                        map (nameText . fst) (problemCases p)
-                            @?= ["fits", "nothing_kept", "odd_tile_case"]
+                        map (nameText . fst) (caseInvocations p)
+                            @?= ["fits", "nothing_kept", "under_odd_tile"]
             ]
         , testGroup
             "faults, each found at its path, alone"
@@ -283,7 +283,9 @@ tests =
                 hasProblems
                     (contractOf ["for_some: {c: {domain: 5}}", "accepts: {a: {x: 1}}"])
                     ["contract.accepts.a: wrong_kind", "contract.for_some.c.domain: wrong_kind"]
-                hasProblems (withBase "cases: {k: {shapes: [a]}}") ["cases.k.shapes: wrong_kind"]
+                hasProblems
+                    (withBase "invocations: {k: {shapes: [a]}}")
+                    ["invocations.k.shapes: wrong_kind"]
                 hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int, latent: 'yes'}}", "accepts: {a: [[]]}"]
@@ -295,7 +297,7 @@ tests =
                     (contractOf ["for_some: {c: {domain: int, step: 2}}", "accepts: {a: [c]}"])
                     ["contract.for_some.c.step: unknown_key"]
             , testCase "missing_key" $ do
-                hasProblems "cases: {}" ["contract: missing_key"]
+                hasProblems "invocations: {}" ["contract: missing_key"]
                 hasProblems (contractOf ["accepts: {a: [1]}"]) ["contract.for_some: missing_key"]
                 hasProblems
                     (contractOf ["for_some: {c: {ge: 1}}", "accepts: {a: [c]}"])
@@ -324,10 +326,10 @@ tests =
                     ( yaml
                         [ "contract: " <> base
                         , "instances: {i: {t: 1.5}}"
-                        , "cases: {k: {shapes: {a: ['007']}}}"
+                        , "invocations: {k: {shapes: {a: ['007']}}}"
                         ]
                     )
-                    ["cases.k.shapes.a[0]: not_a_number", "instances.i.t: not_a_number"]
+                    ["instances.i.t: not_a_number", "invocations.k.shapes.a[0]: not_a_number"]
             , testCase "reserved_name" $
                 hasProblems
                     ( contractOf
@@ -371,28 +373,28 @@ lookupName :: Text -> Named a -> Maybe a
 lookupName t xs = lookup t [(nameText n, x) | (n, x) <- xs]
 
 roundTrip :: Property
-roundTrip = forAll genProblem $ \p ->
+roundTrip = forAll genCase $ \p ->
     checkCoverage
-        . cover 30 (not (null (problemCases p))) "cases"
-        . cover 30 (isJust (problemInstances p)) "instances"
+        . cover 30 (not (null (caseInvocations p))) "invocations"
+        . cover 30 (isJust (caseInstances p)) "instances"
         . cover 30 (any (isJust . definitionMembership . snd) (lets p)) "a long let"
-        $ readDoc (docProblem p) === Right p
+        $ readDoc (docCase p) === Right p
   where
-    lets = contractLet . problemContract
+    lets = contractLet . caseContract
 
-{- | A fault injected into a generated problem's document, at a node the
+{- | A fault injected into a generated case's document, at a node the
 predicate picks, is reported alone, at the path the injection gives.
 -}
 injected :: (Doc -> Bool) -> (DocPath -> Doc -> Maybe (Doc, DocPath, Code)) -> Property
-injected pick inject = forAll (genProblem `suchThat` hasPick) $ \p ->
-    let doc = docProblem p
+injected pick inject = forAll (genCase `suchThat` hasPick) $ \p ->
+    let doc = docCase p
         candidates = [(path, d) | (path, d) <- nodes docRoot doc, pick d]
      in forAll (elements candidates) $ \(path, d) -> case inject path d of
             Just (new, at, code) ->
                 readDoc (replaceAt path new doc) === Left [Diagnostic (inDocument at) code]
             Nothing -> readDoc doc === Right p
   where
-    hasPick p = any (pick . snd) (nodes docRoot (docProblem p))
+    hasPick p = any (pick . snd) (nodes docRoot (docCase p))
 
 isRecord, isMap, isExpr, isNumber, isName :: Doc -> Bool
 isRecord = \case

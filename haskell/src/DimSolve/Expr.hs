@@ -2,14 +2,14 @@
 Module      : DimSolve.Expr
 Description : Surface expressions: names, operators, relations, and reading them from S-expressions
 
-An expression, as a problem writes it (@spec/format.md@, Expressions): a
+An expression, as a case writes it (@spec/format.md@, Expressions): a
 number, a name, an operator applied to its arguments, or a relation between two
 expressions. This is the read stage's view. It knows each operator's spelling,
 arity and level, but not what a name refers to, nor whether a relation stands
 where a relation may stand: those are the resolve stage's.
 
 'readExpr' turns the plain tree of "DimSolve.SExpr" into an 'Expr', and reports
-every malformed term by its term path (@spec/format.md@, Reading a problem).
+every malformed term by its term path (@spec/format.md@, Reading a case).
 
 >>> let e = either (error . show) id (readSExpr "(+ (* h_win tile) 2)")
 >>> readExpr e

@@ -66,11 +66,11 @@ genTerm names = sized go
     divisor n = oneof [Ref <$> elements params, go n]
     exponent' = oneof [Number . fromInteger <$> elements [-2, 0, 2], Ref <$> elements params]
 
-{- | A problem over 'params' and 'variables', with syms and a shape of these
+{- | A case over 'params' and 'variables', with syms and a shape of these
 expressions, that resolves.
 -}
-genProblem :: Gen Problem
-genProblem = do
+genCase :: Gen Case
+genCase = do
     memberships <- vectorOf (length params) (toWritten . notLatent <$> genMembership)
     nSyms <- chooseInt (0, 3)
     let syms = map (name "s") [0 .. nSyms - 1]
@@ -84,13 +84,13 @@ genProblem = do
                 []
                 [(name "a" 0, dims)]
                 []
-        problem = Problem contract (Just []) []
-    either (const genProblem) (const (pure problem)) (resolve problem)
+        candidate = Case contract (Just []) []
+    either (const genCase) (const (pure candidate)) (resolve candidate)
   where
     notLatent m = m{membershipLatent = False}
     unbounded = Membership minBound Nothing Nothing Nothing False
 
-resolved :: Problem -> Resolved
+resolved :: Case -> Resolved
 resolved = either (error . show . map renderDiagnostic) id . resolve
 
 -- | The parameter values, and the values of the syms that are parameter-time and evaluate.
@@ -128,7 +128,7 @@ holdsUnder env rule = evalRelation env (impliedRule rule) == Right True
 
 -- | Whenever a parameter-time term faults, some derived rule fails.
 sufficient :: Property
-sufficient = forAll genProblem $ \p -> forAll (vectorOf (length params) genSmall) $ \vs ->
+sufficient = forAll genCase $ \p -> forAll (vectorOf (length params) genSmall) $ \vs ->
     let r = resolved p
         env = environment r (Map.fromList (zip params vs))
         terms = [e | e <- subTerms r, bindingTime r e <= ParameterTime, not (isRelation e)]
@@ -147,7 +147,7 @@ sufficient = forAll genProblem $ \p -> forAll (vectorOf (length params) genSmall
 in their memberships.
 -}
 droppedHold :: Property
-droppedHold = forAll genProblem $ \p ->
+droppedHold = forAll genCase $ \p ->
     let r = resolved p
      in forAll (mapM (genNear . snd) (resolvedParams r)) $ \vs ->
             let values = Map.fromList (zip params vs)
@@ -175,9 +175,9 @@ genNear m = oneof (genSmall : [(+ q) <$> elements [-1, -1 / 2, 0, 1 / 2, 1] | Ju
 
 -- * Fixed examples
 
--- | A problem from its params, for_some, let and dims, as YAML flow text.
+-- | A case from its params, for_some, let and dims, as YAML flow text.
 problemOf :: [B.ByteString] -> Resolved
-problemOf fields = case readProblem text of
+problemOf fields = case readCase text of
     Left ds -> error (show (map renderDiagnostic ds))
     Right p -> resolved p
   where
@@ -247,7 +247,7 @@ tests =
             ]
         , testCase "the spec's example: its signature" $ do
             text <- B.readFile "../spec/examples/all-features.yaml"
-            case readProblem text >>= resolve of
+            case readCase text >>= resolve of
                 Left ds -> assertFailure (show (map renderDiagnostic ds))
                 Right r -> do
                     let s = signature r

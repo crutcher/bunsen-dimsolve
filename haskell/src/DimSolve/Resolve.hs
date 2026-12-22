@@ -3,13 +3,13 @@ Module      : DimSolve.Resolve
 Description : The resolve stage's checks: names, namespaces, forms and given values
 
 The checks of the resolve stage (@spec/stages.md@), as @spec/format.md@
-(Resolving a problem) gives them: what each name refers to, the order of
+(Resolving a case) gives them: what each name refers to, the order of
 @let@, where relations stand, membership forms, constant divisions by zero, and
-whether given values match what they give. A problem that passes them all is
+whether given values match what they give. A case that passes them all is
 'Resolved': its names each defined once, its relations where relations may
 stand, its memberships typed, and its given values matching.
 
->>> let read' = either (error . show) id . readProblem
+>>> let read' = either (error . show) id . readCase
 >>> let problems = either (map renderDiagnostic) (const []) . resolve . read'
 >>> let text = "contract: {for_some: {}, accepts: {a: [(+ 1 d)]}, yields: {a: [(< 2 1)]}}"
 >>> mapM_ print (problems text)
@@ -27,11 +27,11 @@ module DimSolve.Resolve (
     resolvedAccepts,
     resolvedYields,
     resolvedInstances,
-    resolvedCases,
+    resolvedInvocations,
     Sym (..),
-    ResolvedCase,
-    caseInstanceOf,
-    caseGivenShapes,
+    ResolvedInvocation,
+    invocationInstanceOf,
+    invocationGivenShapes,
     Kind (..),
     kindOf,
     expressions,
@@ -54,7 +54,7 @@ import DimSolve.Syntax
 
 {- $setup
 >>> import DimSolve.Diagnostic (renderDiagnostic)
->>> import DimSolve.Syntax (readProblem)
+>>> import DimSolve.Syntax (readCase)
 -}
 
 -- | What a name of the expression namespace refers to.
@@ -78,16 +78,16 @@ data Sym = Sym
     }
     deriving stock (Eq, Show)
 
--- | A case, resolved.
-data ResolvedCase = ResolvedCase
-    { caseInstanceOf :: Maybe Name
-    -- ^ Its instance: present exactly when the problem has instances.
-    , caseGivenShapes :: Named [Rational]
+-- | An invocation, resolved.
+data ResolvedInvocation = ResolvedInvocation
+    { invocationInstanceOf :: Maybe Name
+    -- ^ Its instance: present exactly when the case has instances.
+    , invocationGivenShapes :: Named [Rational]
     -- ^ The accepted shapes, every one, each with as many dims as its declaration.
     }
     deriving stock (Eq, Show)
 
-{- | A problem that passes resolve's checks. The names of its parameters,
+{- | A case that passes resolve's checks. The names of its parameters,
 variables and syms are distinct, and so are its shapes'. Every name an
 expression uses is defined, a sym's only earlier ones. A relation stands only
 as a rule's whole expression, or as the first argument of an @if@. Only
@@ -108,8 +108,8 @@ data Resolved = Resolved
     -- ^ The yielded shapes.
     , resolvedInstances :: Named (Named Rational)
     -- ^ The instances, each giving every parameter, in the parameters' order.
-    , resolvedCases :: Named ResolvedCase
-    -- ^ The cases.
+    , resolvedInvocations :: Named ResolvedInvocation
+    -- ^ The invocations.
     }
     deriving stock (Eq, Show)
 
@@ -142,9 +142,9 @@ data Scoped = ScopedParam | ScopedVariable | ScopedSym Int
 -- | Where a value or a relation is expected.
 data Expected = AValue | ARelation
 
--- | Checks a problem, and gives it resolved, or gives its problems.
-resolve :: Problem -> Either [Diagnostic] Resolved
-resolve (Problem c instances cases) =
+-- | Checks a case, and gives it resolved, or gives its problems.
+resolve :: Case -> Either [Diagnostic] Resolved
+resolve (Case c instances invocations) =
     runChecked $
         report problems
             *> ( Resolved
@@ -155,7 +155,7 @@ resolve (Problem c instances cases) =
                     <*> pure (contractAccepts c)
                     <*> pure (contractYields c)
                     <*> pure (map (fmap inParamOrder) (concat instances))
-                    <*> pure [(k, ResolvedCase i s) | (k, Case i s) <- cases]
+                    <*> pure [(k, ResolvedInvocation i s) | (k, Invocation i s) <- invocations]
                )
   where
     contract = docRoot ./ "contract"
@@ -206,7 +206,10 @@ resolve (Problem c instances cases) =
               | hasParams /= hasInstances
               ]
             , concat [instanceProblems n vs | (n, vs) <- concat instances]
-            , concat [caseProblems (docRoot ./ "cases" ./ nameText k) k' | (k, k') <- cases]
+            , concat
+                [ invocationProblems (docRoot ./ "invocations" ./ nameText k) k'
+                | (k, k') <- invocations
+                ]
             ]
 
     membershipAt owner path (n, w) = case fromWritten owner w of
@@ -293,7 +296,7 @@ resolve (Problem c instances cases) =
     inParamOrder vs = mapMaybe (\(p, _) -> (p,) <$> lookup p vs) params
 
     -- A case gives every accepted shape, with its declared number of dims, and nothing else.
-    caseProblems path (Case inst givenShapes) =
+    invocationProblems path (Invocation inst givenShapes) =
         instanceProblem
             <> concat
                 [ case (lookup s (contractAccepts c), lookup s (contractYields c)) of

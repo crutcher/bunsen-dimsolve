@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Diagnostic
-Description : The problems that make a problem document invalid, and their order
+Description : The problems that make a conformance case invalid, and their order
 
-When a problem document breaks a rule of @spec/format.md@, its result is
+When a conformance case breaks a rule of @spec/format.md@, its result is
 @invalid@, and lists its __problems__: each a 'Code' at a 'Path'. The read and
 resolve stages report them; this module holds what they have in common.
 
@@ -11,9 +11,9 @@ Problems are compared by structure, never by message (@AGENTS.md@), so a
 
 >>> codeName MissingKey
 "missing_key"
->>> let cases = Diagnostic (inDocument (docRoot ./ "cases")) WrongKind
->>> map renderDiagnostic (sortDiagnostics [cases, Diagnostic (inDocument docRoot) Yaml])
-["(root): yaml","cases: wrong_kind"]
+>>> let invocations = Diagnostic (inDocument (docRoot ./ "invocations")) WrongKind
+>>> map renderDiagnostic (sortDiagnostics [invocations, Diagnostic (inDocument docRoot) Yaml])
+["(root): yaml","invocations: wrong_kind"]
 -}
 module DimSolve.Diagnostic (
     -- * Codes
@@ -104,7 +104,7 @@ data Stage
       Resolve
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
-{- | The stage that reports a code (@spec/format.md@, Reading a problem).
+{- | The stage that reports a code (@spec/format.md@, Reading a case).
 
 >>> [c | c <- [minBound ..], codeStage c == Read]
 [Yaml,WrongKind,UnknownKey,MissingKey,Syntax,NotANumber,ReservedName,Arity]

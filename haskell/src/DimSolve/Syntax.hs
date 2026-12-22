@@ -1,10 +1,10 @@
 {- |
 Module      : DimSolve.Syntax
-Description : The read stage: a problem document, read into its parts
+Description : The read stage: a conformance case, read into its parts
 
 The read stage of @spec/stages.md@: YAML, S-expressions, and the document's
-form. It turns a problem document into a 'Problem', or gives its problems: those
-with the codes that @spec/format.md@ (Reading a problem) gives to read.
+form. It turns a conformance case into a 'Case', or gives its problems: those
+with the codes that @spec/format.md@ (Reading a case) gives to read.
 
 Nothing here knows what a name refers to. A name that is never defined, a
 relation where a value is needed, or a membership with both @ge@ and @gt@ reads
@@ -15,23 +15,23 @@ Every map that holds named things keeps its entries in document order, as a
 specified order, never a hash order.
 
 >>> let doc = "contract: {for_some: {c: {domain: int}}, accepts: {a: [(* c 8)]}}"
->>> either (error . show) (contractAccepts . problemContract) (readProblem doc)
+>>> either (error . show) (contractAccepts . caseContract) (readCase doc)
 [(Name "a",[Apply Mul [Ref (Name "c"),Number (8 % 1)]])]
->>> let problems = either (map renderDiagnostic) (const []) . readProblem
+>>> let problems = either (map renderDiagnostic) (const []) . readCase
 >>> problems "contract: {accepts: {a: [(* c)]}, for: 1}"
 ["contract.accepts.a[0]: arity","contract.for: unknown_key","contract.for_some: missing_key"]
 -}
 module DimSolve.Syntax (
     -- * Problems
-    Problem (..),
+    Case (..),
     Contract (..),
     Definition (..),
-    Case (..),
+    Invocation (..),
     Named,
 
     -- * Reading
-    readProblem,
-    readProblemNode,
+    readCase,
+    readCaseNode,
 ) where
 
 import Data.ByteString (ByteString)
@@ -54,14 +54,14 @@ import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 -- | Named things, in document order.
 type Named a = [(Name, a)]
 
--- | A problem: a contract, its instances, and the cases it solves.
-data Problem = Problem
-    { problemContract :: Contract
+-- | A conformance case: a contract, its instances, and its invocations.
+data Case = Case
+    { caseContract :: Contract
     -- ^ @contract@.
-    , problemInstances :: Maybe (Named (Named Rational))
+    , caseInstances :: Maybe (Named (Named Rational))
     -- ^ @instances@, if present: each instance's parameter values.
-    , problemCases :: Named Case
-    -- ^ @cases@, or none.
+    , caseInvocations :: Named Invocation
+    -- ^ @invocations@, or none.
     }
     deriving stock (Eq, Show)
 
@@ -91,28 +91,28 @@ data Definition = Definition
     }
     deriving stock (Eq, Show)
 
-{- | A case: its instance, and the values of the contract's accepted shapes.
-A contract is solved forward only, so these are a case's only given values.
+{- | An invocation: its instance, and the values of the contract's accepted shapes.
+A contract is solved forward only, so these are an invocation's only given values.
 -}
-data Case = Case
-    { caseInstance :: Maybe Name
+data Invocation = Invocation
+    { invocationInstance :: Maybe Name
     -- ^ @instance@, if named.
-    , caseShapes :: Named [Rational]
+    , invocationShapes :: Named [Rational]
     -- ^ @shapes@: each given shape's dims, or none.
     }
     deriving stock (Eq, Show)
 
-{- | Reads a problem document. Gives its problems, in the order results list
+{- | Reads a conformance case. Gives its problems, in the order results list
 them, if it has any.
 -}
-readProblem :: ByteString -> Either [Diagnostic] Problem
-readProblem text = case readYaml text of
+readCase :: ByteString -> Either [Diagnostic] Case
+readCase text = case readYaml text of
     Left _ -> Left [Diagnostic (inDocument docRoot) Yaml]
-    Right node -> readProblemNode node
+    Right node -> readCaseNode node
 
--- | Reads a problem from its YAML tree.
-readProblemNode :: Node -> Either [Diagnostic] Problem
-readProblemNode = runChecked . problem docRoot
+-- | Reads a conformance case from its YAML tree.
+readCaseNode :: Node -> Either [Diagnostic] Case
+readCaseNode = runChecked . caseDoc docRoot
 
 problemAt :: DocPath -> Code -> Checked a
 problemAt path code = failWith [Diagnostic (inDocument path) code]
@@ -279,15 +279,15 @@ contract = record ["params", "for_some", "let", "rules", "accepts", "yields"] $ 
         Mapping [] -> True
         _ -> False
 
-case' :: Reader Case
-case' = record ["instance", "shapes"] $ \fs ->
-    Case
+invocation :: Reader Invocation
+invocation = record ["instance", "shapes"] $ \fs ->
+    Invocation
         <$> optional "instance" name fs
         <*> orNone "shapes" (named (items number)) fs
 
-problem :: Reader Problem
-problem = record ["contract", "instances", "cases"] $ \fs ->
-    Problem
+caseDoc :: Reader Case
+caseDoc = record ["contract", "instances", "invocations"] $ \fs ->
+    Case
         <$> required "contract" contract fs
         <*> optional "instances" (named (named number)) fs
-        <*> orNone "cases" (named case') fs
+        <*> orNone "invocations" (named invocation) fs

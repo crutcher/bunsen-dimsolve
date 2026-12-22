@@ -44,7 +44,7 @@ settle on one implementation for bunsen. So:
 
 | Path | What | Status |
 |----|----|----|
-| `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the problem and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
+| `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the conformance case and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
 | `conformance/` | Shared cases and expected results, read by every implementation's runner | planned |
 | `rust/` | Rust trial implementation: a cargo workspace | planned |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
@@ -73,7 +73,8 @@ These apply in every language.
 - **Model the domain in types.** Each stage gets a distinct type: surface expressions, the purified system
   (variables, syms, definitional equations), memberships, schedules (assignments and checks), witnesses,
   and diagnostics. Use enums or sum types for closed sets: operators, membership forms, outcomes, levels. Don't
-  use strings, flags or loose maps for them.
+  use strings, flags or loose maps for them. The caller's objects keep the spec's names: `ProcessTemplate`,
+  `ProcessInstance`, `ProcessInvocation` and `ProcessSolution` ([`spec/stages.md`](spec/stages.md)).
 - **Make invalid states unrepresentable** where it is cheap. For example: a schedule that cannot refer to an
   unbound node, or a reduced rational that cannot be unreduced. Where it isn't cheap, keep the invariant in one
   constructor, and check it there.

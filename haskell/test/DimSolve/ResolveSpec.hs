@@ -66,8 +66,8 @@ genValue names = sized go
 genRelation :: [Name] -> Gen Expr
 genRelation names = Compare <$> elements [minBound ..] <*> genValue names <*> genValue names
 
--- | Any problem that resolves.
-genResolvable :: Gen Problem
+-- | Any case that resolves.
+genResolvable :: Gen Case
 genResolvable = resize 6 $ do
     np <- chooseInt (0, 2)
     nv <- chooseInt (1, 3)
@@ -92,10 +92,10 @@ genResolvable = resize 6 $ do
         if null params
             then pure Nothing
             else Just <$> vectorOfNames "i" (chooseInt (1, 2)) (mapM (\p -> (p,) <$> number) params)
-    cases <- vectorOfNames "k" (chooseInt (0, 3)) $ do
+    invocations <- vectorOfNames "k" (chooseInt (0, 3)) $ do
         inst <- traverse (elements . map fst) instances
         given <- mapM (\(s, ds) -> (s,) <$> mapM (const number) ds) accepts
-        pure (Case inst given)
+        pure (Invocation inst given)
     let contract =
             Contract
                 (if null params then Nothing else Just (zip params paramMs))
@@ -104,7 +104,7 @@ genResolvable = resize 6 $ do
                 rules
                 accepts
                 yields
-    pure (Problem contract instances cases)
+    pure (Case contract instances invocations)
   where
     membership mayBeLatent = do
         m <- genMembership
@@ -117,19 +117,19 @@ genResolvable = resize 6 $ do
         k <- count
         mapM (\i -> (name prefix i,) <$> g) [0 .. k - 1]
 
--- | An expression position of a problem.
+-- | An expression position of a case.
 data Position = Position
     { positionPath :: DocPath
     , positionSym :: Maybe Name
     -- ^ The sym a @let@ position defines.
     , positionExpr :: Expr
-    , positionSet :: Expr -> Problem
-    -- ^ The problem, with the position's expression replaced.
+    , positionSet :: Expr -> Case
+    -- ^ The case, with the position's expression replaced.
     }
 
--- | Every expression position of a problem: its @let@ entries, rules and accepted dims.
-positions :: Problem -> [Position]
-positions p@(Problem c _ _) =
+-- | Every expression position of a case: its @let@ entries, rules and accepted dims.
+positions :: Case -> [Position]
+positions p@(Case c _ _) =
     [ Position (beIf (contract ./ "let" ./ nameText n) w) (Just n) e $ \e' ->
         withContract c{contractLet = set i (n, Definition e' w) (contractLet c)}
     | (i, (n, Definition e w)) <- zip [0 ..] (contractLet c)
@@ -145,7 +145,7 @@ positions p@(Problem c _ _) =
            ]
   where
     contract = docRoot ./ "contract"
-    withContract c' = p{problemContract = c'}
+    withContract c' = p{caseContract = c'}
     -- The long form writes the expression under @be@.
     beIf path = maybe path (const (path ./ "be"))
     set i x xs = [if j == i then x else y | (j, y) <- zip [0 :: Int ..] xs]
@@ -167,7 +167,7 @@ replaceAt (i : is) new e = case e of
     _ -> e
 
 {- | A fault, injected at a random leaf of a random expression position of a
-problem that resolves, is reported alone, there. The fault may depend on the
+case that resolves, is reported alone, there. The fault may depend on the
 sym the position defines; positions it gives no fault for are not picked.
 -}
 injected :: (Maybe Name -> Maybe Expr) -> Code -> Property
@@ -183,7 +183,7 @@ injected fault code = forAll (genResolvable `suchThat` (not . null . candidates)
 -- * Problems as text
 
 problemsOf :: B.ByteString -> [Text]
-problemsOf text = case readProblem text of
+problemsOf text = case readCase text of
     Left ds -> "read:" : map renderDiagnostic ds
     Right p -> either (map renderDiagnostic) (const []) (resolve p)
 
@@ -206,7 +206,7 @@ tests =
             [ testProperty "resolve keeps what it is given" kept
             , testCase "the spec's example problem resolves" $ do
                 text <- B.readFile "../spec/examples/all-features.yaml"
-                case readProblem text >>= resolve of
+                case readCase text >>= resolve of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> do
                         map (kindOf r . unsafeName) ["tile", "gh", "margin", "x"]
@@ -214,8 +214,8 @@ tests =
                         let given = lookup (unsafeName "odd_tile") (resolvedInstances r)
                         map (nameText . fst) <$> given
                             @?= Just ["tile", "pad", "stride", "levels", "scale", "offset", "r"]
-                        map (nameText . fst) (resolvedCases r)
-                            @?= ["fits", "nothing_kept", "odd_tile_case"]
+                        map (nameText . fst) (resolvedInvocations r)
+                            @?= ["fits", "nothing_kept", "under_odd_tile"]
             ]
         , testGroup
             "faults, each found at its path, alone"
@@ -254,11 +254,11 @@ tests =
                         , "accepts: {a: [(+ c q)]}"
                         ]
                         <> "\ninstances: {i: {t: 1}}"
-                        <> "\ncases: {k: {instance: j, shapes: {a: [1], z: [2]}}}"
+                        <> "\ninvocations: {k: {instance: j, shapes: {a: [1], z: [2]}}}"
                     )
-                    [ "cases.k.instance: unknown_name"
-                    , "cases.k.shapes.z: unknown_name"
-                    , "contract.accepts.a[0]/1: unknown_name"
+                    [ "contract.accepts.a[0]/1: unknown_name"
+                    , "invocations.k.instance: unknown_name"
+                    , "invocations.k.shapes.z: unknown_name"
                     ]
             , testCase "let_order" $
                 hasProblems
@@ -308,16 +308,16 @@ tests =
                 hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int}}", "accepts: {a: [c, 2]}", "yields: {b: [c]}"]
-                        <> "\ncases:"
+                        <> "\ninvocations:"
                         <> "\n  k1: {instance: i, shapes: {a: [1, 2]}}"
                         <> "\n  k2: {shapes: {a: [1]}}"
                         <> "\n  k3: {shapes: {a: [1, 2], b: [1]}}"
                         <> "\n  k4: {}"
                     )
-                    [ "cases.k1.instance: given_mismatch"
-                    , "cases.k2.shapes.a: given_mismatch"
-                    , "cases.k3.shapes.b: given_mismatch"
-                    , "cases.k4: given_mismatch"
+                    [ "invocations.k1.instance: given_mismatch"
+                    , "invocations.k2.shapes.a: given_mismatch"
+                    , "invocations.k3.shapes.b: given_mismatch"
+                    , "invocations.k4: given_mismatch"
                     ]
             , testCase "division_by_zero" $
                 hasProblems
@@ -339,15 +339,15 @@ unsafeName :: Text -> Name
 unsafeName = either (error . show) id . mkName
 
 kept :: Property
-kept = forAll genResolvable $ \p@(Problem c _ cases) ->
+kept = forAll genResolvable $ \p@(Case c _ invocations) ->
     checkCoverage
         . cover 20 (not (null (contractLet c))) "syms"
-        . cover 20 (not (null cases)) "cases"
+        . cover 20 (not (null invocations)) "invocations"
         $ fmap summary (resolve p) === Right (summary' p)
   where
     summary r =
         (resolvedRules r, resolvedAccepts r, resolvedYields r, map (fmap symExpr) (resolvedSyms r))
-    summary' (Problem c _ _) =
+    summary' (Case c _ _) =
         ( contractRules c
         , contractAccepts c
         , contractYields c

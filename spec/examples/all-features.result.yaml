@@ -32,7 +32,7 @@ instances:
     check: membership
     at: $values.offset
     value: 3
-cases:
+invocations:
   fits:
     outcome: accepted
     witness: {b: 2, h_win: 4, w_win: 4, c: 16}
@@ -46,5 +46,5 @@ cases:
     check: membership
     at: contract.yields.y[5]
     value: 0
-  odd_tile_case:
+  under_odd_tile:
     outcome: not_run

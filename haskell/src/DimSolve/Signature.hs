@@ -13,7 +13,7 @@ resolve):
   parameters alone, and the implied rules that the memberships don't already
   imply. Instantiate checks parameter values against it.
 
->>> let resolved = either (error . show) id . (resolve <=< readProblem)
+>>> let resolved = either (error . show) id . (resolve <=< readCase)
 >>> let contract = "{params: {t: {domain: rat}}, for_some: {}, yields: {a: [(/ 6 t)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
 >>> map (renderSExpr . exprSExpr . impliedRule) (signatureImplied (signature r))
@@ -50,7 +50,7 @@ import DimSolve.Syntax (Named)
 >>> import DimSolve.Expr
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.SExpr (readSExpr, renderSExpr)
->>> import DimSolve.Syntax (readProblem)
+>>> import DimSolve.Syntax (readCase)
 -}
 
 {- | When a term's value is first known: the latest of its inputs' times. A
@@ -116,7 +116,7 @@ readsWith r known = sort . nub . go
 
 >>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}, let: {s: (* t 2)}"
 >>> let text = "contract: {" <> declared <> ", yields: {a: [h]}}\ninstances: {}"
->>> let r = either (error . show) id (resolve =<< readProblem text)
+>>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let term = either (error . show) id . (readExpr <=< either (error . show) Right . readSExpr)
 >>> map (bindingTime r . term) ["(+ 1 2)", "s", "(+ s h)"]
 [ConstantTime,ParameterTime,CallTime]
@@ -208,7 +208,7 @@ data Signature = Signature
     }
     deriving stock (Eq, Show)
 
--- | A resolved problem's signature.
+-- | A resolved case's signature.
 signature :: Resolved -> Signature
 signature r =
     Signature

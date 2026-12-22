@@ -2,7 +2,22 @@
 
 > **Status: draft.** This page sets out the stages from a contract's text to a solve, and what each stage checks.
 > It follows fdl's pattern: a template's parameters are fixed once, when it is instantiated, and its shapes are
-> bound and solved on each call.
+> given and solved on each call.
+
+## The caller's operations
+
+A caller sees three operations. Each gives its object, or an error.
+
+| Operation | Takes | Gives | Its stages |
+|----|----|----|----|
+| **compile** | a contract's text | a `ProcessTemplate` | read, resolve, analyze |
+| **instantiate** | a `ProcessTemplate`, and parameter values | a `ProcessInstance` | instantiate |
+| **invoke** | a `ProcessInstance`, and a `ProcessInvocation`: the values of the accepted shapes | a `ProcessSolution`, a witness and the evaluated shapes; or a rejection | invoke |
+
+The objects share the prefix `Process`, so that they read as one family, and implementations use these names for
+them. A one-shot use, such as solving a contract that has no parameters, is the three operations in turn. Each
+object keeps what it was made from, so that an error at any stage is reported at a path into the contract or at a
+given value (rule 4).
 
 ## Binding times
 
@@ -12,18 +27,18 @@ known.
 | Binding time | Its values are known | Examples |
 |----|----|----|
 | **constant** | from the text | `32`, `(* 8 4)` |
-| **parameter** | once a template is instantiated, then fixed | `tile`, and a `let` sym defined from parameters |
-| **call** | on each call: the values of the accepted shapes | the dims of `a` |
-| **solved** | when the schedule assigns it, on each call | `h_win`, solved from `a₁` |
+| **parameter** | once a process template is instantiated, then fixed | `tile`, and a `let` sym defined from parameters |
+| **call** | on each invocation: the values of the accepted shapes | the dims of `a` |
+| **solved** | when the schedule assigns it, on each invocation | `h_win`, solved from `a₁` |
 
-A node's binding time is the latest of its inputs' binding times. Any of a template's names may be a parameter: a
-name that is a constant in one template may be a parameter in another. The stages below follow from the binding
+A node's binding time is the latest of its inputs' binding times. Any of a contract's names may be a parameter: a
+name that is a constant in one contract may be a parameter in another. The stages below follow from the binding
 times. They are not tied to any one representation.
 
 ## The stages
 
 ```text
-text ──read──▶ tree ──resolve──▶ system ──analyze──▶ generic schedule ──instantiate(values)──▶ concrete schedule ──solve(call)──▶ witness
+text ──read──▶ tree ──resolve──▶ system ──analyze──▶ generic schedule ──instantiate(values)──▶ concrete schedule ──invoke(shapes)──▶ witness
                                     │                                                               │
                                     └──── implied rules (the signature)    fdl flow validation ─────┘ (a side stage)
 ```
@@ -32,9 +47,9 @@ text ──read──▶ tree ──resolve──▶ system ──analyze──�
 |----|----|----|----|----|
 | 1 | **read** | text | the tree of the document | the author |
 | 2 | **resolve** | the tree | the purified system, and the implied rules | the author |
-| 3 | **analyze** | the system | the generic schedule, and its determinacy conditions | the template's author |
+| 3 | **analyze** | the system | the generic schedule, and its determinacy conditions | the contract's author |
 | 4 | **instantiate** | a generic schedule, parameter values | a concrete schedule | whoever gives the parameter values |
-| 5 | **solve** | a concrete schedule, the accepted shapes' values | a witness and shapes, or a rejection | the caller |
+| 5 | **invoke** | a concrete schedule, the accepted shapes' values | a witness and shapes, or a rejection | the caller |
 
 Each stage's output is plain data that can be inspected and serialized. Each stage is also a conformance operation
 of its own, so a disagreement between implementations points to one stage.
@@ -80,8 +95,8 @@ implied rule when the terms named are parameter-time and not all constant:
 - An implied rule that the parameters' memberships already imply may be dropped. Memberships are checked first
   (instantiate), so dropping one never changes an outcome, and which ones an implementation finds is its own.
 
-Together, these make up the **parameter domain** that the template's signature publishes, so a caller sees it
-before instantiating:
+Together, these make up the **parameter domain** that the process template's signature publishes, so a caller sees
+it before instantiating:
 
 - the parameters' memberships;
 - the written rules over parameters alone;
@@ -145,10 +160,10 @@ An implementation reports vacuity whenever its own profile's machinery proves it
 residue class and bounds leave it no value once the parameters are known. It never searches in
 order to find vacuity. What each level is required to prove is open.
 
-### 5. solve (per call)
+### 5. invoke (per call)
 
-Runs the concrete schedule on the call's values: assignments, then checks. The outcome is **accepted** (a witness
-and the evaluated shapes) or **rejected** (the failed check, its origin and the value). There is no search, and
+Runs the concrete schedule on the invocation's values: assignments, then checks. The outcome is **accepted** (the
+process solution: a witness and the evaluated shapes) or **rejected** (the failed check, its origin and the value). There is no search, and
 the cost is linear in the length of the schedule.
 
 ### The side stage: flow validation
@@ -158,7 +173,7 @@ next stage's `accepts` without concrete dims, so this is symbolic matching and p
 ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)), with the `symbolic` and `propagate` extensions. It is
 still a forward solve: each stage's accepted shapes are bound, only less concretely. Its results are intermediate
 structures, such as the stride-interval of each node, or a dim known as a symbolic expression. A later stage, such
-as a call, consumes them.
+as an invocation, consumes them.
 
 ## Rules
 
@@ -168,7 +183,7 @@ as a call, consumes them.
 2. **Refuse, never rescue.** A contract's profile, and whether the accepted shapes determine its variables, are
    decided at analysis, from structure. Instantiation may refuse values, or find them undetermined, but it never
    makes solvable a contract that analysis rejected. This holds even where a parameter's value would decouple a
-   block. A template's author therefore knows its profile without knowing its parameter values.
+   block. A contract's author therefore knows its profile without knowing its parameter values.
 3. **Forward only.** A contract is solved from its parameters and the values of its accepted shapes to its
    yields, never the reverse. Those are its only inputs: every variable that is not latent is determined by them,
    and a later kind of input, such as a numeric field of an input column, will be read from the accepted values
@@ -184,5 +199,6 @@ as a call, consumes them.
 - What each level must prove when it checks for vacuity.
 - A canonical form for relations, so that published implied rules and determinacy conditions can be compared
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
-- Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first call. Either way, the
+- What a `ProcessTemplate` and a `ProcessInstance` hold, besides what their stages give.
+- Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
   errors it reports are instantiation's.
