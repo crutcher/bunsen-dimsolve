@@ -46,7 +46,7 @@ settle on one implementation for bunsen. So:
 | Path | What | Status |
 |----|----|----|
 | `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the conformance case and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
-| `conformance/` | Shared cases and expected results, read by every implementation's runner | planned |
+| `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
 | `rust/` | Rust trial implementation: a cargo workspace | planned |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
 | `typescript/` | TypeScript trial implementation: a pnpm workspace | planned |

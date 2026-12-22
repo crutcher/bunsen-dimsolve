@@ -94,11 +94,11 @@ differencesAt l caseText expected =
         a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase l Prune caseText))))
         pure (compareResults e a)
 
--- | Checks an example of @spec/examples@ against its expected result.
-golden :: FilePath -> IO (Either Text Comparison)
-golden example = do
-    text <- B.readFile ("../spec/examples/" <> example <> ".yaml")
-    expected <- B.readFile ("../spec/examples/" <> example <> ".result.yaml")
+-- | Checks an example of @conformance/examples@ against its expected result with a label.
+golden :: FilePath -> FilePath -> IO (Either Text Comparison)
+golden example label = do
+    text <- B.readFile ("../conformance/examples/" <> example <> ".yaml")
+    expected <- B.readFile ("../conformance/examples/" <> example <> "." <> label <> ".result.yaml")
     pure (checkCase text expected)
 
 -- | A section of a result.
@@ -138,13 +138,13 @@ tests =
         "DimSolve.Result"
         [ testProperty "a value written reads back as itself" readsBack
         , testCase "golden: ground.yaml gives ground.result.yaml, at L0" $
-            golden "ground" >>= (@?= Right (Compared []))
+            golden "ground" "L0" >>= (@?= Right (Compared []))
         , testCase "golden: inversion.yaml gives inversion.result.yaml, at L1" $
-            golden "inversion" >>= (@?= Right (Compared []))
+            golden "inversion" "L1" >>= (@?= Right (Compared []))
         , testCase "golden: blocks.yaml gives blocks.result.yaml, at L2" $
-            golden "blocks" >>= (@?= Right (Compared []))
+            golden "blocks" "L2" >>= (@?= Right (Compared []))
         , testCase "golden: all-features.yaml is skipped, since its result is under L5 and latent" $
-            golden "all-features" >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
+            golden "all-features" "L5-latent" >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
         , testCase "format.md's running example, at L1: format.md's result" $
             differencesAt
                 SolveL1
@@ -231,8 +231,8 @@ tests =
                 )
                 @?= []
         , testCase "the all-features example, at L1: its signature and instances are its result's" $ do
-            caseText <- B.readFile "../spec/examples/all-features.yaml"
-            expected <- B.readFile "../spec/examples/all-features.result.yaml"
+            caseText <- B.readFile "../conformance/examples/all-features.yaml"
+            expected <- B.readFile "../conformance/examples/all-features.L5-latent.result.yaml"
             let actual = renderOut (resultOut (solveCase SolveL1 Prune caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->

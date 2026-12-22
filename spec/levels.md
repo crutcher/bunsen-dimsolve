@@ -235,7 +235,9 @@ The exponent operators of #3, class F.
 
 ## Conformance
 
-- Each conformance case states its profile: a minimum level and the extensions it needs.
-- A runner reports each case outside its own profile as skipped, with the reason, and gives the count.
-- A case whose expected outcome is *beyond profile* states which profile it was run under. A higher profile may
-  accept the same contract.
+The conformance corpus is [`conformance/`](../conformance/README.md):
+
+- Each expected result states the profile it was run under. A case may have several, one per profile: a result whose
+  outcome is *beyond profile* pins how far a lower profile gets, and a higher profile may accept the same contract.
+- A runner runs each result at its own profile. It reports each result beyond its implementation's profile as
+  skipped, with the reason, and gives the count.

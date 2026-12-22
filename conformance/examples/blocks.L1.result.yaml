@@ -1,0 +1,17 @@
+# The result of blocks.yaml under L1: L1 can't solve a block, so the analysis
+# is beyond its profile, and no invocation runs.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+  implied: []
+analysis:
+  outcome: beyond_profile
+  needs: {level: L2, extensions: []}
+  at: contract.for_some.h
+instances:
+  base: {outcome: instantiated}
+  flat: {outcome: instantiated}

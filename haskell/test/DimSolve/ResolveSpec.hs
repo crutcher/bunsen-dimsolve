@@ -233,7 +233,7 @@ tests =
             "problems that resolve"
             [ testProperty "resolve keeps what it is given" kept
             , testCase "the spec's example problem resolves" $ do
-                text <- B.readFile "../spec/examples/all-features.yaml"
+                text <- B.readFile "../conformance/examples/all-features.yaml"
                 case readCase text >>= resolve of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> do
