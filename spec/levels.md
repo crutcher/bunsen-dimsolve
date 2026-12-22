@@ -261,14 +261,25 @@ Class C of #3: `min`, `max`, `abs` and `if`, solved by splitting into cases.
   - when one case holds, the invocation is accepted, with its witness;
   - when several hold, it is rejected, with one failure: `determinacy`, with no value, at the piecewise term
     where the first two of them in case order part, the term whose split gave them different pieces;
-  - when none holds, it is rejected, with the failures on the boundary of every taken case, or, when no case is
-    taken, of every case. A failure that several cases report is given once.
+  - when none holds, it is rejected, with the failures on the boundary that every taken case reports, or, when
+    no case is taken, that every case reports. A failure that every case reports doesn't depend on the split, and
+    is reported as at L3;
+  - when none holds and no failure is shared, it is rejected with one failure: `cases`, with no value, at the
+    first piecewise term whose split gave the cases different pieces. With it, `forced` gives each determined
+    variable whose clean values in the taken cases are one value, with that value, and `inadmissible` the
+    determined variables with a clean value in no taken case. When no case is taken, both are empty.
+
+  Every value of a case that holds is clean, so a variable's value in any solution is among its clean values: a
+  forced variable can have no other value, and an inadmissible one has none. The rejection names the variables
+  the call fixes, and leaves the rest of the diagnosis to its reader, who has the contract and the given values.
+  An implementation may add each case's own failures, under a key starting with `x_` ([`format.md`](format.md),
+  Comparing results).
 
   In the `abs` example above, with `w: {domain: int, ge: 1}`, `x: [5]` gives `w = 9` in the first case, and
   `w = −1` in the second, which fails `w`'s membership: the first alone holds, and `w` is 9. `x: [3]` gives
   `w = 7` and `w = 1`, which both hold: the invocation is rejected, with `determinacy` at `x₀`. With
-  `w: {domain: int, ge: 10}`, `x: [3]` is rejected with both cases' failures: `w`'s membership, with 7 and with
-  1.
+  `w: {domain: int, ge: 10}`, `x: [3]` gives `w = 7` and `w = 1`, which fail `w`'s membership with different
+  values: the invocation is rejected with `cases` at `x₀`, nothing forced, and `w` inadmissible.
 - **Determinacy.** A determinacy condition or a block condition of an inversion or a block bound after a split
   holds in its case: it is published with the guards of the splits before it, as its `when`, in split order, and
   only once for each `when`. At instantiate, a condition is checked in each case that is not dropped. When one

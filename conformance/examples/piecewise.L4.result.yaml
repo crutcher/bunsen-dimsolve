@@ -29,9 +29,14 @@ invocations:
       - {check: determinacy, at: "contract.accepts.x[1]"}                  # where the two cases part
   tall:
     outcome: rejected
-    failures:                                   # both cases are taken: each one's failures
-      - {check: equality, at: "contract.accepts.x[3]", value: 6}           # (max 6 5), in both
-      - {check: membership, at: contract.for_some.w, value: -1}            # w = 4 - 5, in the second
+    failures:                                   # both cases are taken, and both report it
+      - {check: equality, at: "contract.accepts.x[3]", value: 6}           # (max 6 5)
+  long:
+    outcome: rejected
+    failures:                                   # the two cases share no failure
+      - {check: cases, at: "contract.accepts.x[1]"}                        # the split where they part
+    forced: {c: 2, h: 5, w: 21}                 # w = -13 is not clean; narrow taints nothing
+    inadmissible: []
   bare:
     outcome: accepted
     witness: {c: 2, h: 5, w: 9}                 # h = 5 / 1

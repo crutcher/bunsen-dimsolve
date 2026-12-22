@@ -30,6 +30,7 @@ instances:
 invocations:
   fits: {instance: padded, shapes: {x: [7, 5, 2, 5]}}     # w = 9, or w = -1, which fails w's membership
   either: {instance: padded, shapes: {x: [7, 3, 2, 5]}}   # w = 7 and w = 1 both hold
-  tall: {instance: padded, shapes: {x: [7, 5, 6, 5]}}     # neither holds
+  tall: {instance: padded, shapes: {x: [7, 5, 6, 5]}}     # neither holds: both fail x[3]
+  long: {instance: padded, shapes: {x: [7, 17, 2, 5]}}    # neither holds: w = 21 fails narrow, w = -13 its membership
   bare: {instance: bare, shapes: {x: [5, 5, 2, 5]}}
   flat: {instance: flat, shapes: {x: [5, 5, 2, 5]}}
