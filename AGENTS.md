@@ -60,7 +60,7 @@ The expression language is split into cumulative **levels** (L0 ground evaluatio
 [`spec/levels.md`](spec/levels.md). Implementations are built up one level at a time:
 
 - Every conformance case states its minimum level and the extensions it needs.
-- A runner states its **profile**: the level and extensions it implements. It reports each case outside that
+- A runner states its **profile**: the level and extensions it implements, and the guarantees it makes. It reports each case outside that
   profile as **skipped**, with the reason, and gives the count. It never quietly passes one.
 - A solve that needs more than an implementation's profile is **beyond profile**. That is a different outcome from
   a **rejection** of the input. Don't confuse the two in code, in diagnostics or in tests.
@@ -104,8 +104,10 @@ These apply in every language.
 - **Conformance runner.** Each implementation runs the shared `conformance/` suite once it exists.
 - **Oracles are dev-only.** Z3 and isl may be used to check results in tests (#7). They are never a runtime
   dependency of a core library.
-- **Diagnostics are compared by structure, never by message.** Compare the failed check, its origin term and the
-  values that reached it. Messages are each implementation's own.
+- **Outcomes are strict; reports are guaranteed or not.** Every implementation gives the same outcomes. Its reports
+  (the failures that explain an outcome) are its own, unless it guarantees `diagnostics`, and then they are the
+  reference's ([`spec/stages.md`](spec/stages.md), Outcomes and reports). Reports are compared by structure, never by
+  message: the failed check, its origin term and the values that reached it. Messages are each implementation's own.
 
 ### Dependencies
 

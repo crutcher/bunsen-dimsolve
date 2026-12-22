@@ -29,7 +29,7 @@ An implementation's **profile** is its level plus its extensions. For example: `
 
   An unsatisfiable input is *rejected*. A solve the implementation can't perform is *beyond profile*.
 - **Static where possible.** At every level, whether a contract is within the profile is decided before any input
-  or parameter value is seen, at the *analyze* stage ([`stages.md`](stages.md)).
+  or parameter value is seen, at the *determine* stage ([`stages.md`](stages.md)).
 - **Forward only.** A contract is solved from its parameters and its accepted shapes to its yields, never the
   reverse ([`stages.md`](stages.md), rule 3). Solving means finding the variables from the accepted dims; the
   yields are then evaluated.
@@ -99,7 +99,7 @@ The committed *triangular* family: each variable is defined by one equation, fro
   Each other "nonzero" is a requirement, `rat_ne_0`, on an operand: an other factor, or the numerator. It is decided
   at the earliest stage at which its value is known ([`stages.md`](stages.md), rule 1):
   - **constant:** a zero means that the equation never defines the unknown;
-  - **parameter:** it is a **determinacy condition**, which analysis publishes and instantiate checks
+  - **parameter:** it is a **determinacy condition**, which determine publishes and instantiate checks
     ([`stages.md`](stages.md));
   - **call:** invoke checks it. A zero fails as `membership` at the operand, with the value 0, as an operator's
     requirement does.
@@ -124,10 +124,10 @@ The committed *triangular* family: each variable is defined by one equation, fro
 - **Scheduling** (#4): the rounds give a block-lower-triangular order, in which each block is a single equation.
   The equations that define no variable are `equality` checks. Each assignment is followed by its variable's
   membership check, which checks its exactness too: `h_win` must be an integer.
-- **Undetermined:** when the rounds leave variables unbound, analysis takes the Dulmage–Mendelsohn decomposition
+- **Undetermined:** when the rounds leave variables unbound, determine takes the Dulmage–Mendelsohn decomposition
   of the equations that define none, and the unbound variables, with an edge wherever an equation reads a
   variable. The variables of its under-determined part outnumber the equations they occur in, so the accepted
-  shapes don't determine them: the analysis is `undetermined`, with these variables as `free`.
+  shapes don't determine them: the determination is `undetermined`, with these variables as `free`.
 - **Beyond profile:** unbound variables, with no under-determined part: a block of more than one equation, or an
   unknown that occurs more than once in its equation (L2 or later).
 
@@ -144,7 +144,7 @@ The committed *linear* family: blocks of equations solved together, by exact rat
 - **Rank:** the rank of a set of affine equations, in the unbound variables, is taken over the values they read
   treated as symbols: each coefficient is a rational function of the parameters and bound variables it reads, and
   the rank is exact, by polynomial arithmetic. No values are guessed.
-- **A round of blocks.** When L1's round binds nothing, analysis takes the affine equations that define no
+- **A round of blocks.** When L1's round binds nothing, determine takes the affine equations that define no
   variable, in path order, and keeps each that raises their rank: the first **basis**. It takes the
   Dulmage–Mendelsohn decomposition of the basis and the unbound variables, with an edge wherever a coefficient is
   not 0, and the block-lower-triangular order of its well-determined part. Each **block** there that reads, among
@@ -160,7 +160,7 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   values is decided at the earliest stage at which every coefficient is known ([`stages.md`](stages.md), rule 1):
   - **constant:** it always is;
   - **parameter:** unless its determinant is a nonzero constant, it is a **block condition**, a determinacy
-    condition that analysis publishes. Where instantiate finds the block singular, the instance is undetermined,
+    condition that determine publishes. Where instantiate finds the block singular, the instance is undetermined,
     with the block's variables free, and those defined from them;
   - **call:** invoke checks it. A singular block fails as `determinacy` at the first of its equations in path
     order, with no value, and its variables are tainted.
@@ -208,7 +208,7 @@ Class B of #3: `div`, `mod`, `floor` and `ceil`, solved by opening each division
 - **A defining equation that defines nothing** is checked, as other equations are: a failure is `equality` at its
   path, with the value of its dividend.
 - **Undetermined:** as at L2, over the unknowns, quotients and remainders included, when they have joined. When the
-  under-determined part holds only variables, the analysis is `undetermined`, with them as `free`. When it holds a
+  under-determined part holds only variables, the determination is `undetermined`, with them as `free`. When it holds a
   quotient or a remainder, the accepted shapes leave a stride family, which the quotient's integrality and the
   remainder's range may still pin (`(floor h)`, with `h` an integer, is `h`). L3 doesn't decide that: the contract
   is beyond profile, needing `propagate`. With `accepts: {a: [(div h 32)]}` alone, the quotient is bound, and `h`
@@ -226,7 +226,7 @@ Class C of #3: `min`, `max`, `abs` and `if`, solved by splitting into cases.
   with its short forms ([`format.md`](format.md)), where `p` is a relation. Each is a **piecewise term**.
 - **Relations:** `<`, `<=`, `>`, `>=` and `!=`, in rules, in declared requirements' guards, and as an `if`'s
   condition. A comparison rule is only ever a check: no value is solved from it. `!=` gives no bound either, so
-  analysis, bounds and propagation may ignore it.
+  determine, bounds and propagation may ignore it.
 - **Forward:** always.
 - **Pieces.** A piecewise term is one of its **pieces** wherever that piece's **guards** hold. The guards of one
   term's pieces never hold together, and one piece's always hold:
@@ -252,7 +252,7 @@ Class C of #3: `min`, `max`, `abs` and `if`, solved by splitting into cases.
   `(neg (- w 4))`, with the guard `(< (- w 4) 0)`, and `w = 4 − x₀`. With `accepts: {x: [h, (max h 1)]}`, round 0
   binds `h`, the `max` is evaluated forward, and `x₁` is an `equality` check, as at L3.
 - **Guards** are checked at the earliest stage that has the values they read ([`stages.md`](stages.md), rule 1):
-  of constants, at analysis, as above; of parameters, at instantiate, where a case with a false guard is dropped
+  of constants, at determine, as above; of parameters, at instantiate, where a case with a false guard is dropped
   from the instance; otherwise at invoke. A false guard is reported as `rule`, at its piecewise term, with no
   value.
 - **At a call,** every case of the instance runs. A case is **taken** unless one of its guards is false of the

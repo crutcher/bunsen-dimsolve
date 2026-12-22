@@ -25,14 +25,17 @@ lower ones whose outcome is `beyond_profile`, which pin how far each level gets.
 | `resolve/` | Resolve's problems: names (`names`), memberships (`memberships`), given values (`givens`), and constant operands outside their operator's membership (`operand-domain`). |
 | `instantiate/` | The parameter domain, in the order its checks run, and the refusal each gives (`refusals`). |
 | `l0/` | L0's reference determination, in rounds (`rounds`); the failures on the boundary, and taint (`boundary`). |
-| `l1/` | Inversion's requirements by binding time: a determinacy condition, pruned or not, and vacuity (`requirements`); what the accepted shapes never determine (`undetermined`). |
+| `l1/` | Inversion's requirements by binding time: a determinacy condition, and one that pruning marks, and vacuity (`requirements`); what the accepted shapes never determine (`undetermined`). |
 | `l2/` | Exact rank, not structure (`rank`); a repeated unknown, and a divisor of 0 in a coefficient at the call (`repeated`); a product of unknowns, beyond L2 (`product`). |
 | `l3/` | A div and mod pair by a parameter, and a remainder out of its range (`pair`); a quotient that is not an integer, and a ceil's division (`ranges`); variables first, with a division bound with its dividend (`forward`); a defining equation checked (`defining`); a block of a variable and its quotient (`block`); a stride family, beyond L3 (`stride`). |
 | `l4/` | Piecewise terms over bound values, evaluated forward, and a comparison rule (`forward`); an abs split, with one case, two and none holding, and a dim failing in the one case taken (`split`); no case taken, and a tie (`guards`); a max and a min whose ties go to the first argument (`ties`); an if over a parameter, with a determinacy condition under its guard (`parameters`); variables first, then the split (`lowest`); a case left under-determined, beyond L4 (`open`); a variable that no case binds (`free`). |
 
-**The label** is the result's profile, then `-no-prune` when the result's `prune` is `false`. A profile is written as
-its level, then each of its extensions in the order of [`levels.md`](../spec/levels.md#extensions), joined by `-`:
-`L2`, `L5-latent`, `L1-no-prune`. A result whose label doesn't match its `profile` and `prune` is malformed.
+**The label** is the result's profile, written as its level, then each of its extensions in the order of
+[`levels.md`](../spec/levels.md#extensions), joined by `-`: `L2`, `L5-latent`. A result whose label doesn't match its
+`profile` is malformed.
+
+**A result is the reference's.** It holds the reference's outcomes, its reports, and pruning's marks in the complete
+template, so one result serves every implementation, whatever it guarantees.
 
 ## Reading YAML
 
@@ -44,12 +47,14 @@ wrong: it reads `off` as a boolean and `017` as octal. A runner reads the corpus
 
 A runner finds every case and every result under `conformance/`, and checks each result.
 
-- **A result runs at its own profile.** The runner solves the case at the result's `profile`, with its `prune`, and
-  compares the two as [`format.md`](../spec/format.md#comparing-results) says: by structure, never by message.
+- **A result runs at its own profile.** The runner solves the case at the result's `profile`, and compares the two
+  as [`format.md`](../spec/format.md#comparing-results) says: by structure, never by message, and only the parts
+  that its implementation guarantees: always the outcomes; the reports with `diagnostics`; pruning's marks with
+  `pruning` ([`stages.md`](../spec/stages.md), Outcomes and reports).
   Levels are cumulative, so an implementation can run at any profile up to its own. It gives a lower profile's
   outcomes there, including `beyond_profile`, not its own.
 - **Skips are explicit.** A result whose profile is beyond the implementation's is skipped, with the reason, and the
-  runner gives the count. It is never passed quietly.
+  runner gives the count. It is never passed quietly. The runner also says which guarantees it compared under.
 - **The corpus is checked too.** Each result's label must match its profile, every result must have its case, and
   every case must have a result. A runner fails on any of these, and reports it as a malformed corpus, which is a
   different failure from a wrong result.
@@ -60,9 +65,9 @@ A runner finds every case and every result under `conformance/`, and checks each
 
 Runners today:
 
-| Language | Profile | Check | Bless |
-|----|----|----|----|
-| Haskell, the reference ([`haskell/`](../haskell)) | `L2` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
+| Language | Profile | Guarantees | Check | Bless |
+|----|----|----|----|----|
+| Haskell, the reference ([`haskell/`](../haskell)) | `L4` | `diagnostics`, `pruning` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
 
 ## Adding a Case
 
