@@ -1,8 +1,8 @@
 {- |
 Module      : DimSolve.Instantiate
-Description : The instantiate stage at L0 to L2: the parameter domain, determinacy, and the schedule an instance runs
+Description : The instantiate stage at L0 to L3: the parameter domain, determinacy, and the schedule an instance runs
 
-The instantiate stage of @spec/stages.md@, at level L0, L1 or L2. It takes the
+The instantiate stage of @spec/stages.md@, at level L0, L1, L2 or L3. It takes the
 parameter values of one instance.
 
 * 'refusal' checks them against the parameter domain, in the order the spec
@@ -59,7 +59,7 @@ module DimSolve.Instantiate (
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -256,11 +256,9 @@ instantiate r s schedule values
                     , evalRatFun parameter (blockDeterminant s b) `elem` [Just 0, Nothing]
                     ]
             )
-    parameter = \case
-        ParamNode p -> Map.findWithDefault 0 p values
-        _ -> 0
-    -- The variables left free: those whose inversion or block needs a condition that fails, and those
-    -- defined from them, directly or not.
+    parameter n = fromMaybe 0 (known (Of n))
+    -- The unknowns left free: those whose inversion or block needs a condition that fails, and those
+    -- defined from them, directly or not, an opened division bound with its dividend included.
     leftFree = spread failing
     spread acc
         | acc' == acc = acc
@@ -275,7 +273,17 @@ instantiate r s schedule values
                             | b <- scheduleBlocks schedule
                             , any (readsAny acc) (blockReads s b)
                             ]
+                        <> concat
+                            [ [divisionQuotient d, divisionRemainder d]
+                            | d <- systemDivisions s
+                            , divisionQuotient d `Set.notMember` solved
+                            , divisionRemainder d `Set.notMember` solved
+                            , readsAny acc (divisionDividend d)
+                            ]
                     )
+    solved =
+        Set.fromList
+            (map bindingUnknown (scheduleBindings schedule) <> concatMap blockUnknowns (scheduleBlocks schedule))
     readsAny acc o = not (Set.null (Set.intersection acc (unknownsRead s o)))
     vacuous =
         sortOn
@@ -294,3 +302,4 @@ instantiate r s schedule values
         MemberCheck n _ _ -> [Of n]
         RuleCheck _ _ a b -> [a, b]
         RequiredCheck _ _ o gs -> o : concat [[a, b] | (_, a, b) <- gs]
+        RangeCheck n _ _ _ -> [Of n]
