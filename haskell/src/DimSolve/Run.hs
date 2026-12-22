@@ -242,9 +242,10 @@ run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]
                 | let vt = operand term
                 , Just x <- numberOf vt
                 , not (member m x) ->
-                    [ ( Failure MembershipKind (inDocument (contractAt "requires" n)) (Just x)
-                      , all isClean (vt : sides)
-                      )
+                    [
+                        ( Failure MembershipKind (inDocument (contractAt "requires" n)) (Just x)
+                        , all isClean (vt : sides)
+                        )
                     ]
             _ -> []
 

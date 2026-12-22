@@ -105,8 +105,14 @@ orderFree :: Property
 orderFree = forAll genInvoked $ \(Invoked (Planned c values) r given) ->
     forAll (perturbed given) $ \given' ->
         let k = caseContract c
-            r' = resolved c{caseContract = k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}}
-         in fmap renderOutcome (outcomeOf r values given') === fmap renderOutcome (outcomeOf r' values (reverse given'))
+            r' =
+                resolved
+                    c
+                        { caseContract =
+                            k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}
+                        }
+         in fmap renderOutcome (outcomeOf r values given')
+                === fmap renderOutcome (outcomeOf r' values (reverse given'))
   where
     perturbed given = do
         k <- chooseInt (0, 2)
@@ -207,11 +213,13 @@ tests =
                     , "  yields: {y: [(- b 3), half]}"
                     , "invocations: {k: {shapes: {x: [3]}}}"
                     ]
-                    @?= [ ( "k"
-                          , [ "membership at contract.let.half: 3/2"
-                            , "membership at contract.yields.y[0]: 0"
-                            ]
-                          )
+                    @?= [
+                            ( "k"
+                            ,
+                                [ "membership at contract.let.half: 3/2"
+                                , "membership at contract.yields.y[0]: 0"
+                                ]
+                            )
                         ]
             , testCase "an accepted invocation gives the witness and every shape" $ do
                 let text =
