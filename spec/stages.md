@@ -96,15 +96,18 @@ implied rule when the terms named are parameter-time and not all constant:
 
 | Operator | Term | Implied rule | Written |
 |----|----|----|----|
-| `/`, `div`, `mod` | the divisor `d` | `d` is not 0 | `(> (abs d) 0)` |
+| `/` | the divisor `d` | `d` is not 0 | `(> (abs d) 0)` |
+| `div`, `mod` | the divisor `d` | `d` is positive | `(> d 0)` |
 | `^` | the exponent `k` | `k` is an integer | `(= (floor k) k)` |
 | `^` | the base `b`, and `k` | `b` is not 0 when `k` is negative | `(> (abs b) 0)` when `k` is a constant, `(> (if (< k 0) (abs b) 1) 0)` otherwise |
 
-- A rule that holds whatever the parameters are is not one: there is no rule on a constant divisor that is not 0,
-  on a constant exponent that is an integer, or on a base when the exponent is a constant ≥ 0 or the base a
-  constant other than 0. A constant divisor of 0 is resolve's `division_by_zero` ([`format.md`](format.md)).
+- A rule that holds whatever the parameters are is not one: there is no rule on a constant divisor of `/` that is
+  not 0, on a constant divisor of `div` or `mod` that is positive, on a constant exponent that is an integer, or on
+  a base when the exponent is a constant ≥ 0 or the base a constant other than 0. A constant divisor of 0 is
+  resolve's `division_by_zero`, and a negative constant divisor of `div` or `mod` its `negative_divisor`
+  ([`format.md`](format.md)).
 - The condition of an `if` does not exempt its branches. The rule is derived even where the condition excludes the
-  case, as `division_by_zero` is.
+  case, as `division_by_zero` and `negative_divisor` are.
 - A rule is written over the terms as written, so it may name syms. The parameters it **reads** are those its terms
   read, through the syms they name.
 - An implied rule that the parameters' memberships already imply may be dropped. Memberships are checked first
@@ -192,9 +195,9 @@ definition, a yielded dim from its expression, and a sub-expression from its arg
 inputs.
 
 - A value is **tainted** when it fails its own membership (a variable's, a sym's, or a dim's implicit one), when
-  it can't be evaluated (`division_by_zero`, at the operator's term path), or when it reads
-  a tainted value. Otherwise it is **clean**. An `equality` check or a rule taints nothing: no value is computed
-  from it.
+  it can't be evaluated (`division_by_zero`, or `negative_divisor` for a `div` or `mod` by a negative value, at
+  the operator's term path), or when it reads a tainted value. Otherwise it is **clean**. An `equality` check or a
+  rule taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
   boundary, and no other: a failure that reads a tainted value follows from one already reported.
 

@@ -13,9 +13,10 @@ An implementation's **profile** is its level plus its extensions. For example: `
 
 ## Principles
 
-- **One meaning.** Forward evaluation is total (apart from division by zero) and the same at every level. An
-  expression has the same value in every implementation whose profile admits it. A higher level adds operators
-  and solving power. It never changes an answer that a lower level gives.
+- **One meaning.** Forward evaluation is total, apart from a division by zero and a negative divisor of `div` or
+  `mod`, and the same at every level. An expression has the same value in every implementation whose profile
+  admits it. A higher level adds operators and solving power. It never changes an answer that a lower level
+  gives.
 - **Solvability depends on what is bound, not only on the syntax.** Within a profile, whether an expression can be
   solved depends on what is bound when it is reached (#3). For example, `h * w * c` with `w` and `c` bound is
   solvable at L1. So a level does not classify expressions. It sets which operators may appear, and which

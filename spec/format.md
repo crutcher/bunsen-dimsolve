@@ -106,7 +106,7 @@ Each operator's meaning, and the conditions under which it can be inverted, are 
 | `-` | 2 | Difference | L0 |
 | `neg` | 1 | Negation | L0 |
 | `/` | 2 | Exact division | L0 |
-| `div`, `mod` | 2 | Floored quotient and remainder | L3 |
+| `div`, `mod` | 2 | Floored quotient and remainder, by a positive divisor | L3 |
 | `floor`, `ceil` | 1 | Rounding to an integer | L3 |
 | `min`, `max` | ≥ 2 | Least and greatest of its arguments | L4 |
 | `abs` | 1 | Absolute value | L4 |
@@ -315,11 +315,12 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | an invocation that names no `instance` when the case has instances; an invocation that doesn't give a shape of `accepts` | the invocation |
 | | an invocation's given shape that is a shape of `yields`; a given shape with a number of dims other than its declaration's | the given shape |
 | `division_by_zero` | a `/`, `div` or `mod` whose divisor is constant and zero; a `^` whose base is constant and zero, and whose exponent is a constant negative integer | the operator's term path |
+| `negative_divisor` | a `div` or `mod` whose divisor is constant and negative | the operator's term path |
 
 - A name that is defined twice refers to its first definition.
 - A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A division
-  by zero among constants is reported wherever it is written, even in an `if` branch that no input takes, and
-  whatever the dividend.
+  by zero among constants, or a negative constant divisor of `div` or `mod`, is reported wherever it is written,
+  even in an `if` branch that no input takes, and whatever the dividend.
 - A membership whose `domain` is not `int` or `rat` is not checked for the rules that depend on its domain: those
   of `mod` and `rem`.
 
@@ -411,6 +412,7 @@ invocations:
 | `membership_form` | A membership that breaks its own rules: a `domain` other than `int` or `rat`; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `division_by_zero` | A division by zero among constants alone. |
+| `negative_divisor` | A `div` or `mod` whose divisor is a negative constant. |
 
 ### The analysis's outcome
 
@@ -444,7 +446,7 @@ A failure is a map:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's or a sym's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `rule` (a rule is false), or `division_by_zero`. |
+| `check` | `membership` (a variable's or a sym's declared membership, or a dim's implicit one), `equality` (two values of one node disagree), `rule` (a rule is false), `division_by_zero`, or `negative_divisor` (a `div` or `mod` by a negative value). |
 | `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, or the rule. |
 | `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from. It is absent for `rule`. |
 
