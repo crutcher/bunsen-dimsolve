@@ -161,7 +161,11 @@ resultOut (Result pruning body) =
             <> case body of
                 Left ds ->
                     [ ("outcome", OText "invalid")
-                    , ("problems", OList [OMap [("at", path (diagnosticAt d)), ("code", OText (codeName (diagnosticCode d)))] | d <- ds])
+                    ,
+                        ( "problems"
+                        , OList
+                            [OMap [("at", path (diagnosticAt d)), ("code", OText (codeName (diagnosticCode d)))] | d <- ds]
+                        )
                     ]
                 Right v ->
                     [ ("outcome", OText "valid")
@@ -191,7 +195,9 @@ resultOut (Result pruning body) =
     impliedOut q =
         OMap $
             [("at", path (impliedAt q)), ("membership", membershipOut (impliedMembership q))]
-                <> [("when", OList [OText (renderSExpr (exprSExpr g)) | g <- impliedWhen q]) | not (null (impliedWhen q))]
+                <> [ ("when", OList [OText (renderSExpr (exprSExpr g)) | g <- impliedWhen q])
+                   | not (null (impliedWhen q))
+                   ]
     analysisOut = \case
         Solvable _ -> OMap [("outcome", OText "solvable"), ("determinacy", OList [])]
         BeyondProfile p at -> OMap [("outcome", OText "beyond_profile"), ("needs", profileOut p), ("at", path at)]

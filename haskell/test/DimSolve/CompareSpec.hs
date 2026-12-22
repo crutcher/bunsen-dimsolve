@@ -10,7 +10,8 @@ import Test.Tasty.HUnit (testCase, (@?=))
 
 -- | The differences between two results, given as YAML text.
 differences :: B.ByteString -> B.ByteString -> [Text]
-differences e a = either (const ["unreadable"]) (map renderDifference) (compareResults <$> readYaml e <*> readYaml a)
+differences e a =
+    either (const ["unreadable"]) (map renderDifference) (compareResults <$> readYaml e <*> readYaml a)
 
 -- | The tests.
 tests :: TestTree
@@ -35,9 +36,13 @@ tests =
                 "{analysis: {outcome: beyond_profile}}"
                 "{analysis: {outcome: beyond_profile, needs: {level: L1}, at: contract}}"
                 @?= []
-            differences "{analysis: {outcome: solvable, determinacy: []}}" "{analysis: {outcome: solvable}}" @?= []
-            differences "{instances: {i: {outcome: vacuous, at: x}}}" "{instances: {i: {outcome: vacuous}}}" @?= []
-            differences "{instances: {i: {outcome: refused, at: x}}}" "{instances: {i: {outcome: refused, at: y}}}"
+            differences "{analysis: {outcome: solvable, determinacy: []}}" "{analysis: {outcome: solvable}}"
+                @?= []
+            differences "{instances: {i: {outcome: vacuous, at: x}}}" "{instances: {i: {outcome: vacuous}}}"
+                @?= []
+            differences
+                "{instances: {i: {outcome: refused, at: x}}}"
+                "{instances: {i: {outcome: refused, at: y}}}"
                 @?= ["instances.i.at: expected x, got y"]
         , testCase "scalars of different kinds" $
             differences "{a: true, b: null, c: x}" "{a: \"true\", b: null, c: 1}"

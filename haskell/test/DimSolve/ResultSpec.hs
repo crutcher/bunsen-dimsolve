@@ -35,7 +35,11 @@ genText :: Gen Text
 genText =
     frequency
         [ (3, T.pack <$> resize 6 (listOf (elements "ab09 -:#[]{},'\"\\$%&*!|>?@`./")))
-        , (2, elements ["true", "null", "~", "10", "-1", "1/2", "0x1F", "1e3", "", " ", "- a", "a: b", "$values.t"])
+        ,
+            ( 2
+            , elements
+                ["true", "null", "~", "10", "-1", "1/2", "0x1F", "1e3", "", " ", "- a", "a: b", "$values.t"]
+            )
         ]
 
 -- | Any value to write, with distinct keys in each map.
@@ -44,7 +48,8 @@ genOut = sized go
   where
     go n
         | n <= 1 = leaf
-        | otherwise = frequency [(2, leaf), (1, OList <$> small (go (n `div` 3))), (1, OMap <$> keyed (go (n `div` 3)))]
+        | otherwise =
+            frequency [(2, leaf), (1, OList <$> small (go (n `div` 3))), (1, OMap <$> keyed (go (n `div` 3)))]
     leaf = oneof [OText <$> genText, ONumber <$> elements [0, 7, -3, 1 / 2, -4 / 3, 9007199254740993]]
     small g = chooseInt (0, 3) >>= \k -> vectorOf k g
     keyed g = do

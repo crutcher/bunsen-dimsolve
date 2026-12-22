@@ -53,7 +53,9 @@ compareResults :: Node -> Node -> [Difference]
 compareResults expected actual = go [] (withPrune expected) (withPrune actual)
   where
     withPrune (Node m v) = case v of
-        Mapping es | all ((/= YStr "prune") . entryKey) es -> Node m (Mapping (es <> [Entry m (YStr "prune") (Node m (Scalar (YBool True)))]))
+        Mapping es
+            | all ((/= YStr "prune") . entryKey) es ->
+                Node m (Mapping (es <> [Entry m (YStr "prune") (Node m (Scalar (YBool True)))]))
         _ -> Node m v
 
 -- | The comparison below a place, given as the keys and indices that lead to it.
