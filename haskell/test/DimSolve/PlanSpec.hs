@@ -3,6 +3,7 @@ module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, genDivided, withS
 
 import Data.ByteString qualified as B
 import Data.List (sort, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -328,7 +329,7 @@ summary :: Analysis -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text
 summary = \case
     BeyondProfile p at -> Left (Left (p, renderPath at))
     Undetermined vs -> Left (Right (map nameText vs))
-    Solvable schedule ->
+    Solvable (SolveCase{caseSchedule = schedule} :| _) ->
         Right
             ( sortOn
                 (\(v, k, at) -> (k, at, v))
@@ -392,7 +393,7 @@ solveEval = forAll genPlanned $ \(Planned c values) ->
             _ -> Nothing
         analysis = analyze SolveL0 s
         rounds = case analysis of
-            Solvable schedule -> map bindingRound (scheduleBindings schedule)
+            Solvable (SolveCase{caseSchedule = schedule} :| _) -> map bindingRound (scheduleBindings schedule)
             _ -> []
      in checkCoverage
             . cover 40 (isSolvable analysis) "solvable"
@@ -401,7 +402,7 @@ solveEval = forAll genPlanned $ \(Planned c values) ->
             . cover 0.5 (any (>= 2) rounds) "a second round of rules"
             . within 2000000
             $ case analysis of
-                Solvable schedule ->
+                Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                     Lazy.toList (solve s schedule given)
                         === [(v, Reached (values Map.! v)) | v <- sort (map fst (resolvedVariables r))]
                 _ -> True === True
@@ -416,10 +417,10 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
         s = purify r
         analysis = analyze SolveL1 s
         inverts = case analysis of
-            Solvable schedule -> any (not . null . bindingSteps) (scheduleBindings schedule)
+            Solvable (SolveCase{caseSchedule = schedule} :| _) -> any (not . null . bindingSteps) (scheduleBindings schedule)
             _ -> False
         outcomes = case analysis of
-            Solvable schedule -> Lazy.elems (solve s schedule (givenBy r values))
+            Solvable (SolveCase{caseSchedule = schedule} :| _) -> Lazy.elems (solve s schedule (givenBy r values))
             _ -> []
      in checkCoverage
             . cover 70 (isSolvable analysis) "solvable"
@@ -427,7 +428,7 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
             . cover 5 (any (\case Failed _ -> True; _ -> False) outcomes) "a requirement fails"
             . within 2000000
             $ case analysis of
-                Solvable schedule ->
+                Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                     counterexample
                         (show (map (\b -> (bindingUnknown b, length (bindingSteps b))) (scheduleBindings schedule)))
                         . conjoin
@@ -444,7 +445,7 @@ lowestFirst :: Gen Planned -> SolverLevel -> Property
 lowestFirst gen l = forAll gen $ \(Planned c _) ->
     let s = purify (resolved c)
      in case analyze (pred l) s of
-            Solvable schedule -> summary (analyze l s) === summary (Solvable schedule)
+            Solvable cases -> summary (analyze l s) === summary (Solvable cases)
             _ -> property True
 
 -- | At L3, a contract 'genDivided' makes is solvable, often through a quotient or a remainder.
@@ -452,7 +453,7 @@ divisionsSolve :: Property
 divisionsSolve = forAll genDivided $ \(Planned c _) ->
     let s = purify (resolved c)
      in case analyze SolveL3 s of
-            Solvable schedule ->
+            Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                 let unknowns =
                         map bindingUnknown (scheduleBindings schedule) <> concatMap blockUnknowns (scheduleBlocks schedule)
                     divisional = \case
@@ -476,7 +477,7 @@ solveEvalL2 = forAll genAffine $ \(AffineCase (Planned c values) coefficients) -
         analysis = analyze SolveL2 s
         full = rank coefficients == length (resolvedVariables r)
         blocks = case analysis of
-            Solvable schedule -> scheduleBlocks schedule
+            Solvable (SolveCase{caseSchedule = schedule} :| _) -> scheduleBlocks schedule
             _ -> []
      in checkCoverage
             . cover 40 (isSolvable analysis) "solvable"
@@ -485,7 +486,7 @@ solveEvalL2 = forAll genAffine $ \(AffineCase (Planned c values) coefficients) -
             . cover 5 (any ((== ParameterTime) . blockTime s) blocks) "a block over a parameter"
             . within 4000000
             $ case analysis of
-                Solvable schedule ->
+                Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                     counterexample (show (summary analysis)) . conjoin $
                         property full
                             : [ case descended of
@@ -506,7 +507,7 @@ partitionOf gen l = forAll gen $ \(Planned c _) ->
     let s = purify (resolved c)
         pathOf = renderPath . equationAt
      in case analyze l s of
-            Solvable schedule ->
+            Solvable (SolveCase{caseSchedule = schedule} :| _) ->
                 sort
                     ( map (pathOf . bindingEquation) (scheduleBindings schedule)
                         <> concatMap (map pathOf . blockEquations) (scheduleBlocks schedule)
@@ -563,9 +564,9 @@ beyondAt sl ls l es at = case mkProfile l es of
 -- | The paths of a solvable system's determinacy conditions, all, then as published.
 conditionPaths :: [Text] -> ([Text], [Text])
 conditionPaths ls = case analyze SolveL1 s of
-    Solvable schedule ->
+    Solvable cases@(SolveCase{caseSchedule = schedule} :| _) ->
         ( map (renderPath . conditionAt) (conditions s schedule)
-        , map (renderPath . publishedAt) (determinacy Prune r s schedule)
+        , map (renderPath . publishedAt) (determinacy Prune r cases)
         )
     _ -> error "not solvable"
   where
@@ -929,7 +930,7 @@ blocksCase =
 -- | The paths of the determinacy conditions a system publishes at L2.
 publishedL2 :: [Text] -> [Text]
 publishedL2 ls = case analyze SolveL2 s of
-    Solvable schedule -> map (renderPath . publishedAt) (determinacy Prune r s schedule)
+    Solvable cases -> map (renderPath . publishedAt) (determinacy Prune r cases)
     _ -> error "not solvable"
   where
     r = either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls))

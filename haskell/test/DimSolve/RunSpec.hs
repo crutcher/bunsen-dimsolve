@@ -71,9 +71,9 @@ outcomeAt l r values given =
      in case analyze l s of
             BeyondProfile{} -> Nothing
             Undetermined{} -> Nothing
-            Solvable generic -> case instantiate r s generic (Map.filterWithKey (\k _ -> isParam k) values) of
+            Solvable cases -> case instantiate r cases (Map.filterWithKey (\k _ -> isParam k) values) of
                 Left _ -> Nothing
-                Right concrete -> Just (run r s concrete given)
+                Right concrete -> Just (run r concrete given)
   where
     isParam k = k `elem` map fst (resolvedParams r)
 

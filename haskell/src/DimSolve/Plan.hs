@@ -9,10 +9,10 @@ determination__.
 
 * 'needs' is the least profile a contract needs: the level of each operator and
   relation it writes, and the @latent@ extension for a latent variable.
-* 'analyze' gives 'Solvable', with a 'GenericSchedule'; 'Undetermined', with
-  the variables the accepted shapes never determine; or 'BeyondProfile'. At L0
-  an undetermined contract can't be told from one that needs inversion, so
-  both are beyond profile.
+* 'analyze' gives 'Solvable', with its 'SolveCase's, each a 'GenericSchedule';
+  'Undetermined', with the variables the accepted shapes never determine; or
+  'BeyondProfile'. At L0 an undetermined contract can't be told from one that
+  needs inversion, so both are beyond profile.
 * A 'GenericSchedule' defines each variable by one 'Equation', in rounds,
   lowest level first. Round 0 reads a variable from an accepted dim that is
   the variable alone. L0's later rounds bind it by an equality rule with the
@@ -35,7 +35,7 @@ computes a block's, by exact elimination ("DimSolve.Algebra").
 
 >>> let text = "contract: {params: {t: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}}, accepts: {x: [b, (+ (* h t) b)]}}\ninstances: {}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
->>> let Solvable s = analyze SolveL1 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL1 system
 >>> [(renderPath (unknownAt system (bindingUnknown b)), bindingRound b, length (bindingSteps b)) | b <- scheduleBindings s]
 [("contract.for_some.b",0,0),("contract.for_some.h",1,2)]
 >>> [renderPath (conditionAt c) | c <- conditions system s]
@@ -48,6 +48,10 @@ module DimSolve.Plan (
     Analysis (..),
     analyze,
     needs,
+
+    -- * Cases
+    SolveCase (..),
+    Choice (..),
 
     -- * Schedules
     GenericSchedule,
@@ -89,6 +93,7 @@ module DimSolve.Plan (
 
 import Data.Graph (flattenSCC, stronglyConnComp)
 import Data.List (nub, sortOn)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
@@ -113,6 +118,7 @@ import DimSolve.System
 
 {- $setup
 >>> :set -XLambdaCase
+>>> import Data.List.NonEmpty (NonEmpty (..))
 >>> import DimSolve.Signature (Pruning (..))
 >>> import DimSolve.System (Node (..), Operand (..))
 >>> import DimSolve.Expr (nameText)
@@ -150,14 +156,42 @@ solverLevel = \case
 
 -- | The analysis's outcome (@spec/format.md@, The analysis's outcome).
 data Analysis
-    = -- | Every variable is defined: the generic schedule.
-      Solvable GenericSchedule
+    = -- | Every variable is defined, in each case: the cases, in case order.
+      Solvable (NonEmpty SolveCase)
     | -- | The variables the parameters and the accepted shapes never determine, sorted.
       Undetermined [Name]
     | {- | The contract needs more than the level: the least profile it needs, as far
       as the level can tell, and where the first need is written.
       -}
       BeyondProfile Profile Path
+    deriving stock (Eq, Show)
+
+{- | One case of a solve (@spec/levels.md@, L4): the system with each
+piecewise term split on the way to it as its chosen piece, with the piece's
+guards among its checks; the pieces chosen; and its generic schedule. A
+contract that no split reaches has one case, with no choices.
+-}
+data SolveCase = SolveCase
+    { caseSystem :: System
+    -- ^ The system, as this case has it.
+    , caseChoices :: [Choice]
+    -- ^ The pieces chosen on the way to it, in split order.
+    , caseSchedule :: GenericSchedule
+    -- ^ Its generic schedule, over its system.
+    }
+    deriving stock (Eq, Show)
+
+-- | A piece chosen for a split piecewise term.
+data Choice = Choice
+    { choiceAt :: Path
+    -- ^ The piecewise term.
+    , choicePiece :: Int
+    -- ^ The piece, counted from 0, in the order of @spec/levels.md@, L4.
+    , choiceRound :: Int
+    -- ^ The round that the rounds went on from, after the split.
+    , choiceWhen :: [Expr]
+    -- ^ The piece's guards, as written.
+    }
     deriving stock (Eq, Show)
 
 -- | How an unknown is defined: by one equation, from its other side.
@@ -265,12 +299,19 @@ analyze l s = case [n | n@(p, _) <- needs s, not (level (solverLevel l) `covers`
                             | otherwise -> BeyondProfile (level L3 <> extension Propagate) (unknownAt s v)
         [] ->
             Solvable
-                GenericSchedule
-                    { scheduleBindings = bindings
-                    , scheduleBlocks = blocks
-                    , scheduleEquations = left
-                    , scheduleChecks = systemChecks s
+                ( SolveCase
+                    { caseSystem = s
+                    , caseChoices = []
+                    , caseSchedule =
+                        GenericSchedule
+                            { scheduleBindings = bindings
+                            , scheduleBlocks = blocks
+                            , scheduleEquations = left
+                            , scheduleChecks = systemChecks s
+                            }
                     }
+                    :| []
+                )
   where
     (bindings, blocks, boundNames) = reference l s
     used = map (equationAt . bindingEquation) bindings <> concatMap (map equationAt . blockEquations) blocks
@@ -746,7 +787,7 @@ when its determinant is a constant, else the latest time of what the
 determinant's numerator reads.
 
 >>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}"
->>> let Solvable s = analyze SolveL2 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL2 system
 >>> [(map renderPath (map (unknownAt system) (blockUnknowns b)), blockTime system b) | b <- scheduleBlocks s]
 [(["contract.for_some.h","contract.for_some.w"],ParameterTime)]
 -}
@@ -774,7 +815,7 @@ data BlockSolution
 {- | Solves a block, given the values of what it reads, by exact elimination.
 
 >>> let system = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* 2 w)), (- h w)]}}"
->>> let Solvable s = analyze SolveL2 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL2 system
 >>> let given xs = \case Of (GivenDim _ i) -> Just (xs !! i); Const q -> Just q; _ -> Nothing
 >>> [solveBlock system (given [6, 3]) b | b <- scheduleBlocks s]
 [BlockSolved (fromList [(VarNode (Name "h"),4 % 1),(VarNode (Name "w"),1 % 1)])]
@@ -853,7 +894,7 @@ requirements are checked first ('nonzeros'); where some fail, the way stops.
 
 >>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, (+ (* h b) 2)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
->>> let Solvable s = analyze SolveL1 system
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = analyze SolveL1 system
 >>> let h = last (scheduleBindings s)
 >>> let given b = \case Of (GivenDim _ i) -> Just ([b, 14] !! i); Const q -> Just q; Of (VarNode _) -> Just b; _ -> Nothing
 >>> descend (given 3) h
@@ -938,42 +979,54 @@ publishedAt = \case
     PublishedRequirement c -> conditionAt c
     PublishedBlock b -> blockAt b
 
-{- | The determinacy conditions a result publishes, in path order: the
-requirements, one at each path, and the blocks whose determinant reads
-parameters ('blockTime'). With 'Prune', a requirement is left out when a
-parameter's membership, a declared requirement, an implied rule, or a
-requirement kept before it covers it (@spec/stages.md@, analyze). No block is.
+{- | The determinacy conditions a result publishes, in path order, then in
+case order: the requirements, one at each path, and the blocks whose
+determinant reads parameters ('blockTime'), each block once. With 'Prune', a
+requirement is left out when a parameter's membership, a declared requirement,
+an implied rule, or a requirement kept before it covers it
+(@spec/stages.md@, analyze). No block is.
 
 >>> let declared t = "params: {t: {domain: " <> t <> "}}, for_some: {h: {domain: int}}"
->>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); system = purify r; Solvable s = analyze SolveL1 system in map (renderPath . publishedAt) (determinacy Prune r system s)
+>>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); Solvable cs = analyze SolveL1 (purify r) in map (renderPath . publishedAt) (determinacy Prune r cs)
 >>> map published ["int", "int_ge_1"]
 [["contract.accepts.a[0]/1"],[]]
 -}
-determinacy :: Pruning -> Resolved -> System -> GenericSchedule -> [Published]
-determinacy pruning r s schedule =
+determinacy :: Pruning -> Resolved -> NonEmpty SolveCase -> [Published]
+determinacy pruning r cases =
     sortOn
         (renderPath . publishedAt)
         ( map PublishedRequirement requirements
-            <> [PublishedBlock b | b <- scheduleBlocks schedule, blockTime s b == ParameterTime]
+            <> distinctBy
+                (map (renderPath . equationAt) . blockEquations)
+                [ b
+                | SolveCase s _ schedule <- foldr (:) [] cases
+                , b <- scheduleBlocks schedule
+                , blockTime s b == ParameterTime
+                ]
+                PublishedBlock
         )
   where
     requirements = case pruning of
-        NoPrune -> distinct
+        NoPrune -> map snd distinct
         Prune -> go [] distinct
-    distinct = firstAt (conditions s schedule)
-    firstAt = go' Set.empty
+    distinct =
+        distinctBy
+            (renderPath . conditionAt . snd)
+            [(s, c) | SolveCase s _ schedule <- foldr (:) [] cases, c <- conditions s schedule]
+            id
+    distinctBy key xs f = go' Set.empty xs
       where
         go' _ [] = []
-        go' seen (c : rest)
-            | renderPath (conditionAt c) `Set.member` seen = go' seen rest
-            | otherwise = c : go' (Set.insert (renderPath (conditionAt c)) seen) rest
+        go' seen (x : rest)
+            | key x `Set.member` seen = go' seen rest
+            | otherwise = f x : go' (Set.insert (key x) seen) rest
     declared =
         [(Ref p, [], m) | (p, m) <- resolvedParams r]
             <> [(requiredTerm q, requiredWhen q, requiredMembership q) | (_, q) <- resolvedRequires r]
             <> [(impliedOperand q, impliedWhen q, impliedMembership q) | q <- discoveredRules r]
-    asRequirement c = (\e -> (e, [], ratNe0)) <$> operandExpr s (conditionOperand c)
+    asRequirement (s, c) = (\e -> (e, [], ratNe0)) <$> operandExpr s (conditionOperand c)
     go kept = \case
-        [] -> reverse kept
+        [] -> reverse (map snd kept)
         c : rest
             | Just q <- asRequirement c
             , any (`coversRequirement` q) (declared <> [k | Just k <- map asRequirement kept]) ->
