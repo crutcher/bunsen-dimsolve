@@ -122,7 +122,7 @@ first argument of `if`:
 | Relation | Level |
 |----|----|
 | `=` | L0 |
-| `<`, `<=`, `>`, `>=` | L4 |
+| `<`, `<=`, `>`, `>=`, `!=` | L4 |
 
 A case that uses an operator or a relation above an implementation's level is *beyond profile*. It is not an
 invalid case.
@@ -198,7 +198,8 @@ rules:
 
 - An **equality rule** is an equation of the system, like a dim's or a definition's. The schedule may use it to
   determine an unknown, if analysis matches it to one. Otherwise, it is a check.
-- An **ordering rule** (`<`, `<=`, `>`, `>=`) is a check. Whether a level may use it to bound a solve is
+- A **comparison rule** (`!=`, `<`, `<=`, `>`, `>=`) is a check, never an equation: no value is solved from it.
+  Whether a level may use an ordering rule (`<`, `<=`, `>`, `>=`) to bound a solve is
   [`levels.md`](levels.md)'s.
 - A rule is checked at the earliest stage that has the values it reads. A rule over parameters alone is checked when
   the process template is instantiated, and is part of its signature ([`stages.md`](stages.md)).

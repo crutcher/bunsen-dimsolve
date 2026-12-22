@@ -138,7 +138,7 @@ tests =
                         ]
             , testCase "the relations" $
                 [(relationWord r, relationLevel r) | r <- [minBound ..]]
-                    @?= [("=", L0), ("<", L4), ("<=", L4), (">", L4), (">=", L4)]
+                    @?= [("=", L0), ("<", L4), ("<=", L4), (">", L4), (">=", L4), ("!=", L4)]
             ]
         , testGroup
             "reading"

@@ -103,7 +103,7 @@ meaning = forAll genResolved $ \r -> forAll (genInputs r) $ \given ->
                    ]
         truths =
             [ (holds rel <$> get a <*> get b, sides holds n)
-            | OrderCheck n rel a b <- systemChecks system
+            | RuleCheck n rel a b <- systemChecks system
             ]
                 <> [ ((==) <$> get a <*> get b, sides (const (==)) n)
                    | Equation (RuleEquation n) a b _ <- systemEquations system
@@ -169,15 +169,17 @@ tests =
                 nodePath system (Term 0)
                     @?= inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [0]
                 nodeTime system (Term 0) @?= CallTime
-            , testCase "rules: an equality is an equation, an ordering a check" $ do
+            , testCase "rules: an equality is an equation, a comparison a check" $ do
                 let system =
                         systemOf
                             "{for_some: {w: {domain: int}, n: {domain: int}},\
-                            \ rules: {wide: (= w (* 2 n)), small: (< w 9)}, accepts: {x: [n]}}"
+                            \ rules: {wide: (= w (* 2 n)), small: (< w 9), apart: (!= w n)},\
+                            \ accepts: {x: [n]}}"
                 [o | Equation o _ _ _ <- systemEquations system]
                     @?= [DimEquation (name "x") 0, RuleEquation (name "wide")]
-                [(n, rel) | OrderCheck n rel _ _ <- systemChecks system] @?= [(name "small", Lt)]
-            , testCase "checks: memberships in order, then ordering rules" $ do
+                [(n, rel) | RuleCheck n rel _ _ <- systemChecks system]
+                    @?= [(name "small", Lt), (name "apart", Ne)]
+            , testCase "checks: memberships in order, then comparison rules" $ do
                 let system =
                         systemOf
                             "{for_some: {c: {domain: int}},\

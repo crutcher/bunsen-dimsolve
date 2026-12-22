@@ -92,7 +92,7 @@ applyOperator op args = case (op, args) of
 {- | Whether a relation holds between two values.
 
 >>> [holds r 1 2 | r <- [minBound ..]]
-[False,True,True,False,False]
+[False,True,True,False,False,True]
 -}
 holds :: Relation -> Rational -> Rational -> Bool
 holds = \case
@@ -101,6 +101,7 @@ holds = \case
     Le -> (<=)
     Gt -> (>)
     Ge -> (>=)
+    Ne -> (/=)
 
 -- | Why an expression has no value, and where: the term path of the sub-expression at fault.
 data EvalError = EvalError

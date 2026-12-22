@@ -101,7 +101,7 @@ This stage corresponds to fdl's `parse_template`.
 - Name resolution, namespaces, `let` order, membership forms, and the placement of relations.
 - Purification: each sub-expression gets its implicit `$n` sym, which turns the contract into a system of
   definitional equations. The dims, the `let` definitions and the equality rules all become equations of the
-  system. Memberships, ordering rules, and any equality rule that analysis does not use to assign a value become
+  system. Memberships, comparison rules, and any equality rule that analysis does not use to assign a value become
   checks. The `$n` syms and their numbering are each implementation's own: no result names one, and conformance
   never compares them. Every problem, refusal and rejection is reported at a written term's path, or at a given
   value.
