@@ -31,13 +31,13 @@ tests =
         , testCase "prune is true when left out" $ do
             differences "{a: 1}" "{a: 1, prune: true}" @?= []
             differences "{a: 1}" "{a: 1, prune: false}" @?= ["prune: expected true, got false"]
-        , testCase "what is for information only is skipped" $ do
+        , testCase "what is for information only is skipped, and determinacy is not" $ do
             differences
                 "{analysis: {outcome: beyond_profile}}"
                 "{analysis: {outcome: beyond_profile, needs: {level: L1}, at: contract}}"
                 @?= []
             differences "{analysis: {outcome: solvable, determinacy: []}}" "{analysis: {outcome: solvable}}"
-                @?= []
+                @?= ["analysis.determinacy: expected a list of 0, got nothing"]
             differences "{instances: {i: {outcome: vacuous, at: x}}}" "{instances: {i: {outcome: vacuous}}}"
                 @?= []
             differences

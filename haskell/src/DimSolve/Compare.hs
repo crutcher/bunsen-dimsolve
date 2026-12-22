@@ -7,8 +7,8 @@ numbers by their value, so that @10@, @"10"@ and @"20/2"@ are equal; maps by
 their keys, whatever their order; lists in order; anything else exactly.
 
 What the format marks as for information only is skipped: the analysis's
-@determinacy@, @needs@ and @at@, and a @vacuous@ instance's @at@; so is every
-key that starts with @x_@. A result's @prune@ is @true@ when it is left out.
+@needs@ and @at@, and a @vacuous@ instance's @at@; so is every key that starts
+with @x_@. A result's @prune@ is @true@ when it is left out.
 
 >>> let node = either (error . show) id . readYaml
 >>> map renderDifference (compareResults (node "{a: 10, b: [1, x]}") (node "{b: [1, y], a: \"20/2\", x_note: hi}"))
@@ -103,7 +103,7 @@ skipped :: [Step] -> Text -> Maybe Text -> Bool
 skipped at k outcome =
     "x_" `T.isPrefixOf` k
         || case at of
-            [Key "analysis"] -> k `elem` ["determinacy", "needs", "at"]
+            [Key "analysis"] -> k `elem` ["needs", "at"]
             [Key "instances", Key _] -> k == "at" && outcome == Just "vacuous"
             _ -> False
 

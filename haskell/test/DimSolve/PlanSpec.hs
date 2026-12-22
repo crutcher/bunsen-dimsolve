@@ -1,4 +1,4 @@
--- | Tests of "DimSolve.Plan": the reference determination at L0, and what is beyond it.
+-- | Tests of "DimSolve.Plan": the reference determination at L0 and L1, and what is beyond them.
 module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, withSyms) where
 
 import Data.ByteString qualified as B
@@ -15,6 +15,7 @@ import DimSolve.Path (inDocument, renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
+import DimSolve.Signature (Pruning (..))
 import DimSolve.Syntax
 import DimSolve.System
 import Test.Tasty (TestTree, testGroup)
@@ -24,13 +25,17 @@ import Test.Tasty.QuickCheck (
     Property,
     checkCoverage,
     chooseInt,
+    conjoin,
     counterexample,
     cover,
     elements,
     forAll,
     frequency,
     oneof,
+    property,
+    resize,
     sized,
+    suchThat,
     testProperty,
     vectorOf,
     within,
@@ -119,6 +124,58 @@ genPlannedWith genWitness = do
         instances = if null ps then Nothing else Just [(name "i" 0, [(p, values Map.! p) | p <- ps])]
     pure (Planned (Case contract instances []) values)
 
+{- | A contract that L1 solves by construction, as long as no constant is 0
+where an inversion needs it nonzero: each variable is held once by a dim of
+its own, under up to three of the operators L1 inverts, with constants,
+parameters and the variables before it around it. Its dims evaluate from the
+witness.
+-}
+genTriangular :: Gen Planned
+genTriangular = (`suchThat` evaluates) $ do
+    nParams <- chooseInt (0, 2)
+    nVars <- chooseInt (1, 4)
+    let ps = map (name "p") [0 .. nParams - 1]
+        vs = map (name "v") [0 .. nVars - 1]
+    values <- Map.fromList . zip (ps <> vs) <$> vectorOf (nParams + nVars) genSmall
+    dims <-
+        sequence
+            [chooseInt (0, 3) >>= \k -> wrap k (around (ps <> take i vs)) (Ref v) | (i, v) <- zip [0 ..] vs]
+    let rat = Written "rat" Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
+        contract =
+            Contract
+                (if null ps then Nothing else Just [(p, rat) | p <- ps])
+                [(v, rat) | v <- vs]
+                []
+                []
+                []
+                [(name "x" 0, dims)]
+                []
+        instances = if null ps then Nothing else Just [(name "i" 0, [(p, values Map.! p) | p <- ps])]
+    pure (Planned (Case contract instances []) values)
+  where
+    around names = resize 3 (if null names then Number <$> genSmall else genL0 names)
+    wrap :: Int -> Gen Expr -> Expr -> Gen Expr
+    wrap 0 _ e = pure e
+    wrap k other e = do
+        o <- other
+        e' <-
+            elements
+                [ Apply Add [e, o]
+                , Apply Add [o, e]
+                , Apply Sub [e, o]
+                , Apply Sub [o, e]
+                , Apply Neg [e]
+                , Apply Mul [e, o]
+                , Apply Mul [o, e]
+                , Apply Quot [e, Number 2]
+                , Apply Quot [o, e]
+                ]
+        wrap (k - 1) other e'
+    evaluates (Planned c values) =
+        all
+            (\e -> either (const False) (const True) (evalExpr (`Map.lookup` values) e))
+            (concatMap snd (contractAccepts (caseContract c)))
+
 -- | The values given, and the syms' values evaluated from them.
 withSyms :: [(Name, Expr)] -> Map.Map Name Rational -> Name -> Maybe Rational
 withSyms lets values = (`Map.lookup` known)
@@ -130,25 +187,22 @@ resolved :: Case -> Resolved
 resolved = either (error . show . map renderDiagnostic) id . resolve
 
 -- | Each variable's value, from its binding alone, given the parameters and the accepted dims.
-solve
-    :: System
-    -> GenericSchedule
-    -> (Node -> Maybe Rational)
-    -> Lazy.Map Name (Either SystemError Rational)
+solve :: System -> GenericSchedule -> (Node -> Maybe Rational) -> Lazy.Map Name Descent
 solve s schedule given = bound
   where
-    bound = Lazy.fromList [(bindingVariable b, get (bindingFrom b)) | b <- scheduleBindings schedule]
+    bound = Lazy.fromList [(bindingVariable b, descend get b) | b <- scheduleBindings schedule]
     get = \case
-        Const q -> Right q
-        Of n -> evaluate s inputs n
+        Const q -> Just q
+        Of n -> either (const Nothing) Just (evaluate s inputs n)
     inputs = \case
-        VarNode v -> Lazy.lookup v bound >>= either (const Nothing) Just
+        VarNode v -> Lazy.lookup v bound >>= \case Reached x -> Just x; _ -> Nothing
         n -> given n
 
 -- | What an analysis decides, apart from the order the system lists its equations and checks in.
-summary :: Analysis -> Either (Profile, Text) ([(Text, Int, Text)], [Text])
+summary :: Analysis -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
 summary = \case
-    BeyondProfile p at -> Left (p, renderPath at)
+    BeyondProfile p at -> Left (Left (p, renderPath at))
+    Undetermined vs -> Left (Right (map nameText vs))
     Solvable schedule ->
         Right
             ( [ (nameText (bindingVariable b), bindingRound b, pathOf (bindingEquation b))
@@ -160,6 +214,26 @@ summary = \case
     pathOf = renderPath . inDocument . equationAt
 
 -- * Laws
+
+-- | The accepted dims' values, evaluated forward from a witness, with the parameters'.
+givenBy :: Resolved -> Map.Map Name Rational -> Node -> Maybe Rational
+givenBy r values = \case
+    ParamNode p -> Map.lookup p values
+    GivenDim x i -> Map.lookup (x, i) dims
+    _ -> Nothing
+  where
+    env = withSyms [(n, symExpr x) | (n, x) <- resolvedSyms r] values
+    dims =
+        Map.fromList
+            [ ((x, i), either (error . show) id (evalExpr env e))
+            | (x, es) <- resolvedAccepts r
+            , (i, e) <- zip [0 ..] es
+            ]
+
+isSolvable :: Analysis -> Bool
+isSolvable = \case
+    Solvable _ -> True
+    _ -> False
 
 {- | Solving gives back the witness: with the accepted dims evaluated forward
 from it, the bindings alone give every variable its value.
@@ -179,10 +253,10 @@ solveEval = forAll genPlanned $ \(Planned c values) ->
             ParamNode p -> Map.lookup p values
             GivenDim x i -> Map.lookup (x, i) dims
             _ -> Nothing
-        analysis = analyze s
+        analysis = analyze SolveL0 s
         rounds = case analysis of
             Solvable schedule -> map bindingRound (scheduleBindings schedule)
-            BeyondProfile{} -> []
+            _ -> []
      in checkCoverage
             . cover 40 (isSolvable analysis) "solvable"
             . cover 10 (not (isSolvable analysis)) "beyond profile"
@@ -190,57 +264,118 @@ solveEval = forAll genPlanned $ \(Planned c values) ->
             . cover 0.5 (any (>= 2) rounds) "a second round of rules"
             . within 2000000
             $ case analysis of
-                BeyondProfile{} -> True === True
                 Solvable schedule ->
                     Lazy.toList (solve s schedule given)
-                        === [(v, Right (values Map.! v)) | v <- sort (map fst (resolvedVariables r))]
-  where
-    isSolvable = \case
-        Solvable _ -> True
-        BeyondProfile{} -> False
+                        === [(v, Reached (values Map.! v)) | v <- sort (map fst (resolvedVariables r))]
+                _ -> True === True
+
+{- | At L1, solving gives back the witness wherever the inversions' requirements
+hold: each binding gives its variable's value, or stops at a requirement whose
+value is 0.
+-}
+solveEvalL1 :: Property
+solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
+    let r = resolved c
+        s = purify r
+        analysis = analyze SolveL1 s
+        inverts = case analysis of
+            Solvable schedule -> any (not . null . bindingSteps) (scheduleBindings schedule)
+            _ -> False
+        outcomes = case analysis of
+            Solvable schedule -> Lazy.elems (solve s schedule (givenBy r values))
+            _ -> []
+     in checkCoverage
+            . cover 70 (isSolvable analysis) "solvable"
+            . cover 50 inverts "an inversion"
+            . cover 5 (any (\case Failed _ -> True; _ -> False) outcomes) "a requirement fails"
+            . within 2000000
+            $ case analysis of
+                Solvable schedule ->
+                    counterexample
+                        (show (map (\b -> (bindingVariable b, length (bindingSteps b))) (scheduleBindings schedule)))
+                        . conjoin
+                        $ [ case descended of
+                                Reached x -> x === values Map.! v
+                                Failed _ -> property True
+                                Blocked -> property True
+                          | (v, descended) <- Lazy.toList (solve s schedule (givenBy r values))
+                          ]
+                _ -> property True
+
+-- | L1 gives the same analysis as L0 wherever L0 solves.
+lowestFirst :: Property
+lowestFirst = forAll genPlanned $ \(Planned c _) ->
+    let s = purify (resolved c)
+     in case analyze SolveL0 s of
+            Solvable schedule -> summary (analyze SolveL1 s) === summary (Solvable schedule)
+            _ -> property True
 
 -- | Every equation either binds one variable or is checked, never both.
-partition :: Property
-partition = forAll genPlanned $ \(Planned c _) ->
+partition :: SolverLevel -> Property
+partition l = forAll genPlanned $ \(Planned c _) ->
     let s = purify (resolved c)
         pathOf = renderPath . inDocument . equationAt
-     in case analyze s of
-            BeyondProfile{} -> True === True
+     in case analyze l s of
             Solvable schedule ->
                 sort
                     ( map (pathOf . bindingEquation) (scheduleBindings schedule)
                         <> map pathOf (scheduleEquations schedule)
                     )
                     === sort (map pathOf (systemEquations s))
+            _ -> True === True
 
 -- | The analysis doesn't depend on the order shapes and rules are written in.
-orderFree :: Property
-orderFree = forAll genPlanned $ \(Planned c _) ->
+orderFree :: SolverLevel -> Property
+orderFree l = forAll genPlanned $ \(Planned c _) ->
     let k = caseContract c
         c' =
             c
                 { caseContract =
                     k{contractRules = reverse (contractRules k), contractAccepts = reverse (contractAccepts k)}
                 }
-        analysisOf = summary . analyze . purify . resolved
+        analysisOf = summary . analyze l . purify . resolved
      in counterexample (show c') (analysisOf c === analysisOf c')
 
 -- * Fixed examples
 
 systemOf :: [Text] -> System
-systemOf ls = purify (either (error . show . map renderDiagnostic) id (resolve =<< readCase text))
+systemOf ls = purify (either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls)))
+
+caseText :: [Text] -> B.ByteString
+caseText ls =
+    B.concat (map (\l -> encode l <> "\n") ("contract:" : map ("  " <>) ls))
+        <> (if any ("params:" `T.isPrefixOf`) ls then "instances: {}\n" else "")
   where
-    text = B.concat (map (\l -> encode l <> "\n") ("contract:" : map ("  " <>) ls))
     encode = B.pack . map (fromIntegral . fromEnum) . T.unpack
 
--- | The analysis, as a summary.
-analyzed :: [Text] -> Either (Profile, Text) ([(Text, Int, Text)], [Text])
-analyzed = summary . analyze . systemOf
+-- | The analysis at L0, as a summary.
+analyzed :: [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
+analyzed = analyzedAt SolveL0
+
+-- | The analysis at a level, as a summary.
+analyzedAt
+    :: SolverLevel -> [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
+analyzedAt l = summary . analyze l . systemOf
 
 beyond :: [Text] -> Level -> [Extension] -> Text -> Assertion
-beyond ls l es at = case mkProfile l es of
-    Right p -> analyzed ls @?= Left (p, at)
+beyond = beyondAt SolveL0
+
+beyondAt :: SolverLevel -> [Text] -> Level -> [Extension] -> Text -> Assertion
+beyondAt sl ls l es at = case mkProfile l es of
+    Right p -> analyzedAt sl ls @?= Left (Left (p, at))
     Left e -> assertFailure (show e)
+
+-- | The paths of a solvable system's determinacy conditions, all, then as published.
+conditionPaths :: [Text] -> ([Text], [Text])
+conditionPaths ls = case analyze SolveL1 s of
+    Solvable schedule ->
+        ( map (renderPath . conditionAt) (conditions s schedule)
+        , map (renderPath . conditionAt) (determinacy Prune r s schedule)
+        )
+    _ -> error "not solvable"
+  where
+    r = either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls))
+    s = purify r
 
 -- | The tests.
 tests :: TestTree
@@ -250,8 +385,12 @@ tests =
         [ testGroup
             "laws"
             [ testProperty "the bindings alone give back the witness" solveEval
-            , testProperty "every equation binds one variable or is checked" partition
-            , testProperty "the order shapes and rules are written in doesn't matter" orderFree
+            , testProperty "at L1, the bindings give back the witness where requirements hold" solveEvalL1
+            , testProperty "L1 agrees with L0 wherever L0 solves" lowestFirst
+            , testProperty "every equation binds one variable or is checked, at L0" (partition SolveL0)
+            , testProperty "every equation binds one variable or is checked, at L1" (partition SolveL1)
+            , testProperty "the order shapes and rules are written in doesn't matter, at L0" (orderFree SolveL0)
+            , testProperty "the order shapes and rules are written in doesn't matter, at L1" (orderFree SolveL1)
             ]
         , testGroup
             "reference determination"
@@ -342,8 +481,105 @@ tests =
                 text <- B.readFile "../spec/examples/all-features.yaml"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
-                    Right r -> case analyze (purify r) of
+                    Right r -> case analyze SolveL1 (purify r) of
                         BeyondProfile p _ -> p @?= either (error . show) id (mkProfile L5 [Latent])
-                        Solvable _ -> assertFailure "solvable"
+                        _ -> assertFailure "within L1"
+            ]
+        , testGroup
+            "L1"
+            [ testCase "the example of levels.md: lowest level first, so the rule binds x" $
+                analyzedAt
+                    SolveL1
+                    [ "for_some: {b: {domain: int}, x: {domain: int}}"
+                    , "rules: {twice: (= x (* 2 b))}"
+                    , "accepts: {a: [b, (+ x b)]}"
+                    ]
+                    @?= Right
+                        ([("b", 0, "contract.accepts.a[0]"), ("x", 1, "contract.rules.twice")], ["contract.accepts.a[1]"])
+            , testCase "the running example: h_win and w_win by inversion, in one round" $
+                analyzedAt
+                    SolveL1
+                    [ "params: {tile: {domain: int, ge: 1}}"
+                    , "for_some: {b: {domain: int}, h_win: {domain: int}, w_win: {domain: int}, c: {domain: int}}"
+                    , "accepts: {a: [b, (+ (* h_win tile) 2), (+ (* w_win tile) 2), c]}"
+                    ]
+                    @?= Right
+                        (
+                            [ ("b", 0, "contract.accepts.a[0]")
+                            , ("c", 0, "contract.accepts.a[3]")
+                            , ("h_win", 1, "contract.accepts.a[1]")
+                            , ("w_win", 1, "contract.accepts.a[2]")
+                            ]
+                        , []
+                        )
+            , testCase "a variable bound by inversion lets L0's rounds run again" $
+                analyzedAt
+                    SolveL1
+                    [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}"
+                    , "rules: {same: (= z h), wider: (= (* w 2) z)}"
+                    , "accepts: {a: [(+ h 1)]}"
+                    ]
+                    @?= Right
+                        (
+                            [ ("h", 1, "contract.accepts.a[0]")
+                            , ("z", 2, "contract.rules.same")
+                            , ("w", 3, "contract.rules.wider")
+                            ]
+                        , []
+                        )
+            , testCase "through a sym, and with the variable in a divisor" $
+                analyzedAt
+                    SolveL1
+                    [ "for_some: {h: {domain: rat}, b: {domain: int}}"
+                    , "let: {m: (/ 12 h)}"
+                    , "accepts: {a: [b, (- m b)]}"
+                    ]
+                    @?= Right ([("b", 0, "contract.accepts.a[0]"), ("h", 1, "contract.accepts.a[1]")], [])
+            , testCase "a constant zero factor, or a quotient that must be 0, defines nothing: beyond L1" $ do
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 0)]}"]
+                    L2
+                    []
+                    "contract.for_some.h"
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: rat}}", "rules: {r: (= (/ 6 h) (- 2 2))}", "accepts: {a: [3]}"]
+                    L2
+                    []
+                    "contract.for_some.h"
+            , testCase "a repeated unknown, or a block of two equations, needs L2" $ do
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(+ h h)]}"]
+                    L2
+                    []
+                    "contract.for_some.h"
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(+ h w), (- h w)]}"]
+                    L2
+                    []
+                    "contract.for_some.h"
+            , testCase "undetermined: the variables of the under-determined part" $
+                analyzedAt
+                    SolveL1
+                    [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}, b: {domain: int}}"
+                    , "rules: {same: (= z h)}"
+                    , "accepts: {a: [b, (+ h w)]}"
+                    ]
+                    @?= Left (Right ["h", "w", "z"])
+            , testCase "determinacy conditions: over parameters, and pruned by their memberships" $ do
+                let ls t =
+                        [ "params: {tile: {domain: " <> t <> "}, k: {domain: rat}}"
+                        , "for_some: {h: {domain: rat}, w: {domain: rat}, b: {domain: int}}"
+                        , "accepts: {a: [b, (* h tile), (/ k w), (* h b)]}"
+                        ]
+                conditionPaths (ls "int")
+                    @?= ( ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"]
+                        , ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"]
+                        )
+                conditionPaths (ls "int_ge_1")
+                    @?= (["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"], ["contract.accepts.a[2]/0"])
             ]
         ]

@@ -53,6 +53,7 @@ module DimSolve.System (
     Check (..),
     nodeTime,
     nodePath,
+    operandExpr,
     purify,
 
     -- * Evaluation
@@ -78,6 +79,8 @@ import DimSolve.Signature (Time (..))
 >>> import DimSolve.Path (renderPath)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
+>>> import DimSolve.SExpr (renderSExpr)
+>>> import DimSolve.Expr (exprSExpr)
 -}
 
 -- | A node of the system: a value that is given, assigned or evaluated.
@@ -214,6 +217,33 @@ nodePath s n = case Map.lookup n (systemIndex s) of
 
 contract :: DocPath
 contract = docRoot ./ "contract"
+
+{- | The expression an operand stands for, as written: a name for a parameter, a
+variable or a sym, a number for a constant, and a term's expression rebuilt
+from its formula. A dim stands for no expression.
+
+>>> let text = "contract: {params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [(+ (* h t) 1)]}}\ninstances: {}"
+>>> let system = purify (either (error . show) id (resolve =<< readCase text))
+>>> renderSExpr . exprSExpr <$> operandExpr system (equationRight (head (systemEquations system)))
+Just "(+ (* h t) 1)"
+-}
+operandExpr :: System -> Operand -> Maybe Expr
+operandExpr s = \case
+    Const q -> Just (Number q)
+    Of n -> case n of
+        ParamNode p -> Just (Ref p)
+        VarNode v -> Just (Ref v)
+        SymNode v -> Just (Ref v)
+        GivenDim{} -> Nothing
+        YieldedDim{} -> Nothing
+        Term _ -> Map.lookup n (systemIndex s) >>= formulaExpr . definedBy
+  where
+    formulaExpr = \case
+        Same o -> operandExpr s o
+        Applied op os -> Apply op <$> traverse (operandExpr s) os
+        Chosen rel a b t e -> do
+            c <- Compare rel <$> operandExpr s a <*> operandExpr s b
+            Apply If . (c :) <$> traverse (operandExpr s) [t, e]
 
 {- | Purifies a resolved contract.
 

@@ -58,10 +58,15 @@ resolved = either (error . show . map renderDiagnostic) id . resolve
 
 -- | Runs an invocation of a contract at L0, when the contract is solvable.
 outcomeOf :: Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
-outcomeOf r values given =
+outcomeOf = outcomeAt SolveL0
+
+-- | Runs an invocation of a contract at a level, when the contract is solvable.
+outcomeAt :: SolverLevel -> Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
+outcomeAt l r values given =
     let s = purify r
-     in case analyze s of
+     in case analyze l s of
             BeyondProfile{} -> Nothing
+            Undetermined{} -> Nothing
             Solvable generic -> case instantiate r s generic (Map.filterWithKey (\k _ -> isParam k) values) of
                 Left _ -> Nothing
                 Right concrete -> Just (run r s concrete given)
@@ -126,10 +131,14 @@ orderFree = forAll genInvoked $ \(Invoked (Planned c values) r given) ->
 
 -- | The outcome of each invocation of a case at L0, as text.
 outcomes :: [Text] -> [(Text, [Text])]
-outcomes ls = case resolve =<< readCase (B.concat [encode l <> "\n" | l <- ls]) of
+outcomes = outcomesAt SolveL0
+
+-- | The outcome of each invocation of a case at a level, as text.
+outcomesAt :: SolverLevel -> [Text] -> [(Text, [Text])]
+outcomesAt l ls = case resolve =<< readCase (B.concat [encode l' <> "\n" | l' <- ls]) of
     Left ds -> error (show (map renderDiagnostic ds))
     Right r ->
-        [ (nameText n, maybe ["not run"] renderOutcome (outcomeOf r values (invocationGivenShapes i)))
+        [ (nameText n, maybe ["not run"] renderOutcome (outcomeAt l r values (invocationGivenShapes i)))
         | (n, i) <- resolvedInvocations r
         , let values = maybe Map.empty Map.fromList (invocationInstanceOf i >>= (`lookup` resolvedInstances r))
         ]
@@ -145,6 +154,45 @@ tests =
             "laws"
             [ testProperty "given a witness's shapes, run gives it back, or the dims outside" solveEval
             , testProperty "the order shapes and rules are written in doesn't matter" orderFree
+            ]
+        , testGroup
+            "L1"
+            [ testCase "an inversion's requirements at the call: a factor, a divisor, a quotient's value" $
+                outcomesAt
+                    SolveL1
+                    [ "contract:"
+                    , "  for_some: {d: {domain: int}, s: {domain: rat}, q: {domain: rat}, u: {domain: rat}}"
+                    , "  accepts: {a: [(+ d 1)], p: [(* s d)], r: [(+ (/ 6 q) (- d 1))], t: [(/ u d)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [3], p: [5], r: [4], t: [3]}}"
+                    , "  zero: {shapes: {a: [1], p: [5], r: [4], t: [3]}}"
+                    , "  flat: {shapes: {a: [3], p: [5], r: [1], t: [3]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        ,
+                            ( "zero"
+                            , ["membership at contract.accepts.p[0]/1: 0", "membership at contract.accepts.t[0]/1: 0"]
+                            )
+                        , ("flat", ["membership at contract.accepts.r[0]/0: 0"])
+                        ]
+            , testCase "a variable defined by inversion: its own membership, and what reads it is tainted" $
+                outcomesAt
+                    SolveL1
+                    [ "contract:"
+                    , "  params: {tile: {domain: int, ge: 1}}"
+                    , "  for_some: {h: {domain: int, ge: 1}}"
+                    , "  accepts: {a: [(+ (* h tile) 2)]}"
+                    , "  yields: {y: [h, (- h 1)]}"
+                    , "instances: {i: {tile: 32}}"
+                    , "invocations:"
+                    , "  fits: {instance: i, shapes: {a: [66]}}"
+                    , "  untiled: {instance: i, shapes: {a: [67]}}"
+                    , "  small: {instance: i, shapes: {a: [2]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        , ("untiled", ["membership at contract.for_some.h: 65/32"])
+                        , ("small", ["membership at contract.for_some.h: 0"])
+                        ]
             ]
         , testGroup
             "the spec's examples"

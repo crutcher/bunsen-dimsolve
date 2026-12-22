@@ -7,6 +7,8 @@ import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareResults, renderDifference)
 import DimSolve.Number (parseNumber)
+import DimSolve.Plan (SolverLevel (..))
+import DimSolve.Profile (Extension (..), Level (..), mkProfile)
 import DimSolve.Result
 import DimSolve.Signature (Pruning (..))
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
@@ -82,11 +84,22 @@ readsBack = forAll genOut $ \out ->
 
 -- | The differences between a case's result at L0 and an expected one.
 differences :: B.ByteString -> B.ByteString -> [Text]
-differences caseText expected =
+differences = differencesAt SolveL0
+
+-- | The differences between a case's result at a level and an expected one.
+differencesAt :: SolverLevel -> B.ByteString -> B.ByteString -> [Text]
+differencesAt l caseText expected =
     either (\e -> [T.pack (show e)]) (map renderDifference) $ do
         e <- readYaml expected
-        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase Prune caseText))))
+        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase l Prune caseText))))
         pure (compareResults e a)
+
+-- | Checks an example of @spec/examples@ against its expected result.
+golden :: FilePath -> IO (Either Text Comparison)
+golden example = do
+    text <- B.readFile ("../spec/examples/" <> example <> ".yaml")
+    expected <- B.readFile ("../spec/examples/" <> example <> ".result.yaml")
+    pure (checkCase text expected)
 
 -- | A section of a result.
 section :: Text -> Node -> Maybe Node
@@ -95,11 +108,15 @@ section k (Node _ v) = case v of
     _ -> Nothing
 
 runningExample :: B.ByteString
-runningExample =
+runningExample = runningExampleWith "{domain: int, ge: 1}"
+
+-- | format.md's running example, with tile's membership.
+runningExampleWith :: B.ByteString -> B.ByteString
+runningExampleWith tile =
     B.intercalate
         "\n"
         [ "contract:"
-        , "  params: {tile: {domain: int, ge: 1}}"
+        , "  params: {tile: " <> tile <> "}"
         , "  for_some:"
         , "    b: {domain: int, ge: 1}"
         , "    h_win: {domain: int, ge: 1}"
@@ -120,20 +137,78 @@ tests =
     testGroup
         "DimSolve.Result"
         [ testProperty "a value written reads back as itself" readsBack
-        , testCase "golden: ground.yaml gives ground.result.yaml" $ do
-            text <- B.readFile "../spec/examples/ground.yaml"
-            expected <- B.readFile "../spec/examples/ground.result.yaml"
-            fmap (map renderDifference) (checkCase text expected) @?= Right []
-        , testCase "golden: all-features.yaml at L0 differs from its L5 result only where L0 does" $ do
-            text <- B.readFile "../spec/examples/all-features.yaml"
-            expected <- B.readFile "../spec/examples/all-features.result.yaml"
-            fmap (map renderDifference) (checkCase text expected)
-                @?= Right
-                    [ "profile.level: expected L5, got L0"
-                    , "profile.extensions: expected 1 item, got 0 items"
-                    , "analysis.outcome: expected solvable, got beyond_profile"
-                    , "invocations: expected a map of 3, got nothing"
+        , testCase "golden: ground.yaml gives ground.result.yaml, at L0" $
+            golden "ground" >>= (@?= Right (Compared []))
+        , testCase "golden: inversion.yaml gives inversion.result.yaml, at L1" $
+            golden "inversion" >>= (@?= Right (Compared []))
+        , testCase "golden: all-features.yaml is skipped, since its result is under L5 and latent" $
+            golden "all-features" >>= (@?= Right (Skipped (either (error . show) id (mkProfile L5 [Latent]))))
+        , testCase "format.md's running example, at L1: format.md's result" $
+            differencesAt
+                SolveL1
+                runningExample
+                ( B.intercalate
+                    "\n"
+                    [ "profile: {level: L1, extensions: []}"
+                    , "outcome: valid"
+                    , "signature:"
+                    , "  params: {tile: {domain: int, ge: 1}}"
+                    , "  rules: []"
+                    , "  requires: []"
+                    , "  implied: []"
+                    , "analysis:"
+                    , "  outcome: solvable"
+                    , "  determinacy: []"
+                    , "instances:"
+                    , "  tile_32: {outcome: instantiated}"
+                    , "  tile_0:"
+                    , "    outcome: refused"
+                    , "    check: membership"
+                    , "    at: $values.tile"
+                    , "    value: 0"
+                    , "invocations:"
+                    , "  tiles_evenly:"
+                    , "    outcome: accepted"
+                    , "    witness: {b: 10, h_win: 4, w_win: 2, c: 3}"
+                    , "    shapes: {a: [10, 130, 66, 3], b: [10, 4, 2, 24]}"
+                    , "  height_not_tiled:"
+                    , "    outcome: rejected"
+                    , "    failures:"
+                    , "      - {check: membership, at: contract.for_some.h_win, value: 129/32}"
+                    , "  no_tile:"
+                    , "    outcome: not_run"
                     ]
+                )
+                @?= []
+        , testCase "the running example, tile: {domain: int}: one condition, tile_0 undetermined" $
+            differencesAt
+                SolveL1
+                (runningExampleWith "{domain: int}")
+                ( B.intercalate
+                    "\n"
+                    [ "profile: {level: L1, extensions: []}"
+                    , "outcome: valid"
+                    , "signature: {params: {tile: {domain: int}}, rules: [], requires: [], implied: []}"
+                    , "analysis:"
+                    , "  outcome: solvable"
+                    , "  determinacy:"
+                    , "    - {at: \"contract.accepts.a[1]/0/1\", membership: {domain: rat, ne: 0}}"
+                    , "instances:"
+                    , "  tile_32: {outcome: instantiated}"
+                    , "  tile_0: {outcome: undetermined, free: [h_win, w_win]}"
+                    , "invocations:"
+                    , "  tiles_evenly:"
+                    , "    outcome: accepted"
+                    , "    witness: {b: 10, h_win: 4, w_win: 2, c: 3}"
+                    , "    shapes: {a: [10, 130, 66, 3], b: [10, 4, 2, 24]}"
+                    , "  height_not_tiled:"
+                    , "    outcome: rejected"
+                    , "    failures:"
+                    , "      - {check: membership, at: contract.for_some.h_win, value: 129/32}"
+                    , "  no_tile: {outcome: not_run}"
+                    ]
+                )
+                @?= []
         , testCase "format.md's running example, at L0: beyond profile, so no invocations" $
             differences
                 runningExample
@@ -153,10 +228,10 @@ tests =
                     ]
                 )
                 @?= []
-        , testCase "the all-features example, at L0: its signature and instances are its result's" $ do
+        , testCase "the all-features example, at L1: its signature and instances are its result's" $ do
             caseText <- B.readFile "../spec/examples/all-features.yaml"
             expected <- B.readFile "../spec/examples/all-features.result.yaml"
-            let actual = renderOut (resultOut (solveCase Prune caseText))
+            let actual = renderOut (resultOut (solveCase SolveL1 Prune caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->
                     sequence_
@@ -194,7 +269,7 @@ tests =
                         , "  apart: {instance: one, shapes: {x: [3, 4]}}"
                         , "  unrun: {instance: zero, shapes: {x: [3, 3]}}"
                         ]
-            T.lines (renderOut (resultOut (solveCase NoPrune text)))
+            T.lines (renderOut (resultOut (solveCase SolveL0 NoPrune text)))
                 @?= [ "profile: {level: L0, extensions: []}"
                     , "prune: false"
                     , "outcome: valid"

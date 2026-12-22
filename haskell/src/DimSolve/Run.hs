@@ -1,27 +1,28 @@
 {- |
 Module      : DimSolve.Run
-Description : The invoke stage at L0: run a concrete schedule on an invocation's values
+Description : The invoke stage at L0 and L1: run a concrete schedule on an invocation's values
 
-The invoke stage of @spec/stages.md@, at level L0. It runs a
+The invoke stage of @spec/stages.md@, at level L0 or L1. It runs a
 'ConcreteSchedule' on the values of the accepted shapes, and gives the
 'Outcome': a 'ProcessSolution', or the failures of a rejection.
 
 Each value is computed from the values it reads: a variable from its binding,
-a sym, a term or a yielded dim from its formula, with an @if@ evaluating only
+inverting each operator on the way down to it ('descend'), and a sym, a term
+or a yielded dim from its formula, with an @if@ evaluating only
 the branch its condition picks. Every written expression is evaluated: the
 syms, the rules, the declared requirements (a guard only where those before it
 hold, the term only where all do), and the dims.
 
 A value is __tainted__ when it fails its own membership, when an operand of its
-operator fails a requirement (and it has no value), or when it reads a tainted
-value. A failure is __on the boundary__ when every value it reads is clean,
+operator fails a requirement (and it has no value), when it is a variable
+whose inversion fails a requirement, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean,
 and a rejection reports exactly those, ordered by @at@ and then by @check@.
 Which failures are reported doesn't depend on the order checks run in.
 
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let s = purify r
->>> let Solvable generic = analyze s
+>>> let Solvable generic = analyze SolveL0 s
 >>> let Right concrete = instantiate r s generic Map.empty
 >>> let outcome given = renderOutcome (run r s concrete [(unsafeName "x", given)])
 >>> outcome [2, 2, 5]
@@ -43,7 +44,7 @@ module DimSolve.Run (
     run,
 ) where
 
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
@@ -58,7 +59,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Path
-import DimSolve.Plan (Binding (..))
+import DimSolve.Plan (Binding (..), Descent (..), Nonzero (..), bindingReads, descend, nonzeroReads)
 import DimSolve.Resolve
 import DimSolve.Syntax (Named)
 import DimSolve.System
@@ -67,7 +68,7 @@ import DimSolve.System
 >>> import Data.Map.Strict qualified as Map
 >>> import DimSolve.Expr (mkName)
 >>> import DimSolve.Instantiate (instantiate)
->>> import DimSolve.Plan (Analysis (..), analyze)
+>>> import DimSolve.Plan (Analysis (..), SolverLevel (..), analyze)
 >>> import DimSolve.System (purify)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
@@ -126,7 +127,7 @@ isClean (Value _ c) = c
 every accepted shape, each with as many dims as its declaration.
 -}
 run :: Resolved -> System -> ConcreteSchedule -> Named [Rational] -> Outcome
-run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]) of
+run r s concrete given = case nonEmpty (nub (sortOn order [f | (f, True) <- failures])) of
     Just fs -> Rejected fs
     Nothing ->
         Accepted
@@ -148,7 +149,7 @@ run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]
     order f = (renderPath (failureAt f), checkKindName (failureCheck f))
     table = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     memberships = Map.fromList [(n, m) | MemberCheck n m _ <- concreteChecks concrete]
-    bindings = Map.fromList [(bindingVariable b, bindingFrom b) | b <- concreteBindings concrete]
+    bindings = Map.fromList [(bindingVariable b, b) | b <- concreteBindings concrete]
     givenValues = Map.fromList [((x, i), v) | (x, vs) <- given, (i, v) <- zip [0 ..] vs]
 
     nodes =
@@ -175,9 +176,13 @@ run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]
     compute = \case
         ParamNode p -> maybe noValue clean (Map.lookup p (concreteValues concrete))
         GivenDim x i -> maybe noValue clean (Map.lookup (x, i) givenValues)
-        VarNode v -> maybe noValue operand (Map.lookup v bindings)
+        VarNode v -> maybe noValue solved (Map.lookup v bindings)
         n -> maybe noValue (formula . definedBy) (Map.lookup n table)
     clean q = Value (Just q) True
+
+    solved b = case descend (numberOf . operand) b of
+        Reached x -> Value (Just x) (all (isClean . operand) (bindingReads b))
+        _ -> noValue
 
     formula = \case
         Same o -> operand o
@@ -205,6 +210,11 @@ run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]
               , not (member m x)
               ]
             , mapMaybe operatorFailure (Set.toList reached)
+            , [ (Failure MembershipKind (nonzeroAt n) (Just 0), all (isClean . operand) (nonzeroReads b n))
+              | b <- concreteBindings concrete
+              , Failed ns <- [descend (numberOf . operand) b]
+              , n <- ns
+              ]
             , [ (Failure EqualityKind (inDocument (equationAt e)) (Just y), isClean vl && isClean vr)
               | e <- concreteEquations concrete
               , let (vl, vr) = (operand (equationLeft e), operand (equationRight e))
@@ -283,7 +293,7 @@ run r s concrete given = case nonEmpty (sortOn order [f | (f, True) <- failures]
             Const _ -> seen
             Of n
                 | n `Set.member` seen -> seen
-                | VarNode v <- n -> maybe seen (visit seen) (Map.lookup v bindings)
+                | VarNode v <- n -> maybe seen (foldl visit seen . bindingReads) (Map.lookup v bindings)
                 | otherwise -> case Map.lookup n table of
                     Nothing -> seen
                     Just d -> case definedBy d of
