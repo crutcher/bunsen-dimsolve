@@ -12,6 +12,7 @@ import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.ExprSpec (genExpr, genName)
+import DimSolve.Membership (Written (..))
 import DimSolve.Number (renderNumber)
 import DimSolve.Path (DocPath, docRoot, inDocument, (.!), (./))
 import DimSolve.SExpr (renderSExpr)
@@ -52,9 +53,9 @@ genRational =
 genSmallExpr :: Gen Expr
 genSmallExpr = resize 8 genExpr
 
-genMembership :: Gen Membership
+genMembership :: Gen Written
 genMembership =
-    Membership
+    Written
         <$> elements ["int", "rat", "float"]
         <*> maybeOf genRational
         <*> maybeOf genRational
@@ -136,7 +137,7 @@ docProblem (Problem c is ms) =
         Number q | plainInteger q -> DExpr (T.pack (show (numerator q)))
         e -> DExpr ("\"" <> renderSExpr (exprSExpr e) <> "\"")
     membership m = DRecord (membershipFields m)
-    membershipFields (Membership d ge gt le lt md rm lat) =
+    membershipFields (Written d ge gt le lt md rm lat) =
         [("domain", DWord d)]
             <> concat
                 [ [(k, number q) | Just q <- [v]]
@@ -255,9 +256,9 @@ tests =
                                 , "margin"
                                 , "inner"
                                 ]
-                        (lookupName "area" (contractLet c) >>= definitionMembership >>= memberLe)
+                        (lookupName "area" (contractLet c) >>= definitionMembership >>= writtenLe)
                             @?= Just 9007199254740993
-                        (lookupName "gh" (contractForSome c) >>= memberLatent) @?= Just True
+                        (lookupName "gh" (contractForSome c) >>= writtenLatent) @?= Just True
                         (problemInstances p >>= lookupName "base" >>= lookupName "scale")
                             @?= Just (3 % 2)
                         map (nameText . fst) (problemModes p) @?= ["forward", "from_output"]

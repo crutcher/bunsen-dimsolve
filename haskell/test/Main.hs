@@ -3,6 +3,7 @@ module Main (main) where
 
 import DimSolve.DiagnosticSpec qualified
 import DimSolve.ExprSpec qualified
+import DimSolve.MembershipSpec qualified
 import DimSolve.NumberSpec qualified
 import DimSolve.PathSpec qualified
 import DimSolve.ProfileSpec qualified
@@ -19,6 +20,7 @@ main =
             "dimsolve"
             [ DimSolve.DiagnosticSpec.tests
             , DimSolve.ExprSpec.tests
+            , DimSolve.MembershipSpec.tests
             , DimSolve.NumberSpec.tests
             , DimSolve.PathSpec.tests
             , DimSolve.ProfileSpec.tests

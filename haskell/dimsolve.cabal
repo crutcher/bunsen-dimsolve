@@ -34,6 +34,7 @@ library
     DimSolve
     DimSolve.Diagnostic
     DimSolve.Expr
+    DimSolve.Membership
     DimSolve.Number
     DimSolve.Path
     DimSolve.Profile
@@ -58,6 +59,7 @@ test-suite spec
   other-modules:
     DimSolve.DiagnosticSpec
     DimSolve.ExprSpec
+    DimSolve.MembershipSpec
     DimSolve.NumberSpec
     DimSolve.PathSpec
     DimSolve.ProfileSpec

@@ -25,7 +25,6 @@ module DimSolve.Syntax (
     -- * Problems
     Problem (..),
     Contract (..),
-    Membership (..),
     Definition (..),
     Mode (..),
     Bound (..),
@@ -43,6 +42,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic
 import DimSolve.Expr
+import DimSolve.Membership (Written (..))
 import DimSolve.Number (parseNumber)
 import DimSolve.Path
 import DimSolve.SExpr (readSExpr)
@@ -69,9 +69,9 @@ data Problem = Problem
 
 -- | A contract.
 data Contract = Contract
-    { contractParams :: Maybe (Named Membership)
+    { contractParams :: Maybe (Named Written)
     -- ^ @params@, if present.
-    , contractForSome :: Named Membership
+    , contractForSome :: Named Written
     -- ^ @for_some@.
     , contractLet :: Named Definition
     -- ^ @let@, in order, or none.
@@ -84,34 +84,11 @@ data Contract = Contract
     }
     deriving stock (Eq, Show)
 
-{- | A membership, as written. Its rules, such as having at most one of @ge@
-and @gt@, and its @domain@ being @int@ or @rat@, are the resolve stage's.
--}
-data Membership = Membership
-    { memberDomain :: Text
-    -- ^ @domain@'s word.
-    , memberGe :: Maybe Rational
-    -- ^ @ge@.
-    , memberGt :: Maybe Rational
-    -- ^ @gt@.
-    , memberLe :: Maybe Rational
-    -- ^ @le@.
-    , memberLt :: Maybe Rational
-    -- ^ @lt@.
-    , memberMod :: Maybe Rational
-    -- ^ @mod@.
-    , memberRem :: Maybe Rational
-    -- ^ @rem@.
-    , memberLatent :: Maybe Bool
-    -- ^ @latent@.
-    }
-    deriving stock (Eq, Show)
-
 -- | A @let@ entry: its expression, and, in the long form, its membership.
 data Definition = Definition
     { definitionBe :: Expr
     -- ^ The expression: the short form's whole, or the long form's @be@.
-    , definitionMembership :: Maybe Membership
+    , definitionMembership :: Maybe Written
     -- ^ The long form's membership.
     }
     deriving stock (Eq, Show)
@@ -297,9 +274,9 @@ latentWord path (Node _ v) = case v of
 membershipKeys :: [Text]
 membershipKeys = ["domain", "ge", "gt", "le", "lt", "mod", "rem", "latent"]
 
-membershipFields :: Fields -> Checked Membership
+membershipFields :: Fields -> Checked Written
 membershipFields fs =
-    Membership
+    Written
         <$> required "domain" domainWord fs
         <*> optional "ge" number fs
         <*> optional "gt" number fs
@@ -309,7 +286,7 @@ membershipFields fs =
         <*> optional "rem" number fs
         <*> optional "latent" latentWord fs
 
-membership :: Reader Membership
+membership :: Reader Written
 membership = record membershipKeys membershipFields
 
 definition :: Reader Definition
