@@ -11,6 +11,7 @@ signature:
     offset: {domain: int, ge: -2, le: 2}
     r:      {domain: rat, ge: 0, le: 1}
   rules: [centred, pad_fits]
+  requires: [margin_fits]
   implied: []                  # each is covered by its parameter's membership; with prune: false, the result lists
                                #   {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}}
                                #   {at: contract.let.pyramid.be/1, membership: {domain: int}}

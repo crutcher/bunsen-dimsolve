@@ -138,8 +138,8 @@ An operator has no value when an operand is outside its membership. Each such op
 checked at the stage that first has its value, and only where forward evaluation reaches it: a requirement in an
 `if` branch is guarded by the `if`'s condition ([`stages.md`](stages.md), resolve).
 
-**Relations** compare two expressions. They are not values, so they may appear only as a rule (`rules`), or as the
-first argument of `if`:
+**Relations** compare two expressions. They are not values, so they may appear only as a rule (`rules`), as a
+declared requirement's guard (`requires`), or as the first argument of `if`:
 
 | Relation | Level |
 |----|----|
@@ -187,6 +187,7 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 | `for_some` | A map from each variable's name to its membership. Required. A variable is never given: the solve determines it from the parameters and the accepted shapes ([`stages.md`](stages.md), rule 3). |
 | `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
 | `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
+| `requires` | Optional. A map from a declared requirement's name to a membership that a term must be in, under guards, below. |
 | `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both; with none, the problem is `missing_key`, at `contract.accepts`. |
 
 **Namespaces.**
@@ -225,6 +226,31 @@ rules:
   [`levels.md`](levels.md)'s.
 - A rule is checked at the earliest stage that has the values it reads. A rule over parameters alone is checked when
   the process template is instantiated, and is part of its signature ([`stages.md`](stages.md)).
+
+**Requires.** A **declared requirement** says that a term's value is in a membership wherever its guards hold. It is
+written in the form a result publishes an implied rule in, so that an author can **promote** a requirement that
+resolve discovered into the contract, as an inferred type is written down:
+
+```yaml
+requires:
+  d_ok: {term: (- t k), domain: rat, ne: 0, when: [(> t 0)]}
+```
+
+| Key | Holds |
+|----|----|
+| `term` | Required. An expression: the value that must be in the membership. |
+| `when` | Optional. A list of relations, its guards. With none, it always applies. |
+| `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`, `rem` | The membership, as below. `latent` is not allowed. |
+
+- **Guards.** The guards are evaluated in order, each only where those before it hold, and the term only where all
+  of them hold. So the operators' requirements inside a guard or the term are guarded too
+  ([`stages.md`](stages.md), resolve).
+- **When it is checked.** Like a rule, at the earliest stage that has the values its term and its guards read. One
+  over parameters alone is part of the signature.
+- **Promoting.** An implied rule `{at, membership, when}` becomes a declared requirement with `term`, the term at
+  `at`, printed; the membership's keys; and the same `when`. The declared requirement then covers the implied rule,
+  so the signature leaves the implied rule out ([`stages.md`](stages.md), Pruning). The values accepted are the
+  same.
 
 **Membership.** A membership is a map:
 
@@ -304,9 +330,9 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 
 | Position | Where | Holds | Otherwise |
 |----|----|----|----|
-| **expression** | a dim; a `let` entry's expression or its `be`; a rule | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
+| **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
 | **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
-| **name** | the keys of `params`, `for_some`, `let`, `rules`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
+| **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
 | **word** | `domain`; `latent` | `int`, `rat` or a named class; a YAML bool | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
@@ -346,7 +372,8 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | an invocation's `instance` that is not an instance | the invocation's `instance` |
 | `let_order` | a name in a `let` expression that is its own sym or a later one | its term path |
 | `relation_position` | a rule whose expression is not a relation | the rule |
-| | a relation that is neither a rule's whole expression nor the first argument of an `if` | its term path |
+| | an item of a declared requirement's `when` that is not a relation | the item |
+| | a relation that is neither a rule's whole expression, an item of `when`, nor the first argument of an `if` | its term path |
 | | an `if` whose first argument is not a relation | the argument's term path |
 | `membership_form` | a `domain` other than `int`, `rat` or a named class | the `domain` key |
 | | a key that the named class in `domain` sets, or that key's pair | the key |
@@ -430,7 +457,7 @@ invocations:
 | `prune` | Optional, default `true`. With `false`, the result was made without pruning, and `signature.implied` lists every implied rule ([`stages.md`](stages.md), Pruning). Nothing else depends on it. |
 | `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
-| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `implied`, the implied rules that no requirement covers ([`stages.md`](stages.md), Pruning), each a requirement, below, ordered by `at`. |
+| `signature` | Present only when `valid`. The parameters' domain: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `requires`, the names of the declared requirements over parameters alone, sorted; `implied`, the implied rules that no requirement covers ([`stages.md`](stages.md), Pruning), each a requirement, below, ordered by `at`. |
 | `analysis` | Present only when `valid`. The analysis's outcome. |
 | `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
 | `invocations` | Present only when `valid`, and the analysis is `solvable`. One invocation outcome for each invocation. |
@@ -500,7 +527,7 @@ An L0 implementation can't tell an undetermined contract from one that needs inv
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, or an implied rule's, at its operand's term path, with the operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
+| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its operand's term path, with the operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the analysis is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only. |
 
@@ -516,8 +543,8 @@ A failure is a map:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, or a requirement's), `equality` (two values of one node disagree), or `rule` (a rule is false). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the requirement's operand, or the rule. |
+| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), or `rule` (a rule is false). |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, or the rule. |
 | `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from. It is absent for `rule`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
