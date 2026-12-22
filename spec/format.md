@@ -566,8 +566,8 @@ A failure is a map:
 | Key | Holds |
 |----|----|
 | `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), `rule` (a rule is false), or `determinacy` (a block is singular at the call: [`levels.md`](levels.md), L2). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, or the first equation of a singular block, in path order. |
-| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side. It is absent for `rule` and `determinacy`. |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, the first equation of a singular block, in path order, the term of a quotient or a remainder out of its range, or a defining equation ([`levels.md`](levels.md), L3). |
+| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side; at a defining equation, the value of its dividend. It is absent for `rule` and `determinacy`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
 as for problems. Which equation defines each variable is the level's reference determination
@@ -602,6 +602,11 @@ The spec's examples are in the conformance corpus, in [`conformance/examples/`](
 - [`blocks.yaml`](../conformance/examples/blocks.yaml) is a case that needs L2: blocks, a block condition, a block over a call-time value,
   and a surplus equation; [`blocks.L2.result.yaml`](../conformance/examples/blocks.L2.result.yaml) is its result under `L2`, and
   [`blocks.L1.result.yaml`](../conformance/examples/blocks.L1.result.yaml) how far L1 gets.
+- [`divisions.yaml`](../conformance/examples/divisions.yaml) is a case that needs L3: an opened division, solved
+  for its quotient and remainder, then for its dividend's variable, with a determinacy condition; divisions bound
+  with their dividends; and a remainder out of its range.
+  [`divisions.L3.result.yaml`](../conformance/examples/divisions.L3.result.yaml) is its result under `L3`, and
+  [`divisions.L2.result.yaml`](../conformance/examples/divisions.L2.result.yaml) how far L2 gets.
 
 ## Not covered yet
 

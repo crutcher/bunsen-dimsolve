@@ -1,0 +1,29 @@
+# What L3 adds: div, mod, floor and ceil, with each division whose dividend
+# reads a variable opened into a quotient and a remainder, solved as unknowns
+# when the variables alone are stuck. Its result under L3 is
+# divisions.L3.result.yaml, and under L2, where it is beyond the profile,
+# divisions.L2.result.yaml.
+contract:
+  params:
+    tile: {domain: int, ge: 1}                  # implies tile > 0, the divisor's requirement
+    s: {domain: int}                            # may be 0, so s != 0 is a determinacy condition
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  rules:
+    even: (= 0 (mod w 2))                       # a check: w is bound, so (mod w 2) is bound with it
+  accepts:
+    # One division: k := x₀ and m := x₁, then h := (tile·k + m) / s by its
+    # defining equation, at x[0]/0.
+    x: [(div (* h s) tile), (mod (* h s) tile), w]
+  yields:
+    y: [(ceil (/ h 2)), (floor (/ (* w 3) 4))]  # each bound with its dividend
+
+instances:
+  base: {tile: 32, s: 1}
+  flat: {tile: 32, s: 0}                        # undetermined: the defining equation doesn't determine h
+
+invocations:
+  fits: {instance: base, shapes: {x: [3, 5, 4]}}
+  wide: {instance: base, shapes: {x: [3, 40, 4]}}   # the remainder is out of [0, 32)
+  odd:  {instance: base, shapes: {x: [3, 5, 5]}}

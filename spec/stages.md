@@ -199,7 +199,8 @@ inversion is admissible in L1.
 Analysis decides everything that depends only on structure ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)):
 
 - the reference determination: which equation defines each variable, in which order, as the level gives it
-  ([`levels.md`](levels.md)), and so the block order;
+  ([`levels.md`](levels.md)), and so the block order. From L3, it solves for the quotients and remainders of the
+  opened divisions too, with their defining equations ([`levels.md`](levels.md), L3);
 - whether the contract is within the implementation's profile;
 - whether the parameters and the accepted shapes determine every determined variable;
 - the non-escape rule for latent variables ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)).
@@ -274,12 +275,14 @@ The **reference determination** assigns each variable from one defining equation
 check. Each value is then computed from the values it reads: a variable from its defining equation, a sym from its
 definition, a yielded dim from its expression, and a sub-expression from its arguments. The given dims are the
 inputs. A variable defined by inversion reads the equation's other side and every other operand on the way down
-to it.
+to it. A term of an opened division takes its value from the division's quotient or remainder, not from its dividend
+([`levels.md`](levels.md), L3).
 
 - A value is **tainted** when it fails its own membership (a variable's, a sym's, or a dim's implicit one), when
   an operand of its operator fails a requirement (a `membership` failure at the operand's term path), when it is
   a variable whose inversion fails a requirement checked at the call (a `membership` failure at the operand, or
-  at the quotient), or when it reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
+  at the quotient), when it is a quotient or a remainder outside its range (a `membership` failure at its term:
+  [`levels.md`](levels.md), L3), or when it reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
   operand's. An `equality` check, a rule or a declared requirement taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
   boundary, and no other: a failure that reads a tainted value follows from one already reported.
