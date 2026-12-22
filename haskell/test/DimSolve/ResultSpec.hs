@@ -1,0 +1,206 @@
+-- | Tests of "DimSolve.Result".
+module DimSolve.ResultSpec (tests) where
+
+import Data.ByteString qualified as B
+import Data.Text (Text)
+import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
+import DimSolve.Compare (compareResults, renderDifference)
+import DimSolve.Number (parseNumber)
+import DimSolve.Result
+import DimSolve.Signature (Pruning (..))
+import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
+import Test.Tasty (TestTree, testGroup)
+import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.QuickCheck (
+    Gen,
+    Property,
+    chooseInt,
+    counterexample,
+    elements,
+    forAll,
+    frequency,
+    listOf,
+    oneof,
+    resize,
+    sized,
+    testProperty,
+    vectorOf,
+ )
+
+-- * Written values
+
+-- | Text with the characters that YAML treats specially, and words it reads as other things.
+genText :: Gen Text
+genText =
+    frequency
+        [ (3, T.pack <$> resize 6 (listOf (elements "ab09 -:#[]{},'\"\\$%&*!|>?@`./")))
+        , (2, elements ["true", "null", "~", "10", "-1", "1/2", "0x1F", "1e3", "", " ", "- a", "a: b", "$values.t"])
+        ]
+
+-- | Any value to write, with distinct keys in each map.
+genOut :: Gen Out
+genOut = sized go
+  where
+    go n
+        | n <= 1 = leaf
+        | otherwise = frequency [(2, leaf), (1, OList <$> small (go (n `div` 3))), (1, OMap <$> keyed (go (n `div` 3)))]
+    leaf = oneof [OText <$> genText, ONumber <$> elements [0, 7, -3, 1 / 2, -4 / 3, 9007199254740993]]
+    small g = chooseInt (0, 3) >>= \k -> vectorOf k g
+    keyed g = do
+        ks <- small genText
+        let distinct = [k | (i, k) <- zip [0 :: Int ..] ks, k `notElem` take i ks]
+        mapM (\k -> (,) k <$> g) distinct
+
+-- | Whether a node read back is the value written.
+matches :: Out -> Node -> Bool
+matches out (Node _ v) = case (out, v) of
+    (OMap kvs, Mapping es) -> length kvs == length es && and (zipWith entry kvs es)
+    (OList xs, Sequence ns) -> length xs == length ns && and (zipWith matches xs ns)
+    (OText t, Scalar (YStr t')) -> t == t'
+    (ONumber q, Scalar (YInt i)) -> q == fromInteger i
+    (ONumber q, Scalar (YStr t)) -> parseNumber t == Just q
+    (OBool b, Scalar (YBool b')) -> b == b'
+    _ -> False
+  where
+    entry (k, x) (Entry _ key n) = key == YStr k && matches x n
+
+-- | A value, written and read back, is itself.
+readsBack :: Property
+readsBack = forAll genOut $ \out ->
+    let text = renderOut (OMap [("v", out)])
+     in counterexample (T.unpack text) $ case readYaml (encodeUtf8 text) of
+            Right (Node _ (Mapping [Entry _ (YStr "v") n])) -> matches out n
+            _ -> False
+
+-- * Fixed examples
+
+-- | The differences between a case's result at L0 and an expected one.
+differences :: B.ByteString -> B.ByteString -> [Text]
+differences caseText expected =
+    either (\e -> [T.pack (show e)]) (map renderDifference) $ do
+        e <- readYaml expected
+        a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase Prune caseText))))
+        pure (compareResults e a)
+
+-- | A section of a result.
+section :: Text -> Node -> Maybe Node
+section k (Node _ v) = case v of
+    Mapping es -> lookup (YStr k) [(key, n) | Entry _ key n <- es]
+    _ -> Nothing
+
+runningExample :: B.ByteString
+runningExample =
+    B.intercalate
+        "\n"
+        [ "contract:"
+        , "  params: {tile: {domain: int, ge: 1}}"
+        , "  for_some:"
+        , "    b: {domain: int, ge: 1}"
+        , "    h_win: {domain: int, ge: 1}"
+        , "    w_win: {domain: int, ge: 1}"
+        , "    c: {domain: int, ge: 1}"
+        , "  accepts: {a: [b, (+ (* h_win tile) 2), (+ (* w_win tile) 2), c]}"
+        , "  yields: {b: [b, h_win, w_win, (* c 8)]}"
+        , "instances: {tile_32: {tile: 32}, tile_0: {tile: 0}}"
+        , "invocations:"
+        , "  tiles_evenly: {instance: tile_32, shapes: {a: [10, 130, 66, 3]}}"
+        , "  height_not_tiled: {instance: tile_32, shapes: {a: [10, 131, 66, 3]}}"
+        , "  no_tile: {instance: tile_0, shapes: {a: [10, 130, 66, 3]}}"
+        ]
+
+-- | The tests.
+tests :: TestTree
+tests =
+    testGroup
+        "DimSolve.Result"
+        [ testProperty "a value written reads back as itself" readsBack
+        , testCase "format.md's running example, at L0: beyond profile, so no invocations" $
+            differences
+                runningExample
+                ( B.intercalate
+                    "\n"
+                    [ "profile: {level: L0, extensions: []}"
+                    , "outcome: valid"
+                    , "signature:"
+                    , "  params: {tile: {domain: int, ge: 1}}"
+                    , "  rules: []"
+                    , "  requires: []"
+                    , "  implied: []"
+                    , "analysis: {outcome: beyond_profile}"
+                    , "instances:"
+                    , "  tile_32: {outcome: instantiated}"
+                    , "  tile_0: {outcome: refused, check: membership, at: $values.tile, value: 0}"
+                    ]
+                )
+                @?= []
+        , testCase "the all-features example, at L0: its signature and instances are its result's" $ do
+            caseText <- B.readFile "../spec/examples/all-features.yaml"
+            expected <- B.readFile "../spec/examples/all-features.result.yaml"
+            let actual = renderOut (resultOut (solveCase Prune caseText))
+            case (readYaml expected, readYaml (encodeUtf8 actual)) of
+                (Right e, Right a) ->
+                    sequence_
+                        [ case (section k e, section k a) of
+                            (Just x, Just y) -> map renderDifference (compareResults x y) @?= []
+                            _ -> assertFailure ("no " <> T.unpack k)
+                        | k <- ["signature", "instances"]
+                        ]
+                _ -> assertFailure (T.unpack actual)
+        , testCase "an invalid case: its problems" $
+            differences
+                "contract: {for_some: {c: {domain: int}}, accepts: {a: [(+ c zz)]}, yields: {y: [0]}}"
+                ( B.intercalate
+                    "\n"
+                    [ "profile: {level: L0, extensions: []}"
+                    , "outcome: invalid"
+                    , "problems:"
+                    , "  - {at: \"contract.accepts.a[0]/1\", code: unknown_name}"
+                    , "  - {at: \"contract.yields.y[0]\", code: operand_domain}"
+                    ]
+                )
+                @?= []
+        , testCase "a solvable case: invocations, accepted and rejected, and prune: false" $ do
+            let text =
+                    B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {t: {domain: rat}}"
+                        , "  for_some: {b: {domain: int}}"
+                        , "  accepts: {x: [b, b]}"
+                        , "  yields: {y: [(/ b t)]}"
+                        , "instances: {one: {t: 1}, zero: {t: 0}}"
+                        , "invocations:"
+                        , "  fits: {instance: one, shapes: {x: [3, 3]}}"
+                        , "  apart: {instance: one, shapes: {x: [3, 4]}}"
+                        , "  unrun: {instance: zero, shapes: {x: [3, 3]}}"
+                        ]
+            T.lines (renderOut (resultOut (solveCase NoPrune text)))
+                @?= [ "profile: {level: L0, extensions: []}"
+                    , "prune: false"
+                    , "outcome: valid"
+                    , "signature:"
+                    , "  params:"
+                    , "    t: {domain: rat}"
+                    , "  rules: []"
+                    , "  requires: []"
+                    , "  implied:"
+                    , "    - {at: \"contract.yields.y[0]/1\", membership: {domain: rat, ne: 0}}"
+                    , "analysis: {outcome: solvable, determinacy: []}"
+                    , "instances:"
+                    , "  one: {outcome: instantiated}"
+                    , "  zero: {outcome: refused, check: membership, at: \"contract.yields.y[0]/1\", value: 0}"
+                    , "invocations:"
+                    , "  fits:"
+                    , "    outcome: accepted"
+                    , "    witness: {b: 3}"
+                    , "    shapes:"
+                    , "      x: [3, 3]"
+                    , "      y: [3]"
+                    , "  apart:"
+                    , "    outcome: rejected"
+                    , "    failures:"
+                    , "      - {check: equality, at: \"contract.accepts.x[1]\", value: 3}"
+                    , "  unrun: {outcome: not_run}"
+                    ]
+        ]

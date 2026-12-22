@@ -32,6 +32,7 @@ library
   hs-source-dirs:  src
   exposed-modules:
     DimSolve
+    DimSolve.Compare
     DimSolve.Diagnostic
     DimSolve.Eval
     DimSolve.Expr
@@ -43,6 +44,7 @@ library
     DimSolve.Plan
     DimSolve.Profile
     DimSolve.Resolve
+    DimSolve.Result
     DimSolve.Run
     DimSolve.SExpr
     DimSolve.Signature
@@ -65,6 +67,7 @@ test-suite spec
   hs-source-dirs: test
   main-is:        Main.hs
   other-modules:
+    DimSolve.CompareSpec
     DimSolve.DiagnosticSpec
     DimSolve.EvalSpec
     DimSolve.ExprSpec
@@ -76,6 +79,7 @@ test-suite spec
     DimSolve.PlanSpec
     DimSolve.ProfileSpec
     DimSolve.ResolveSpec
+    DimSolve.ResultSpec
     DimSolve.RunSpec
     DimSolve.SExprSpec
     DimSolve.SignatureSpec
