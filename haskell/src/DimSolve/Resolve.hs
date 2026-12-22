@@ -4,8 +4,9 @@ Description : The resolve stage's checks: names, namespaces, forms and given val
 
 The checks of the resolve stage (@spec/stages.md@), as @spec/format.md@
 (Resolving a case) gives them: what each name refers to, the order of
-@let@, where relations stand, membership forms, constant divisions by zero, and
-whether given values match what they give. A case that passes them all is
+@let@, where relations stand, membership forms, constant operands outside the
+memberships their operators put on them ("DimSolve.Operand"), and whether
+given values match what they give. A case that passes them all is
 'Resolved': its names each defined once, its relations where relations may
 stand, its memberships typed, and its given values matching.
 
@@ -44,11 +45,11 @@ import Data.List (nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing, mapMaybe)
-import Data.Ratio (denominator)
 import DimSolve.Diagnostic
 import DimSolve.Eval (applyOperator, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership, Owner (..), fromWritten)
+import DimSolve.Membership (Membership, Owner (..), fromWritten, member)
+import DimSolve.Operand (Requirement (..), requirements)
 import DimSolve.Path
 import DimSolve.Syntax
 
@@ -236,9 +237,9 @@ resolve (Case c instances invocations) =
         , n `elem` map fst (take i defs)
         ]
 
-    -- The problems of one expression: its names, its relations, and its constant divisions by zero.
+    -- The problems of one expression: its names, its relations, and its constant operands.
     expression letIndex expected path e =
-        placement expected [] e <> names [] e <> divisorChecks [] e
+        placement expected [] e <> names [] e <> operandChecks
       where
         at tp code = Diagnostic (inTerm path tp) code
         placement ex tp = \case
@@ -264,13 +265,18 @@ resolve (Case c instances invocations) =
                 Just (ScopedSym j) | Just i <- letIndex, j >= i -> [at tp LetOrder]
                 Just _ -> []
             sub -> concat [names (tp <> [i]) a | (i, a) <- zip [0 ..] (children sub)]
-        divisorChecks tp = \case
-            Apply op args ->
-                [at tp DivisionByZero | dividesByZero op (map constant args)]
-                    <> [at tp NegativeDivisor | dividesByNegative op (map constant args)]
-                    <> concat [divisorChecks (tp <> [i]) a | (i, a) <- zip [0 ..] args]
-            Compare _ l r -> divisorChecks (tp <> [0]) l <> divisorChecks (tp <> [1]) r
-            _ -> []
+        -- A requirement whose guards are constant and hold, on a constant operand outside its membership.
+        operandChecks =
+            [ at (requirementAt q) OperandDomain
+            | q <- requirements e
+            , Just guards <- [traverse decided (requirementWhen q)]
+            , and guards
+            , Just v <- [constant (requirementOperand q)]
+            , not (member (requirementMembership q) v)
+            ]
+        decided = \case
+            Compare rel l r -> holds rel <$> constant l <*> constant r
+            _ -> Nothing
 
     -- The constant syms' values, in order: a sym is constant if its definition is.
     constants :: Map Name Rational
@@ -344,19 +350,3 @@ fold known = \case
         y <- fold known r
         fold known (if holds rel x y then a else b)
     Apply op args -> traverse (fold known) args >>= either (const Nothing) Just . applyOperator op
-
--- | Whether an operator divides by zero, given which of its arguments are constants.
-dividesByZero :: Operator -> [Maybe Rational] -> Bool
-dividesByZero op args = case (op, args) of
-    (Quot, [_, Just 0]) -> True
-    (Div, [_, Just 0]) -> True
-    (Mod, [_, Just 0]) -> True
-    (Pow, [Just 0, Just k]) -> k < 0 && denominator k == 1
-    _ -> False
-
--- | Whether a @div@ or a @mod@ has a negative constant divisor.
-dividesByNegative :: Operator -> [Maybe Rational] -> Bool
-dividesByNegative op args = case (op, args) of
-    (Div, [_, Just d]) -> d < 0
-    (Mod, [_, Just d]) -> d < 0
-    _ -> False

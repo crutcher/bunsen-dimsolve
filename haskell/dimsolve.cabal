@@ -37,6 +37,7 @@ library
     DimSolve.Expr
     DimSolve.Membership
     DimSolve.Number
+    DimSolve.Operand
     DimSolve.Path
     DimSolve.Profile
     DimSolve.Resolve
@@ -66,6 +67,7 @@ test-suite spec
     DimSolve.ExprSpec
     DimSolve.MembershipSpec
     DimSolve.NumberSpec
+    DimSolve.OperandSpec
     DimSolve.PathSpec
     DimSolve.ProfileSpec
     DimSolve.ResolveSpec

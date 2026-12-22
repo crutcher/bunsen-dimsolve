@@ -8,9 +8,10 @@ import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval
 import DimSolve.Expr
-import DimSolve.Membership (Limit (..), Membership (..), member, toWritten)
+import DimSolve.Membership (Membership (..), member, toWritten)
 import DimSolve.MembershipSpec (genMembership)
-import DimSolve.Path (renderPath)
+import DimSolve.Operand (integers, ratGt0, ratNe0)
+import DimSolve.Path (inDocument, renderPath)
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
@@ -93,86 +94,60 @@ genCase = do
 resolved :: Case -> Resolved
 resolved = either (error . show . map renderDiagnostic) id . resolve
 
--- | The parameter values, and the values of the syms that are parameter-time and evaluate.
+-- | The given values, and the values of the syms that evaluate from them.
 environment :: Resolved -> Map.Map Name Rational -> Name -> Maybe Rational
 environment r values = (`Map.lookup` known)
   where
     known = foldl define values (resolvedSyms r)
     define m (n, s)
-        | bindingTime r (symExpr s) <= ParameterTime
-        , Right v <- evalExpr (`Map.lookup` m) (symExpr s) =
-            Map.insert n v m
+        | Right v <- evalExpr (`Map.lookup` m) (symExpr s) = Map.insert n v m
         | otherwise = m
 
--- | Every sub-term of the contract's expressions.
-subTerms :: Resolved -> [Expr]
-subTerms r = concatMap (go . snd) (expressions r)
-  where
-    go e =
-        e : case e of
-            Apply _ args -> concatMap go args
-            Compare _ a b -> go a <> go b
-            _ -> []
+-- | Every written expression's value, or why it has none: a relation's as 1 or 0.
+valueOf :: (Name -> Maybe Rational) -> Expr -> Either EvalError Rational
+valueOf env = \case
+    e@Compare{} -> (\b -> if b then 1 else 0) <$> evalRelation env e
+    e -> evalExpr env e
 
-{- | Whether a term faults as forward evaluation would: a division by zero, a
-negative divisor of @div@ or @mod@, or an exponent that isn't an integer.
--}
-faults :: (Name -> Maybe Rational) -> Expr -> Bool
-faults env e = case evalExpr env e of
-    Left (EvalError _ DividedByZero) -> True
-    Left (EvalError _ DividedByNegative) -> True
-    Left (EvalError _ ExponentNotIntegral) -> True
-    _ -> False
+-- | Whether an implied rule fails: its guards hold, and its operand is outside its membership.
+fails :: (Name -> Maybe Rational) -> ImpliedRule -> Bool
+fails env rule =
+    all (\g -> evalRelation env g == Right True) (impliedWhen rule)
+        && either (const False) (not . member (impliedMembership rule)) (evalExpr env (impliedOperand rule))
 
-holdsUnder :: (Name -> Maybe Rational) -> ImpliedRule -> Bool
-holdsUnder env rule = evalRelation env (impliedRule rule) == Right True
+-- | The written expressions whose binding time is constant or parameter.
+parameterTime :: Resolved -> [Expr]
+parameterTime r = [e | (_, e) <- expressions r, bindingTime r e <= ParameterTime]
 
--- | Whenever a parameter-time term faults, some derived rule fails.
+-- | When no implied rule fails, every parameter-time expression has a value.
 sufficient :: Property
 sufficient = forAll genCase $ \p -> forAll (vectorOf (length params) genSmall) $ \vs ->
     let r = resolved p
         env = environment r (Map.fromList (zip params vs))
-        terms = [e | e <- subTerms r, bindingTime r e <= ParameterTime, not (isRelation e)]
-        faulted = any (faults env) terms
-        rules = derivedRules r
+        failed = any (fails env) (impliedRules r)
+        faulted = any (either (const True) (const False) . valueOf env) (parameterTime r)
      in checkCoverage
-            . cover 10 faulted "a term faults"
-            . cover 30 (not (null rules)) "rules are derived"
-            $ not faulted || not (all (holdsUnder env) rules)
-  where
-    isRelation = \case
-        Compare{} -> True
-        _ -> False
+            . cover 10 failed "an implied rule fails"
+            . cover 30 (not (null (impliedRules r))) "rules are implied"
+            $ failed || not faulted
 
-{- | A rule that the signature drops holds whenever the parameters it reads are
-in their memberships.
+{- | When an implied rule fails, the expression it is written in has no value,
+whatever the variables' values.
 -}
-droppedHold :: Property
-droppedHold = forAll genCase $ \p ->
-    let r = resolved p
-     in forAll (mapM (genNear . snd) (resolvedParams r)) $ \vs ->
-            let values = Map.fromList (zip params vs)
-                env = environment r values
-                fits rule =
-                    and
-                        [ member m v
-                        | (q, m) <- resolvedParams r
-                        , q `elem` impliedReads rule
-                        , Just v <- [Map.lookup q values]
-                        ]
-                tested = filter fits (filter (`notElem` impliedRules r) (derivedRules r))
+necessary :: Property
+necessary = forAll genCase $ \p ->
+    forAll (vectorOf (length params) genSmall) $ \vs ->
+        forAll (vectorOf (length variables) genSmall) $ \ws ->
+            let r = resolved p
+                env = environment r (Map.fromList (zip params vs <> zip variables ws))
+                failing = [renderPath (impliedAt rule) | rule <- impliedRules r, fails env rule]
+                inside path at = (renderPath (inDocument path) <> "/") `T.isPrefixOf` at
+                faulted = [isLeft (valueOf env e) | (path, e) <- expressions r, any (inside path) failing]
              in checkCoverage
-                    . cover 5 (not (null tested)) "a dropped rule's parameters fit"
-                    $ all (holdsUnder env) tested
-
--- | A small value, or one at or near a bound of the membership.
-genNear :: Membership -> Gen Rational
-genNear m = oneof (genSmall : [(+ q) <$> elements [-1, -1 / 2, 0, 1 / 2, 1] | Just q <- bounds])
+                    . cover 10 (not (null failing)) "an implied rule fails"
+                    $ and faulted
   where
-    bounds = [limit (membershipLower m), limit (membershipUpper m)]
-    limit = fmap $ \case
-        Inclusive q -> q
-        Exclusive q -> q
+    isLeft = either (const True) (const False)
 
 -- * Fixed examples
 
@@ -184,15 +159,16 @@ problemOf fields = case readCase text of
   where
     text = "contract: {" <> B.intercalate ", " fields <> "}\ninstances: {}"
 
-rendered :: [ImpliedRule] -> [(Text, Text, [Text])]
+rendered :: [ImpliedRule] -> [(Text, Membership, [Text], [Text])]
 rendered = map $ \i ->
-    ( renderSExpr (exprSExpr (impliedRule i))
-    , renderPath (impliedOrigin i)
+    ( renderPath (impliedAt i)
+    , impliedMembership i
+    , map (renderSExpr . exprSExpr) (impliedWhen i)
     , map nameText (impliedReads i)
     )
 
-derives :: [B.ByteString] -> [(Text, Text, [Text])] -> Assertion
-derives fields expected = rendered (derivedRules (problemOf fields)) @?= expected
+implies :: [B.ByteString] -> [(Text, Membership, [Text], [Text])] -> Assertion
+implies fields expected = rendered (impliedRules (problemOf fields)) @?= expected
 
 declarations :: B.ByteString
 declarations =
@@ -206,40 +182,52 @@ tests =
         "DimSolve.Signature"
         [ testGroup
             "laws"
-            [ testProperty "the derived rules suffice for forward evaluation" sufficient
-            , testProperty "a dropped rule holds within the memberships" droppedHold
+            [ testProperty "the implied rules suffice for forward evaluation" sufficient
+            , testProperty "a failing implied rule leaves its expression without a value" necessary
             ]
         , testGroup
-            "the table of implied rules"
-            [ testCase "a parameter-time divisor: not 0 for /, positive for div and mod" $
-                derives
+            "the operators' requirements"
+            [ testCase "a parameter-time divisor: rat_ne_0 for /, rat_gt_0 for div and mod" $
+                implies
                     [declarations, "accepts: {a: [(/ h t), (div 1 (+ t 1)), (/ t 2), (/ t h)]}"]
-                    [ ("(> (abs t) 0)", "contract.accepts.a[0]", ["t"])
-                    , ("(> (+ t 1) 0)", "contract.accepts.a[1]", ["t"])
+                    [ ("contract.accepts.a[0]/1", ratNe0, [], ["t"])
+                    , ("contract.accepts.a[1]/1", ratGt0, [], ["t"])
                     ]
             , testCase "a power: an integer exponent, and a base not 0 under a negative one" $
-                derives
+                implies
                     [ declarations
                     , "accepts: {a: [(^ t k), (^ 2 k), (^ k 3), (^ (+ t 1) -2), (^ h k)]}"
                     ]
-                    [ ("(= (floor k) k)", "contract.accepts.a[0]", ["k"])
-                    , ("(> (if (< k 0) (abs t) 1) 0)", "contract.accepts.a[0]", ["k", "t"])
-                    , ("(> (abs (+ t 1)) 0)", "contract.accepts.a[3]", ["t"])
+                    [ ("contract.accepts.a[0]/0", ratNe0, ["(< k 0)"], ["k", "t"])
+                    , ("contract.accepts.a[0]/1", integers, [], ["k"])
+                    , ("contract.accepts.a[1]/1", integers, [], ["k"])
+                    , ("contract.accepts.a[3]/0", ratNe0, [], ["t"])
+                    , ("contract.accepts.a[4]/1", integers, [], ["k"])
                     ]
-            , testCase "an if's condition doesn't exempt its branches" $
-                derives
-                    [declarations, "accepts: {a: [(if (> t 0) (/ 1 t) 0)]}"]
-                    [("(> (abs t) 0)", "contract.accepts.a[0]/1", ["t"])]
-            , testCase "a rule reads parameters through syms, and is derived once" $
-                derives
+            , testCase "an if's condition guards its branches" $
+                implies
+                    [ declarations
+                    , "accepts: {a: [(if (> t 0) (/ 1 t) 0), (if (> t 0) 0 (/ 1 t)), (if (> h 0) (/ 1 t) 0)]}"
+                    ]
+                    [ ("contract.accepts.a[0]/1/1", ratNe0, ["(> t 0)"], ["t"])
+                    , ("contract.accepts.a[1]/2/1", ratNe0, ["(<= t 0)"], ["t"])
+                    ]
+            , testCase "a requirement reads parameters through syms" $
+                implies
                     [ declarations
                     , "let: {s: (- t k), w: {be: (/ h s), domain: rat}}"
                     , "accepts: {a: [(/ 1 s), w]}"
                     ]
-                    [("(> (abs s) 0)", "contract.let.w.be", ["k", "t"])]
-            , testCase "the signature drops what the memberships imply" $ do
-                let r = problemOf [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"]
-                rendered (impliedRules r) @?= [("(> (abs t) 0)", "contract.accepts.a[2]", ["t"])]
+                    [ ("contract.accepts.a[0]/1", ratNe0, [], ["k", "t"])
+                    , ("contract.let.w.be/1", ratNe0, [], ["k", "t"])
+                    ]
+            , testCase "the signature publishes what the memberships imply, too" $
+                implies
+                    [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"]
+                    [ ("contract.accepts.a[0]/1", ratNe0, [], ["u"])
+                    , ("contract.accepts.a[1]/1", integers, [], ["u"])
+                    , ("contract.accepts.a[2]/1", ratNe0, [], ["t"])
+                    ]
             , testCase "binding times" $ do
                 let lets = "let: {s: (* t 2), z: (+ 1 2)}"
                     r = problemOf [declarations, lets, "accepts: {a: [h]}"]
@@ -253,7 +241,10 @@ tests =
                 Right r -> do
                     let s = signature r
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
-                    signatureImplied s @?= []
-                    [rule | (rule, _, _) <- rendered (derivedRules r)]
-                        @?= ["(> (abs stride) 0)", "(= (floor levels) levels)", "(> tile 0)"]
+                    [(at, m, guards) | (at, m, guards, _) <- rendered (signatureImplied s)]
+                        @?= [ ("contract.let.pooled/0/1", ratNe0, [])
+                            , ("contract.let.pyramid.be/1", integers, [])
+                            , ("contract.rules.edge/0/1", ratGt0, [])
+                            , ("contract.rules.whole/0/1", ratGt0, [])
+                            ]
         ]

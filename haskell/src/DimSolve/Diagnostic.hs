@@ -73,10 +73,8 @@ data Code
       MembershipForm
     | -- | Given values that don't match what they give.
       GivenMismatch
-    | -- | A division by zero among constants alone.
-      DivisionByZero
-    | -- | A @div@ or @mod@ whose divisor is a negative constant.
-      NegativeDivisor
+    | -- | A constant operand outside the membership its operator puts on it, where its guards hold.
+      OperandDomain
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | A code as results write it.
@@ -96,8 +94,7 @@ codeName = \case
     LetOrder -> "let_order"
     MembershipForm -> "membership_form"
     GivenMismatch -> "given_mismatch"
-    DivisionByZero -> "division_by_zero"
-    NegativeDivisor -> "negative_divisor"
+    OperandDomain -> "operand_domain"
 
 -- | The stages that report problems (@spec/stages.md@).
 data Stage
@@ -128,8 +125,7 @@ codeStage = \case
     LetOrder -> Resolve
     MembershipForm -> Resolve
     GivenMismatch -> Resolve
-    DivisionByZero -> Resolve
-    NegativeDivisor -> Resolve
+    OperandDomain -> Resolve
 
 -- | One problem: a code, at a path.
 data Diagnostic = Diagnostic

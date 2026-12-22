@@ -6,6 +6,7 @@ import DimSolve.EvalSpec qualified
 import DimSolve.ExprSpec qualified
 import DimSolve.MembershipSpec qualified
 import DimSolve.NumberSpec qualified
+import DimSolve.OperandSpec qualified
 import DimSolve.PathSpec qualified
 import DimSolve.ProfileSpec qualified
 import DimSolve.ResolveSpec qualified
@@ -27,6 +28,7 @@ main =
             , DimSolve.ExprSpec.tests
             , DimSolve.MembershipSpec.tests
             , DimSolve.NumberSpec.tests
+            , DimSolve.OperandSpec.tests
             , DimSolve.PathSpec.tests
             , DimSolve.ProfileSpec.tests
             , DimSolve.ResolveSpec.tests

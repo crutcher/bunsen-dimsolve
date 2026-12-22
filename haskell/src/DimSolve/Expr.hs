@@ -30,6 +30,7 @@ module DimSolve.Expr (
     operatorWord,
     Relation (..),
     relationWord,
+    negated,
     Arity (..),
     operatorArity,
     operatorLevel,
@@ -172,6 +173,21 @@ relationWord = \case
     Gt -> ">"
     Ge -> ">="
     Ne -> "!="
+
+{- | The relation that holds exactly when this one doesn't: it swaps @=@ and
+@!=@, @<@ and @>=@, and @>@ and @<=@.
+
+>>> map (relationWord . negated) [minBound ..]
+["!=",">=",">","<=","<","="]
+-}
+negated :: Relation -> Relation
+negated = \case
+    Eq -> Ne
+    Lt -> Ge
+    Le -> Gt
+    Gt -> Le
+    Ge -> Lt
+    Ne -> Eq
 
 -- | How many arguments an operator takes.
 data Arity
