@@ -63,6 +63,8 @@ module DimSolve.System (
     Piece (..),
     pieces,
     choose,
+    seal,
+    withChecks,
     nodeTime,
     nodePath,
     operandExpr,
@@ -182,11 +184,12 @@ data Equation = Equation
     deriving stock (Eq, Show)
 
 {- | A check that a value must pass. A membership is a parameter's, a
-variable's, a sym's that declares one, or a dim's implicit one.
+variable's, a sym's that declares one, a dim's implicit one, or a sealed
+node's existence condition (@spec/levels.md@, @latent@).
 -}
 data Check
     = -- | A node's membership, reported at the path.
-      MemberCheck Node Membership DocPath
+      MemberCheck Node Membership Path
     | -- | A comparison rule (any relation but @=@): its name, its relation, and its two sides.
       RuleCheck Name Relation Operand Operand
     | -- | A declared requirement: its name, membership, term, and guards, each with its two sides.
@@ -256,6 +259,28 @@ choose s d piece =
         [ if definedNode d' == definedNode d then d'{definedBy = pieceFormula piece} else d'
         | d' <- systemDefinitions s
         ]
+
+{- | The system in which a defined node is sealed by an equation
+(@spec/levels.md@, @latent@): its definition is the equation's other side,
+which it takes the value of, and the equation is gone.
+-}
+seal :: System -> Node -> Equation -> Operand -> System
+seal s n e from =
+    s
+        { systemDefinitions = definitions
+        , systemEquations = filter ((/= equationAt e) . equationAt) (systemEquations s)
+        , systemTimes = indexTimes definitions
+        , systemIndex = Map.fromList [(definedNode d', d') | d' <- definitions]
+        }
+  where
+    definitions =
+        [ if definedNode d' == n then d'{definedBy = Same from} else d'
+        | d' <- systemDefinitions s
+        ]
+
+-- | The system with more checks, after its own.
+withChecks :: [Check] -> System -> System
+withChecks cs s = s{systemChecks = systemChecks s <> cs}
 
 {- | A division whose dividend reads a variable, and whose divisor reads none:
 each set of @div@, @mod@, @floor@ and @ceil@ terms whose dividends are the
@@ -441,20 +466,20 @@ purify r =
              in (k'', ds' <> de, eqs' <> [Equation (DimEquation n i) (Of (GivenDim n i)) o (inDocument at)])
 
     memberChecks =
-        [ MemberCheck (ParamNode n) m (contract ./ "params" ./ nameText n)
+        [ MemberCheck (ParamNode n) m (inDocument (contract ./ "params" ./ nameText n))
         | (n, m) <- resolvedParams r
         ]
-            <> [ MemberCheck (VarNode n) m (contract ./ "for_some" ./ nameText n)
+            <> [ MemberCheck (VarNode n) m (inDocument (contract ./ "for_some" ./ nameText n))
                | (n, m) <- resolvedVariables r
                ]
-            <> [ MemberCheck (SymNode n) m (contract ./ "let" ./ nameText n)
+            <> [ MemberCheck (SymNode n) m (inDocument (contract ./ "let" ./ nameText n))
                | (n, s) <- resolvedSyms r
                , Just m <- [symMembership s]
                ]
             <> dimChecks "accepts" GivenDim (resolvedAccepts r)
             <> dimChecks "yields" YieldedDim (resolvedYields r)
     dimChecks section node shapes =
-        [ MemberCheck (node n i) dimMembership (contract ./ section ./ nameText n .! i)
+        [ MemberCheck (node n i) dimMembership (inDocument (contract ./ section ./ nameText n .! i))
         | (n, es) <- shapes
         , i <- [0 .. length es - 1]
         ]

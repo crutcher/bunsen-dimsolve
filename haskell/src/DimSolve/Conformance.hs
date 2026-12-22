@@ -47,7 +47,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Compare (Difference)
-import DimSolve.Plan (SolverLevel, solverLevel)
+import DimSolve.Plan (Solver, solverProfile)
 import DimSolve.Profile
 import DimSolve.Result (checkCase, expectedSettings, renderOut, resultOut, solveCase)
 import DimSolve.Result qualified as Result
@@ -55,7 +55,7 @@ import System.Directory (doesDirectoryExist, listDirectory)
 import System.FilePath (dropExtension, takeDirectory, takeExtension, takeFileName, (</>))
 
 {- $setup
->>> import DimSolve.Plan (SolverLevel (..))
+>>> import DimSolve.Plan (SolverLevel (..), atLevel)
 >>> import DimSolve.Profile
 >>> import Data.Text qualified as T
 -}
@@ -197,17 +197,17 @@ checkResult guarantees label text expected = case expectedSettings expected of
             Right (Result.Skipped q) -> Beyond q
 
 {- | The text bless mode writes for a result: a comment naming the case and
-the profile, then the result of the case at the level.
+the profile, then the result of the case with the solver.
 
->>> putStr (T.unpack (T.unlines (take 2 (T.lines (blessed "ground.yaml" SolveL0 "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")))))
+>>> putStr (T.unpack (T.unlines (take 2 (T.lines (blessed "ground.yaml" (atLevel SolveL0) "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")))))
 # The result of ground.yaml under L0.
 profile: {level: L0, extensions: []}
 -}
-blessed :: FilePath -> SolverLevel -> ByteString -> Text
+blessed :: FilePath -> Solver -> ByteString -> Text
 blessed caseName l text =
     "# The result of "
         <> T.pack caseName
         <> " under "
-        <> profileText (level (solverLevel l))
+        <> profileText (solverProfile l)
         <> ".\n"
         <> renderOut (resultOut (solveCase l text))

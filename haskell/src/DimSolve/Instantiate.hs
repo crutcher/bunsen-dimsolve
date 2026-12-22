@@ -45,6 +45,7 @@ module DimSolve.Instantiate (
     Refusal (..),
     renderRefusal,
     refusal,
+    refusalWith,
     parameterValues,
 
     -- * Concrete schedules
@@ -61,7 +62,7 @@ module DimSolve.Instantiate (
     instantiate,
 ) where
 
-import Data.List (sortOn)
+import Data.List (nub, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -149,7 +150,14 @@ parameterValues r values = (`Map.lookup` known)
 
 -- | The first check of the parameter domain the values fail, if any. The values give every parameter.
 refusal :: Resolved -> Map Name Rational -> Maybe Refusal
-refusal r values =
+refusal r = refusalWith r []
+
+{- | 'refusal', with more implied rules, among those of the contract in path
+order: the existence conditions over parameters of a solvable contract
+(@spec/levels.md@, @latent@), each given with its sealed value as the operand.
+-}
+refusalWith :: Resolved -> [ImpliedRule] -> Map Name Rational -> Maybe Refusal
+refusalWith r more values =
     listToMaybe $
         concat
             [ [ Refusal MembershipKind (inValues (nameText n)) (Just v)
@@ -169,7 +177,7 @@ refusal r values =
               , Right v <- [evalExpr env (requiredTerm q)]
               , not (member (requiredMembership q) v)
               ]
-            , mapMaybe implied (discoveredRules r)
+            , mapMaybe implied (sortOn (renderPath . impliedAt) (discoveredRules r <> more))
             ]
   where
     env = parameterValues r values
@@ -240,7 +248,7 @@ in case order.
 instantiate
     :: Resolved -> NonEmpty SolveCase -> Map Name Rational -> Either Unsettled (NonEmpty ConcreteSchedule)
 instantiate r cases values
-    | Just x <- refusal r values = Left (Refused x)
+    | Just x <- refusalWith r existing values = Left (Refused x)
     | free@(_ : _) <- concat [vs | Left (CaseFree vs) <- settled] =
         Left (LeavesFree (Set.toList (Set.fromList free)))
     | otherwise = case nonEmpty [c | Right c <- settled] of
@@ -250,6 +258,13 @@ instantiate r cases values
             [] -> error "DimSolve.Instantiate.instantiate: the guards of one case of each split hold"
   where
     settled = [instantiateCase c values | c <- foldr (:) [] cases]
+    -- The existence conditions over parameters, with their sealed values as operands.
+    existing =
+        [ ImpliedRule (existenceAt c) v (existenceMembership c) [] (existenceReads c)
+        | c <- nub (concatMap caseExistence (foldr (:) [] cases))
+        , existenceTime c <= ParameterTime
+        , Just v <- [existenceValue c]
+        ]
 
 -- | Why one case is not settled: a false guard drops it, it leaves variables free, or a quotient drops it.
 data CaseUnsettled
@@ -259,7 +274,7 @@ data CaseUnsettled
 
 -- | Settles one case with an instance's values, which are inside the parameter domain.
 instantiateCase :: SolveCase -> Map Name Rational -> Either CaseUnsettled ConcreteSchedule
-instantiateCase (SolveCase s choices schedule) values
+instantiateCase (SolveCase s choices schedule _) values
     | or
         [ Just False == (holds rel <$> known a <*> known b) | GuardCheck rel a b _ <- scheduleChecks schedule
         ] =

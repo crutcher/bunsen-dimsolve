@@ -24,7 +24,7 @@ import Data.Text qualified as T
 import Data.Text.IO qualified as T
 import DimSolve.Compare (renderDifference)
 import DimSolve.Conformance
-import DimSolve.Plan (SolverLevel (..), solverLevel)
+import DimSolve.Plan (Solver, solverFor, solverProfile, solvers)
 import DimSolve.Profile (
     Guarantee,
     extensionName,
@@ -34,7 +34,7 @@ import DimSolve.Profile (
     profileExtensions,
     profileLevel,
  )
-import DimSolve.Result (Comparison (..), checkCase, renderOut, resultOut, solveCase, solverProfile)
+import DimSolve.Result (Comparison (..), checkCase, renderOut, resultOut, solveCase)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (dropExtension, takeFileName)
@@ -42,23 +42,23 @@ import System.IO (stderr)
 
 -- | Runs the command.
 main :: IO ()
-main = getArgs >>= either (failWith 2) command . options maxBound [minBound ..] []
+main = getArgs >>= either (failWith 2) command . options (last solvers) [minBound ..] []
 
-{- | The level, the guarantees to compare under, and the other arguments, in
+{- | The solver, the guarantees to compare under, and the other arguments, in
 order. The reference makes every guarantee, so it compares under all of them
 unless told otherwise.
 -}
 options
-    :: SolverLevel
+    :: Solver
     -> [Guarantee]
     -> [String]
     -> [String]
-    -> Either T.Text (SolverLevel, [Guarantee], [String])
+    -> Either T.Text (Solver, [Guarantee], [String])
 options l guarantees args = \case
     [] -> Right (l, guarantees, args)
-    "--profile" : p : rest -> case [l' | l' <- [minBound .. maxBound], levelName (solverLevel l') == p] of
-        l' : _ -> options l' guarantees args rest
-        [] -> Left ("this implementation solves at L0, L1, L2, L3 or L4, not " <> T.pack p)
+    "--profile" : p : rest -> case solverFor =<< parseLabel (T.pack p) of
+        Just l' -> options l' guarantees args rest
+        Nothing -> Left ("this implementation solves at " <> labels <> ", not " <> T.pack p)
     "--guarantees" : gs : rest
         | gs == "none" -> options l [] args rest
         | Just gs' <- traverse (parseGuarantee . T.unpack) (T.splitOn "," (T.pack gs)) ->
@@ -67,7 +67,7 @@ options l guarantees args = \case
             Left ("guarantees are diagnostics and pruning, joined by commas, or none, not " <> T.pack gs)
     a : rest -> options l guarantees (args <> [a]) rest
 
-command :: (SolverLevel, [Guarantee], [String]) -> IO ()
+command :: (Solver, [Guarantee], [String]) -> IO ()
 command (l, guarantees, args) = case args of
     ["run", file] -> do
         text <- B.readFile file
@@ -84,7 +84,7 @@ command (l, guarantees, args) = case args of
                             ( T.pack (levelName (profileLevel p))
                                 : map (T.pack . extensionName) (foldr (:) [] (profileExtensions p))
                             )
-                        <> ", beyond L4"
+                        <> ", which this implementation doesn't solve at"
                     )
             Right (Compared []) -> T.putStrLn "ok"
             Right (Compared ds) -> do
@@ -93,7 +93,7 @@ command (l, guarantees, args) = case args of
     ["conformance", dir] -> runCorpus guarantees dir
     ["bless", dir] -> blessCorpus dir
     ["bless", file, label] -> case parseLabel (T.pack label) of
-        Just p | [l'] <- [l' | l' <- [minBound .. maxBound], solverProfile l' == p] -> do
+        Just p | Just l' <- solverFor p -> do
             text <- B.readFile file
             let out = dropExtension file <> "." <> label <> ".result.yaml"
             T.writeFile out (blessed (takeFileName file) l' text)
@@ -116,7 +116,14 @@ runCorpus guarantees dir = do
             verdict <- checkResult guarantees label text <$> B.readFile r
             case verdict of
                 Passed -> T.putStrLn ("ok: " <> T.pack r)
-                Beyond p -> T.putStrLn ("skipped: " <> T.pack r <> ", under " <> profileText p <> ", beyond L4")
+                Beyond p ->
+                    T.putStrLn
+                        ( "skipped: "
+                            <> T.pack r
+                            <> ", under "
+                            <> profileText p
+                            <> ", which this implementation doesn't solve at"
+                        )
                 Differs ds -> do
                     T.putStrLn ("FAILED: " <> T.pack r)
                     mapM_ (T.putStrLn . ("  " <>) . renderDifference) ds
@@ -146,7 +153,7 @@ blessCorpus dir = do
         forM results $ \(r, label) -> do
             verdict <- checkResult [minBound ..] label text <$> B.readFile r
             case (verdict, parseLabel label) of
-                (Differs _, Just p) | [l] <- [l | l <- [minBound .. maxBound], solverProfile l == p] -> do
+                (Differs _, Just p) | Just l <- solverFor p -> do
                     T.writeFile r (blessed (takeFileName c) l text)
                     T.putStrLn ("blessed: " <> T.pack r)
                     pure False
@@ -157,7 +164,7 @@ blessCorpus dir = do
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE [--profile L0|L1|L2|L3|L4|L5]"
+        [ "usage: dimsolve run CASE [--profile " <> labels <> "]"
         , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning|none]"
         , "       dimsolve conformance DIR [--guarantees diagnostics,pruning|none]"
         , "       dimsolve bless DIR"
@@ -166,3 +173,7 @@ usage =
 
 failWith :: Int -> T.Text -> IO a
 failWith code message = T.hPutStrLn stderr message >> exitWith (ExitFailure code)
+
+-- | The labels of the profiles this implementation solves at, joined by @|@.
+labels :: T.Text
+labels = T.intercalate "|" (map (resultLabel . solverProfile) solvers)

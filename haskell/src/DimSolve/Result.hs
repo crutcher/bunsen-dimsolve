@@ -1,12 +1,12 @@
 {- |
 Module      : DimSolve.Result
-Description : A conformance case solved at L0 to L4, and its result written as spec/format.md gives it
+Description : A conformance case solved with a solver, and its result written as spec/format.md gives it
 
 A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
 Results): the read and resolve problems, or the signature, the determination, each
 instance's outcome and, when the determination is solvable, each invocation's.
-'solveCase' makes one at a level this implementation solves at: L0, L1, L2, L3 or L4,
-with no extensions.
+'solveCase' makes one with a solver this implementation has
+("DimSolve.Plan".'solvers').
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
 YAML: block style above, flow style for the small maps and lists below, every
@@ -15,7 +15,7 @@ read it as something else. "DimSolve.Compare" compares a result with an
 expected one.
 
 >>> let text = "contract: {params: {t: {domain: int_ge_1}}, for_some: {h: {domain: int}}, accepts: {a: [h]}}\ninstances: {zero: {t: 0}}"
->>> T.putStr (renderOut (resultOut (solveCase SolveL0 text)))
+>>> T.putStr (renderOut (resultOut (solveCase (atLevel SolveL0) text)))
 profile: {level: L0, extensions: []}
 outcome: valid
 signature:
@@ -34,7 +34,6 @@ module DimSolve.Result (
     Solved (..),
     InstanceOutcome (..),
     InvocationOutcome (..),
-    solverProfile,
     solveCase,
 
     -- * Writing
@@ -82,15 +81,15 @@ import DimSolve.Yaml (
 
 {- $setup
 >>> import Data.Text.IO qualified as T
->>> import DimSolve.Plan (SolverLevel (..))
+>>> import DimSolve.Plan (SolverLevel (..), atLevel)
 >>> import DimSolve.Profile (Extension (..), profileExtensions, profileLevel)
 >>> import Data.Foldable (toList)
 -}
 
 -- | What a case gives.
 data Result = Result
-    { resultLevel :: SolverLevel
-    -- ^ The level it was solved at.
+    { resultSolver :: Solver
+    -- ^ The solver it was solved with.
     , resultSolved :: Either [Diagnostic] Solved
     -- ^ The case's problems, ordered by @at@ and then by code; or what a valid case gives.
     }
@@ -127,21 +126,13 @@ data InvocationOutcome
       NotRun
     deriving stock (Eq, Show)
 
-{- | The profile of a level this implementation solves at: the level, with no extensions.
-
->>> map (profileLevel . solverProfile) [minBound ..]
-[L0,L1,L2,L3,L4,L5]
--}
-solverProfile :: SolverLevel -> Profile
-solverProfile = level . solverLevel
-
--- | Solves a conformance case, given as YAML text, at a level.
-solveCase :: SolverLevel -> ByteString -> Result
+-- | Solves a conformance case, given as YAML text, with a solver.
+solveCase :: Solver -> ByteString -> Result
 solveCase l text = Result l $ case resolve =<< readCase text of
     Left ds -> Left (sortDiagnostics ds)
     Right r -> Right (solved l r)
 
-solved :: SolverLevel -> Resolved -> Solved
+solved :: Solver -> Resolved -> Solved
 solved l r =
     Solved
         { solvedSignature = signature r
@@ -153,7 +144,7 @@ solved l r =
             _ -> Nothing
         }
   where
-    determination = determine l (purify r)
+    determination = determineWith l (purify r)
     -- An instance is undetermined or vacuous only when the determination is solvable.
     instanced values = case determination of
         Solvable cases -> either NotInstantiated (const Instantiated) (instantiate r cases values)
@@ -386,15 +377,15 @@ data Comparison
 {- | Solves a case and compares its result with an expected one, both given as
 YAML text. The result is made at the expected result's profile, and compared
 under the guarantees given ("DimSolve.Compare"). Gives the differences; that
-the case is skipped, when the profile has extensions; or why
+the case is skipped, when no solver implements the profile ('solverFor'); or why
 the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
 >>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase [minBound ..] text expected
 Right (Compared [])
->>> fmap (toList . profileExtensions) . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase [] text "{profile: {level: L2, extensions: [latent]}}"
-Just [Latent]
+>>> fmap (toList . profileExtensions) . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase [] text "{profile: {level: L2, extensions: [monomial]}}"
+Just [Monomial]
 -}
 checkCase :: [Guarantee] -> ByteString -> ByteString -> Either Text Comparison
 checkCase guarantees text expectedText = do
@@ -404,9 +395,9 @@ checkCase guarantees text expectedText = do
             Right
             (readYaml expectedText)
     p <- settingsOf expected
-    case [l | l <- [minBound .. maxBound], solverProfile l == p] of
-        [] -> Right (Skipped p)
-        l : _ -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase l text)))) of
+    case solverFor p of
+        Nothing -> Right (Skipped p)
+        Just l -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase l text)))) of
             Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
             Right actual -> Right (Compared (compareResults guarantees expected actual))
 

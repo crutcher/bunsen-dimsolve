@@ -2,9 +2,10 @@
 module DimSolve.RunSpec (tests) where
 
 import Data.ByteString qualified as B
-import Data.List (sort)
+import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
+import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
@@ -22,6 +23,7 @@ import DimSolve.PlanSpec (
     genPowered,
     withSyms,
  )
+import DimSolve.Profile (Extension (..), Level (..), extension, level)
 import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax
@@ -74,9 +76,13 @@ outcomeOf = outcomeAt SolveL0
 
 -- | Runs an invocation of a contract at a level, when the contract is solvable.
 outcomeAt :: SolverLevel -> Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
-outcomeAt l r values given =
+outcomeAt = outcomeWith . atLevel
+
+-- | Runs an invocation of a contract with a solver, when the contract is solvable.
+outcomeWith :: Solver -> Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
+outcomeWith l r values given =
     let s = purify r
-     in case determine l s of
+     in case determineWith l s of
             BeyondProfile{} -> Nothing
             Undetermined{} -> Nothing
             Solvable cases -> case instantiate r cases (Map.filterWithKey (\k _ -> isParam k) values) of
@@ -181,15 +187,79 @@ outcomes = outcomesAt SolveL0
 
 -- | The outcome of each invocation of a case at a level, as text.
 outcomesAt :: SolverLevel -> [Text] -> [(Text, [Text])]
-outcomesAt l ls = case resolve =<< readCase (B.concat [encode l' <> "\n" | l' <- ls]) of
+outcomesAt = outcomesWith . atLevel
+
+-- | The outcome of each invocation of a case with a solver, as text.
+outcomesWith :: Solver -> [Text] -> [(Text, [Text])]
+outcomesWith l ls = case resolve =<< readCase (B.concat [encode l' <> "\n" | l' <- ls]) of
     Left ds -> error (show (map renderDiagnostic ds))
     Right r ->
-        [ (nameText n, maybe ["not run"] renderOutcome (outcomeAt l r values (invocationGivenShapes i)))
+        [ (nameText n, maybe ["not run"] renderOutcome (outcomeWith l r values (invocationGivenShapes i)))
         | (n, i) <- resolvedInvocations r
         , let values = maybe Map.empty Map.fromList (invocationInstanceOf i >>= (`lookup` resolvedInstances r))
         ]
   where
     encode = B.pack . map (fromIntegral . fromEnum) . T.unpack
+
+-- | The solver at L5 with @latent@.
+latentSolver :: Solver
+latentSolver = fromMaybe (error "no L5 + latent solver") (solverFor (level L5 <> extension Latent))
+
+{- | A sealed product of two or three latent variables, each @{int, ge: 1}@ or
+@{rat, gt: 0}@, sealed by a parameter: an instance is instantiated exactly
+when values of the variables give the parameter's value. The values searched
+are the integers 1 to 6 for an integer, and @p/q@ with each of @p@ and @q@ in
+1 to 6 for a rational, and the parameter's value is either a product of
+those, or 0, negative, or a fraction.
+-}
+sealedExists :: Property
+sealedExists = forAll gen $ \(rationals, v) ->
+    let names = ["g" <> T.pack (show i) | i <- [0 .. length rationals - 1]]
+        declared isRat = if isRat then "{domain: rat, gt: 0, latent: true}" else "{domain: int, ge: 1, latent: true}"
+        text =
+            T.unlines
+                [ "contract:"
+                , "  params: {n: {domain: rat}}"
+                , "  for_some: {b: {domain: int}, "
+                    <> T.intercalate ", " [x <> ": " <> declared isRat | (x, isRat) <- zip names rationals]
+                    <> "}"
+                , "  let: {p: (* " <> T.unwords names <> ")}"
+                , "  rules: {fit: (= p n)}"
+                , "  accepts: {t: [b]}"
+                , "instances: {}"
+                ]
+        r =
+            resolved
+                (either (error . show) id (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text)))))
+        instantiated = case determineWith latentSolver (purify r) of
+            Solvable cases ->
+                either
+                    (const False)
+                    (const True)
+                    (instantiate r cases (Map.fromList [(either (error . show) id (mkName "n"), v)]))
+            d -> error (show d)
+        exists = v `elem` map product (mapM candidates rationals)
+     in checkCoverage
+            . cover 30 exists "exists"
+            . cover 30 (not exists) "none"
+            . cover 10 (or rationals && not (and rationals)) "mixed"
+            . counterexample (T.unpack text <> "n = " <> show v)
+            $ instantiated === exists
+  where
+    candidates isRat =
+        if isRat
+            then nub [fromIntegral p / fromIntegral q | p <- [1 .. 6 :: Int], q <- [1 .. 6 :: Int]]
+            else [1 .. 6]
+    gen = do
+        k <- chooseInt (2, 3)
+        rationals <- vectorOf k (elements [False, False, True])
+        v <-
+            frequency
+                [ (5, product <$> mapM (elements . candidates) rationals)
+                , (2, elements [0, -1, -6, -1 / 2])
+                , (3, elements [1 / 2, 5 / 3, 5 / 4])
+                ]
+        pure (rationals, v)
 
 -- | The tests.
 tests :: TestTree
@@ -209,6 +279,37 @@ tests =
             , testProperty
                 "at L5, given a witness's shapes through powers, run gives it back, or the dims outside"
                 (solveEvalAt SolveL5 (invokedFrom genPowered))
+            , testProperty
+                "a sealed product's value is accepted exactly when latent values give it"
+                sealedExists
+            ]
+        , testGroup
+            "latent"
+            [ testCase "a sealed product: accepted, or failing its existence condition" $
+                outcomesWith
+                    latentSolver
+                    [ "contract:"
+                    , "  for_some:"
+                    , "    b: {domain: int}"
+                    , "    gh: {domain: int, ge: 1, latent: true}"
+                    , "    gw: {domain: int, ge: 1, latent: true}"
+                    , "  let: {tokens: (* gh gw)}"
+                    , "  rules: {fit: (= tokens (- b 3))}"
+                    , "  accepts: {t: [b]}"
+                    , "  yields: {z: [(* 2 tokens)]}"
+                    , "invocations:"
+                    , "  six: {shapes: {t: [9]}}"
+                    , "  none: {shapes: {t: [3]}}"
+                    ]
+                    @?= [("six", ["accepted"]), ("none", ["membership at contract.let.tokens: 0"])]
+            , testCase "a witness holds no latent variable, even one the rounds bind" $
+                case resolve
+                    =<< readCase
+                        "contract: {for_some: {b: {domain: int}, gh: {domain: int, ge: 1, latent: true}}, accepts: {t: [b, gh]}}" of
+                    Left ds -> assertFailure (show (map renderDiagnostic ds))
+                    Right r -> case outcomeWith latentSolver r Map.empty [(either (error . show) id (mkName "t"), [2, 5])] of
+                        Just (Accepted (ProcessSolution w _)) -> map nameText (Map.keys w) @?= ["b"]
+                        o -> assertFailure (show o)
             ]
         , testGroup
             "L5"
