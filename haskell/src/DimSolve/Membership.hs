@@ -206,14 +206,15 @@ fromWritten owner w = case problems of
     domain = fromMaybe Integers domainOf
     problems =
         sortOn keyIndex . nub $
-            clashes <> catMaybes
-            [ "domain" `when'` isNothing domainOf
-            , "gt" `when'` (isJust ge && isJust gt)
-            , "lt" `when'` (isJust le && isJust lt)
-            , "mod" `when'` (isJust domainOf && isJust md && modBroken)
-            , "rem" `when'` (isJust domainOf && isJust rm && remBroken)
-            , "latent" `when'` (isJust lat && owner /= InForSome)
-            ]
+            clashes
+                <> catMaybes
+                    [ "domain" `when'` isNothing domainOf
+                    , "gt" `when'` (isJust ge && isJust gt)
+                    , "lt" `when'` (isJust le && isJust lt)
+                    , "mod" `when'` (isJust domainOf && isJust md && modBroken)
+                    , "rem" `when'` (isJust domainOf && isJust rm && remBroken)
+                    , "latent" `when'` (isJust lat && owner /= InForSome)
+                    ]
     when' k c = if c then Just k else Nothing
     modBroken = domainOf == Just Rationals || isNothing modulus
     modulus = md >>= integer >>= \m -> if m >= 1 then Just m else Nothing

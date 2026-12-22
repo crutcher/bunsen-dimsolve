@@ -73,7 +73,9 @@ tests =
                  in checkCoverage
                         . cover 10 named "written with a named class"
                         $ fromWritten InForSome (resugar (toWritten m)) === Right m
-        , testProperty "a member is in the domain, the residue class, and both limits, and is not excluded" memberLaw
+        , testProperty
+            "a member is in the domain, the residue class, and both limits, and is not excluded"
+            memberLaw
         , testCase "the spec's stride-interval" $ do
             let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing Nothing False
             filter (member m) [0 .. 70] @?= [2, 34, 66]
