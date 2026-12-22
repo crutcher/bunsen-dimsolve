@@ -104,8 +104,7 @@ tests =
                 map (\k -> applyOperator Pow [0, k]) [0, 3] @?= [Right 1, Right 0]
             , testCase "the relations" $
                 [[holds r a b | r <- [minBound ..]] | (a, b) <- [(1, 1), (2, 1)]]
-                    @?=
-                        [ [True, False, True, False, True, False]
+                    @?= [ [True, False, True, False, True, False]
                         , [False, False, False, True, True, True]
                         ]
             , testCase "!= is the negation of =" $
