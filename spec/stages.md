@@ -44,6 +44,13 @@ this spec knows: it defines no cost model. An implementation may order its lists
 conformance compares only results and errors, never sections. Rule 5 makes the outcome the same whichever section
 runs.
 
+**Where the operations run.** All three may run in one program, as in a pipeline that compiles and instantiates
+once and invokes once per row. They may also be split: a compile may emit a section as generated code, or a
+template or an instance may be shipped to another platform, which instantiates or invokes it. A section's form,
+whether in memory, serialized or generated code, is its strategy's own. Wherever an operation runs, it gives the
+same result and the same errors, at the same paths (rule 4), so a section that runs elsewhere keeps what its slow
+path needs to report a rejection.
+
 The shared part is what a result reports for compile and instantiate ([`format.md`](format.md), Results), and what
 a caller, such as fdl composing a flow, may read without instantiating or invoking.
 
@@ -266,7 +273,6 @@ as an invocation, consumes them.
   ([#3](https://github.com/crutcher/bunsen-dimsolve/issues/3)).
 - The reference determination above L0: which equation defines a variable when several could
   ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)).
-- Whether the shared part has a serialized form, so that a template or an instance can be shipped to another
-  runtime.
+- The shared part's serialized form, for shipping a template or an instance between platforms.
 - Whether instantiation compiles the concrete schedule eagerly, or lazily, at the first invocation. Either way, the
   errors it reports are instantiation's.
