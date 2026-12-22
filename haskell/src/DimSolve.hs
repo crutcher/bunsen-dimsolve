@@ -17,6 +17,8 @@ disagree, one of them is wrong, and the fix starts in the specification.
 Processing follows the stages of @spec/stages.md@. Each stage has a module of its
 own, and its own types:
 
+* "DimSolve.Algebra": exact polynomials, rational functions, and the linear
+  algebra of L2's blocks (@spec/levels.md@, L2).
 * "DimSolve.Compare": comparing two results by structure (@spec/format.md@,
   Comparing results).
 * "DimSolve.Diagnostic": problem codes, the stage that reports each, and the

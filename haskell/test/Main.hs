@@ -1,6 +1,7 @@
 -- | The unit and property tests, one group for each library module.
 module Main (main) where
 
+import DimSolve.AlgebraSpec qualified
 import DimSolve.CompareSpec qualified
 import DimSolve.DiagnosticSpec qualified
 import DimSolve.EvalSpec qualified
@@ -28,7 +29,8 @@ main =
     defaultMain $
         testGroup
             "dimsolve"
-            [ DimSolve.CompareSpec.tests
+            [ DimSolve.AlgebraSpec.tests
+            , DimSolve.CompareSpec.tests
             , DimSolve.DiagnosticSpec.tests
             , DimSolve.EvalSpec.tests
             , DimSolve.ExprSpec.tests
