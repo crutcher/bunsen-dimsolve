@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Plan": the reference determination at L0 to L4, and what is beyond them.
-module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, genDivided, genPiecewise, withSyms) where
+module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, genDivided, genPiecewise, genPowered, withSyms) where
 
 import Data.ByteString qualified as B
 import Data.List (sort, sortOn)
@@ -13,7 +13,7 @@ import DimSolve.Algebra (RatFun, rank, ratConst, ratVar)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
-import DimSolve.Membership (Written (..))
+import DimSolve.Membership (Domain (..), Limit (..), Membership (..), Written (..), mkResidue)
 import DimSolve.Number (renderNumber)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
@@ -439,6 +439,7 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
                                 Reached x -> x === values Map.! v
                                 Failed _ -> property True
                                 Blocked -> property True
+                                NoInverse{} -> counterexample "an inverse at L1, which has no power" False
                           | (v, descended) <- Lazy.toList (solve s schedule (givenBy r values))
                           ]
                 _ -> property True
@@ -507,6 +508,77 @@ genPiecewise = do
     pure (Planned k named)
   where
     unsafeName = either (error . show) id . mkName
+
+{- | A contract whose dims read variables through powers, from a witness of
+positive integers: a root, with the base's sign from its membership, by a
+constant exponent or a parameter's; or a log, by a constant base; and some
+dims that may fall outside the dims' membership.
+-}
+genPowered :: Gen Planned
+genPowered = do
+    nVars <- chooseInt (1, 3)
+    withParam <- elements [False, True]
+    values <- vectorOf nVars (fromInteger <$> elements [1, 1, 2, 2, 3, 4, 5])
+    k <- fromInteger <$> elements [1, 2, 3]
+    let vs = ["v" <> T.pack (show i) | i <- [0 .. nVars - 1]]
+        form i =
+            let v = vs !! i
+             in elements $
+                    [ [v]
+                    , ["(^ " <> v <> " 2)"]
+                    , ["(^ " <> v <> " 3)"]
+                    , ["(+ (^ " <> v <> " 2) 1)"]
+                    , ["(^ 2 " <> v <> ")"]
+                    , ["(^ 3 (- " <> v <> " 1))"]
+                    , ["(* 2 (^ 2 " <> v <> "))"]
+                    , ["(- (^ " <> v <> " 2) 3)"]
+                    , ["(- (^ 2 " <> v <> ") 4)"]
+                    , ["(- (^ " <> v <> " 3) 7)"]
+                    ]
+                        <> [["(^ " <> v <> " k)"] | withParam]
+                        <> [["(+ (^ " <> v <> " 2) " <> vs !! j <> ")"] | j <- [0 .. i - 1]]
+    dims <- concat <$> mapM form [0 .. nVars - 1]
+    let text =
+            T.unlines
+                ( ["contract:"]
+                    <> ["  params: {k: {domain: int, ge: 1}}" | withParam]
+                    <> ["  for_some: {" <> T.intercalate ", " [v <> ": {domain: int, ge: 1}" | v <- vs] <> "}"]
+                    <> ["  accepts: {x0: [" <> T.intercalate ", " dims <> "]}"]
+                    <> ["instances: {i0: {k: " <> renderNumber k <> "}}" | withParam]
+                )
+        c =
+            either
+                (error . show . map renderDiagnostic)
+                id
+                (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
+        named =
+            Map.fromList ([(name "v" i, x) | (i, x) <- zip [0 ..] values] <> [(unsafeName "k", k) | withParam])
+    pure (Planned c named)
+  where
+    unsafeName = either (error . show) id . mkName
+
+-- | At L5, a contract 'genPowered' makes is solvable, by roots and logs, and the bindings give back its witness.
+poweredSolve :: Property
+poweredSolve = forAll genPowered $ \(Planned c values) ->
+    let r = resolved c
+        s = purify r
+     in case determine SolveL5 s of
+            Solvable (SolveCase{caseSchedule = schedule} :| _) ->
+                let powers = [b | b <- scheduleBindings schedule, any isPower (bindingSteps b)]
+                    isPower st = case definedBy (stepDefined st) of
+                        Applied Pow _ -> True
+                        _ -> False
+                    logs = [b | b <- powers, any (\st -> stepOperand st == 1 && isPower st) (bindingSteps b)]
+                 in checkCoverage
+                        . cover 50 (not (null powers)) "a root or a log"
+                        . cover 20 (not (null logs)) "a log"
+                        $ conjoin
+                            [ case descended of
+                                Reached x -> x === values Map.! v
+                                other -> counterexample (show other) (property False)
+                            | (v, descended) <- Lazy.toList (solve s schedule (givenBy r values))
+                            ]
+            other -> counterexample (show (summary other)) (property False)
 
 -- | At L4, a contract 'genPiecewise' makes is solvable, often in several cases, each binding every variable.
 piecewiseSolve :: Property
@@ -685,6 +757,13 @@ tests =
             , testProperty "L4 agrees with L3 wherever L3 solves" (lowestFirst genPlanned SolveL4)
             , testProperty "L4 agrees with L3 wherever L3 solves, with divisions" (lowestFirst genDivided SolveL4)
             , testProperty "at L4, contracts with piecewise terms are solvable, in cases" piecewiseSolve
+            , testProperty "L5 agrees with L4 wherever L4 solves" (lowestFirst genPlanned SolveL5)
+            , testProperty "L5 agrees with L4 wherever L4 solves, with piecewise terms" (lowestFirst genPiecewise SolveL5)
+            , testProperty "at L5, contracts with powers are solvable, and give back the witness" poweredSolve
+            , testProperty "every equation binds or is checked, at L5, with powers" (partitionOf genPowered SolveL5)
+            , testProperty
+                "the order dims are written in doesn't matter, at L5, with powers"
+                (orderFreeOf genPowered SolveL5)
             ]
         , testGroup
             "reference determination"
@@ -1064,6 +1143,69 @@ tests =
                     L4
                     []
                     "contract.accepts.x[0]"
+            ]
+        , testGroup
+            "powers, at L5"
+            [ testCase "levels.md: h by a root, n by a log, in L1's round" $
+                analyzedAt
+                    SolveL5
+                    ["for_some: {h: {domain: int, ge: 1}, n: {domain: int}}", "accepts: {a: [(^ h 2), (^ 2 n)]}"]
+                    @?= Right ([("h", 1, "contract.accepts.a[0]"), ("n", 1, "contract.accepts.a[1]")], [])
+            , testCase "levels.md: an even root with no known sign is beyond profile" $
+                beyondAt
+                    SolveL5
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [(^ h 2)]}"]
+                    L5
+                    [Monomial]
+                    "contract.for_some.h"
+            , testCase "an odd root needs no sign; a negative exponent roots the reciprocal" $
+                analyzedAt
+                    SolveL5
+                    ["for_some: {h: {domain: rat}, w: {domain: rat, gt: 0}}", "accepts: {a: [(^ h 3), (^ w -2)]}"]
+                    @?= Right ([("h", 1, "contract.accepts.a[0]"), ("w", 1, "contract.accepts.a[1]")], [])
+            , testCase "a sym's membership gives its sign, and so does an upper limit" $
+                analyzedAt
+                    SolveL5
+                    [ "for_some: {h: {domain: int, le: -1}, w: {domain: int}}"
+                    , "let: {s: {be: (+ w 1), domain: int, ge: 0}}"
+                    , "accepts: {a: [(^ h 2), (^ s 2)]}"
+                    ]
+                    @?= Right ([("h", 1, "contract.accepts.a[0]"), ("w", 1, "contract.accepts.a[1]")], [])
+            , testCase "a log's base of 1, or an unknown in base and exponent, never defines it" $ do
+                beyondAt SolveL5 ["for_some: {n: {domain: int}}", "accepts: {a: [(^ 1 n)]}"] L5 [Monomial] "contract.for_some.n"
+                beyondAt SolveL5 ["for_some: {n: {domain: int}}", "accepts: {a: [(^ n n)]}"] L5 [Monomial] "contract.for_some.n"
+            , testCase "the determinacy conditions over parameters, with their memberships" $ do
+                let memberships ls = case determine SolveL5 (systemOf ls) of
+                        Solvable (SolveCase{caseSchedule = schedule} :| _) ->
+                            [(renderPath (conditionAt c), conditionMembership c) | c <- conditions (systemOf ls) schedule]
+                        other -> error (show (summary other))
+                memberships
+                    [ "params: {k: {domain: int}, c: {domain: rat}}"
+                    , "for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}"
+                    , "accepts: {a: [(^ h k), (^ w k), (^ c n)]}"
+                    ]
+                    @?= [ ("contract.accepts.a[0]/1", Membership Integers Nothing Nothing Nothing (Just 0) False)
+                        , ("contract.accepts.a[1]/1", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False)
+                        , ("contract.accepts.a[2]/0", Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1) False)
+                        ]
+            , testCase "in a coefficient, a power with a constant exponent is a product" $
+                analyzedAt
+                    SolveL5
+                    [ "params: {t: {domain: int}}"
+                    , "for_some: {h: {domain: int}, w: {domain: int}}"
+                    , "accepts: {a: [(+ (* (^ t 2) h) w), (+ (* t t h) w)]}"
+                    ]
+                    @?= Left (Right ["h", "w"])
+            , testCase "in a coefficient, powers written the same way are one symbol" $
+                analyzedAt
+                    SolveL5
+                    [ "params: {t: {domain: int}, k: {domain: int}}"
+                    , "for_some: {h: {domain: int}, w: {domain: int}}"
+                    , "accepts: {a: [(+ (* (^ t k) h) w), (+ (* (^ t k) h) w)]}"
+                    ]
+                    @?= Left (Right ["h", "w"])
+            , testCase "powers need L5" $
+                beyondAt SolveL4 ["for_some: {h: {domain: int}}", "accepts: {x: [(^ 2 h)]}"] L5 [] "contract.accepts.x[0]"
             ]
         ]
 

@@ -104,12 +104,14 @@ data CheckKind
       DeterminacyKind
     | -- | No case that holds, and no failure that every taken case shares.
       CasesKind
+    | -- | A power that must take a value no value of its operand gives it.
+      InverseKind
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name the format writes a check kind with.
 
 >>> map checkKindName [minBound ..]
-["membership","equality","rule","determinacy","cases"]
+["membership","equality","rule","determinacy","cases","inverse"]
 -}
 checkKindName :: CheckKind -> Text
 checkKindName = \case
@@ -118,6 +120,7 @@ checkKindName = \case
     RuleKind -> "rule"
     DeterminacyKind -> "determinacy"
     CasesKind -> "cases"
+    InverseKind -> "inverse"
 
 -- | The first check over parameters that an instance's values fail.
 data Refusal = Refusal
@@ -287,7 +290,11 @@ instantiateCase (SolveCase s choices schedule) values
             | otherwise -> Nothing
     failing =
         Set.fromList
-            ( [conditionUnknown c | c <- conditions s schedule, known (conditionOperand c) == Just 0]
+            ( [ conditionUnknown c
+              | c <- conditions s schedule
+              , Just x <- [known (conditionOperand c)]
+              , not (member (conditionMembership c) x)
+              ]
                 <> concat
                     [ blockUnknowns b
                     | b <- scheduleBlocks schedule
@@ -327,11 +334,11 @@ instantiateCase (SolveCase s choices schedule) values
     vacuous =
         sortOn
             renderPath
-            [ nonzeroAt n
+            [ needAt n
             | b <- scheduleBindings schedule
             , Failed ns <- [descend known b]
-            , n <- ns
-            , nonzeroKind n == QuotientNonzero
+            , (n, _) <- ns
+            , needKind n == QuotientNeed
             ]
     atCall = any ((== CallTime) . timeOf)
     timeOf = \case

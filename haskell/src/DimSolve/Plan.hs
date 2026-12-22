@@ -27,10 +27,13 @@ determination__.
   after, each opened division is bound with its dividend. At L4, when the
   rounds are stuck, the first piecewise term over an unknown not bound is
   split ('splitting'): each of its pieces gives a 'SolveCase', whose system
-  has the term as that piece ('choose'), and the rounds go on in each. The
-  other equations, and every check, are checked.
+  has the term as that piece ('choose'), and the rounds go on in each. At L5,
+  L1's inversion goes through powers too: a root, whose base's 'Sign' picks
+  one of an even power's two, or a log. The other equations, and every check,
+  are checked.
 
-An inversion needs some values to be nonzero ('Nonzero'). Those over
+An inversion needs some values to lie in a membership ('Need'): nonzero, for
+most, and more for a power (@spec/levels.md@, L5). Those over
 parameters are the 'Condition's of determinacy, which 'determinacy' publishes,
 with each block whose determinant reads parameters ('blockTime'). 'descend'
 computes a variable's value, and finds the requirements that fail; 'solveBlock'
@@ -79,10 +82,11 @@ module DimSolve.Plan (
     solveBlock,
 
     -- * Inversion
-    Nonzero (..),
-    NonzeroKind (..),
-    nonzeros,
-    nonzeroReads,
+    Sign (..),
+    Need (..),
+    NeedKind (..),
+    bindingNeeds,
+    needReads,
     Descent (..),
     descend,
 
@@ -101,6 +105,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
+import Data.Ratio (denominator, numerator)
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -108,7 +113,8 @@ import Data.Text (Text)
 import DimSolve.Algebra
 import DimSolve.Eval (holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership (..))
+import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member, mkResidue)
+import DimSolve.Number (exactLog, exactRoot)
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path
 import DimSolve.Profile
@@ -145,12 +151,14 @@ data SolverLevel
       SolveL3
     | -- | L4: piecewise terms split into cases.
       SolveL4
+    | -- | L5: powers inverted by exact roots and exact logs.
+      SolveL5
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The language level a solver level is.
 
 >>> map solverLevel [minBound ..]
-[L0,L1,L2,L3,L4]
+[L0,L1,L2,L3,L4,L5]
 -}
 solverLevel :: SolverLevel -> Level
 solverLevel = \case
@@ -159,6 +167,7 @@ solverLevel = \case
     SolveL2 -> L2
     SolveL3 -> L3
     SolveL4 -> L4
+    SolveL5 -> L5
 
 -- | The determination's outcome (@spec/format.md@, The determination's outcome).
 data Determination
@@ -224,14 +233,24 @@ data Step = Step
     -- ^ The sym or term.
     , stepOperand :: Int
     -- ^ The operand that holds the variable, counted from 0.
+    , stepSign :: Maybe Sign
+    -- ^ For a power's base, the sign its declared membership gives it, if any ('signOf').
     }
+    deriving stock (Eq, Show)
+
+-- | Which of the two roots of an even power a base takes (@spec/levels.md@, L5).
+data Sign
+    = -- | The root at or above 0.
+      NonNegative
+    | -- | The root at or below 0.
+      NonPositive
     deriving stock (Eq, Show)
 
 -- | What a binding reads: its equation's other side, then each step's other operands, in order.
 bindingReads :: Binding -> [Operand]
 bindingReads b = bindingFrom b : concatMap others (bindingSteps b)
   where
-    others (Step d i) = [o | (j, o) <- zip [0 ..] (formulaOperands (definedBy d)), j /= i]
+    others (Step d i _) = [o | (j, o) <- zip [0 ..] (formulaOperands (definedBy d)), j /= i]
 
 formulaOperands :: Formula -> [Operand]
 formulaOperands = \case
@@ -558,8 +577,8 @@ forward s bound
 
 {- | How an equation defines an unknown, given the unknowns bound before: the
 unknown occurs in it once, every other unknown it reads is bound, and each
-operator on the way down to it is one L1 inverts, with no requirement that a
-constant fails ('nonzeros'). Gives the other side, and the way down.
+operator on the way down to it is one L1 or L5 inverts, with no need that a
+constant fails ('bindingNeeds'). Gives the other side, and the way down.
 -}
 defines :: System -> Set Node -> Equation -> Node -> Maybe (Operand, [Step])
 defines s bound e x = do
@@ -570,17 +589,17 @@ defines s bound e x = do
     (side, from) <- if occurs s x l == 1 then Just (l, r) else Just (r, l)
     steps <- stepsTo s x side
     let b = Binding x 0 e from steps
-    guard' (not (any (constantFails s b) (nonzeros b)))
+    guard' (not (any (constantFails s b) (bindingNeeds b)))
     pure (from, steps)
   where
     guard' c = if c then Just () else Nothing
 
--- | Whether a requirement of an inversion fails whatever the parameters are: its value is a constant 0.
-constantFails :: System -> Binding -> Nonzero -> Bool
-constantFails s b n = case nonzeroOperand n of
-    Just o -> constantOf s o == Just 0
-    Nothing -> case descend (constantOf s) b{bindingSteps = take (nonzeroStep n + 1) (bindingSteps b)} of
-        Failed fs -> n `elem` fs
+-- | Whether a need of an inversion fails whatever the parameters are: its value is a constant outside its membership.
+constantFails :: System -> Binding -> Need -> Bool
+constantFails s b n = case needOperand n of
+    Just o -> maybe False (not . member (needMembership n)) (constantOf s o)
+    Nothing -> case descend (constantOf s) b{bindingSteps = take (needStep n + 1) (bindingSteps b)} of
+        Failed fs -> n `elem` map fst fs
         _ -> False
 
 -- | An operand's value, when it reads only constants and has one.
@@ -598,7 +617,7 @@ occurs s x = \case
     Of n | n == x -> 1
     Of n -> maybe 0 (sum . map (occurs s x) . formulaOperands . definedBy) (Map.lookup n (definitionsOf s))
 
--- | The way down from an operand to an unknown that occurs in it once, through operators L1 inverts.
+-- | The way down from an operand to an unknown that occurs in it once, through operators L1 and L5 invert.
 stepsTo :: System -> Node -> Operand -> Maybe [Step]
 stepsTo s x = \case
     Of n | n == x -> Just []
@@ -608,14 +627,35 @@ stepsTo s x = \case
         (i, o) <- case [(i, o) | (i, o) <- zip [0 ..] (formulaOperands (definedBy d)), occurs s x o > 0] of
             [found] -> Just found
             _ -> Nothing
-        (Step d i :) <$> stepsTo s x o
+        (Step d i (if i == 0 && isPower (definedBy d) then signOf s =<< listToMaybe (formulaOperands (definedBy d)) else Nothing) :)
+            <$> stepsTo s x o
     Const _ -> Nothing
   where
     invertible = \case
         Same _ -> Just ()
         Opened{} -> Just ()
-        Applied op _ | op `elem` [Add, Sub, Neg, Mul, Quot] -> Just ()
+        Applied op _ | op `elem` [Add, Sub, Neg, Mul, Quot, Pow] -> Just ()
         _ -> Nothing
+    isPower = \case
+        Applied Pow _ -> True
+        _ -> False
+
+{- | The sign a power's base has by its declared membership: when the base is a
+variable or a sym whose membership has a lower limit at 0 or above, or else an
+upper limit at 0 or below (@spec/levels.md@, L5).
+-}
+signOf :: System -> Operand -> Maybe Sign
+signOf s = \case
+    Of n -> listToMaybe [sign | MemberCheck n' m _ <- systemChecks s, n' == n, Just sign <- [signed m]]
+    Const _ -> Nothing
+  where
+    signed m
+        | Just l <- membershipLower m, limit l >= 0 = Just NonNegative
+        | Just u <- membershipUpper m, limit u <= 0 = Just NonPositive
+        | otherwise = Nothing
+    limit = \case
+        Inclusive q -> q
+        Exclusive q -> q
 
 definitionsOf :: System -> Map Node Defined
 definitionsOf s = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
@@ -798,13 +838,26 @@ equationForm s xs leaf e = sub <$> affineOf s xs leaf (equationLeft e) <*> affin
 
 {- | An operand as a rational function of what it reads: parameters,
 unknowns and accepted dims, each a symbol, and each term of an operator that
-is not a field operation, a symbol too. None when it divides by 0 as a
-function.
+is not a field operation, a symbol too. A power whose exponent is a constant
+integer is a product, or the reciprocal of one; any other is one symbol, the
+same for powers written the same way (@spec/levels.md@, L5). None when it
+divides by 0 as a function.
 -}
 symbolic :: System -> Operand -> Maybe (RatFun Node)
 symbolic s = go
   where
     table = definitionsOf s
+    -- The first power, in node order, written as each power is.
+    powers =
+        Map.fromListWith
+            min
+            [ (e, definedNode d)
+            | d <- systemDefinitions s
+            , Applied Pow _ <- [definedBy d]
+            , Just e <- [written (Of (definedNode d))]
+            ]
+    power n = fromMaybe n (flip Map.lookup powers =<< written (Of n))
+    written = fmap (renderSExpr . exprSExpr) . operandExpr s
     go = \case
         Const q -> Just (ratConst q)
         Of n -> case Map.lookup n table of
@@ -818,6 +871,13 @@ symbolic s = go
                 Applied Quot [a, b] -> do
                     q <- go b
                     if isZero q then Nothing else (`over` q) <$> go a
+                Applied Pow [b, e] -> case constantOf s e of
+                    Just k
+                        | denominator k == 1 -> do
+                            q <- go b
+                            let p = productOf (replicate (fromInteger (abs (numerator k))) q)
+                            if k >= 0 then Just p else if isZero q then Nothing else Just (one `over` p)
+                    _ -> Just (ratVar (power n))
                 Opened Ceil _ part -> Just (minus zero (ratVar part))
                 Opened _ _ part -> Just (ratVar part)
                 _ -> Just (ratVar n)
@@ -946,50 +1006,72 @@ solveBlock s value b = case (divisors, sequence forms) of
     forms = map (equationForm s (Set.fromList vs) value) (blockEquations b)
     divisors = sortOn (renderPath . fst) [(at, o) | Left (ZeroDivisor at o) <- forms]
 
--- | What an inversion needs to be nonzero (@spec/levels.md@, L1).
-data NonzeroKind
+-- | What an inversion's requirement is (@spec/levels.md@, L1 and L5).
+data NeedKind
     = -- | The divisor of @/@ over the variable: the operator's own requirement.
-      OperatorNonzero
-    | -- | Another factor of @*@, or the numerator of @/@ when the variable is in the divisor.
-      InversionNonzero
+      OperatorNeed
+    | {- | Another factor of @*@; the numerator of @/@ when the variable is in
+      the divisor; a root's exponent; or a log's base.
+      -}
+      InversionNeed
     | -- | The value that a quotient must take, when the variable is in its divisor.
-      QuotientNonzero
+      QuotientNeed
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
--- | A value that an inversion needs to be nonzero: a requirement @rat_ne_0@.
-data Nonzero = Nonzero
-    { nonzeroKind :: NonzeroKind
+-- | A value that an inversion needs in a membership: an operand's, or a quotient's.
+data Need = Need
+    { needKind :: NeedKind
     -- ^ What it is.
-    , nonzeroStep :: Int
+    , needStep :: Int
     -- ^ The step it is met at, counted from 0 at the top.
-    , nonzeroAt :: Path
+    , needAt :: Path
     -- ^ The operand's term path, or the quotient's.
-    , nonzeroOperand :: Maybe Operand
+    , needOperand :: Maybe Operand
     -- ^ The operand; none for a quotient's value.
+    , needMembership :: Membership
+    -- ^ The membership its value must be in.
     }
     deriving stock (Eq, Show)
 
-{- | What a binding's inversion needs to be nonzero, step by step from the top,
-each step's in the order of its operands, a quotient's value last.
+{- | What a binding's inversion needs, step by step from the top, each step's
+in the order of its operands, a quotient's value last. Every need is
+@rat_ne_0@ but a power's: @{domain: int, ne: 0}@ on a root's exponent where
+the base's sign is known, @{domain: int, mod: 2, rem: 1}@ where it isn't, and
+@{domain: rat, gt: 0, ne: 1}@ on a log's base (@spec/levels.md@, L5).
 -}
-nonzeros :: Binding -> [Nonzero]
-nonzeros b = concat (zipWith atStep [0 ..] (bindingSteps b))
+bindingNeeds :: Binding -> [Need]
+bindingNeeds b = concat (zipWith atStep [0 ..] (bindingSteps b))
   where
-    atStep k (Step d i) = case definedBy d of
-        Applied Mul os -> [Nonzero InversionNonzero k (at j) (Just o) | (j, o) <- zip [0 ..] os, j /= i]
+    atStep k (Step d i sign) = case definedBy d of
+        Applied Mul os -> [Need InversionNeed k (at j) (Just o) ratNe0 | (j, o) <- zip [0 ..] os, j /= i]
         Applied Quot [n, divisor]
-            | i == 0 -> [Nonzero OperatorNonzero k (at 1) (Just divisor)]
+            | i == 0 -> [Need OperatorNeed k (at 1) (Just divisor) ratNe0]
             | otherwise ->
-                [Nonzero InversionNonzero k (at 0) (Just n), Nonzero QuotientNonzero k (definedAt d) Nothing]
+                [Need InversionNeed k (at 0) (Just n) ratNe0, Need QuotientNeed k (definedAt d) Nothing ratNe0]
+        Applied Pow [base, e]
+            | i == 0 -> [Need InversionNeed k (at 1) (Just e) (maybe oddIntegers (const nonzeroIntegers) sign)]
+            | otherwise -> [Need InversionNeed k (at 0) (Just base) logBases]
         _ -> []
       where
         at j = inTerm (definedIn d) (definedSteps d <> [j])
 
--- | What a requirement reads: its operand; or, for a quotient's value, what the steps above it read.
-nonzeroReads :: Binding -> Nonzero -> [Operand]
-nonzeroReads b n = case nonzeroOperand n of
+-- | A root's exponent where the base's sign is known: @{domain: int, ne: 0}@.
+nonzeroIntegers :: Membership
+nonzeroIntegers = Membership Integers Nothing Nothing Nothing (Just 0) False
+
+-- | A root's exponent where the base's sign isn't known: @{domain: int, mod: 2, rem: 1}@.
+oddIntegers :: Membership
+oddIntegers = Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False
+
+-- | A log's base: @{domain: rat, gt: 0, ne: 1}@.
+logBases :: Membership
+logBases = Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1) False
+
+-- | What a need reads: its operand; or, for a quotient's value, what the steps above it read.
+needReads :: Binding -> Need -> [Operand]
+needReads b n = case needOperand n of
     Just o -> [o]
-    Nothing -> bindingReads b{bindingSteps = take (nonzeroStep n) (bindingSteps b)}
+    Nothing -> bindingReads b{bindingSteps = take (needStep n) (bindingSteps b)}
 
 -- | How the way down from an equation's other side to its variable ends.
 data Descent
@@ -997,14 +1079,19 @@ data Descent
       Reached Rational
     | -- | At a value that it reads, and that has none.
       Blocked
-    | -- | At a step where requirements fail: each that fails there, in order.
-      Failed [Nonzero]
+    | -- | At a step where needs fail: each that fails there, in order, with its value.
+      Failed [(Need, Rational)]
+    | {- | At a power that must take a value no value of its operand gives it:
+      the step, counted from 0 at the top, the power's term path, and the value.
+      -}
+      NoInverse Int Path Rational
     deriving stock (Eq, Show)
 
 {- | Computes a binding's variable, from the values of what it reads: the
 value of the equation's other side, taken down step by step, each operator
-inverted for its operand that holds the variable. At each step its
-requirements are checked first ('nonzeros'); where some fail, the way stops.
+inverted for its operand that holds the variable. At each step its needs are
+checked first ('bindingNeeds'); where some fail, the way stops. Then a power
+whose value has no root or log stops it too.
 
 >>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, (+ (* h b) 2)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
@@ -1013,42 +1100,57 @@ requirements are checked first ('nonzeros'); where some fail, the way stops.
 >>> let given b = \case Of (GivenDim _ i) -> Just ([b, 14] !! i); Const q -> Just q; Of (VarNode _) -> Just b; _ -> Nothing
 >>> descend (given 3) h
 Reached (4 % 1)
->>> map (renderPath . nonzeroAt) <$> (case descend (given 0) h of Failed ns -> Just ns; _ -> Nothing)
+>>> map (renderPath . needAt . fst) <$> (case descend (given 0) h of Failed ns -> Just ns; _ -> Nothing)
 Just ["contract.accepts.x[1]/0/1"]
+
+A root, and a value with none:
+
+>>> let text = "contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [(^ h 2)]}}"
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL5 (purify (either (error . show) id (resolve =<< readCase text)))
+>>> let given q = \case Of (GivenDim _ _) -> Just q; Const c -> Just c; _ -> Nothing
+>>> map (\q -> descend (given q) (head (scheduleBindings s))) [9, 7]
+[Reached (3 % 1),NoInverse 0 (InDocument (DocPath [Key "contract",Key "accepts",Key "x",Index 0]) []) (7 % 1)]
 -}
 descend :: (Operand -> Maybe Rational) -> Binding -> Descent
 descend value b = maybe Blocked (go 0 (bindingSteps b)) (value (bindingFrom b))
   where
     go _ [] v = Reached v
-    go k (Step d i : rest) v = case definedBy d of
+    go k (step@(Step d i _) : rest) v = case definedBy d of
         Same _ -> go (k + 1) rest v
         Applied op os -> case traverse value [o | (j, o) <- zip [0 ..] os, j /= i] of
             Nothing -> Blocked
-            Just xs -> case filter (isZeroAt v) [n | n <- nonzeros b, nonzeroStep n == k] of
-                [] -> go (k + 1) rest (inverse op i v xs)
+            Just xs -> case [(n, x) | n <- bindingNeeds b, needStep n == k, Just x <- [valueOf v n], not (member (needMembership n) x)] of
+                [] -> maybe (NoInverse k (definedAt d) v) (go (k + 1) rest) (inverse op step v xs)
                 fs -> Failed fs
         Opened op _ _ -> go (k + 1) rest (if op == Ceil then negate v else v)
         Chosen{} -> Blocked
-    isZeroAt v n = case nonzeroOperand n of
-        Just o -> value o == Just 0
-        Nothing -> v == 0
+    valueOf v n = case needOperand n of
+        Just o -> value o
+        Nothing -> Just v
 
-{- | The value of an operator's operand @i@, given the operator's value and the
-other operands' values, in order: for an operator L1 inverts, where its
-requirements hold.
+{- | The value of an operator's operand, the step's, given the operator's
+value and the other operands' values, in order: for an operator L1 inverts,
+or L5, where its needs hold. None for a power whose value has no root or log.
 -}
-inverse :: Operator -> Int -> Rational -> [Rational] -> Rational
-inverse op i v xs = case (op, i, xs) of
-    (Add, _, _) -> v - sum xs
-    (Mul, _, _) -> v / product xs
-    (Sub, 0, [b]) -> v + b
-    (Sub, _, [a]) -> a - v
-    (Neg, _, _) -> negate v
-    (Quot, 0, [divisor]) -> v * divisor
-    (Quot, _, [n]) -> n / v
-    _ -> error "DimSolve.Plan.inverse: stepsTo takes only the operators L1 inverts"
+inverse :: Operator -> Step -> Rational -> [Rational] -> Maybe Rational
+inverse op (Step _ i sign) v xs = case (op, i, xs) of
+    (Add, _, _) -> Just (v - sum xs)
+    (Mul, _, _) -> Just (v / product xs)
+    (Sub, 0, [b]) -> Just (v + b)
+    (Sub, _, [a]) -> Just (a - v)
+    (Neg, _, _) -> Just (negate v)
+    (Quot, 0, [divisor]) -> Just (v * divisor)
+    (Quot, _, [n]) -> Just (n / v)
+    (Pow, 0, [k])
+        | k > 0 -> signed <$> exactRoot (numerator k) v
+        | v == 0 -> Nothing
+        | otherwise -> signed <$> exactRoot (negate (numerator k)) (1 / v)
+    (Pow, _, [c]) -> fromInteger <$> exactLog c v
+    _ -> error "DimSolve.Plan.inverse: stepsTo takes only the operators L1 and L5 invert"
+  where
+    signed r = if sign == Just NonPositive then negate r else r
 
--- | A determinacy condition: a requirement @rat_ne_0@ of an inversion, on an operand over parameters.
+-- | A determinacy condition: a need of an inversion, on an operand over parameters.
 data Condition = Condition
     { conditionAt :: Path
     -- ^ The operand's term path.
@@ -1056,22 +1158,24 @@ data Condition = Condition
     -- ^ The operand.
     , conditionUnknown :: Node
     -- ^ The unknown whose inversion needs it.
+    , conditionMembership :: Membership
+    -- ^ The membership the operand's value must be in.
     }
     deriving stock (Eq, Show)
 
 {- | Every determinacy condition of a schedule, in path order: each
-requirement of an inversion that is not an operator's own, and whose operand
-is parameter-time.
+need of an inversion that is not an operator's own, and whose operand is
+parameter-time.
 -}
 conditions :: System -> GenericSchedule -> [Condition]
 conditions s schedule =
     sortOn
         (renderPath . conditionAt)
-        [ Condition (nonzeroAt n) o (bindingUnknown b)
+        [ Condition (needAt n) o (bindingUnknown b) (needMembership n)
         | b <- scheduleBindings schedule
-        , n <- nonzeros b
-        , nonzeroKind n == InversionNonzero
-        , Just o <- [nonzeroOperand n]
+        , n <- bindingNeeds b
+        , needKind n == InversionNeed
+        , Just o <- [needOperand n]
         , timeOf o == ParameterTime
         ]
   where
@@ -1081,7 +1185,7 @@ conditions s schedule =
 
 -- | A determinacy condition a result publishes: a requirement of an inversion, or a block that must be nonsingular.
 data Published
-    = -- | A requirement @rat_ne_0@ of an inversion, with its case's guards.
+    = -- | A need of an inversion, as a requirement, with its case's guards.
       PublishedRequirement Condition [Expr]
     | -- | A block whose determinant reads parameters, with its case's guards.
       PublishedBlock Block [Expr]
@@ -1115,7 +1219,7 @@ determinacy :: NonEmpty SolveCase -> [(Published, Maybe (Expr, [Expr], Membershi
 determinacy cases =
     sortOn
         (renderPath . publishedAt . fst)
-        ( [ (PublishedRequirement c w, (\e -> (e, w, ratNe0)) <$> operandExpr s (conditionOperand c))
+        ( [ (PublishedRequirement c w, (\e -> (e, w, conditionMembership c)) <$> operandExpr s (conditionOperand c))
           | (s, c, w) <- distinct
           ]
             <> distinctBy

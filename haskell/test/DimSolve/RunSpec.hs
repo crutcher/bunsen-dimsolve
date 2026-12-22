@@ -14,7 +14,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership (dimMembership, member)
 import DimSolve.Number (renderNumber)
 import DimSolve.Plan
-import DimSolve.PlanSpec (Planned (..), genDivided, genPiecewise, genPlannedWith, withSyms)
+import DimSolve.PlanSpec (Planned (..), genDivided, genPiecewise, genPlannedWith, genPowered, withSyms)
 import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax
@@ -199,6 +199,65 @@ tests =
             , testProperty
                 "at L4, given a witness's shapes through piecewise terms, run gives it back, or determinacy"
                 solveEvalCases
+            , testProperty
+                "at L5, given a witness's shapes through powers, run gives it back, or the dims outside"
+                (solveEvalAt SolveL5 (invokedFrom genPowered))
+            ]
+        , testGroup
+            "L5"
+            [ testCase "levels.md: a root and a log, or inverse at the power with no root or log" $
+                outcomesAt
+                    SolveL5
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int, ge: 1}, n: {domain: int}}"
+                    , "  accepts: {a: [(^ h 2), (^ 2 n)]}"
+                    , "invocations:"
+                    , "  both: {shapes: {a: [9, 8]}}"
+                    , "  root: {shapes: {a: [7, 8]}}"
+                    , "  log: {shapes: {a: [9, 6]}}"
+                    ]
+                    @?= [ ("both", ["accepted"])
+                        , ("root", ["inverse at contract.accepts.a[0]: 7"])
+                        , ("log", ["inverse at contract.accepts.a[1]: 6"])
+                        ]
+            , testCase "the sign picks the root; a root of a reciprocal; a zero with none" $
+                outcomesAt
+                    SolveL5
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int, le: -1}, w: {domain: rat, gt: 0}}"
+                    , "  accepts: {a: [(+ (^ h 2) 1)], b: [(+ (^ w -2) 1)]}"
+                    , "  yields: {y: [(neg h), (* 4 w)]}"
+                    , "invocations:"
+                    , "  signed: {shapes: {a: [10], b: [5]}}"
+                    , "  none: {shapes: {a: [10], b: [1]}}"
+                    ]
+                    @?= [ ("signed", ["accepted"])
+                        , ("none", ["inverse at contract.accepts.b[0]/0: 0"])
+                        ]
+            , testCase "a parameter exponent, at instantiate: an even one leaves the base free" $
+                outcomesAt
+                    SolveL5
+                    [ "contract:"
+                    , "  params: {k: {domain: int}}"
+                    , "  for_some: {w: {domain: int}}"
+                    , "  accepts: {a: [(^ w k)]}"
+                    , "instances: {odd: {k: 3}, even: {k: 2}}"
+                    , "invocations:"
+                    , "  cube: {instance: odd, shapes: {a: [27]}}"
+                    , "  square: {instance: even, shapes: {a: [4]}}"
+                    ]
+                    @?= [("cube", ["accepted"]), ("square", ["not run"])]
+            , testCase "a call-time exponent's need fails as membership at the exponent" $
+                outcomesAt
+                    SolveL5
+                    [ "contract:"
+                    , "  for_some: {k: {domain: int}, w: {domain: int}}"
+                    , "  accepts: {a: [k, (^ w k)]}"
+                    , "invocations:"
+                    , "  odd: {shapes: {a: [3, 8]}}"
+                    , "  even: {shapes: {a: [2, 4]}}"
+                    ]
+                    @?= [("odd", ["accepted"]), ("even", ["membership at contract.accepts.a[1]/1: 2"])]
             ]
         , testGroup
             "L4"

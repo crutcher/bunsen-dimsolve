@@ -42,7 +42,7 @@ import System.IO (stderr)
 
 -- | Runs the command.
 main :: IO ()
-main = getArgs >>= either (failWith 2) command . options SolveL4 [minBound ..] []
+main = getArgs >>= either (failWith 2) command . options maxBound [minBound ..] []
 
 {- | The level, the guarantees to compare under, and the other arguments, in
 order. The reference makes every guarantee, so it compares under all of them
@@ -157,7 +157,7 @@ blessCorpus dir = do
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE [--profile L0|L1|L2|L3|L4]"
+        [ "usage: dimsolve run CASE [--profile L0|L1|L2|L3|L4|L5]"
         , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning|none]"
         , "       dimsolve conformance DIR [--guarantees diagnostics,pruning|none]"
         , "       dimsolve bless DIR"

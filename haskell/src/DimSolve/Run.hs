@@ -81,12 +81,12 @@ import DimSolve.Plan (
     BlockSolution (..),
     Choice (..),
     Descent (..),
-    Nonzero (..),
+    Need (..),
     bindingReads,
     blockAt,
     blockReads,
     descend,
-    nonzeroReads,
+    needReads,
     solveBlock,
     variableOf,
  )
@@ -380,11 +380,18 @@ runCase r concrete given =
               , not (inRange n x)
               ]
             , mapMaybe operatorFailure (Set.toList reached)
-            , [ (Failure MembershipKind (nonzeroAt n) (Just 0), all (isClean . operand) (nonzeroReads b n))
-              | b <- concreteBindings concrete
-              , Failed ns <- [descend (numberOf . operand) b]
-              , n <- ns
-              ]
+            , concat
+                [ case descend (numberOf . operand) b of
+                    Failed ns ->
+                        [(Failure MembershipKind (needAt n) (Just x), all (isClean . operand) (needReads b n)) | (n, x) <- ns]
+                    NoInverse k at v ->
+                        [ ( Failure InverseKind at (Just v)
+                          , all (isClean . operand) (bindingReads b{bindingSteps = take (k + 1) (bindingSteps b)})
+                          )
+                        ]
+                    _ -> []
+                | b <- concreteBindings concrete
+                ]
             , concat
                 [ case solution of
                     BlockDivisors ds -> [(Failure MembershipKind at (Just 0), isClean (operand o)) | (at, o) <- ds]

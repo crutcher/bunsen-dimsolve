@@ -60,7 +60,6 @@ import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (Membership, Written (..), toWritten)
 import DimSolve.Number (renderNumber)
-import DimSolve.Operand (ratNe0)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
@@ -84,7 +83,8 @@ import DimSolve.Yaml (
 {- $setup
 >>> import Data.Text.IO qualified as T
 >>> import DimSolve.Plan (SolverLevel (..))
->>> import DimSolve.Profile (profileLevel)
+>>> import DimSolve.Profile (Extension (..), profileExtensions, profileLevel)
+>>> import Data.Foldable (toList)
 -}
 
 -- | What a case gives.
@@ -130,7 +130,7 @@ data InvocationOutcome
 {- | The profile of a level this implementation solves at: the level, with no extensions.
 
 >>> map (profileLevel . solverProfile) [minBound ..]
-[L0,L1,L2,L3,L4]
+[L0,L1,L2,L3,L4,L5]
 -}
 solverProfile :: SolverLevel -> Profile
 solverProfile = level . solverLevel
@@ -235,7 +235,7 @@ resultOut (Result l body) =
     names = OList . map (OText . nameText)
     publishedOut = \case
         PublishedRequirement c w ->
-            OMap ([("at", path (conditionAt c)), ("membership", membershipOut ratNe0)] <> whenOut w)
+            OMap ([("at", path (conditionAt c)), ("membership", membershipOut (conditionMembership c))] <> whenOut w)
         PublishedBlock b w ->
             OMap
                 ( [ ("block", OList [path (equationAt e) | e <- blockEquations b])
@@ -385,15 +385,15 @@ data Comparison
 {- | Solves a case and compares its result with an expected one, both given as
 YAML text. The result is made at the expected result's profile, and compared
 under the guarantees given ("DimSolve.Compare"). Gives the differences; that
-the case is skipped, when the profile is beyond L4 or has extensions; or why
+the case is skipped, when the profile has extensions; or why
 the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
 >>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase [minBound ..] text expected
 Right (Compared [])
->>> fmap profileLevel . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase [] text "{profile: {level: L5, extensions: []}}"
-Just L5
+>>> fmap (toList . profileExtensions) . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase [] text "{profile: {level: L2, extensions: [latent]}}"
+Just [Latent]
 -}
 checkCase :: [Guarantee] -> ByteString -> ByteString -> Either Text Comparison
 checkCase guarantees text expectedText = do
