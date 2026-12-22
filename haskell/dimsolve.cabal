@@ -39,6 +39,7 @@ library
     DimSolve.Number
     DimSolve.Operand
     DimSolve.Path
+    DimSolve.Plan
     DimSolve.Profile
     DimSolve.Resolve
     DimSolve.SExpr
@@ -69,6 +70,7 @@ test-suite spec
     DimSolve.NumberSpec
     DimSolve.OperandSpec
     DimSolve.PathSpec
+    DimSolve.PlanSpec
     DimSolve.ProfileSpec
     DimSolve.ResolveSpec
     DimSolve.SExprSpec
