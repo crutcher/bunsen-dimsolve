@@ -45,8 +45,7 @@ import DimSolve.Operand (OperandRule (..), operandRules)
 
 -- | Why an operator has no value for its arguments.
 data OperatorError
-    = -- | An operand outside the membership the operator puts on it ('operandRules'): its index, and the
-      -- membership.
+    = -- | An operand outside its membership ('operandRules'): its index, and the membership.
       OutsideOperand Int Membership
     | -- | A number of arguments the operator does not take, which 'readExpr' never gives.
       WrongArgumentCount
@@ -118,8 +117,7 @@ data EvalError = EvalError
 
 -- | The ways forward evaluation can fail.
 data EvalProblem
-    = -- | The operand at the path is outside the membership its operator puts on it: the membership, and
-      -- the operand's value.
+    = -- | The operand at the path is outside this membership: its value.
       OperandOutside Membership Rational
     | -- | A name with no value.
       Unbound Name

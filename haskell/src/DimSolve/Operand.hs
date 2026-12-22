@@ -59,8 +59,7 @@ data OperandRule = OperandRule
     , ruleMembership :: Membership
     -- ^ The membership its value must be in.
     , ruleGuard :: Maybe (Int, Relation, Rational)
-    -- ^ The condition on another operand under which it applies, if it doesn't always: that operand's
-    -- index, a relation, and the number it is compared with.
+    -- ^ Applies only if this operand, by this relation, compares so with this number.
     }
     deriving stock (Eq, Show)
 
@@ -91,8 +90,7 @@ data Requirement = Requirement
     , requirementMembership :: Membership
     -- ^ The membership its value must be in.
     , requirementWhen :: [Expr]
-    -- ^ Its guards, outermost first: each a relation, which forward evaluation reaches the operand only
-    -- if it holds.
+    -- ^ Its guards, outermost first: relations that hold where evaluation reaches it.
     }
     deriving stock (Eq, Show)
 

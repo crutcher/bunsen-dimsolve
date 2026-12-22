@@ -337,8 +337,7 @@ nameNode r n = case kindOf r n of
 
 -- | Why a node has no value.
 data SystemError
-    = -- | An operator has no value for its arguments: the path of the operand outside the membership the
-      -- operator puts on it, and why.
+    = -- | An operator has no value: the path of the operand outside its membership on it, and why.
       Faulted Path EvalProblem
     | -- | An input that was given no value.
       NotGiven Node

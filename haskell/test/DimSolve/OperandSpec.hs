@@ -132,13 +132,13 @@ tests =
                     , (Mod, [(1, ratGt0, Nothing)])
                     , (Pow, [(0, ratNe0, Just (1, Lt, 0)), (1, integers, Nothing)])
                     ]
-        , testCase "an if guards each branch, by its condition or its negation" $
-            rendered
-                (Apply If [Compare Lt (ref "a") (Number 1), Apply Quot [Number 1, ref "b"], Apply Mod [ref "a", ref "c"]])
+        , testCase "an if guards each branch, by its condition or its negation" $ do
+            let branches = [Apply Quot [Number 1, ref "b"], Apply Mod [ref "a", ref "c"]]
+            rendered (Apply If (Compare Lt (ref "a") (Number 1) : branches))
                 @?= [([1, 1], ["(< a 1)"]), ([2, 1], ["(>= a 1)"])]
-        , testCase "guards nest, outermost first, and the base of ^ is guarded last" $
-            rendered
-                (Apply If [Compare Eq (ref "a") (Number 0), Number 0, Apply Pow [Apply Quot [Number 1, ref "b"], ref "a"]])
+        , testCase "guards nest, outermost first, and the base of ^ is guarded last" $ do
+            let power = Apply Pow [Apply Quot [Number 1, ref "b"], ref "a"]
+            rendered (Apply If [Compare Eq (ref "a") (Number 0), Number 0, power])
                 @?= [ ([2, 0], ["(!= a 0)", "(< a 0)"])
                     , ([2, 1], ["(!= a 0)"])
                     , ([2, 0, 1], ["(!= a 0)"])
