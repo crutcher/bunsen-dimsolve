@@ -1,0 +1,159 @@
+import { describe, expect, it } from "vitest";
+import { readCase } from "./read.js";
+import { type ResolvedCase, resolveCase } from "./resolve.js";
+import { printTerm } from "./system.js";
+
+function resolve(text: string): ReturnType<typeof resolveCase> {
+  const r = readCase(text);
+  if (!r.ok) throw new Error(`read: ${r.problems.map((p) => `${p.at} ${p.code}`).join(", ")}`);
+  return resolveCase(r.tree);
+}
+
+function problems(text: string): string[] {
+  const r = resolve(text);
+  return r.ok ? [] : r.problems.map((p) => `${p.at} ${p.code}`);
+}
+
+function resolved(text: string): ResolvedCase {
+  const r = resolve(text);
+  if (!r.ok) throw new Error(r.problems.map((p) => `${p.at} ${p.code}`).join(", "));
+  return r.resolved;
+}
+
+describe("resolveCase", () => {
+  it("reports names: duplicates, unknown, let order, relation positions", () => {
+    const text = `
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int}, k: {domain: int}}
+  let: {early: (+ late 1), late: (* h 2)}
+  rules: {loud: (+ h 1)}
+  accepts: {a: [h, (+ q 1), (* 2 (< h 3)), (if h 1 2)]}
+instances: {i: {k: 1}}
+`;
+    expect(problems(text)).toEqual([
+      "contract.accepts.a[1]/0 unknown_name",
+      "contract.accepts.a[2]/1 relation_position",
+      "contract.accepts.a[3]/0 relation_position",
+      "contract.for_some.k duplicate_name",
+      "contract.let.early/0 let_order",
+      "contract.rules.loud relation_position",
+    ]);
+  });
+
+  it("reports membership forms at the key at fault", () => {
+    const text = `
+contract:
+  params:
+    p: {domain: real, mod: 2}
+    q: {domain: rat, mod: 2}
+    r: {domain: int, gt: 0, ge: 1}
+    s: {domain: int, rem: 1}
+    t: {domain: int, mod: 4, rem: 4}
+    u: {domain: int_ge_1, ge: 2}
+    v: {domain: int, latent: true}
+  for_some: {h: {domain: int}}
+  accepts: {a: [h]}
+instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}}
+`;
+    expect(problems(text)).toEqual([
+      "contract.params.p.domain membership_form",
+      "contract.params.q.mod membership_form",
+      "contract.params.r.gt membership_form",
+      "contract.params.s.rem membership_form",
+      "contract.params.t.rem membership_form",
+      "contract.params.u.ge membership_form",
+      "contract.params.v.latent membership_form",
+    ]);
+  });
+
+  it("reports given values that don't match the contract", () => {
+    const text = `
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int}}
+  accepts: {a: [h, (+ h k)]}
+  yields: {y: [(* 2 h)]}
+instances: {short: {}, extra: {k: 1, j: 2}}
+invocations:
+  lost: {instance: missing, shapes: {a: [1, 2]}}
+  yielded: {instance: extra, shapes: {a: [1, 2], y: [2]}}
+  narrow: {instance: extra, shapes: {a: [1]}}
+  stray: {instance: extra, shapes: {a: [1, 2], b: [3]}}
+  bare: {shapes: {a: [1, 2]}}
+`;
+    expect(problems(text)).toEqual([
+      "instances.extra.j given_mismatch",
+      "instances.short given_mismatch",
+      "invocations.bare given_mismatch",
+      "invocations.lost.instance unknown_name",
+      "invocations.narrow.shapes.a given_mismatch",
+      "invocations.stray.shapes.b unknown_name",
+      "invocations.yielded.shapes.y given_mismatch",
+    ]);
+  });
+
+  it("refuses a constant operand outside its membership, where its guards hold", () => {
+    const text = `
+contract:
+  for_some: {h: {domain: rat}}
+  let: {none: (- 3 3), bad: {be: (- 1 2), domain: int_ge_1}}
+  accepts: {a: [(/ h (- 2 2)), (/ h none), (+ h (if (< 1 0) (/ 1 0) 2))]}
+  yields: {y: [0, (/ 1 0)]}
+`;
+    expect(problems(text)).toEqual([
+      "contract.accepts.a[0]/1 operand_domain",
+      "contract.accepts.a[1]/1 operand_domain",
+      "contract.let.bad operand_domain",
+      "contract.yields.y[0] operand_domain",
+      "contract.yields.y[1]/1 operand_domain",
+    ]);
+  });
+
+  it("sorts requirements by binding time, with their guards", () => {
+    const r = resolved(`
+contract:
+  params: {t: {domain: rat}, k: {domain: rat}}
+  for_some: {n: {domain: int}}
+  let:
+    half: {be: (/ n 2), domain: int}
+    step: (/ 1 t)
+    safe: (if (> t 0) (/ 1 t) 0)
+    fixed: (if (> t 0) (/ 1 2) 0)
+  accepts: {x: [n]}
+  yields: {y: [n, step, (if (< k 0) (/ 1 t) (^ t k))]}
+instances: {i: {t: 1, k: 1}}
+`);
+    const show = (list: typeof r.system.implied) =>
+      list.map((q) => [q.at, q.guards.map((g) => `${g.rel} ${printTerm(g.lhs)} ${printTerm(g.rhs)}`).join(", ")]);
+    expect(show(r.system.implied)).toEqual([
+      ["contract.let.safe/1/1", "> t 0"],
+      ["contract.let.step/1", ""],
+      ["contract.yields.y[1]", ""],
+      ["contract.yields.y[2]", ""],
+      ["contract.yields.y[2]/1/1", "< k 0"],
+      ["contract.yields.y[2]/2/0", ">= k 0, < k 0"],
+      ["contract.yields.y[2]/2/1", ">= k 0"],
+    ]);
+    expect(show(r.system.call)).toEqual([
+      ["contract.let.half", ""],
+      ["contract.yields.y[0]", ""],
+    ]);
+    expect(r.system.level).toBe("L5");
+  });
+
+  it("expands named classes and if's short forms", () => {
+    const r = resolved(`
+contract:
+  params: {tile: {domain: int_ge_1, le: 64}}
+  for_some: {h: {domain: int}}
+  let: {one: (if (> tile 1)), two: (if (> tile 1) tile)}
+  accepts: {a: [h]}
+instances: {i: {tile: 2}}
+`);
+    expect(r.system.params[0]?.membership.data()).toEqual(
+      expect.objectContaining({ domain: "int", ge: expect.anything(), le: expect.anything() }),
+    );
+    expect(r.system.syms.map((s) => printTerm(s.def))).toEqual(["(if (> tile 1) 1 0)", "(if (> tile 1) tile 0)"]);
+  });
+});
