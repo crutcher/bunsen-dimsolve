@@ -39,7 +39,7 @@ and the open questions start at [issue #1](https://github.com/crutcher/bunsen-di
 ## Status
 
 <!-- status:begin -->
-*Updated 2026-12-23 08:38 UTC.*
+*Updated 2026-12-23 20:02 UTC.*
 
 **What you can write today.** The language grows in levels, each adding to the one before
 ([`spec/levels.md`](spec/levels.md)). All of these are specified, and the Haskell reference solves them all:
@@ -67,18 +67,25 @@ way.
 contracts, each for one number of dimensions: matrix multiply, 2-D convolution and its transpose, `unfold`,
 `flatten`, `reshape` and `narrow`.
 
-The conformance suite has 83 cases and 98 expected results, and the reference passes them all.
+**Strategies.** How a solve is carried out is each implementation's choice, as long as the answer is the same.
+The reference and both trials each have three ways: the plain one; one that does part of the work once per set of
+parameters, so that each call does less; and one that stops at the first problem it finds, and only explains a
+rejection when asked. Tests check that all three always agree.
+
+The conformance suite has 101 cases and 117 expected results, and the reference passes them all.
 
 **What's happening now.** Two more implementations, in Rust and TypeScript, are written from the spec alone,
-without looking at the reference. Both now handle L0 and L1, and pass every case at those levels. Wherever one
-of them finds the spec unclear, or finds the reference wrong, the spec or the reference gets fixed.
+without looking at the reference. Both now handle L0 to L2, solving several equations together, and pass every
+case at those levels. Wherever one of them finds the spec unclear, or finds the reference wrong, the spec or the
+reference gets fixed: at L2 that settled seven questions, and fixed two mistakes in the reference.
 
 **Still open.**
 - Dimensions of unknown number, like `[batch..., n]`, which a `reshape` of any shape needs.
 - Empty dimensions, and broadcasting, which burn's operations use.
 - Latent sums whose limits do get in the way, such as `3h + 5w` with both at least 1.
 - Two further extensions: solving under bounds (`propagate`) and matching symbolic shapes (`symbolic`).
-- How an implementation may choose its own strategy for a solve.
+- How far a power with a constant exponent is multiplied out when solving, which the implementations don't yet
+  agree on for very large exponents.
 
 Each has an issue under [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
 <!-- status:end -->
