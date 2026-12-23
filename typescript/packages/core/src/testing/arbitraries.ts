@@ -25,7 +25,7 @@ export const arbRat: fc.Arbitrary<Rat> = fc
   .map(([n, d]) => Rat.of(n, d));
 
 /** Names that are not reserved, `x_`-prefixed and YAML-ambiguous ones among them. */
-const NAMES = ["h", "w_win", "n", "y", "_x1", "x_win", "tile", "pad"] as const;
+const NAMES = ["h", "w_win", "n", "y", "x1", "x_win", "tile", "pad"] as const;
 
 /** Any well-formed expression over a few names, with operators and relations at an arity each takes. */
 export const arbExpr: fc.Arbitrary<Expr> = fc.letrec<{ e: Expr }>((tie) => ({

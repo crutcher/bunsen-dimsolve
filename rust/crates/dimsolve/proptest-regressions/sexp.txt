@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 23991d2299d004e22f6d7b6b7a5e8ddf81b48c47b9853231fb0d3df4f963bdb9 # shrinks to e = Op(Min, [Num(Rat(Ratio { numer: 0, denom: 1 })), Name("_")])

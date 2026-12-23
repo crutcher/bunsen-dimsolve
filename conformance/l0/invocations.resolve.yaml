@@ -22,7 +22,7 @@ system:
     - {at: contract.for_some.b, of: b, membership: {domain: int, ge: 1}}
   requirements: []
   invocations:
-    fitsAll:
+    fits_all:
       shapes:
         x: [7, 2]
     apart:

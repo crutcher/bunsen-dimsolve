@@ -48,14 +48,27 @@ contract:
     ]);
   });
 
-  it("reserves names in any letter case, as keys and in expressions", () => {
+  it("reserves YAML's words and Python's keywords, as keys and in expressions", () => {
     const text =
-      "contract: {for_some: {off: {domain: int}, n: {domain: int}}, rules: {On: (= n 1)}, accepts: {a: [off, n], y: [(+ off 1)]}}";
+      "contract: {for_some: {off: {domain: int}, class: {domain: int}, n: {domain: int}}, let: {type: (+ n 1)}, accepts: {a: [off, n], y: [(+ class 1)]}}";
     expect(problems(text)).toEqual([
       "contract.accepts.a[0] reserved_name",
       "contract.accepts.y[0]/0 reserved_name",
+      "contract.for_some.class reserved_name",
       "contract.for_some.off reserved_name",
-      "contract.rules.On reserved_name",
+      "contract.let.type reserved_name",
+    ]);
+  });
+
+  it("reads a name that breaks lowercase snake_case as syntax", () => {
+    const text =
+      "contract: {for_some: {_p: {domain: int}, a__b: {domain: int}, c_: {domain: int}, n: {domain: int}}, rules: {On: (= n 1)}, accepts: {a: [n, (+ Off 1)]}}";
+    expect(problems(text)).toEqual([
+      "contract.accepts.a[1]/0 syntax",
+      "contract.for_some._p syntax",
+      "contract.for_some.a__b syntax",
+      "contract.for_some.c_ syntax",
+      "contract.rules.On syntax",
     ]);
   });
 
@@ -91,11 +104,16 @@ contract:
     ).toEqual(["contract.for_some.a.latent wrong_kind", "contract.let.s.domain missing_key"]);
   });
 
-  it("reads any name as an invocation's id", () => {
+  it("reads any name as an invocation's id, and refuses a capital", () => {
     const r = readCase(
-      "contract: {for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {twoAndThree: {shapes: {x: [2]}}}",
+      "contract: {for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {two_and_three: {shapes: {x: [2]}}}",
     );
     expect(r.ok).toBe(true);
+    expect(
+      problems(
+        "contract: {for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {twoAndThree: {shapes: {x: [2]}}}",
+      ),
+    ).toEqual(["invocations.twoAndThree syntax"]);
   });
 
   it("reads expressions: a float is syntax, a bool reserved, a list the wrong kind", () => {
