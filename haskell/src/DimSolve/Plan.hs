@@ -74,6 +74,7 @@ module DimSolve.Plan (
     existenceRules,
     isLatent,
     needs,
+    formulaLevel,
 
     -- * Cases
     SolveCase (..),
@@ -129,7 +130,6 @@ import Data.Ratio (denominator, numerator)
 import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
-import Data.Text (Text)
 import DimSolve.Algebra
 import DimSolve.Eval (holds)
 import DimSolve.Expr
@@ -153,7 +153,7 @@ import DimSolve.System
 >>> import DimSolve.SExpr (renderSExpr)
 >>> import Data.Text qualified as T
 >>> import DimSolve.Path (inDocument, renderPath)
->>> import DimSolve.Profile (Extension (..), Level (..), level, mkProfile, profileLevel)
+>>> import DimSolve.Profile (Extension (..), Level (..), extension, level, mkProfile, profileLevel)
 >>> import DimSolve.Conformance (resultLabel)
 >>> import DimSolve.System (Equation (..), purify)
 >>> import DimSolve.Resolve (resolve)
@@ -385,9 +385,13 @@ data GenericSchedule = GenericSchedule
     deriving stock (Eq, Show)
 
 {- | Analyzes a system at a level. It is 'BeyondProfile' when the system writes
-an operator or a relation above the level, or a latent variable, with the join
-of what each needs, at the first in path order. Otherwise, when the rounds
-leave unknowns unbound: at L0, 'BeyondProfile', with L1, at the first such
+a latent variable and the solver lacks @latent@, at the first in path order.
+A term whose operator or relation is above the level is never inverted,
+opened or split, and is evaluated forward where what it reads is bound
+('above'). When what the level performs leaves unknowns unbound, and an
+equation left over reads one through such a term, it is 'BeyondProfile', with
+that level, at the first such equation. Otherwise, when the rounds leave
+unknowns unbound: at L0, 'BeyondProfile', with L1, at the first such
 variable's @for_some@ entry; above L0, 'Undetermined' when the
 Dulmage–Mendelsohn decomposition of what is left has an under-determined part
 of variables, with them, or 'BeyondProfile' with @propagate@ when it holds a
@@ -416,6 +420,12 @@ Right ["h","w"]
 Right ["2"]
 >>> outcome SolveL4 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(max h 1)]}}"
 Left (L4,"contract.for_some.h")
+>>> outcome SolveL0 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [h, w, (max h w)]}}"
+Right ["1"]
+>>> outcome SolveL3 "contract: {for_some: {w: {domain: int}}, accepts: {a: [(abs (- w 4))]}}"
+Left (L4,"contract.accepts.a[0]")
+>>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [(abs (- w 4)), (^ w 2)]}}"
+Right ["2"]
 -}
 determine :: SolverLevel -> System -> Determination
 determine = determineWith . atLevel
@@ -458,10 +468,10 @@ settle l s choices st = case [ v
                             :| []
                         )
     unbound@(v : _) -> case l of
-        SolveL0 -> Left (BeyondProfile (level L1) (unknownAt s v))
-        SolveL1 -> case free unbound [readsAmong unbound e | e <- left] of
-            [] -> Left (BeyondProfile (level L2) (unknownAt s v))
-            vs -> undetermined (mapMaybe variableOf vs)
+        SolveL0 -> stuckOr (BeyondProfile (level L1) (unknownAt s v))
+        SolveL1 -> stuckOr $ case free unbound [readsAmong unbound e | e <- left] of
+            [] -> BeyondProfile (level L2) (unknownAt s v)
+            vs -> undeterminedBy (mapMaybe variableOf vs)
         _ ->
             let (basis, others) = basisOf s unbound left
              in case free unbound (map snd basis <> [readsAmong unbound e | e <- others]) of
@@ -474,18 +484,35 @@ settle l s choices st = case [ v
                                     (\c -> uncurry (\s' -> settle l s' (choices <> [choice d c])) (continue l (choose s d c) st))
                                     =<< alive d
                                 )
-                        | otherwise -> Left (BeyondProfile (level (solverLevel l) <> extension Monomial) (unknownAt s v))
+                        | otherwise -> stuckOr (BeyondProfile (level (solverLevel l) <> extension Monomial) (unknownAt s v))
                     vs
-                        | not (null choices) -> Left (BeyondProfile (level L4 <> extension Propagate) (unknownAt s v))
-                        | all (isJust . variableOf) vs -> undetermined (mapMaybe variableOf vs)
-                        | otherwise -> Left (BeyondProfile (level L3 <> extension Propagate) (unknownAt s v))
+                        | not (null choices) -> stuckOr (BeyondProfile (level L4 <> extension Propagate) (unknownAt s v))
+                        | all (isJust . variableOf) vs -> stuckOr (undeterminedBy (mapMaybe variableOf vs))
+                        | otherwise -> stuckOr (BeyondProfile (level L3 <> extension Propagate) (unknownAt s v))
   where
+    -- Beyond profile at the first equation left, in path order, that reads an unknown left unbound through a
+    -- term above the level, with the highest such term's level; or else the determination given.
+    stuckOr d = Left $ case [ (lv, equationAt e)
+                            | e <- sortOn (renderPath . equationAt) left
+                            , let lvs = above l s (`elem` leftUnbound) e
+                            , not (null lvs)
+                            , let lv = maximum lvs
+                            ] of
+        (lv, at) : _ -> BeyondProfile (level lv) at
+        [] -> d
+    leftUnbound =
+        [ v
+        | v <- variables s <> divisionUnknowns s
+        , not (isLatent s v)
+        , v `Set.notMember` roundBound st
+        ]
     used =
         map (equationAt . bindingEquation) (roundBindings st)
             <> concatMap (map equationAt . blockEquations) (roundBlocks st)
     left = [e | e <- systemEquations s, equationAt e `notElem` used]
     -- Undetermined, with the variables left free and the latent variables that escape.
-    undetermined vs = Left (Undetermined (sortOn nameText (nub (vs <> mapMaybe variableOf escaped))))
+    undetermined = Left . undeterminedBy
+    undeterminedBy vs = Undetermined (sortOn nameText (nub (vs <> mapMaybe variableOf escaped)))
     latentLeft = Set.fromList [v | v <- variables s, isLatent s v, v `Set.notMember` roundBound st]
     -- The latent variables left unbound that an equation, a check or a yield reads (non-escape).
     escaped =
@@ -593,36 +620,43 @@ splitting s bound left =
   where
     read' = Set.unions [nodesOf s o | e <- left, o <- [equationLeft e, equationRight e]]
 
-{- | The least profile a system needs, as written, with where each need is
-written: an operator or a relation above L0, or a latent variable. The list
-is in path order, and empty for a contract within L0's operators.
+{- | What a system needs, as written, whatever its determination: @latent@
+for each latent variable, at its membership. In path order. Operators and
+relations need nothing as written: every level evaluates them forward, and a
+level's determination is stuck on one only where it would solve through it
+('above').
 
->>> [(profileLevel p, renderPath at) | (p, at) <- needs (systemOf "contract: {for_some: {c: {domain: int}}, rules: {big: (> c 2)}, accepts: {x: [(div c 2)]}}")]
-[(L3,"contract.accepts.x[0]"),(L4,"contract.rules.big")]
+>>> [(p == level L0 <> extension Latent, renderPath at) | (p, at) <- needs (systemOf "contract: {for_some: {c: {domain: int}, g: {domain: int, latent: true}}, rules: {big: (> c 2)}, accepts: {x: [(div c 2)]}}")]
+[(True,"contract.for_some.g")]
 -}
 needs :: System -> [(Profile, Path)]
 needs s =
-    sortOn (renderPath . snd) $
-        filter
-            ((/= level L0) . fst)
-            ( [(formulaNeeds (definedBy d), definedAt d) | d <- systemDefinitions s]
-                <> concatMap checkNeeds (systemChecks s)
-            )
-  where
-    formulaNeeds = \case
-        Applied op _ -> level (operatorLevel op)
-        Chosen rel _ _ _ _ -> level (operatorLevel If) <> level (relationLevel rel)
-        Same _ -> level L0
-        Opened op _ _ -> level (operatorLevel op)
-    checkNeeds = \case
-        MemberCheck (VarNode _) m at | membershipLatent m -> [(extension Latent, at)]
-        MemberCheck{} -> []
-        RuleCheck n rel _ _ -> [(level (relationLevel rel), inDocument (contractAt "rules" n))]
-        RequiredCheck n _ _ gs ->
-            [(joinAll [level (relationLevel rel) | (rel, _, _) <- gs], inDocument (contractAt "requires" n))]
-        RangeCheck{} -> []
-        GuardCheck{} -> []
-    joinAll = foldr (<>) (level L0)
+    sortOn
+        (renderPath . snd)
+        [(extension Latent, at) | MemberCheck (VarNode _) m at <- systemChecks s, membershipLatent m]
+
+{- | The level of each term above a level through which an equation reads an
+unknown that the predicate holds of: a term whose operator, or whose @if@ or
+relation, the level doesn't invert, open or split (@spec/levels.md@, What a
+level cuts).
+-}
+above :: SolverLevel -> System -> (Node -> Bool) -> Equation -> [Level]
+above l s isOpen e =
+    [ lv
+    | n <- Set.toList (nodesOf s (equationLeft e) <> nodesOf s (equationRight e))
+    , Just d <- [Map.lookup n (definitionsOf s)]
+    , let lv = formulaLevel (definedBy d)
+    , lv > solverLevel l
+    , any isOpen (Set.toList (unknownsRead s (Of n)))
+    ]
+
+-- | The level that introduces a formula's operator: for an @if@, its relation's too.
+formulaLevel :: Formula -> Level
+formulaLevel = \case
+    Applied op _ -> operatorLevel op
+    Chosen rel _ _ _ _ -> max (operatorLevel If) (relationLevel rel)
+    Same _ -> L0
+    Opened op _ _ -> operatorLevel op
 
 {- | Whether a node is a latent variable: a variable whose membership is
 written with @latent: true@.
@@ -772,6 +806,7 @@ continue l s st@(Rounds k joined bound bs ks sealed)
         | e <- ordered s
         , equationAt e `Set.notMember` used
         , all (\u -> u `Set.member` bound || u `Set.member` eligible) (readsOf e)
+        , null (above l s (`Set.notMember` bound) e)
         ]
     blocks =
         [ b{blockRound = k}
@@ -783,7 +818,7 @@ continue l s st@(Rounds k joined bound bs ks sealed)
         , x <- Set.toList (readsOf e)
         , x `Set.notMember` bound
         , x `Set.member` eligible
-        , Just (from, steps) <- [defines s bound e x]
+        , Just (from, steps) <- [defines l s bound e x]
         ]
     alone = firstEach [c | c@(_, b) <- candidates (filter (not . isDim) (ordered s)), null (bindingSteps b)]
     inverted = firstEach (candidates (ordered s))
@@ -833,17 +868,18 @@ forward s bound
 
 {- | How an equation defines an unknown, given the unknowns bound before: the
 unknown occurs in it once, every other unknown it reads is bound, and each
-operator on the way down to it is one L1 or L5 inverts, with no need that a
-constant fails ('bindingNeeds'). Gives the other side, and the way down.
+operator on the way down to it is one the level inverts ('stepsTo'), with no
+need that a constant fails ('bindingNeeds'). Gives the other side, and the way
+down.
 -}
-defines :: System -> Set Node -> Equation -> Node -> Maybe (Operand, [Step])
-defines s bound e x = do
+defines :: SolverLevel -> System -> Set Node -> Equation -> Node -> Maybe (Operand, [Step])
+defines lvl s bound e x = do
     let (l, r) = (equationLeft e, equationRight e)
         others = [v | v <- Set.toList (unknownsRead s l <> unknownsRead s r), v /= x]
     guard' (all (`Set.member` bound) others)
     guard' (occurs s x l + occurs s x r == 1)
     (side, from) <- if occurs s x l == 1 then Just (l, r) else Just (r, l)
-    steps <- stepsTo s x side
+    steps <- stepsTo lvl s x side
     let b = Binding x 0 e from steps
     guard' (not (any (constantFails s b) (bindingNeeds b)))
     pure (from, steps)
@@ -873,9 +909,12 @@ occurs s x = \case
     Of n | n == x -> 1
     Of n -> maybe 0 (sum . map (occurs s x) . formulaOperands . definedBy) (Map.lookup n (definitionsOf s))
 
--- | The way down from an operand to an unknown that occurs in it once, through operators L1 and L5 invert.
-stepsTo :: System -> Node -> Operand -> Maybe [Step]
-stepsTo s x = \case
+{- | The way down from an operand to an unknown that occurs in it once, through
+the operators the level inverts: L0's from L1, an opened division's term from
+L3, and @^@ at L5.
+-}
+stepsTo :: SolverLevel -> System -> Node -> Operand -> Maybe [Step]
+stepsTo lvl s x = \case
     Of n | n == x -> Just []
     Of n -> do
         d <- Map.lookup n (definitionsOf s)
@@ -892,13 +931,14 @@ stepsTo s x = \case
                 )
                 :
             )
-            <$> stepsTo s x o
+            <$> stepsTo lvl s x o
     Const _ -> Nothing
   where
     invertible = \case
         Same _ -> Just ()
-        Opened{} -> Just ()
-        Applied op _ | op `elem` [Add, Sub, Neg, Mul, Quot, Pow] -> Just ()
+        Opened{} | lvl >= SolveL3 -> Just ()
+        Applied Pow _ | lvl >= SolveL5 -> Just ()
+        Applied op _ | op `elem` [Add, Sub, Neg, Mul, Quot] -> Just ()
         _ -> Nothing
     isPower = \case
         Applied Pow _ -> True
@@ -1019,9 +1059,6 @@ inputsOf s = go Set.empty . pure
             | n `Set.member` found -> go found rest
             | otherwise ->
                 go (Set.insert n found) (maybe [] (formulaOperands . definedBy) (Map.lookup n table) <> rest)
-
-contractAt :: Text -> Name -> DocPath
-contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
 
 {- | Unknowns that a block of equations defines together, by exact
 elimination (@spec/levels.md@, L2). Each equation is affine in them, and reads
