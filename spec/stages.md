@@ -33,8 +33,10 @@ live in strategy sections, so conformance never compares them.
 
 A compile takes a **target config**, so that one compiler can serve runtimes with different limits:
 
-- **strategies:** the strategies the compile may use, each with its restrictions, as an ordered list. A strategy is
-  **sufficient** for a contract when it can plan the contract within its restrictions.
+- **strategies:** the strategies the compile may use, each with its restrictions, as an ordered list of at least one. A strategy is
+  **sufficient** for a contract when it can plan the contract within its restrictions. A strategy's name and what
+  its restrictions may say are the implementation's own, as its sections are: a target config is written for one
+  implementation, and is not portable between implementations.
 - **select:** `first`, the default, keeps one section: that of the first sufficient strategy in list order. `all`
   keeps a section from every sufficient strategy.
 
@@ -42,7 +44,9 @@ A contract for which no listed strategy is sufficient is beyond profile. The lis
 this spec knows: it defines no cost model. An implementation may order its lists by its own measurements, or take
 `all` and choose among the sections itself. A strategy and the code that runs its plans are built together, so
 conformance compares only results and errors, never sections. Rule 5 makes the outcome the same whichever section
-runs.
+runs: every strategy sufficient for a contract gives the same outcome for each instance and each call, the same
+witness and the same shapes, and only an implementation's reports may differ between its strategies, unless it
+guarantees `diagnostics`. An implementation with more than one strategy tests that law over the corpus.
 
 **Where the operations run.** All three may run in one program, as in a pipeline that compiles and instantiates
 once and invokes once per row. They may also be split: a compile may emit a section as generated code, or a
