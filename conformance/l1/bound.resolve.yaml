@@ -1,0 +1,55 @@
+# Resolve's output for bound.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: rat}
+    w: {domain: int, ge: 1}
+  accepts: {a: 2}
+  syms:
+    - {name: sq, be: {term: contract.let.sq.be}, membership: {domain: int, le: 10}, time: call}
+  terms:
+    "contract.accepts.a[0]":
+      apply: /
+      args: [h, 3]
+      time: call
+    contract.let.sq.be:
+      apply: "*"
+      args: [w, w]
+      time: call
+    "contract.yields.y[2]":
+      apply: +
+      args:
+        - {term: "contract.yields.y[2]/0"}
+        - 1
+      time: call
+    "contract.yields.y[2]/0":
+      apply: "*"
+      args: [w, w]
+      time: call
+  yields:
+    y:
+      - h
+      - sq
+      - {term: "contract.yields.y[2]"}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: w}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: contract.let.sq, of: sq, membership: {domain: int, le: 10}, time: call}
+    - {at: "contract.yields.y[0]", of: h, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: sq, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[2]", of: {term: "contract.yields.y[2]"}, membership: {domain: int, ge: 1}, time: call}
+  invocations:
+    fits:
+      shapes:
+        a: [1, 3]
+    past:
+      shapes:
+        a: [9007199254740991, 94906266]

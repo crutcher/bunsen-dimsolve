@@ -2,16 +2,16 @@
  * Stage 7, invoke (spec/stages.md): a {@link ProcessInstance} and the accepted shapes' values to a
  * {@link ProcessSolution}, or a rejection with the reference report.
  *
- * Invoke runs the reference determination: each variable from its defining equation, each sym from its
- * definition, each yielded dim from its expression, and every other equation as a check. Each value is **clean**
- * or **tainted**: tainted when it fails its own membership, when an operand of its operator fails a requirement,
- * or when it reads a tainted value. A rejection reports every failure on the boundary, the failures that read only
- * clean values, and no other. That set doesn't depend on the order of evaluation, so this implementation
- * guarantees `diagnostics`: its reports are the reference's.
+ * Invoke runs the reference determination: each variable from its defining equation, each sym from its definition, each
+ * yielded dim from its expression, and every other equation as a check. Each value is **clean** or **tainted**: tainted
+ * when it fails its own membership, when an operand of its operator fails a requirement, when it is past the bound, or
+ * when it reads a tainted value. A rejection reports every failure on the boundary, the failures that read only clean
+ * values, and no other. That set doesn't depend on the order of evaluation, so this implementation guarantees
+ * `diagnostics`: its reports are the reference's.
  *
  * @module
  */
-import { applyOperator, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
+import { apply, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
@@ -20,8 +20,11 @@ import type { Rel, Term } from "./system.js";
 
 /** A check that failed at a call (spec/format.md, An invocation's outcome). */
 export interface Failure {
-  /** What failed. L0 gives `membership` and `equality`; `rule` is a comparison rule's, from L4. */
-  readonly check: "membership" | "equality" | "rule";
+  /**
+   * What failed. L0 gives `membership`, `equality` and `bound`, a value past the bound, with no value; `rule` is a
+   * comparison rule's, from L4.
+   */
+  readonly check: "membership" | "equality" | "rule" | "bound";
   /** The path of the constraint that failed. */
   readonly at: Path;
   /** The value that failed it, if the check has one. */
@@ -148,10 +151,11 @@ class Run {
         const tainted = args.some((a) => a.tainted);
         if (values.some((v) => v === undefined)) return TAINTED;
         const vs = values as Rat[];
-        const failed = failedOperand(t.op, vs);
-        if (failed !== undefined) {
+        const applied = apply(t.op, vs);
+        if (applied.kind === "operand") {
           // A failed requirement taints the operator's value, not the operand's; it is on the boundary when the
           // values it reads, the operand and any value that decides whether it applies, are clean.
+          const failed = applied.index;
           const reads = OPERAND_REQUIREMENTS[t.op].some((r) => r.index === failed && r.whenExponentNegative)
             ? [args[failed], args[1]]
             : [args[failed]];
@@ -159,8 +163,12 @@ class Run {
             this.fail("membership", t.args[failed]?.at ?? t.at, vs[failed]);
           return TAINTED;
         }
-        const value = applyOperator(t.op, vs);
-        return value === undefined ? TAINTED : { value, tainted };
+        if (applied.kind === "bound") {
+          // A value past the bound is no value: on the boundary when the operands it is computed from are clean.
+          if (!tainted) this.fail("bound", t.at, undefined);
+          return TAINTED;
+        }
+        return { value: applied.value, tainted };
       }
       case "if": {
         const c = this.rel(t.cond);

@@ -184,6 +184,7 @@ class Reader {
     if (node.kind === "int") return { value: Rat.of(node.value), at };
     if (node.kind === "str") {
       const value = Rat.parse(node.value);
+      if (value?.isBounded() === false) return this.problem(at, "bound", `${value} is past the bound, ±(2⁵³ − 1)`);
       if (value !== undefined) return { value, at };
     }
     return this.problem(at, "not_a_number", "a number is needed here: a YAML integer, or a number atom");

@@ -49,4 +49,25 @@ instances: {i: {k: 0}}
     const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
     expect(outcome(u, { k: 0n })).toBe("membership contract.rules.r/0/1 0");
   });
+
+  it("refuses a parameter-time node past the bound, with the implied rules in term-path order, its bound first", () => {
+    const text = `
+contract:
+  params: {t: {domain: int, ge: 0}, u: {domain: rat}}
+  for_some: {h: {domain: int, ge: 1}}
+  let: {s: {be: (^ 2 t), domain: int, ge: 1}}
+  rules: {r: (< (* t t t) h)}
+  accepts:
+    a: [h, (* h (^ 2 t)), (* h s)]
+    b: [(* h (/ 1 u)), (* h (if (> u 1) (^ 3 t) 1))]
+instances: {i: {t: 0, u: 1}}
+`;
+    const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
+    expect(outcome(u, { t: 60n, u: 0n })).toBe("bound contract.accepts.a[1]/1");
+    expect(outcome(u, { t: 40n, u: 0n })).toBe("membership contract.accepts.b[0]/1/1 0");
+    expect(outcome(u, { t: 40n, u: 1n })).toBe("instantiated");
+    expect(outcome(u, { t: 40n, u: 2n })).toBe("bound contract.accepts.b[1]/1/1");
+    expect(outcome(u, { t: 300000n, u: 2n })).toBe("bound contract.accepts.a[1]/1");
+    expect(outcome(u, { t: 300000n, u: 1n })).toBe("bound contract.accepts.a[1]/1");
+  });
 });

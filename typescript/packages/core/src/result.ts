@@ -88,9 +88,9 @@ function instanceData(o: InstanceOutcome): ResultMap {
     case "instantiated":
       return { outcome: "instantiated" };
     case "refused":
-      return o.check === "rule"
-        ? { outcome: "refused", check: "rule", at: o.at }
-        : { outcome: "refused", check: "membership", at: o.at, value: o.value };
+      return o.check === "membership"
+        ? { outcome: "refused", check: "membership", at: o.at, value: o.value }
+        : { outcome: "refused", check: o.check, at: o.at };
     case "undetermined":
       return { outcome: "undetermined", free: [...o.free] };
     case "vacuous":

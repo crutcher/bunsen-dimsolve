@@ -9,6 +9,12 @@
 //! is kept as a [`Failure`], marked reported when every value it reads is
 //! clean: on the boundary.
 //!
+//! Every value a node takes is bounded (`spec/stages.md`, Values past the
+//! bound). Each term's value, and each variable's, goes through one check,
+//! [`Rat::is_bounded`] on the result: a value past the bound is a `bound`
+//! failure at the node, and the node has no value. A sym's value is its
+//! definition's, so it is checked at the definition's term, never at the sym.
+//!
 //! Resolve evaluates constant terms with it, instantiate parameter-time terms,
 //! and invoke everything, with the values of the accepted dims and the
 //! variables' definitions as its [`CallInputs`].
@@ -16,7 +22,10 @@
 use crate::{
     membership::Membership,
     path::Path,
-    rational::Rat,
+    rational::{
+        PastBound,
+        Rat,
+    },
     sexp::Op,
     system::{
         DimRef,
@@ -72,6 +81,8 @@ pub enum Check {
     Equality,
     /// A rule or a guard is false.
     Rule,
+    /// A value past the bound.
+    Bound,
 }
 
 impl Check {
@@ -81,6 +92,7 @@ impl Check {
             Check::Membership => "membership",
             Check::Equality => "equality",
             Check::Rule => "rule",
+            Check::Bound => "bound",
         }
     }
 }
@@ -106,6 +118,19 @@ pub enum Side {
     Lhs,
     /// The right side.
     Rhs,
+}
+
+/// What computing a node gives, before its bound is checked: a value, or a
+/// value known to be past the bound without computing it, and whether what it
+/// reads is tainted.
+enum Computed {
+    /// A value, or none.
+    Val(Val),
+    /// Past the bound.
+    PastBound {
+        /// Whether it reads a tainted value.
+        tainted: bool,
+    },
 }
 
 /// Which equation defines a variable, in the reference determination.
@@ -158,6 +183,7 @@ pub struct Evaluator<'a> {
     call: Option<CallInputs<'a>>,
     witness: Option<&'a [Rat]>,
     terms: Vec<Option<Val>>,
+    past: Vec<bool>,
     syms: Vec<Option<Val>>,
     vars: Vec<Option<Val>>,
     givens: Vec<Vec<Option<Val>>>,
@@ -176,6 +202,7 @@ impl<'a> Evaluator<'a> {
             call,
             witness: None,
             terms: vec![None; sys.terms.len()],
+            past: vec![false; sys.terms.len()],
             syms: vec![None; sys.syms.len()],
             vars: vec![None; sys.vars.len()],
             givens: sys
@@ -264,7 +291,9 @@ impl<'a> Evaluator<'a> {
         }
     }
 
-    /// A term's value.
+    /// A term's value. A value past the bound is a `bound` failure at the
+    /// term, which then has no value; a reference to a name takes the name's
+    /// value, already checked.
     pub fn term(
         &mut self,
         id: TermId,
@@ -272,9 +301,72 @@ impl<'a> Evaluator<'a> {
         if let Some(v) = &self.terms[id.0] {
             return v.clone();
         }
-        let v = self.compute(id);
+        let computed = self.compute(id);
+        let v = match self.sys.term(id).kind {
+            TermKind::Ref(_) => match computed {
+                Computed::Val(v) => v,
+                Computed::PastBound { .. } => Val::none(),
+            },
+            _ => {
+                let at = self.sys.term(id).at.clone();
+                let (v, past) = self.bounded(computed, &at);
+                self.past[id.0] = past;
+                v
+            }
+        };
         self.terms[id.0] = Some(v.clone());
         v
+    }
+
+    /// Whether a term is itself past the bound: its own value is, though what
+    /// it reads is not. The term is evaluated.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     eval::Evaluator,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {t: {domain: int}}, for_some: {}, yields: {y: [(+ (^ 9 (^ 9 t)) 1)]}}
+    /// instances: {i: {t: 9}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let params = [9.into()];
+    /// let mut ev = Evaluator::with_params(&sys, &params);
+    /// let y = sys.yields[0].dims[0].term;
+    /// assert!(!ev.is_past_bound(y));
+    /// assert_eq!(ev.term(y).value, None);
+    /// let power = sys.terms.iter().position(|t| t.at.to_string() == "contract.yields.y[0]/0").unwrap();
+    /// assert!(ev.is_past_bound(dimsolve::system::TermId(power)));
+    /// ```
+    pub fn is_past_bound(
+        &mut self,
+        id: TermId,
+    ) -> bool {
+        self.term(id);
+        self.past[id.0]
+    }
+
+    /// The bound check, the one every node's value goes through: a value past
+    /// the bound is a `bound` failure at `at`, reported when what it reads is
+    /// clean, and leaves no value. Also whether it was past the bound.
+    fn bounded(
+        &mut self,
+        computed: Computed,
+        at: &Path,
+    ) -> (Val, bool) {
+        let tainted = match computed {
+            Computed::Val(v) => match &v.value {
+                Some(q) if !q.is_bounded() => v.tainted,
+                _ => return (v, false),
+            },
+            Computed::PastBound { tainted } => tainted,
+        };
+        self.fail(Check::Bound, at.clone(), None, !tainted);
+        (Val::none(), true)
     }
 
     /// A sym's value, checked against its declared membership.
@@ -352,6 +444,7 @@ impl<'a> Evaluator<'a> {
             }
         };
         let var = &self.sys.vars[v.0];
+        let (val, _) = self.bounded(Computed::Val(val), &var.at);
         let val = self.check_membership(val, &var.membership, &var.at);
         self.vars[v.0] = Some(val.clone());
         val
@@ -413,24 +506,24 @@ impl<'a> Evaluator<'a> {
     fn compute(
         &mut self,
         id: TermId,
-    ) -> Val {
+    ) -> Computed {
         let sys = self.sys;
         match &sys.term(id).kind {
-            TermKind::Num(n) => Val::clean(n.clone()),
-            TermKind::Ref(NameRef::Param(p)) => self.param(*p),
-            TermKind::Ref(NameRef::Var(v)) => self.var(*v),
-            TermKind::Ref(NameRef::Sym(s)) => self.sym(*s),
+            TermKind::Num(n) => Computed::Val(Val::clean(n.clone())),
+            TermKind::Ref(NameRef::Param(p)) => Computed::Val(self.param(*p)),
+            TermKind::Ref(NameRef::Var(v)) => Computed::Val(self.var(*v)),
+            TermKind::Ref(NameRef::Sym(s)) => Computed::Val(self.sym(*s)),
             TermKind::If(r, t, e) => {
                 let (holds, tainted) = self.relation(r);
                 let branch = match holds {
                     Some(true) => self.term(*t),
                     Some(false) => self.term(*e),
-                    None => return Val::none(),
+                    None => return Computed::Val(Val::none()),
                 };
-                Val {
+                Computed::Val(Val {
                     value: branch.value,
                     tainted: branch.tainted || tainted,
-                }
+                })
             }
             TermKind::Op(op, args) => self.apply(*op, args),
         }
@@ -459,7 +552,7 @@ impl<'a> Evaluator<'a> {
         &mut self,
         op: Op,
         args: &[TermId],
-    ) -> Val {
+    ) -> Computed {
         let vals: Vec<Val> = args.iter().map(|a| self.term(*a)).collect();
         let tainted = vals.iter().any(|v| v.tainted);
         // Each operand's requirement, checked when the operand has a value.
@@ -482,15 +575,27 @@ impl<'a> Evaluator<'a> {
             _ => true,
         };
         if !defined {
-            return Val::none();
+            return Computed::Val(Val::none());
         }
         let Some(xs) = vals
             .into_iter()
             .map(|v| v.value)
             .collect::<Option<Vec<Rat>>>()
         else {
-            return Val::none();
+            return Computed::Val(Val::none());
         };
+        // A power is decided from sizes before it is computed: its operands
+        // are bounded, but its value need not be.
+        if op == Op::Pow {
+            return match xs[0].bounded_pow(&xs[1]) {
+                Some(Ok(v)) => Computed::Val(Val {
+                    value: Some(v),
+                    tainted,
+                }),
+                Some(Err(PastBound)) => Computed::PastBound { tainted },
+                None => Computed::Val(Val::none()),
+            };
+        }
         let value = match op {
             Op::Add => Some(xs.into_iter().fold(Rat::zero(), |a, b| a + b)),
             Op::Mul => Some(xs.into_iter().fold(Rat::one(), |a, b| a * b)),
@@ -508,15 +613,14 @@ impl<'a> Evaluator<'a> {
             } else {
                 xs[0].clone()
             }),
-            Op::Pow => xs[0].checked_pow(&xs[1]),
-            Op::If => None,
+            Op::Pow | Op::If => None,
         };
         match value {
-            Some(v) => Val {
+            Some(v) => Computed::Val(Val {
                 value: Some(v),
                 tainted,
-            },
-            None => Val::none(),
+            }),
+            None => Computed::Val(Val::none()),
         }
     }
 }
@@ -567,6 +671,73 @@ instances: {i: {t: 0}}",
             ]
         );
         assert!(ev.failures().iter().all(|f| f.reported));
+    }
+
+    #[test]
+    fn a_power_past_the_bound_is_decided_promptly() {
+        // (^ 9 (^ 9 t)) at t = 9: 9^387420489, never computed.
+        let sys = system(
+            "contract: {params: {t: {domain: int}}, for_some: {}, yields: {y: [(^ 9 (^ 9 t)), (+ (^ 9 (^ 9 t)) 1)]}}
+instances: {i: {t: 9}}",
+        );
+        let params = [Rat::from(9)];
+        let started = std::time::Instant::now();
+        let mut ev = Evaluator::with_params(&sys, &params);
+        for d in &sys.yields[0].dims {
+            assert_eq!(ev.term(d.term), Val::none());
+        }
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+        let failed: Vec<(String, &str, bool)> = ev
+            .failures()
+            .iter()
+            .map(|f| (f.at.to_string(), f.check.name(), f.reported))
+            .collect();
+        assert_eq!(
+            failed,
+            [
+                ("contract.yields.y[0]".to_string(), "bound", true),
+                ("contract.yields.y[1]/0".to_string(), "bound", true),
+            ]
+        );
+        assert!(ev.failures().iter().all(|f| f.value.is_none()));
+    }
+
+    #[test]
+    fn a_value_past_the_bound_leaves_its_node_no_value() {
+        // y[0]'s sum is past the bound. y[1]'s product is too, but it reads m,
+        // tainted by m's membership, so it is not on the boundary. A sym is
+        // checked at its definition, and a reference to it takes its value.
+        let sys = system(
+            "contract: {params: {t: {domain: int}}, for_some: {},
+              let: {m: {be: (* t 1), domain: int, le: 10}, s: (* t t)},
+              yields: {y: [(+ t t), (* m m), s, (+ s 1)]}}
+instances: {i: {t: 1}}",
+        );
+        let params = [Rat::from(crate::rational::BOUND)];
+        let mut ev = Evaluator::with_params(&sys, &params);
+        let values: Vec<Option<Rat>> = sys.yields[0]
+            .dims
+            .iter()
+            .map(|d| ev.term(d.term).value)
+            .collect();
+        assert_eq!(values, [None, None, None, None]);
+        let failed: Vec<(String, &str, bool)> = ev
+            .failures()
+            .iter()
+            .map(|f| (f.at.to_string(), f.check.name(), f.reported))
+            .collect();
+        assert_eq!(
+            failed,
+            [
+                ("contract.yields.y[0]".to_string(), "bound", true),
+                ("contract.let.m".to_string(), "membership", true),
+                ("contract.yields.y[1]".to_string(), "bound", false),
+                ("contract.let.s".to_string(), "bound", true),
+            ]
+        );
+        let s_ref = sys.yields[0].dims[2].term;
+        assert!(!ev.is_past_bound(s_ref));
+        assert!(ev.is_past_bound(sys.syms[1].def));
     }
 
     #[test]

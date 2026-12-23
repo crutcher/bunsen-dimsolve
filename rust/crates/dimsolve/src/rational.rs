@@ -3,6 +3,12 @@
 //! Every value, coefficient and bound is a [`Rat`]: an exact rational with
 //! unbounded numerator and denominator, always reduced (`spec/format.md`,
 //! Numbers). There is no floating point anywhere.
+//!
+//! Every value a case writes or a node takes is **bounded**: reduced, its
+//! numerator and denominator are each at most [`BOUND`] in magnitude. A `Rat`
+//! itself is not limited: [`Rat::is_bounded`] is the check, applied to results,
+//! and [`Rat::bounded_pow`] decides from sizes when a power is past the bound,
+//! before computing it.
 
 use std::{
     fmt,
@@ -27,6 +33,30 @@ use num_traits::{
 
 /// The largest integer a YAML document may hold: 2⁵³ − 1.
 pub const YAML_INT_LIMIT: i64 = (1 << 53) - 1;
+
+/// The bound on values: the largest magnitude of a bounded value's numerator
+/// and denominator, 2⁵³ − 1, the same as [`YAML_INT_LIMIT`].
+pub const BOUND: i64 = YAML_INT_LIMIT;
+
+/// The largest exponent magnitude whose power of a base other than 0 or ±1 can
+/// be bounded: 2⁵⁴ is past the bound, so any power of 2 or more to a larger
+/// exponent is too.
+const MAX_BOUNDED_EXPONENT: u32 = 53;
+
+/// A value past the bound (`spec/format.md`, Numbers).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PastBound;
+
+impl fmt::Display for PastBound {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str("past the bound, ±(2⁵³ − 1)")
+    }
+}
+
+impl std::error::Error for PastBound {}
 
 /// An exact rational number, always in lowest terms with a positive
 /// denominator.
@@ -162,28 +192,104 @@ impl Rat {
         Some(Rat(&self.0 - &divisor.0 * &k.0))
     }
 
-    /// `self` raised to an integer power; `None` for zero to a negative power,
-    /// or a non-integer exponent.
+    /// Whether the value is bounded: its numerator and denominator are each at
+    /// most [`BOUND`] in magnitude.
     ///
-    /// The exponent's magnitude is limited to `u32`; a larger one gives `None`.
-    pub fn checked_pow(
+    /// ```
+    /// use dimsolve::rational::Rat;
+    ///
+    /// let r = |s: &str| s.parse::<Rat>().unwrap();
+    /// assert!(r("9007199254740991").is_bounded());
+    /// assert!(r("-9007199254740991").is_bounded());
+    /// assert!(!r("9007199254740992").is_bounded());
+    /// assert!(!r("1/9007199254740992").is_bounded());
+    /// // Checked once reduced.
+    /// assert!(r("18014398509481982/2").is_bounded());
+    /// ```
+    pub fn is_bounded(&self) -> bool {
+        let bound = BigInt::from(BOUND);
+        self.numer().abs() <= bound && self.denom() <= &bound
+    }
+
+    /// The value, when it is bounded.
+    ///
+    /// # Errors
+    ///
+    /// [`PastBound`] when it is not.
+    ///
+    /// ```
+    /// use dimsolve::rational::{
+    ///     PastBound,
+    ///     Rat,
+    /// };
+    ///
+    /// assert_eq!(Rat::from(3).bounded(), Ok(Rat::from(3)));
+    /// assert_eq!(Rat::from(1 << 53).bounded(), Err(PastBound));
+    /// ```
+    pub fn bounded(self) -> Result<Rat, PastBound> {
+        if self.is_bounded() {
+            Ok(self)
+        } else {
+            Err(PastBound)
+        }
+    }
+
+    /// `self` raised to an integer power, when the result is bounded. `None`
+    /// for zero to a negative power, or a non-integer exponent.
+    ///
+    /// Whether the result is past the bound is decided from the sizes of the
+    /// base and the exponent before anything large is computed, so the cost is
+    /// small whatever the exponent.
+    ///
+    /// ```
+    /// use dimsolve::rational::{
+    ///     PastBound,
+    ///     Rat,
+    /// };
+    ///
+    /// let r = |s: &str| s.parse::<Rat>().unwrap();
+    /// assert_eq!(r("2/3").bounded_pow(&r("-2")), Some(Ok(r("9/4"))));
+    /// assert_eq!(r("-1").bounded_pow(&r("387420489")), Some(Ok(r("-1"))));
+    /// assert_eq!(r("2").bounded_pow(&r("53")), Some(Err(PastBound)));
+    /// // 9^(9^9), decided without computing it.
+    /// assert_eq!(r("9").bounded_pow(&r("387420489")), Some(Err(PastBound)));
+    /// assert_eq!(r("0").bounded_pow(&r("-1")), None);
+    /// assert_eq!(r("2").bounded_pow(&r("1/2")), None);
+    /// ```
+    pub fn bounded_pow(
         &self,
         exponent: &Rat,
-    ) -> Option<Rat> {
+    ) -> Option<Result<Rat, PastBound>> {
         let e = exponent.to_integer()?;
-        let magnitude = e.abs().to_u32()?;
         if e.is_negative() && self.is_zero() {
             return None;
         }
-        let p = Rat(BigRational::new(
-            self.numer().pow(magnitude),
-            self.denom().pow(magnitude),
-        ));
-        if e.is_negative() {
-            Rat::one().checked_div(&p)
-        } else {
-            Some(p)
+        let one = BigInt::one();
+        let numer = self.numer().abs();
+        if numer <= one && self.denom() == &one {
+            // 0, 1 or −1: the power is one of them.
+            let value = if self.is_zero() {
+                if e.is_zero() { Rat::one() } else { Rat::zero() }
+            } else if self.is_negative() && e.is_odd() {
+                -Rat::one()
+            } else {
+                Rat::one()
+            };
+            return Some(Ok(value));
         }
+        // The numerator or the denominator is at least 2 in magnitude, so its
+        // power to a larger exponent is at least 2⁵⁴.
+        let magnitude = match e.abs().to_u32() {
+            Some(m) if m <= MAX_BOUNDED_EXPONENT => m,
+            _ => return Some(Err(PastBound)),
+        };
+        let (n, d) = (self.numer().pow(magnitude), self.denom().pow(magnitude));
+        let p = if e.is_negative() {
+            Rat(BigRational::new(d, n))
+        } else {
+            Rat(BigRational::new(n, d))
+        };
+        Some(p.bounded())
     }
 
     /// Whether `self` is congruent to `rem` modulo `modulus`: an integer `rem +
@@ -313,6 +419,12 @@ mod tests {
         })
     }
 
+    fn small_rat() -> impl Strategy<Value = Rat> {
+        (-20i64..20, 1i64..20).prop_map(|(n, d)| {
+            Rat::ratio(BigInt::from(n), BigInt::from(d)).expect("nonzero denominator")
+        })
+    }
+
     #[test]
     fn number_atoms() {
         for (text, printed) in [
@@ -346,19 +458,65 @@ mod tests {
         assert!(Rat::from(1).div_floor(&Rat::from(-1)).is_none());
     }
 
+    fn pow(
+        base: &str,
+        exponent: &str,
+    ) -> Option<Result<String, PastBound>> {
+        base.parse::<Rat>()
+            .unwrap()
+            .bounded_pow(&exponent.parse().unwrap())
+            .map(|r| r.map(|r| r.to_string()))
+    }
+
     #[test]
     fn powers() {
-        let p = |b: &str, e: i64| {
-            b.parse::<Rat>()
-                .unwrap()
-                .checked_pow(&Rat::from(e))
-                .map(|r| r.to_string())
-        };
-        assert_eq!(p("2", 10), Some("1024".into()));
-        assert_eq!(p("2/3", -2), Some("9/4".into()));
-        assert_eq!(p("0", 0), Some("1".into()));
-        assert_eq!(p("0", -1), None);
-        assert!(Rat::from(2).checked_pow(&"1/2".parse().unwrap()).is_none());
+        assert_eq!(pow("2", "10"), Some(Ok("1024".into())));
+        assert_eq!(pow("2/3", "-2"), Some(Ok("9/4".into())));
+        assert_eq!(pow("-2/3", "3"), Some(Ok("-8/27".into())));
+        assert_eq!(pow("0", "0"), Some(Ok("1".into())));
+        assert_eq!(pow("0", "5"), Some(Ok("0".into())));
+        assert_eq!(pow("-1", "4"), Some(Ok("1".into())));
+        assert_eq!(pow("-1", "-3"), Some(Ok("-1".into())));
+        assert_eq!(pow("0", "-1"), None);
+        assert_eq!(pow("2", "1/2"), None);
+    }
+
+    #[test]
+    fn powers_past_the_bound() {
+        assert_eq!(pow("2", "52"), Some(Ok("4503599627370496".into())));
+        assert_eq!(pow("2", "53"), Some(Err(PastBound)));
+        assert_eq!(pow("2", "-53"), Some(Err(PastBound)));
+        assert_eq!(pow("1/2", "53"), Some(Err(PastBound)));
+        assert_eq!(pow("3", "33"), Some(Ok("5559060566555523".into())));
+        assert_eq!(pow("3", "34"), Some(Err(PastBound)));
+        assert_eq!(
+            pow("9007199254740991", "1"),
+            Some(Ok("9007199254740991".into()))
+        );
+        assert_eq!(pow("9007199254740991", "2"), Some(Err(PastBound)));
+        // Exponents past what any machine word holds are decided from sizes.
+        assert_eq!(pow("9", "387420489"), Some(Err(PastBound)));
+        assert_eq!(
+            pow("2", "-123456789012345678901234567890"),
+            Some(Err(PastBound))
+        );
+        assert_eq!(
+            pow("-1", "123456789012345678901234567891"),
+            Some(Ok("-1".into()))
+        );
+    }
+
+    #[test]
+    fn bounds() {
+        let r = |s: &str| s.parse::<Rat>().unwrap();
+        assert!(Rat::from(BOUND).is_bounded());
+        assert!(Rat::from(-BOUND).is_bounded());
+        assert!(!Rat::from(BOUND + 1).is_bounded());
+        assert!(!Rat::from(-BOUND - 1).is_bounded());
+        assert!(r("1/9007199254740991").is_bounded());
+        assert!(!r("1/9007199254740992").is_bounded());
+        assert!(r("-9007199254740991/9007199254740990").is_bounded());
+        assert!(r("18014398509481982/2").is_bounded());
     }
 
     #[test]
@@ -385,6 +543,30 @@ mod tests {
         fn division_inverts_multiplication(a in rat(), b in rat()) {
             prop_assume!(!b.is_zero());
             prop_assert_eq!((a.clone() * b.clone()).checked_div(&b).unwrap(), a);
+        }
+
+        /// A bounded power is the repeated product, and a power past the bound
+        /// is a product past it.
+        #[test]
+        fn a_bounded_power_is_the_repeated_product(
+            base in prop_oneof![rat(), small_rat()],
+            e in -60i64..60,
+        ) {
+            prop_assume!(e >= 0 || !base.is_zero());
+            let mut product = Rat::one();
+            for _ in 0..e.unsigned_abs() {
+                product = product * base.clone();
+            }
+            if e < 0 {
+                product = Rat::one().checked_div(&product).unwrap();
+            }
+            match base.bounded_pow(&Rat::from(e)).unwrap() {
+                Ok(p) => {
+                    prop_assert!(p.is_bounded());
+                    prop_assert_eq!(p, product);
+                }
+                Err(PastBound) => prop_assert!(!product.is_bounded()),
+            }
         }
 
         #[test]

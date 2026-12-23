@@ -14,6 +14,8 @@
 //! - finds the operators' and the positions' requirements, decides constant
 //!   guards, checks constant requirements (`operand_domain`), and classifies
 //!   the rest as implied rules or call requirements;
+//! - checks the bound of every constant term whose guards hold (`bound`), and
+//!   lists the parameter-time terms whose bound instantiate checks;
 //! - checks the written rules and the declared requirements over constants
 //!   alone (`never_holds`), and leaves them out of the system;
 //! - checks the given values: instances and invocations.
@@ -47,6 +49,7 @@ use crate::{
     },
     system::{
         BindingTime,
+        BoundCheck,
         Declared,
         Dim,
         Guard,
@@ -278,8 +281,10 @@ pub fn resolve_case(case: &Case) -> Result<ResolvedCase, Problems> {
         requires,
         implied: Vec::new(),
         call: Vec::new(),
+        bounds: Vec::new(),
     };
     requirements(&mut system, &b.poisoned, &mut b.problems);
+    bounds(&mut system, &b.poisoned, &mut b.problems);
     constant_rules(&mut system, &mut b.problems);
     let (instances, invocations) = givens(case, &system, &mut b.problems);
 
@@ -586,11 +591,7 @@ fn requirements(
         walk(sys, d.term, &guards, &mut found);
     }
 
-    let side_bt = |sys: &System, s: &GuardSide| match s {
-        GuardSide::Term(t) => sys.term(*t).bt,
-        GuardSide::Const(_) => BindingTime::Constant,
-    };
-    let side_poisoned = |s: &GuardSide| matches!(s, GuardSide::Term(t) if poisoned[t.0]);
+    let side_poisoned = |s: &GuardSide| side_poisoned(poisoned, s);
     let mut ev = Evaluator::constant(sys);
     let mut implied = Vec::new();
     let mut call = Vec::new();
@@ -647,6 +648,135 @@ fn requirements(
     call.sort_by(|a, b| a.at.cmp(&b.at));
     sys.implied = implied;
     sys.call = call;
+}
+
+/// A guard side's binding time.
+fn side_bt(
+    sys: &System,
+    s: &GuardSide,
+) -> BindingTime {
+    match s {
+        GuardSide::Term(t) => sys.term(*t).bt,
+        GuardSide::Const(_) => BindingTime::Constant,
+    }
+}
+
+/// Whether a guard side stands in for something with a problem.
+fn side_poisoned(
+    poisoned: &[bool],
+    s: &GuardSide,
+) -> bool {
+    matches!(s, GuardSide::Term(t) if poisoned[t.0])
+}
+
+/// Classifies every term's bound by the latest binding time of the term and its
+/// guards (`spec/stages.md`, Values past the bound): a constant term whose
+/// guards hold and whose value is past the bound is `bound`; a parameter-time
+/// one is listed in [`System::bounds`], for instantiate; a call-time one is
+/// checked as invoke evaluates it. Only an operator's value can be past the
+/// bound by itself: a number is bounded at read, a reference to a name takes
+/// the name's value, checked where it is computed, and an `if` takes its
+/// branch's.
+fn bounds(
+    sys: &mut System,
+    poisoned: &[bool],
+    problems: &mut Problems,
+) {
+    let mut found: Vec<(TermId, Vec<Guard>)> = Vec::new();
+    for shape in sys.accepts.iter().chain(&sys.yields) {
+        for d in &shape.dims {
+            nodes(sys, d.term, &[], &mut found);
+        }
+    }
+    for s in &sys.syms {
+        nodes(sys, s.def, &[], &mut found);
+    }
+    for r in &sys.rules {
+        nodes(sys, r.relation.lhs, &[], &mut found);
+        nodes(sys, r.relation.rhs, &[], &mut found);
+    }
+    for d in &sys.requires {
+        let mut guards = Vec::new();
+        for g in &d.when {
+            nodes(sys, g.lhs, &guards, &mut found);
+            nodes(sys, g.rhs, &guards, &mut found);
+            guards.push(guard_of(g, false));
+        }
+        nodes(sys, d.term, &guards, &mut found);
+    }
+
+    let mut ev = Evaluator::constant(sys);
+    let mut checks = Vec::new();
+    'each: for (term, guards) in found {
+        if poisoned[term.0]
+            || !matches!(sys.term(term).kind, TermKind::Op(..))
+            || guards
+                .iter()
+                .any(|g| side_poisoned(poisoned, &g.lhs) || side_poisoned(poisoned, &g.rhs))
+        {
+            continue;
+        }
+        // Constant guards are decided here.
+        let mut kept = Vec::new();
+        for g in guards {
+            if side_bt(sys, &g.lhs).max(side_bt(sys, &g.rhs)) == BindingTime::Constant {
+                if ev.guard(&g).0 != Some(true) {
+                    continue 'each;
+                }
+            } else {
+                kept.push(g);
+            }
+        }
+        let bt = kept
+            .iter()
+            .map(|g| side_bt(sys, &g.lhs).max(side_bt(sys, &g.rhs)))
+            .fold(sys.term(term).bt, BindingTime::max);
+        let at = sys.term(term).at.clone();
+        match bt {
+            BindingTime::Constant => {
+                if ev.is_past_bound(term) {
+                    problems.add(at, ProblemCode::Bound);
+                }
+            }
+            BindingTime::Parameter => checks.push(BoundCheck {
+                at,
+                term,
+                guards: kept,
+            }),
+            BindingTime::Call => {}
+        }
+    }
+    checks.sort_by(|a, b| a.at.cmp(&b.at));
+    sys.bounds = checks;
+}
+
+/// Collects every term in a term's tree, with the guards of its context. A
+/// sym's name is not followed: its definition is walked once, as its own root.
+fn nodes(
+    sys: &System,
+    id: TermId,
+    guards: &[Guard],
+    found: &mut Vec<(TermId, Vec<Guard>)>,
+) {
+    found.push((id, guards.to_vec()));
+    match &sys.term(id).kind {
+        TermKind::Num(_) | TermKind::Ref(_) => {}
+        TermKind::Op(_, args) => {
+            for a in args {
+                nodes(sys, *a, guards, found);
+            }
+        }
+        TermKind::If(r, t, e) => {
+            nodes(sys, r.lhs, guards, found);
+            nodes(sys, r.rhs, guards, found);
+            let mut then_guards = guards.to_vec();
+            then_guards.push(guard_of(r, false));
+            nodes(sys, *t, &then_guards, found);
+            let mut else_guards = guards.to_vec();
+            else_guards.push(guard_of(r, true));
+            nodes(sys, *e, &else_guards, found);
+        }
+    }
 }
 
 /// Checks the written rules and the declared requirements over constants
@@ -1085,6 +1215,64 @@ instances: {i: {t: 7}}
         assert_eq!(rules, ["pr", "vr"]);
         let requires: Vec<&str> = r.system.requires.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(requires, ["nz"]);
+    }
+
+    #[test]
+    fn constant_terms_past_the_bound() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {h: {domain: int, ge: 1}}
+  let:
+    big: {be: (^ 9 (^ 9 9)), domain: int}
+    more: (+ big 1)
+    tiny: (/ 1 (^ 2 53))
+  rules: {small: (< big 10)}
+  requires:
+    guarded: {term: (* 4503599627370496 2), when: [(> 1 0), (< 2 1)], domain: int}
+    held: {term: (* 4503599627370496 2), when: [(> 1 0)], domain: int}
+  accepts: {x: [h, (+ h (if (< 1 0) (^ 2 60) 0)), (+ h (if (< big 1) (^ 2 60) 0))]}
+  yields: {y: [(* 4503599627370496 2), (if (> h 1) (^ 2 60) 1), (+ 4503599627370496 4503599627370495)]}
+"
+            ),
+            [
+                "contract.let.big.be bound",
+                "contract.let.tiny/1 bound",
+                "contract.requires.held.term bound",
+                "contract.yields.y[0] bound",
+            ]
+        );
+    }
+
+    #[test]
+    fn bounds_are_classified_by_binding_time() {
+        let r = resolved(
+            "
+contract:
+  params: {t: {domain: int}}
+  for_some: {h: {domain: int}}
+  let: {p: (* t t)}
+  accepts: {a: [h, (+ h (if (> t 0) (^ 2 60) 1)), (* h (if (> h 0) (^ 2 t) 1))]}
+instances: {i: {t: 1}}
+",
+        );
+        let sys = &r.system;
+        let bounds: Vec<String> = sys
+            .bounds
+            .iter()
+            .map(|b| {
+                let guards: Vec<String> = b.guards.iter().map(|g| sys.print_guard(g)).collect();
+                format!("{} {guards:?}", b.at)
+            })
+            .collect();
+        assert_eq!(
+            bounds,
+            [
+                "contract.accepts.a[1]/1/1 [\"(> t 0)\"]",
+                "contract.let.p []",
+            ]
+        );
     }
 
     #[test]

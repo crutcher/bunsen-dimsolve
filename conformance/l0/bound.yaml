@@ -1,0 +1,16 @@
+# A call-time term past the bound is a `bound` failure, at its term, with no
+# value: y[0], and sq's definition, each square w. A sym is never past the bound
+# by itself, so sq's is at its `be`. y[1] reads sq, so it is tainted and not
+# reported, and sq's membership is not checked.
+contract:
+  for_some:
+    w: {domain: int, ge: 1}
+  let:
+    sq: {be: (* w w), domain: int, le: 10}
+  accepts:
+    x: [w]
+  yields:
+    y: [(* w w), (+ sq 1)]
+invocations:
+  fits: {shapes: {x: [3]}}
+  past: {shapes: {x: [94906266]}}

@@ -267,6 +267,11 @@ fn instance_doc(outcome: &InstanceOutcome<'_>) -> Doc {
             ("check", Doc::str("rule")),
             ("at", Doc::str(at.to_string())),
         ]),
+        InstanceOutcome::Refused(Refusal::Bound { at }) => Doc::map([
+            ("outcome", Doc::str("refused")),
+            ("check", Doc::str("bound")),
+            ("at", Doc::str(at.to_string())),
+        ]),
     }
 }
 

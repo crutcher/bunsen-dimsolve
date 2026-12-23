@@ -9,6 +9,7 @@
  * @module
  */
 import { type Document, isAlias, isMap, isScalar, isSeq, parseDocument, type Scalar } from "yaml";
+import { BOUND } from "./rational.js";
 
 /** A YAML node, as the core schema reads it. */
 export type YNode =
@@ -36,8 +37,8 @@ export interface YamlFailure {
   readonly message: string;
 }
 
-/** The largest integer a document may hold: 2⁵³ − 1. */
-export const MAX_INTEGER = 2n ** 53n - 1n;
+/** The largest integer a document may hold: 2⁵³ − 1, the bound on values ({@link BOUND}). */
+export const MAX_INTEGER: bigint = BOUND;
 
 const CORE = "tag:yaml.org,2002:";
 const CORE_TAGS = new Set(["null", "bool", "int", "float", "str", "seq", "map"].map((t) => CORE + t));
@@ -96,7 +97,7 @@ class Reader {
     if (typeof v === "boolean") return { kind: "bool", value: v };
     if (typeof v === "bigint") {
       if (v > MAX_INTEGER || v < -MAX_INTEGER) {
-        throw new Refusal(`the integer ${s.source ?? v} is outside ±(2⁵³ − 1): quote it`);
+        throw new Refusal(`the integer ${s.source ?? v} is outside ±(2⁵³ − 1), the bound on values`);
       }
       return { kind: "int", value: v };
     }

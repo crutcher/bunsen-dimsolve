@@ -1,0 +1,16 @@
+# Read's output for bound.yaml.
+contract:
+  params:
+    t: {domain: int, ge: 0}
+    u: {domain: rat}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: [h, "(* h (^ 2 t))"]
+    b: ["(* h (/ 1 u))"]
+    c: ["(* h (^ 3 t))"]
+instances:
+  bound_first: {t: 60, u: 0}
+  implied_first: {t: 34, u: 0}
+  bound_last: {t: 34, u: 1}
+  fine: {t: 33, u: 1}

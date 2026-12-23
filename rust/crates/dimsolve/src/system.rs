@@ -260,6 +260,18 @@ pub struct Requirement {
     pub bt: BindingTime,
 }
 
+/// A parameter-time term whose bound is checked at instantiate, under its
+/// guards (`spec/stages.md`, Values past the bound).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundCheck {
+    /// The term's path.
+    pub at: Path,
+    /// The term.
+    pub term: TermId,
+    /// Its guards, outermost first; constant guards that hold are left out.
+    pub guards: Vec<Guard>,
+}
+
 /// The purified system of a valid contract.
 #[derive(Clone, Debug, PartialEq)]
 pub struct System {
@@ -286,6 +298,11 @@ pub struct System {
     pub implied: Vec<Requirement>,
     /// The call requirements, checked at invoke, in path order.
     pub call: Vec<Requirement>,
+    /// The terms whose bound is checked at instantiate: those whose latest
+    /// binding time with their guards is parameter time, in path order. A
+    /// constant one is checked at resolve, and a call-time one as invoke
+    /// evaluates it.
+    pub bounds: Vec<BoundCheck>,
 }
 
 impl System {

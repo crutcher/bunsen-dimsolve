@@ -3,7 +3,9 @@
  *
  * A {@link Rat} is always reduced, with a positive denominator, so two equal values have the same fields. The
  * invariant is kept by the one private constructor: every value is made by {@link Rat.of}, which reduces. There
- * is no floating point anywhere, and no fixed width: a value is as large as it needs to be.
+ * is no floating point anywhere. A `Rat` itself has no fixed width, so that an operation's steps can be computed
+ * exactly; {@link BOUND} is the bound every value a case writes or a node takes must keep, and
+ * {@link Rat.isBounded} is the one test of it.
  *
  * @module
  */
@@ -16,6 +18,12 @@ function gcd(a: bigint, b: bigint): bigint {
   }
   return x;
 }
+
+/**
+ * The bound on values (spec/format.md, Numbers): 2⁵³ − 1. A value is bounded when, reduced, its numerator and its
+ * denominator are each at most this in magnitude. It is the YAML integer limit too.
+ */
+export const BOUND: bigint = 2n ** 53n - 1n;
 
 /** The number-atom grammar of spec/format.md: `'-'? natural ('/' positive)?`. */
 const NUMBER_ATOM = /^(-?)(0|[1-9][0-9]*)(?:\/([1-9][0-9]*))?$/;
@@ -87,6 +95,19 @@ export class Rat {
     return NUMBER_ATOM.test(text);
   }
 
+  /**
+   * Whether the value is bounded: its numerator and its denominator are each at most {@link BOUND} in magnitude.
+   *
+   * @example
+   * ```ts
+   * Rat.parse("18014398509481982/2")?.isBounded(); // true: it is 9007199254740991
+   * Rat.parse("1/9007199254740992")?.isBounded(); // false
+   * ```
+   */
+  isBounded(): boolean {
+    return this.num <= BOUND && this.num >= -BOUND && this.den <= BOUND;
+  }
+
   /** Whether the value is an integer. */
   isInteger(): boolean {
     return this.den === 1n;
@@ -140,7 +161,8 @@ export class Rat {
   }
 
   /**
-   * The integer power `this^e`, or `undefined` when `e` is negative and the value is 0.
+   * The integer power `this^e`, or `undefined` when `e` is negative and the value is 0. It is computed in full:
+   * a caller that may meet a large exponent decides from sizes first, as forward evaluation does.
    *
    * @example
    * ```ts

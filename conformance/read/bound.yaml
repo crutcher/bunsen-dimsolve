@@ -1,0 +1,8 @@
+# A number written past the bound is `bound`, at read: in a number position,
+# at its path, and in an expression, at its term path. A number atom is
+# checked once reduced, so 18014398509481982/2 is within the bound.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, le: "9007199254740992"}
+  accepts:
+    x: [h, (* h 1/9007199254740992), (* h 18014398509481982/2)]

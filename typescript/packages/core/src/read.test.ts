@@ -123,4 +123,26 @@ contract:
       "contract.accepts.a[2] wrong_kind",
     ]);
   });
+
+  it("reports a number written past the bound, checked once reduced, in a number position and in an expression", () => {
+    const text = `
+contract:
+  for_some:
+    h: {domain: int, ge: "-9007199254740992", le: "18014398509481982/2"}
+  accepts:
+    x: [h, (* h 1/9007199254740992), (* h -18014398509481982/2), (+ h 9007199254740993)]
+`;
+    expect(problems(text)).toEqual([
+      "contract.accepts.x[1]/1 bound",
+      "contract.accepts.x[3]/1 bound",
+      "contract.for_some.h.ge bound",
+    ]);
+  });
+
+  it("reports a YAML integer past the bound as yaml, and reads one at the bound", () => {
+    expect(problems("contract: {for_some: {h: {domain: int, le: 9007199254740992}}, accepts: {a: [h]}}")).toEqual([
+      "(root) yaml",
+    ]);
+    expect(problems("contract: {for_some: {h: {domain: int, le: 9007199254740991}}, accepts: {a: [h]}}")).toEqual([]);
+  });
 });

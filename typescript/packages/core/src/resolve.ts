@@ -2,16 +2,18 @@
  * Stage 2, resolve (spec/stages.md): the tree of the document to the purified {@link System}, and the case's given
  * values checked against it, or resolve's problems.
  *
- * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `if`'s short forms, checks
- * the memberships' forms and the given values, finds each operator's requirements with their guards, decides the
- * guards and requirements over constants alone (`operand_domain`), and sorts the rest into implied rules and call
- * requirements by their binding times. A requirement whose operand is a constant in its membership is none of
- * these. The written rules and the declared requirements over constants alone are checked here too
- * (`never_holds`), and are not kept in the system, so no later stage checks them again. It is the same at every
- * level: it resolves every operator and relation, whatever the profile (spec/levels.md, What a level cuts).
+ * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `if`'s short forms, checks the
+ * memberships' forms and the given values, finds each operator's requirements with their guards, decides the guards and
+ * requirements over constants alone (`operand_domain`), and sorts the rest into implied rules and call requirements by
+ * their binding times. A requirement whose operand is a constant in its membership is none of these. A constant node
+ * whose value is past the bound, where its guards hold, is `bound`. The written rules and the declared requirements
+ * over constants alone are checked here too (`never_holds`), and are not kept in the system, so no later stage checks
+ * them again. It is the same at every level: it resolves every operator and relation, whatever the profile
+ * (spec/levels.md, What a level cuts).
  *
  * @module
  */
+import { boundChecks, boundTime } from "./bound.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
@@ -356,6 +358,12 @@ export function resolveCase(tree: CaseTree): ResolveOutcome {
     } else {
       call.push(req);
     }
+  }
+
+  // A constant node past the bound, where its guards hold, has no value; so whatever reads it is not checked below.
+  for (const b of boundChecks({ syms: symDecls, rules: ruleDecls, requires: requiresDecls, accepts, yields })) {
+    if (boundTime(b, times) !== "constant" || !b.guards.every((g) => constants.rel(g) === true)) continue;
+    if (constants.pastBound(b.node)) r.problem(b.at, "bound", "the constant's value is past the bound, ±(2⁵³ − 1)");
   }
 
   // The written rules and the declared requirements over constants alone are checked here, and kept no further.

@@ -6,6 +6,7 @@
  * @module
  */
 
+export * from "./bound.js";
 export * from "./compare.js";
 export * from "./conformance.js";
 export * from "./determine.js";
@@ -16,7 +17,7 @@ export * from "./membership.js";
 export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
 export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
 export * from "./profile.js";
-export { Rat } from "./rational.js";
+export { BOUND, Rat } from "./rational.js";
 export * from "./read.js";
 export * from "./resolve.js";
 export * from "./result.js";
