@@ -305,3 +305,55 @@ fn invocation_doc(outcome: Option<InvocationOutcome>) -> Doc {
         ]),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        determine::implemented_profile,
+        yaml,
+    };
+
+    fn result(text: &str) -> Doc {
+        run_case(text, &implemented_profile())
+    }
+
+    fn expect(yaml_text: &str) -> Doc {
+        Doc::from_yaml(&yaml::read(yaml_text).unwrap())
+    }
+
+    #[test]
+    fn an_invalid_case_gives_its_problems() {
+        let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
+        let want = expect(
+            "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
+        );
+        assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
+    }
+
+    #[test]
+    fn refused_instances_leave_their_invocations_unrun() {
+        let got = result(
+            "contract: {params: {k: {domain: int_ge_1}}, for_some: {b: {domain: int}}, rules: {r: (= k 2)}, accepts: {x: [b]}}
+instances: {ok: {k: 2}, low: {k: 0}, odd: {k: 3}}
+invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x: [1]}}}",
+        );
+        let want = expect(
+            "
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {k: {domain: int, ge: 1}}, rules: [r], requires: []}
+determination: {outcome: solvable}
+template: {implied: [], determinacy: [], call: []}
+instances:
+  ok: {outcome: instantiated}
+  low: {outcome: refused, check: membership, at: $values.k, value: 0}
+  odd: {outcome: refused, check: rule, at: contract.rules.r}
+invocations:
+  a: {outcome: accepted, witness: {b: 1}, shapes: {x: [1]}}
+  b: {outcome: not_run}
+",
+        );
+        assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
+    }
+}

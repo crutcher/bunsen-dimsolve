@@ -473,3 +473,35 @@ impl fmt::Display for Printed<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        read::read_case,
+        resolve::resolve_case,
+    };
+
+    #[test]
+    fn printing_writes_if_in_full_and_reads_through_syms() {
+        let sys = resolve_case(
+            &read_case(
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {s: (* 2 w)},
+                 accepts: {a: [h, w]}, yields: {y: [(+ (if (< h 6/4)) s)]}}",
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .system;
+        let y = sys.yields[0].dims[0].term;
+        assert_eq!(sys.print(y).to_string(), "(+ (if (< h 3/2) 1 0) s)");
+        let names: Vec<&str> = sys
+            .vars_read(y)
+            .iter()
+            .map(|v| sys.vars[v.0].name.as_str())
+            .collect();
+        assert_eq!(names, ["h", "w"]);
+        assert_eq!(sys.lone_var(sys.accepts[0].dims[1].term), Some(VarId(1)));
+        assert_eq!(sys.lone_var(y), None);
+    }
+}
