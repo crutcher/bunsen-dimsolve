@@ -168,6 +168,11 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
   bottom-up.
 - **Commit messages** follow bunsen-fdl-dev's form: `type(scope): summary`, for example
   `feat(levels): …`, `docs(spec): …`, `test(conformance): …`.
+- **The README's status.** The Status section of `README.md`, between its `status:begin` and `status:end` markers, is
+  a short overview for a reader new to the project: what can be written today, what is being done now, and what
+  is open, in plain words, with examples rather than issue numbers and project jargon. Refresh
+  it when something it says has changed, with its first line giving the time of the refresh in UTC. Never refresh it
+  less than 8 hours after the time it gives: changes in between wait for the next refresh.
 - **Link the issue.** A PR names the issue it works on. When a PR settles an open question, it updates the issue,
   as well as `spec/`.
 
