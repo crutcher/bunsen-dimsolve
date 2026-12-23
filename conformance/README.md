@@ -85,6 +85,14 @@ Runners today:
 | Rust ([`rust/`](../rust)) | `L0` to `L2` | `diagnostics`, `pruning` | `cargo run --bin dimsolve -- conformance ../conformance`, from `rust/`; also a test of `cargo test` | none |
 | TypeScript ([`typescript/`](../typescript)) | `L0` to `L2` | `diagnostics`, `pruning`, `stages` | `pnpm conformance`, from `typescript/`; also a test of `pnpm test` | none |
 
+## Probing
+
+To see how every implementation handles one case, before it is blessed or while a trial's finding is settled, run
+`scripts/probe CASE PROFILE` from the repository's root, with `--strategies` and `--select` passed through and
+`--build` to build each CLI first. It prints the reference's result in full, and each other implementation's only
+where it differs, after dropping the parts that implementation doesn't guarantee. An implementation whose profile is
+below the case's is skipped, with the reason. It exits nonzero when any implementation differs.
+
 ## Adding a Case
 
 1. Write the case, with its leading comment, in a topic's directory; a new topic gets a row in the table above.
