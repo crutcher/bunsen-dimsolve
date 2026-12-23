@@ -219,6 +219,9 @@ impl Corpus {
                     label: label.to_string(),
                     path: f,
                 });
+            } else if name.ends_with(".read.yaml") || name.ends_with(".resolve.yaml") {
+                // A case's stage files: compared only under `stages`, which
+                // this runner doesn't make.
             } else if name.ends_with(".yaml") {
                 cases.insert(f);
             }

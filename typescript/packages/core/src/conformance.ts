@@ -92,7 +92,11 @@ function readProfile(text: string): Profile | string {
  */
 export function runCorpus(files: readonly CorpusFile[], implemented: Profile, guarantees: Guarantees): CorpusReport {
   const sorted = [...files].filter((f) => f.path.endsWith(".yaml")).sort((a, b) => compareText(a.path, b.path));
-  const cases = new Map(sorted.filter((f) => !f.path.endsWith(RESULT_SUFFIX)).map((f) => [f.path, f]));
+  // A case's stage files are compared only under `stages`, which this runner doesn't make.
+  const isStageFile = (path: string) => path.endsWith(".read.yaml") || path.endsWith(".resolve.yaml");
+  const cases = new Map(
+    sorted.filter((f) => !f.path.endsWith(RESULT_SUFFIX) && !isStageFile(f.path)).map((f) => [f.path, f]),
+  );
   const resultFiles = sorted.filter((f) => f.path.endsWith(RESULT_SUFFIX));
   const malformed: string[] = [];
   const results: ResultReport[] = [];

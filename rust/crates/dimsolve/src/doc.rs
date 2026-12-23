@@ -100,7 +100,8 @@ impl Doc {
     /// The document with the parts that are never compared left out: keys
     /// starting with `x_`, the parts that are for information only (a
     /// `beyond_profile` determination's `needs` and `at`, a `vacuous`
-    /// instance's `at`), and the parts a missing guarantee doesn't cover.
+    /// instance's `at`), and the parts a missing guarantee doesn't cover,
+    /// among them the determination's `cases`, which only `stages` covers.
     ///
     /// ```
     /// use std::collections::BTreeSet;
@@ -136,7 +137,9 @@ impl Doc {
                     let beyond =
                         value.get("outcome").and_then(Doc::as_str) == Some("beyond_profile");
                     drop_keys(&value, |k| {
-                        (beyond && (k == "needs" || k == "at")) || (!diagnostics && k == "free")
+                        (beyond && (k == "needs" || k == "at"))
+                            || (!diagnostics && k == "free")
+                            || k == "cases"
                     })
                 }
                 "template" if !pruning => match value {
