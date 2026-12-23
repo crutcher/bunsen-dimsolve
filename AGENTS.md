@@ -188,6 +188,17 @@ pnpm conformance  # build, then dimsolve conformance ../conformance
 - **Changes land as stacks.** A change of more than one step lands as a stack of small pull requests (the
   `gh stack` extension). Each passes on its own and is built on the one below. Layers are reviewed and merged
   bottom-up.
+  - **A layer stays a draft** until its own CI passes, it is mergeable, and nothing above it has to land with it.
+    Only then is it marked ready, which tells the maintainer it may be merged. Before reporting a layer ready,
+    compare its head on GitHub with the local branch: an amend not pushed is not in the merge.
+  - **Before amending a layer below the top,** check every pull request's state in the stack. A layer merged in the
+    meantime closes the stack, and further changes go on a new branch off `main`. After the amend, run that
+    layer's own checks before pushing, not only the top's
+    ([#86](https://github.com/crutcher/bunsen-dimsolve/issues/86)).
+  - **Before `gh stack rebase`,** commit or set aside every new file, since it stops on untracked files, and check
+    that the rebase succeeded before the next step ([#109](https://github.com/crutcher/bunsen-dimsolve/issues/109)).
+- **A new or changed property law** runs at a high case count, several times, before it is pushed: CI draws a
+  fresh random seed on every run, so a law with a gap in its precondition fails there, often on `main`.
 - **Commit messages** follow bunsen-fdl-dev's form: `type(scope): summary`, for example
   `feat(levels): …`, `docs(spec): …`, `test(conformance): …`.
 - **The README's status.** The Status section of `README.md`, between its `status:begin` and `status:end` markers, is
