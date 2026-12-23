@@ -1,0 +1,71 @@
+# The result of conv2d.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    stride: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    dilation: {domain: int, ge: 1}
+    groups: {domain: int, ge: 1}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: c_out, at: "contract.accepts.bias[0]", round: 0}
+        - {unknown: cg, at: "contract.accepts.weight[1]", round: 0}
+        - {unknown: kh, at: "contract.accepts.weight[2]", round: 0}
+        - {unknown: kw, at: "contract.accepts.weight[3]", round: 0}
+        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: h, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: w, at: "contract.accepts.x[3]", round: 0}
+      checks: ["contract.accepts.weight[0]", "contract.accepts.x[1]", contract.let.oh/0/0, contract.let.ow/0/0]
+template:
+  implied:
+    - {at: contract.let.oh/0/1, membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: contract.let.ow/0/1, membership: {domain: rat, gt: 0}, pruned: true}
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
+instances:
+  plain: {outcome: instantiated}
+  strided: {outcome: instantiated}
+  grouped: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {b: 2, c_out: 8, cg: 3, h: 32, kh: 3, kw: 3, w: 32}
+    shapes:
+      x: [2, 3, 32, 32]
+      weight: [8, 3, 3, 3]
+      bias: [8]
+      y: [2, 8, 30, 30]
+  halves:
+    outcome: accepted
+    witness: {b: 2, c_out: 8, cg: 3, h: 32, kh: 3, kw: 3, w: 32}
+    shapes:
+      x: [2, 3, 32, 32]
+      weight: [8, 3, 3, 3]
+      bias: [8]
+      y: [2, 8, 16, 16]
+  groups:
+    outcome: accepted
+    witness: {b: 1, c_out: 6, cg: 2, h: 10, kh: 3, kw: 3, w: 10}
+    shapes:
+      x: [1, 4, 10, 10]
+      weight: [6, 2, 3, 3]
+      bias: [6]
+      y: [1, 6, 8, 8]
+  channels:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.x[1]", value: 3}
+  tiny:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.yields.y[2]", value: 0}
+      - {check: membership, at: "contract.yields.y[3]", value: 0}

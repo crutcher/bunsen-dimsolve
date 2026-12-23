@@ -1,0 +1,25 @@
+# Read's output for matmul.yaml.
+contract:
+  for_some:
+    bt: {domain: int}
+    m: {domain: int}
+    k: {domain: int}
+    n: {domain: int}
+  accepts:
+    a: [bt, m, k]
+    b: [bt, k, n]
+  yields:
+    y: [bt, m, n]
+invocations:
+  fits:
+    shapes:
+      a: [4, 2, 3]
+      b: [4, 3, 5]
+  inner:
+    shapes:
+      a: [4, 2, 3]
+      b: [4, 7, 5]
+  batch:
+    shapes:
+      a: [4, 2, 3]
+      b: [2, 3, 5]

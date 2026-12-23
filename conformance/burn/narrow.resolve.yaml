@@ -1,0 +1,46 @@
+# Resolve's output for narrow.yaml.
+outcome: valid
+system:
+  params:
+    start: {domain: int, ge: 0}
+    length: {domain: int, ge: 1}
+  variables:
+    n: {domain: int}
+    len: {domain: int}
+  accepts: {x: 2}
+  syms: []
+  terms:
+    contract.rules.inside/0:
+      apply: +
+      args: [start, length]
+      time: parameter
+  yields:
+    y: [n, length]
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: n}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: len}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.len, of: len, membership: {domain: int}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - at: contract.rules.inside
+      relation:
+        - <=
+        - {term: contract.rules.inside/0}
+        - len
+  requirements:
+    - {at: "contract.yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: length, membership: {domain: int, ge: 1}, time: parameter}
+  instances:
+    middle: {start: 2, length: 3}
+  invocations:
+    fits:
+      instance: middle
+      shapes:
+        x: [4, 8]
+    short:
+      instance: middle
+      shapes:
+        x: [4, 4]

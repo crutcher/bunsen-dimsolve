@@ -1,0 +1,45 @@
+# The result of conv-transpose2d.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    stride: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    pad_out: {domain: int, ge: 0}
+    dilation: {domain: int, ge: 1}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: c_in, at: "contract.accepts.weight[0]", round: 0}
+        - {unknown: c_out, at: "contract.accepts.weight[1]", round: 0}
+        - {unknown: kh, at: "contract.accepts.weight[2]", round: 0}
+        - {unknown: kw, at: "contract.accepts.weight[3]", round: 0}
+        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: h, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: w, at: "contract.accepts.x[3]", round: 0}
+      checks: ["contract.accepts.x[1]"]
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
+instances:
+  doubling: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {b: 1, c_in: 8, c_out: 4, h: 16, kh: 3, kw: 3, w: 16}
+    shapes:
+      x: [1, 8, 16, 16]
+      weight: [8, 4, 3, 3]
+      y: [1, 4, 32, 32]
+  channels:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.x[1]", value: 6}

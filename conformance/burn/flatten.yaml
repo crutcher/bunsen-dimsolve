@@ -1,0 +1,12 @@
+# burn's `flatten(1, 2)` at rank 3: [a, b, c] gives [a, b·c].
+contract:
+  for_some:
+    a: {domain: int}
+    b: {domain: int}
+    c: {domain: int}
+  accepts:
+    x: [a, b, c]
+  yields:
+    y: [a, (* b c)]
+invocations:
+  fits: {shapes: {x: [2, 3, 4]}}

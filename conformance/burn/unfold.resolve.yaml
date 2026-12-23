@@ -1,0 +1,64 @@
+# Resolve's output for unfold.yaml.
+outcome: valid
+system:
+  params:
+    size: {domain: int, ge: 1}
+    step: {domain: int, ge: 1}
+  variables:
+    n: {domain: int}
+    len: {domain: int}
+  accepts: {x: 2}
+  syms: []
+  terms:
+    "contract.yields.y[1]":
+      apply: +
+      args:
+        - {term: "contract.yields.y[1]/0"}
+        - 1
+      time: call
+    "contract.yields.y[1]/0":
+      apply: div
+      args:
+        - {term: "contract.yields.y[1]/0/0"}
+        - step
+      value: {quotient: "contract.yields.y[1]/0"}
+      time: call
+    "contract.yields.y[1]/0/0":
+      apply: "-"
+      args: [len, size]
+      time: call
+  yields:
+    y:
+      - n
+      - {term: "contract.yields.y[1]"}
+      - size
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: n}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: len}
+  divisions:
+    - {at: "contract.yields.y[1]/0", dividend: {term: "contract.yields.y[1]/0/0"}, divisor: step}
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.len, of: len, membership: {domain: int}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]/0/1", of: step, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "contract.yields.y[2]", of: size, membership: {domain: int, ge: 1}, time: parameter}
+  instances:
+    window: {size: 4, step: 2}
+  invocations:
+    fits:
+      instance: window
+      shapes:
+        x: [3, 10]
+    exact:
+      instance: window
+      shapes:
+        x: [3, 4]
+    short:
+      instance: window
+      shapes:
+        x: [3, 3]

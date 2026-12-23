@@ -1,0 +1,23 @@
+# Read's output for reshape.yaml.
+contract:
+  params:
+    d: {domain: int, ge: 1}
+  for_some:
+    a: {domain: int}
+    b: {domain: int}
+    c: {domain: int}
+  accepts:
+    x: [a, b, c]
+  yields:
+    y: [d, "(/ (* a b c) d)"]
+instances:
+  rows: {d: 6}
+invocations:
+  fits:
+    instance: rows
+    shapes:
+      x: [2, 3, 4]
+  uneven:
+    instance: rows
+    shapes:
+      x: [1, 5, 1]
