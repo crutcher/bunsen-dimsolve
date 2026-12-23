@@ -144,23 +144,32 @@ The committed *triangular* family: each variable is defined by one equation, fro
   term path as its `at`; at a call, it fails as `membership` at the quotient's term path, with the value 0.
 
   The requirements are checked on the way down, from the equation's side to the unknown, and the way stops at the
-  first step where some fail: each that fails there is reported.
+  first step where some fail: each that fails there is reported, unless it reads a tainted value
+  ([`stages.md`](stages.md), invoke). The values on the way down are call-time, so their bound is checked at the
+  call, even where the value at the top is known at instantiate.
+
+  A condition is listed once for its operand's path, however many inversions step past it; when it fails, every
+  variable defined through it is free.
 
   An unknown that occurs more than once in an equation is not inverted at L1. When the equation is affine in it,
   it is a block of one equation, at L2.
 - **Reference determination:** lowest level first. L0's rounds run until a round binds nothing. Then one round of
-  inversion binds each variable still unbound that some equation defines from the variables bound so far, from
-  the first such equation in path order. Then L0's rounds run again, and so on, until a round of inversion binds
+  inversion binds each variable still unbound that some equation defines from the variables bound in earlier
+  rounds, from the first such equation in path order. Then L0's rounds run again, and so on, until a round of inversion binds
   nothing. A contract that L0 solves gets the same determination at L1, and so the same outcomes.
 
   For example, with `accepts: {a: [b, (+ x b)]}` and `rules: {twice: (= x (* 2 b))}`, `b := a₀`, then L0 binds
   `x` by `twice`, though `a₁` comes first in path order and could be inverted for it. `a₁` is a check.
+
+  **Round numbers.** Round 0 is the direct reads, and is numbered 0 even when it binds nothing. Each later round,
+  L0's or inversion's, takes the next number only when it binds something.
 - **Scheduling** (#4): the rounds give a block-lower-triangular order, in which each block is a single equation.
   The equations that define no variable are `equality` checks. Each assignment is followed by its variable's
   membership check, which checks its exactness too: `h_win` must be an integer.
 - **Undetermined:** when the rounds leave variables unbound, and are not stuck above the level
   ([What a level cuts](#what-a-level-cuts)), determine takes the Dulmage–Mendelsohn decomposition
-  of the equations that define none, and the unbound variables, with an edge wherever an equation reads a
+  of the equations that define none (the accepted dims and the equality rules: an opened division's defining
+  equation is not among them below L3), and the unbound variables, with an edge wherever an equation reads a
   variable. The variables of its under-determined part outnumber the equations they occur in, so the accepted
   shapes don't determine them: the determination is `undetermined`, with these variables as `free`.
 - **Beyond profile:** unbound variables, with no under-determined part: a block of more than one equation, or an

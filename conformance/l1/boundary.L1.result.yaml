@@ -1,0 +1,23 @@
+# The result of boundary.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: d, at: "contract.accepts.a[0]", round: 1}
+        - {unknown: h, at: "contract.accepts.a[1]", round: 2}
+      checks: [contract.rules.r]
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}
+    - {at: contract.rules.r/1/0/1, membership: {domain: rat, ne: 0}, pruned: true}
+invocations:
+  zero:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.a[1]/0/1", value: 0}
+      - {check: membership, at: contract.rules.r/1/0/1, value: 0}

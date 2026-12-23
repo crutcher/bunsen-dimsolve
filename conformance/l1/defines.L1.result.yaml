@@ -1,0 +1,18 @@
+# The result of defines.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: w, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: h, at: "contract.accepts.a[2]", round: 1}
+      checks: ["contract.accepts.a[1]"]
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 4, w: 3}
+    shapes:
+      a: [3, 3, 8]

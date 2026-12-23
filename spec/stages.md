@@ -315,6 +315,7 @@ beyond profile (The caller's operations).
 4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
    - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
      the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.
+     An instance that step 3 finds undetermined is not checked for vacuity.
      From L4, such a quotient drops its case, and the instance is vacuous when every case is dropped.
 
 The result is the **concrete schedule**: assignments and checks, with every block's solve planned. A strategy may

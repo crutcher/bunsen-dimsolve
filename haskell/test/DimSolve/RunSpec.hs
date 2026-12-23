@@ -446,6 +446,27 @@ tests =
                 wellInside
             ]
         , testGroup
+            "the boundary"
+            [ testCase "a requirement is checked when its operand has a value, though another operand has none" $
+                outcomesAt
+                    SolveL1
+                    [ "contract:"
+                    , "  for_some: {d: {domain: rat}, h: {domain: rat}}"
+                    , "  rules: {r: (= d (- (/ h d) 1))}"
+                    , "  accepts: {a: [(+ d 1), (+ (/ h d) 1)]}"
+                    , "invocations:"
+                    , "  zero: {shapes: {a: [1, 3]}}"
+                    ]
+                    @?= [
+                            ( "zero"
+                            ,
+                                [ "membership at contract.accepts.a[1]/0/1: 0"
+                                , "membership at contract.rules.r/1/0/1: 0"
+                                ]
+                            )
+                        ]
+            ]
+        , testGroup
             "latent"
             [ testCase "a sealed product: accepted, or failing its existence condition" $
                 outcomesWith

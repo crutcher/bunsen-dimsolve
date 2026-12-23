@@ -1,0 +1,37 @@
+# The result of quotients.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: n, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: q, at: "contract.accepts.b[0]", round: 1}
+        - {unknown: v, at: contract.rules.fixed, round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.accepts.b[0]/0/1", membership: {domain: rat, ne: 0}}
+    - {at: contract.rules.fixed/0/1, membership: {domain: rat, ne: 0}}
+instances:
+  two: {outcome: instantiated}
+  zero: {outcome: vacuous, at: contract.rules.fixed/0}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {n: 6, q: 3, v: 3}
+    shapes:
+      a: [6]
+      b: [3]
+  zero_quotient:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.b[0]/0", value: 0}
+  vacuous: {outcome: not_run}

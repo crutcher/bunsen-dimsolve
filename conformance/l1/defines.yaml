@@ -1,0 +1,10 @@
+# A constant zero factor: a[1] never defines h, since its other factor is 0,
+# so the next equation in path order that does, a[2], binds h. a[1] is a check.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [w, (+ (* 0 h) w), (* 2 h)]
+invocations:
+  fits: {shapes: {a: [3, 3, 8]}}

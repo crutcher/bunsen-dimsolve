@@ -65,7 +65,7 @@ import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
 import Data.Ratio (denominator)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -75,6 +75,7 @@ import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
+import DimSolve.Operand (OperandRule (..), operandRules)
 import DimSolve.Path
 import DimSolve.Plan (
     Binding (..),
@@ -419,14 +420,32 @@ runCase r concrete given =
         d <- Map.lookup n table
         Applied op os <- pure (definedBy d)
         let vs = map operand os
-        xs <- traverse numberOf vs
-        case applyOperator op xs of
-            Left (OutsideOperand i _) -> case drop i vs of
-                v : _ ->
-                    (\x -> (Failure MembershipKind (inTerm (definedIn d) (definedSteps d <> [i])) (Just x), isClean v))
-                        <$> numberOf v
-                [] -> Nothing
-            Left ResultPastBound -> Just (Failure BoundKind (definedAt d) Nothing, all isClean vs)
+            outside i x = Failure MembershipKind (inTerm (definedIn d) (definedSteps d <> [i])) (Just x)
+        case traverse numberOf vs of
+            Just xs -> case applyOperator op xs of
+                Left (OutsideOperand i _) -> case drop i vs of
+                    v : _ -> (\x -> (outside i x, isClean v)) <$> numberOf v
+                    [] -> Nothing
+                Left ResultPastBound -> Just (Failure BoundKind (definedAt d) Nothing, all isClean vs)
+                _ -> Nothing
+            -- Some operand has no value: a requirement is still checked when its own
+            -- operand and its guard have values (spec/stages.md, resolve), the first in
+            -- operand order, as 'applyOperator' gives it.
+            Nothing ->
+                listToMaybe
+                    [ (outside i x, isClean v && guardClean)
+                    | OperandRule i m g <- operandRules op
+                    , v : _ <- [drop i vs]
+                    , Just x <- [numberOf v]
+                    , not (member m x)
+                    , Just guardClean <- [guardOf g vs]
+                    ]
+
+    -- Whether an operand rule's guard holds, and if so, whether the value it reads is clean.
+    guardOf g vs = case g of
+        Nothing -> Just True
+        Just (j, rel, q) -> case drop j vs of
+            w : _ | Just y <- numberOf w, holds rel y q -> Just (isClean w)
             _ -> Nothing
 
     -- A quotient or a remainder that forward evaluation computes, past the bound: at its division's path.

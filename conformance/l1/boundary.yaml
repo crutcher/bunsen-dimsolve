@@ -1,0 +1,14 @@
+# A requirement is checked when its own operand has a value, though another
+# operand of its operator has none. d = 0: h's inversion fails at its divisor,
+# so h has no value; the rule's (/ h d) still checks its divisor d, which is
+# clean, so that failure is on the boundary too.
+contract:
+  for_some:
+    d: {domain: rat}
+    h: {domain: rat}
+  rules:
+    r: (= d (- (/ h d) 1))
+  accepts:
+    a: [(+ d 1), (+ (/ h d) 1)]
+invocations:
+  zero: {shapes: {a: [1, 3]}}

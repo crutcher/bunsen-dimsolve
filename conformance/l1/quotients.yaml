@@ -1,0 +1,23 @@
+# The unknown in a divisor: the quotient must be nonzero. b[0]'s quotient is
+# known only at the call, so a zero fails there, as membership at the
+# quotient. The rule `fixed` sets its quotient to the parameter k, so k = 0
+# makes the instance vacuous, at the quotient.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    q: {domain: rat}
+    v: {domain: rat}
+  rules:
+    fixed: (= (/ 6 v) k)
+  accepts:
+    a: [n]
+    b: [(+ (/ n q) 1)]
+instances:
+  two: {k: 2}
+  zero: {k: 0}
+invocations:
+  fits: {instance: two, shapes: {a: [6], b: [3]}}
+  zero_quotient: {instance: two, shapes: {a: [6], b: [1]}}
+  vacuous: {instance: zero, shapes: {a: [6], b: [3]}}

@@ -1,0 +1,11 @@
+# Below L3, an opened division's defining equation is not among the equations
+# of the Dulmage–Mendelsohn decomposition: h is read only by a division in a
+# yield, so no equation reads it, and it is free.
+contract:
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+  accepts:
+    a: [n]
+  yields:
+    y: [(div h 32)]
