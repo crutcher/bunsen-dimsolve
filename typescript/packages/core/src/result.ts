@@ -1,0 +1,215 @@
+/**
+ * A case's result (spec/format.md, Results): every stage run in turn on a case's text, and the result document
+ * written as data and as YAML.
+ *
+ * {@link runCase} is the whole pipeline: read, resolve, compile, instantiate each instance, invoke each
+ * invocation. {@link ResultData} is the document as plain data, which {@link writeYaml} writes in the result's YAML
+ * form and the runner compares with an expected result (compare.ts).
+ *
+ * @module
+ */
+import type { Determination } from "./determine.js";
+import { type InstanceOutcome, instantiate } from "./instantiate.js";
+import { type InvocationOutcome, invoke } from "./invoke.js";
+import type { Membership } from "./membership.js";
+import type { Problem } from "./problems.js";
+import type { Profile } from "./profile.js";
+import { Rat } from "./rational.js";
+import { readCase } from "./read.js";
+import { resolveCase } from "./resolve.js";
+import { printRel } from "./system.js";
+import { compile, type TemplateItem } from "./template.js";
+import { MAX_INTEGER } from "./yaml.js";
+
+/** A result document's data: words and paths as strings, numbers as rationals, lists and maps in order. */
+export type ResultData = string | boolean | Rat | readonly ResultData[] | ResultMap;
+
+/** A map of result data, its keys in the order written. */
+export interface ResultMap {
+  readonly [key: string]: ResultData;
+}
+
+function membershipData(m: Membership): ResultMap {
+  return { ...m.data() };
+}
+
+function problemsData(problems: readonly Problem[]): ResultData[] {
+  return problems.map((p) => ({ at: p.at, code: p.code }));
+}
+
+function itemData(i: TemplateItem): ResultMap {
+  const r = i.requirement;
+  return {
+    at: r.at,
+    membership: membershipData(r.membership),
+    ...(r.guards.length > 0 ? { when: r.guards.map(printRel) } : {}),
+    ...(i.pruned ? { pruned: true } : {}),
+  };
+}
+
+function determinationData(d: Determination): ResultMap {
+  switch (d.outcome) {
+    case "solvable":
+      return { outcome: "solvable" };
+    case "undetermined":
+      return { outcome: "undetermined", free: [...d.free] };
+    case "beyond_profile":
+      return {
+        outcome: "beyond_profile",
+        needs: { level: d.needs.level, extensions: [...d.needs.extensions] },
+        ...(d.at === undefined ? {} : { at: d.at }),
+      };
+  }
+}
+
+function instanceData(o: InstanceOutcome): ResultMap {
+  switch (o.outcome) {
+    case "instantiated":
+      return { outcome: "instantiated" };
+    case "refused":
+      return o.check === "rule"
+        ? { outcome: "refused", check: "rule", at: o.at }
+        : { outcome: "refused", check: "membership", at: o.at, value: o.value };
+    case "undetermined":
+      return { outcome: "undetermined", free: [...o.free] };
+    case "vacuous":
+      return o.at === undefined ? { outcome: "vacuous" } : { outcome: "vacuous", at: o.at };
+  }
+}
+
+function invocationData(o: InvocationOutcome | undefined): ResultMap {
+  if (o === undefined) return { outcome: "not_run" };
+  if (o.outcome === "rejected") {
+    return {
+      outcome: "rejected",
+      failures: o.failures.map((f) => ({
+        check: f.check,
+        at: f.at,
+        ...(f.value === undefined ? {} : { value: f.value }),
+      })),
+    };
+  }
+  const shapes: Record<string, ResultData> = {};
+  for (const [name, dims] of o.solution.shapes) shapes[name] = [...dims];
+  return { outcome: "accepted", witness: Object.fromEntries(o.solution.witness), shapes };
+}
+
+/**
+ * Runs every stage on a case's text at a profile within this implementation's, and gives its result document.
+ *
+ * @example
+ * ```ts
+ * const r = runCase("contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {i: {shapes: {x: [3]}}}", {
+ *   level: "L0",
+ *   extensions: [],
+ * });
+ * // { profile: …, outcome: "valid", …, invocations: { i: { outcome: "accepted", witness: { b: 3 }, … } } }
+ * ```
+ */
+export function runCase(text: string, profile: Profile): ResultMap {
+  const head = { profile: { level: profile.level, extensions: [...profile.extensions] } };
+  const read = readCase(text);
+  if (!read.ok) return { ...head, outcome: "invalid", problems: problemsData(read.problems) };
+  const resolved = resolveCase(read.tree);
+  if (!resolved.ok) return { ...head, outcome: "invalid", problems: problemsData(resolved.problems) };
+  const r = resolved.resolved;
+  const t = compile(r, profile);
+
+  const params: Record<string, ResultData> = {};
+  for (const p of t.signature.params) params[p.name] = membershipData(p.membership);
+  const template: Record<string, ResultData> = { implied: t.template.implied.map(itemData) };
+  if (t.template.determinacy !== undefined) template.determinacy = t.template.determinacy.map(itemData);
+  template.call = t.template.call.map(itemData);
+
+  const out: Record<string, ResultData> = {
+    ...head,
+    outcome: "valid",
+    signature: { params, rules: [...t.signature.rules], requires: [...t.signature.requires] },
+    determination: determinationData(t.determination),
+    template,
+  };
+
+  // Each instance's outcome. A case with no parameters has one implicit instance, which no result names.
+  const instances = new Map<string | undefined, InstanceOutcome>();
+  for (const i of r.instances ?? []) {
+    const values = new Map([...i.values].map(([k, v]) => [k, v.value]));
+    instances.set(i.name, instantiate(t, values));
+  }
+  if (r.instances === undefined) instances.set(undefined, instantiate(t, new Map()));
+  if (r.instances !== undefined) {
+    const data: Record<string, ResultData> = {};
+    for (const i of r.instances) data[i.name] = instanceData(instances.get(i.name) as InstanceOutcome);
+    out.instances = data;
+  }
+
+  if (t.determination.outcome === "solvable") {
+    const data: Record<string, ResultData> = {};
+    for (const inv of r.invocations) {
+      const inst = instances.get(inv.instance);
+      const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
+      data[inv.name] = invocationData(inst?.outcome === "instantiated" ? invoke(inst.instance, shapes) : undefined);
+    }
+    out.invocations = data;
+  }
+  return out;
+}
+
+/** The YAML words that a reader may take for something other than a string. */
+const SPECIAL = /^(true|false|null|yes|no|on|off|y|n|~)$/i;
+
+function scalar(v: string | boolean | Rat): string {
+  if (typeof v === "boolean") return String(v);
+  if (v instanceof Rat) {
+    const plain = v.isInteger() && v.num <= MAX_INTEGER && v.num >= -MAX_INTEGER;
+    return plain ? v.toString() : `"${v.toString()}"`;
+  }
+  if (/^[A-Za-z_$(][A-Za-z0-9_.$/()]*$/.test(v) && !SPECIAL.test(v)) return v;
+  return JSON.stringify(v);
+}
+
+function isScalar(d: ResultData): d is string | boolean | Rat {
+  return typeof d === "string" || typeof d === "boolean" || d instanceof Rat;
+}
+
+function flow(d: ResultData): string {
+  if (isScalar(d)) return scalar(d);
+  if (Array.isArray(d)) return `[${d.map(flow).join(", ")}]`;
+  return `{${Object.entries(d)
+    .map(([k, v]) => `${scalar(k)}: ${flow(v)}`)
+    .join(", ")}}`;
+}
+
+function block(d: ResultData, indent: string, out: string[]): void {
+  if (isScalar(d)) return;
+  const entries: [string | undefined, ResultData][] = Array.isArray(d)
+    ? d.map((v) => [undefined, v])
+    : Object.entries(d as ResultMap);
+  for (const [k, v] of entries) {
+    const lead = k === undefined ? `${indent}- ` : `${indent}${scalar(k)}: `;
+    const f = flow(v);
+    const nested = !isScalar(v) && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0);
+    if (!nested || lead.length + f.length <= 100) out.push(lead + f);
+    else {
+      out.push(k === undefined ? `${indent}-` : `${indent}${scalar(k)}:`);
+      block(v, `${indent}  `, out);
+    }
+  }
+}
+
+/**
+ * Writes result data as a YAML document, in block style, with each collection that fits on its line in flow
+ * style. Strings that YAML would read as something else are quoted, and a number that is not an integer, or is
+ * beyond ±(2⁵³ − 1), is a quoted number atom.
+ *
+ * @example
+ * ```ts
+ * writeYaml({ outcome: "rejected", failures: [{ check: "membership", at: "x[1]", value: Rat.of(3n, 2n) }] });
+ * // "outcome: rejected\nfailures: [{check: membership, at: \"x[1]\", value: \"3/2\"}]\n"
+ * ```
+ */
+export function writeYaml(d: ResultMap): string {
+  if (Object.keys(d).length === 0) return "{}\n";
+  const out: string[] = [];
+  block(d, "", out);
+  return `${out.join("\n")}\n`;
+}

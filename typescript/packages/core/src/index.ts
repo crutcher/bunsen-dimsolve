@@ -5,6 +5,8 @@
  * @module
  */
 
+export * from "./compare.js";
+export * from "./conformance.js";
 export * from "./determine.js";
 export * from "./evaluate.js";
 export * from "./instantiate.js";
@@ -16,6 +18,7 @@ export * from "./profile.js";
 export { Rat } from "./rational.js";
 export * from "./read.js";
 export * from "./resolve.js";
+export * from "./result.js";
 export { type Expr, parseExpr, printExpr } from "./sexpr.js";
 export * from "./syntax.js";
 export * from "./system.js";
