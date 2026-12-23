@@ -1,0 +1,9 @@
+# The result of stuck.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs: {level: L4, extensions: []}
+  at: "contract.accepts.x[0]"
+template: {implied: [], call: []}
