@@ -1,0 +1,26 @@
+# A block condition with no value at instantiate is passed over. In the case
+# n > 1, a₀ is h + w/d: a block in h and w whose determinant, -(d + 1)/d,
+# reads only d, so it is a block condition under that case's guard. Its
+# divisor's requirement, d ≠ 0, is guarded by n > 1, so it is a call
+# requirement. Under d = 0 the determinant has no value: the instance is
+# instantiated, small takes the other case and is accepted, and big fails
+# the divisor's requirement at the call.
+contract:
+  params:
+    d: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    m: [n]
+    a: [(if (> n 1) (+ h (* (/ 1 d) w)) (+ h w)), (- h w)]
+
+instances:
+  zero: {d: 0}
+  two: {d: 2}
+
+invocations:
+  small: {instance: zero, shapes: {m: [1], a: [4, 2]}}
+  big: {instance: zero, shapes: {m: [2], a: [4, 2]}}
+  fits: {instance: two, shapes: {m: [2], a: [4, 2]}}

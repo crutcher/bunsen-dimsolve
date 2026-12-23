@@ -316,7 +316,9 @@ beyond profile (The caller's operations).
 3. Check the determinacy conditions, none left out by pruning: the requirements of inversions, and the blocks over
    parameters, which must be nonsingular ([`levels.md`](levels.md), L2), in each case not dropped. When some fail,
    the instance is undetermined: the variables left free are those whose defining equation or block needs a
-   condition that fails, and those defined from them, directly or not.
+   condition that fails, and those defined from them, directly or not. A condition with no value here is passed
+   over, as a check is in step 1: a block's determinant has none when a divisor in its coefficients is 0, and that
+   divisor's requirement, guarded at the call, fails there.
 4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
    - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
      the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.

@@ -1,0 +1,49 @@
+# The result of guarded-block.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    d: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - when: ["(> n 1)"]
+      bindings:
+        - {unknown: n, at: "contract.accepts.m[0]", round: 0}
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+      checks: []
+    - when: ["(<= n 1)"]
+      bindings:
+        - {unknown: n, at: "contract.accepts.m[0]", round: 0}
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w], when: ["(> n 1)"]}
+  call:
+    - {at: "contract.accepts.a[0]/1/1/0/1", membership: {domain: rat, ne: 0}, when: ["(> n 1)"]}
+instances:
+  zero: {outcome: instantiated}
+  two: {outcome: instantiated}
+invocations:
+  small:
+    outcome: accepted
+    witness: {h: 3, n: 1, w: 1}
+    shapes:
+      m: [1]
+      a: [4, 2]
+  big:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.accepts.a[0]/1/1/0/1", value: 0}
+  fits:
+    outcome: accepted
+    witness: {h: "10/3", n: 2, w: "4/3"}
+    shapes:
+      m: [2]
+      a: [4, 2]
