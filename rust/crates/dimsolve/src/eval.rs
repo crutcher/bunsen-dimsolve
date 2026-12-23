@@ -156,6 +156,7 @@ pub struct Evaluator<'a> {
     sys: &'a System,
     params: Option<&'a [Rat]>,
     call: Option<CallInputs<'a>>,
+    witness: Option<&'a [Rat]>,
     terms: Vec<Option<Val>>,
     syms: Vec<Option<Val>>,
     vars: Vec<Option<Val>>,
@@ -173,6 +174,7 @@ impl<'a> Evaluator<'a> {
             sys,
             params,
             call,
+            witness: None,
             terms: vec![None; sys.terms.len()],
             syms: vec![None; sys.syms.len()],
             vars: vec![None; sys.vars.len()],
@@ -207,6 +209,19 @@ impl<'a> Evaluator<'a> {
         call: CallInputs<'a>,
     ) -> Evaluator<'a> {
         Evaluator::new(sys, Some(params), Some(call))
+    }
+
+    /// An evaluator of a witness: parameter values, and each variable's value
+    /// given, by variable. Forward evaluation of a solve's witness gives back
+    /// its shapes.
+    pub fn with_witness(
+        sys: &'a System,
+        params: &'a [Rat],
+        witness: &'a [Rat],
+    ) -> Evaluator<'a> {
+        let mut ev = Evaluator::new(sys, Some(params), None);
+        ev.witness = Some(witness);
+        ev
     }
 
     /// The failures found so far, in the order found.
@@ -318,6 +333,9 @@ impl<'a> Evaluator<'a> {
     ) -> Val {
         if let Some(val) = &self.vars[v.0] {
             return val.clone();
+        }
+        if let Some(w) = self.witness {
+            return Val::clean(w[v.0].clone());
         }
         let Some(call) = self.call else {
             return Val::none();
@@ -500,5 +518,89 @@ impl<'a> Evaluator<'a> {
             },
             None => Val::none(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        read::read_case,
+        resolve::resolve_case,
+    };
+
+    fn system(text: &str) -> System {
+        resolve_case(&read_case(text).unwrap()).unwrap().system
+    }
+
+    #[test]
+    fn if_evaluates_only_the_branch_taken() {
+        let sys = system(
+            "contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [(if (> t 0) (/ 1 t) 1)]}}
+instances: {i: {t: 0}}",
+        );
+        let params = [Rat::zero()];
+        let mut ev = Evaluator::with_params(&sys, &params);
+        let v = ev.term(sys.yields[0].dims[0].term);
+        assert_eq!(v, Val::clean(Rat::one()));
+        assert!(ev.failures().is_empty());
+    }
+
+    #[test]
+    fn an_operand_outside_its_membership_leaves_its_operator_no_value() {
+        let sys = system(
+            "contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [(+ 1 (/ 1 t)), (mod 3 t), (^ t -1)]}}
+instances: {i: {t: 0}}",
+        );
+        let params = [Rat::zero()];
+        let mut ev = Evaluator::with_params(&sys, &params);
+        for d in &sys.yields[0].dims {
+            assert_eq!(ev.term(d.term), Val::none());
+        }
+        let at: Vec<String> = ev.failures().iter().map(|f| f.at.to_string()).collect();
+        assert_eq!(
+            at,
+            [
+                "contract.yields.y[0]/1/1",
+                "contract.yields.y[1]/1",
+                "contract.yields.y[2]/0"
+            ]
+        );
+        assert!(ev.failures().iter().all(|f| f.reported));
+    }
+
+    #[test]
+    fn taint_follows_what_a_value_reads() {
+        let sys = system(
+            "contract: {for_some: {b: {domain: int, ge: 2}}, let: {s: {be: (+ b 1), domain: int, ge: 9}}, accepts: {x: [b]}}",
+        );
+        let givens = [vec![Rat::one()]];
+        let defs = [VarDef::Dim(DimRef {
+            shape: crate::system::ShapeId(0),
+            index: 0,
+        })];
+        let mut ev = Evaluator::with_call(
+            &sys,
+            &[],
+            CallInputs {
+                givens: &givens,
+                defs: &defs,
+            },
+        );
+        let s = ev.sym(SymId(0));
+        assert_eq!(s.value, Some(Rat::from(2)));
+        assert!(s.tainted);
+        let reported: Vec<(String, bool)> = ev
+            .failures()
+            .iter()
+            .map(|f| (f.at.to_string(), f.reported))
+            .collect();
+        assert_eq!(
+            reported,
+            [
+                ("contract.for_some.b".to_string(), true),
+                ("contract.let.s".to_string(), false)
+            ]
+        );
     }
 }
