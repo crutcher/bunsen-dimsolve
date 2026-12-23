@@ -1,0 +1,35 @@
+# The result of narrow.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    start: {domain: int, ge: 0}
+    length: {domain: int, ge: 1}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: n, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: len, at: "contract.accepts.x[1]", round: 0}
+      checks: []
+template:
+  implied:
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}, pruned: true}
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+instances:
+  middle: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {len: 8, n: 4}
+    shapes:
+      x: [4, 8]
+      y: [4, 3]
+  short:
+    outcome: rejected
+    failures:
+      - {check: rule, at: contract.rules.inside}

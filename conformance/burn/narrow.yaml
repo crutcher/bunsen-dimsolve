@@ -1,0 +1,20 @@
+# burn's `narrow(1, start, length)` at rank 2: [n, len] gives [n, length],
+# where start + length ≤ len.
+contract:
+  params:
+    start: {domain: int, ge: 0}
+    length: {domain: int, ge: 1}
+  for_some:
+    n: {domain: int}
+    len: {domain: int}
+  rules:
+    inside: (<= (+ start length) len)
+  accepts:
+    x: [n, len]
+  yields:
+    y: [n, length]
+instances:
+  middle: {start: 2, length: 3}
+invocations:
+  fits:  {instance: middle, shapes: {x: [4, 8]}}
+  short: {instance: middle, shapes: {x: [4, 4]}}   # 2 + 3 > 4

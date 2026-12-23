@@ -1,0 +1,57 @@
+# Read's output for conv2d.yaml.
+contract:
+  params:
+    stride: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    dilation: {domain: int, ge: 1}
+    groups: {domain: int, ge: 1}
+  for_some:
+    b: {domain: int}
+    cg: {domain: int}
+    c_out: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    kh: {domain: int}
+    kw: {domain: int}
+  let: {oh: "(+ (div (- (- (+ h (* 2 pad)) (* dilation (- kh 1))) 1) stride) 1)", ow: "(+ (div (- (- (+ w (* 2 pad)) (* dilation (- kw 1))) 1) stride) 1)"}
+  accepts:
+    x: [b, "(* groups cg)", h, w]
+    weight: [c_out, cg, kh, kw]
+    bias: [c_out]
+  yields:
+    y: [b, c_out, oh, ow]
+instances:
+  plain: {stride: 1, pad: 0, dilation: 1, groups: 1}
+  strided: {stride: 2, pad: 1, dilation: 1, groups: 1}
+  grouped: {stride: 1, pad: 1, dilation: 2, groups: 2}
+invocations:
+  fits:
+    instance: plain
+    shapes:
+      x: [2, 3, 32, 32]
+      weight: [8, 3, 3, 3]
+      bias: [8]
+  halves:
+    instance: strided
+    shapes:
+      x: [2, 3, 32, 32]
+      weight: [8, 3, 3, 3]
+      bias: [8]
+  groups:
+    instance: grouped
+    shapes:
+      x: [1, 4, 10, 10]
+      weight: [6, 2, 3, 3]
+      bias: [6]
+  channels:
+    instance: plain
+    shapes:
+      x: [2, 4, 32, 32]
+      weight: [8, 3, 3, 3]
+      bias: [8]
+  tiny:
+    instance: plain
+    shapes:
+      x: [1, 3, 2, 2]
+      weight: [8, 3, 3, 3]
+      bias: [8]

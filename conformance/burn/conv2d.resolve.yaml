@@ -1,0 +1,189 @@
+# Resolve's output for conv2d.yaml.
+outcome: valid
+system:
+  params:
+    stride: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    dilation: {domain: int, ge: 1}
+    groups: {domain: int, ge: 1}
+  variables:
+    b: {domain: int}
+    cg: {domain: int}
+    c_out: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    kh: {domain: int}
+    kw: {domain: int}
+  accepts: {x: 4, weight: 4, bias: 1}
+  syms:
+    - {name: oh, be: {term: contract.let.oh}, time: call}
+    - {name: ow, be: {term: contract.let.ow}, time: call}
+  terms:
+    "contract.accepts.x[1]":
+      apply: "*"
+      args: [groups, cg]
+      time: call
+    contract.let.oh:
+      apply: +
+      args:
+        - {term: contract.let.oh/0}
+        - 1
+      time: call
+    contract.let.oh/0:
+      apply: div
+      args:
+        - {term: contract.let.oh/0/0}
+        - stride
+      value: {quotient: contract.let.oh/0}
+      time: call
+    contract.let.oh/0/0:
+      apply: "-"
+      args:
+        - {term: contract.let.oh/0/0/0}
+        - 1
+      time: call
+    contract.let.oh/0/0/0:
+      apply: "-"
+      args:
+        - {term: contract.let.oh/0/0/0/0}
+        - {term: contract.let.oh/0/0/0/1}
+      time: call
+    contract.let.oh/0/0/0/0:
+      apply: +
+      args:
+        - h
+        - {term: contract.let.oh/0/0/0/0/1}
+      time: call
+    contract.let.oh/0/0/0/0/1:
+      apply: "*"
+      args: [2, pad]
+      time: parameter
+    contract.let.oh/0/0/0/1:
+      apply: "*"
+      args:
+        - dilation
+        - {term: contract.let.oh/0/0/0/1/1}
+      time: call
+    contract.let.oh/0/0/0/1/1:
+      apply: "-"
+      args: [kh, 1]
+      time: call
+    contract.let.ow:
+      apply: +
+      args:
+        - {term: contract.let.ow/0}
+        - 1
+      time: call
+    contract.let.ow/0:
+      apply: div
+      args:
+        - {term: contract.let.ow/0/0}
+        - stride
+      value: {quotient: contract.let.ow/0}
+      time: call
+    contract.let.ow/0/0:
+      apply: "-"
+      args:
+        - {term: contract.let.ow/0/0/0}
+        - 1
+      time: call
+    contract.let.ow/0/0/0:
+      apply: "-"
+      args:
+        - {term: contract.let.ow/0/0/0/0}
+        - {term: contract.let.ow/0/0/0/1}
+      time: call
+    contract.let.ow/0/0/0/0:
+      apply: +
+      args:
+        - w
+        - {term: contract.let.ow/0/0/0/0/1}
+      time: call
+    contract.let.ow/0/0/0/0/1:
+      apply: "*"
+      args: [2, pad]
+      time: parameter
+    contract.let.ow/0/0/0/1:
+      apply: "*"
+      args:
+        - dilation
+        - {term: contract.let.ow/0/0/0/1/1}
+      time: call
+    contract.let.ow/0/0/0/1/1:
+      apply: "-"
+      args: [kw, 1]
+      time: call
+  yields:
+    y: [b, c_out, oh, ow]
+  equations:
+    - {at: "contract.accepts.bias[0]", left: {given: "contract.accepts.bias[0]"}, right: c_out}
+    - {at: "contract.accepts.weight[0]", left: {given: "contract.accepts.weight[0]"}, right: c_out}
+    - {at: "contract.accepts.weight[1]", left: {given: "contract.accepts.weight[1]"}, right: cg}
+    - {at: "contract.accepts.weight[2]", left: {given: "contract.accepts.weight[2]"}, right: kh}
+    - {at: "contract.accepts.weight[3]", left: {given: "contract.accepts.weight[3]"}, right: kw}
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: h}
+    - {at: "contract.accepts.x[3]", left: {given: "contract.accepts.x[3]"}, right: w}
+  divisions:
+    - {at: contract.let.oh/0, dividend: {term: contract.let.oh/0/0}, divisor: stride}
+    - {at: contract.let.ow/0, dividend: {term: contract.let.ow/0/0}, divisor: stride}
+  checks:
+    - {at: "contract.accepts.bias[0]", of: {given: "contract.accepts.bias[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.weight[0]", of: {given: "contract.accepts.weight[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.weight[1]", of: {given: "contract.accepts.weight[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.weight[2]", of: {given: "contract.accepts.weight[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.weight[3]", of: {given: "contract.accepts.weight[3]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[3]", of: {given: "contract.accepts.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.b, of: b, membership: {domain: int}}
+    - {at: contract.for_some.c_out, of: c_out, membership: {domain: int}}
+    - {at: contract.for_some.cg, of: cg, membership: {domain: int}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - {at: contract.for_some.kh, of: kh, membership: {domain: int}}
+    - {at: contract.for_some.kw, of: kw, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+  requirements:
+    - {at: contract.let.oh/0/1, of: stride, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: contract.let.ow/0/1, of: stride, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "contract.yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: c_out, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[2]", of: oh, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[3]", of: ow, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    plain: {stride: 1, pad: 0, dilation: 1, groups: 1}
+    strided: {stride: 2, pad: 1, dilation: 1, groups: 1}
+    grouped: {stride: 1, pad: 1, dilation: 2, groups: 2}
+  invocations:
+    fits:
+      instance: plain
+      shapes:
+        x: [2, 3, 32, 32]
+        weight: [8, 3, 3, 3]
+        bias: [8]
+    halves:
+      instance: strided
+      shapes:
+        x: [2, 3, 32, 32]
+        weight: [8, 3, 3, 3]
+        bias: [8]
+    groups:
+      instance: grouped
+      shapes:
+        x: [1, 4, 10, 10]
+        weight: [6, 2, 3, 3]
+        bias: [6]
+    channels:
+      instance: plain
+      shapes:
+        x: [2, 4, 32, 32]
+        weight: [8, 3, 3, 3]
+        bias: [8]
+    tiny:
+      instance: plain
+      shapes:
+        x: [1, 3, 2, 2]
+        weight: [8, 3, 3, 3]
+        bias: [8]

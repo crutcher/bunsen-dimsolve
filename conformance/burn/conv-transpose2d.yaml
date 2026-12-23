@@ -1,0 +1,31 @@
+# burn's `conv_transpose2d`, without groups: x [b, c_in, h, w] and weight
+# [c_in, c_out, kh, kw] give [b, c_out, oh, ow], each spatial dim being
+# (in − 1)·stride + dilation·(k − 1) + 1 + pad_out − 2·pad
+# (burn-backend's calculate_conv_transpose_output_size).
+contract:
+  params:
+    stride: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    pad_out: {domain: int, ge: 0}
+    dilation: {domain: int, ge: 1}
+  for_some:
+    b: {domain: int}
+    c_in: {domain: int}
+    c_out: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    kh: {domain: int}
+    kw: {domain: int}
+  let:
+    oh: (- (+ (+ (* (- h 1) stride) (* dilation (- kh 1))) (+ 1 pad_out)) (* 2 pad))
+    ow: (- (+ (+ (* (- w 1) stride) (* dilation (- kw 1))) (+ 1 pad_out)) (* 2 pad))
+  accepts:
+    x: [b, c_in, h, w]
+    weight: [c_in, c_out, kh, kw]
+  yields:
+    y: [b, c_out, oh, ow]
+instances:
+  doubling: {stride: 2, pad: 1, pad_out: 1, dilation: 1}
+invocations:
+  fits:     {instance: doubling, shapes: {x: [1, 8, 16, 16], weight: [8, 4, 3, 3]}}
+  channels: {instance: doubling, shapes: {x: [1, 8, 16, 16], weight: [6, 4, 3, 3]}}   # x's channels differ from weight[0]

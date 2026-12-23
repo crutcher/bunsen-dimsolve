@@ -1,0 +1,27 @@
+# Read's output for unfold.yaml.
+contract:
+  params:
+    size: {domain: int, ge: 1}
+    step: {domain: int, ge: 1}
+  for_some:
+    n: {domain: int}
+    len: {domain: int}
+  accepts:
+    x: [n, len]
+  yields:
+    y: [n, "(+ (div (- len size) step) 1)", size]
+instances:
+  window: {size: 4, step: 2}
+invocations:
+  fits:
+    instance: window
+    shapes:
+      x: [3, 10]
+  exact:
+    instance: window
+    shapes:
+      x: [3, 4]
+  short:
+    instance: window
+    shapes:
+      x: [3, 3]

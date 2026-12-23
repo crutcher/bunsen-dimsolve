@@ -1,0 +1,53 @@
+# Resolve's output for reshape.yaml.
+outcome: valid
+system:
+  params:
+    d: {domain: int, ge: 1}
+  variables:
+    a: {domain: int}
+    b: {domain: int}
+    c: {domain: int}
+  accepts: {x: 3}
+  syms: []
+  terms:
+    "contract.yields.y[1]":
+      apply: /
+      args:
+        - {term: "contract.yields.y[1]/0"}
+        - d
+      time: call
+    "contract.yields.y[1]/0":
+      apply: "*"
+      args: [a, b, c]
+      time: call
+  yields:
+    y:
+      - d
+      - {term: "contract.yields.y[1]"}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: a}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: b}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: c}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.a, of: a, membership: {domain: int}}
+    - {at: contract.for_some.b, of: b, membership: {domain: int}}
+    - {at: contract.for_some.c, of: c, membership: {domain: int}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: d, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]/1", of: d, membership: {domain: rat, ne: 0}, time: parameter}
+  instances:
+    rows: {d: 6}
+  invocations:
+    fits:
+      instance: rows
+      shapes:
+        x: [2, 3, 4]
+    uneven:
+      instance: rows
+      shapes:
+        x: [1, 5, 1]

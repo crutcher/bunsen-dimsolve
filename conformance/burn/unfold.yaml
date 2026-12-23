@@ -1,0 +1,21 @@
+# burn's `unfold(dim, size, step)` at rank 2, on dim 1: [n, len] gives
+# [n, windows, size], with windows = (len − size) div step + 1. burn gives 0
+# windows, an empty tensor, when len < size; here a dim is at least 1, so that
+# call is rejected (#127).
+contract:
+  params:
+    size: {domain: int, ge: 1}
+    step: {domain: int, ge: 1}
+  for_some:
+    n: {domain: int}
+    len: {domain: int}
+  accepts:
+    x: [n, len]
+  yields:
+    y: [n, (+ (div (- len size) step) 1), size]
+instances:
+  window: {size: 4, step: 2}
+invocations:
+  fits:  {instance: window, shapes: {x: [3, 10]}}   # 4 windows
+  exact: {instance: window, shapes: {x: [3, 4]}}    # 1 window
+  short: {instance: window, shapes: {x: [3, 3]}}    # burn: 0 windows; here, rejected

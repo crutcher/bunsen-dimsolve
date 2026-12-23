@@ -1,0 +1,36 @@
+# The result of matmul.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: bt, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: m, at: "contract.accepts.a[1]", round: 0}
+        - {unknown: k, at: "contract.accepts.a[2]", round: 0}
+        - {unknown: n, at: "contract.accepts.b[2]", round: 0}
+      checks: ["contract.accepts.b[0]", "contract.accepts.b[1]"]
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {bt: 4, k: 3, m: 2, n: 5}
+    shapes:
+      a: [4, 2, 3]
+      b: [4, 3, 5]
+      y: [4, 2, 5]
+  inner:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.b[1]", value: 3}
+  batch:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.b[0]", value: 4}
