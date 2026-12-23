@@ -270,9 +270,9 @@ instances: {i: {t: 1, k: 1}}
                 "contract.yields.y[0]/2/1 {domain: int} [\"(>= k 0)\"]",
             ]
         );
-        // `if`, `<` and `^` are above L0: beyond profile, so there is no
-        // determinacy list.
-        assert_eq!(t.determinacy, None);
+        // `if`, `<` and `^` are above L0, and read only parameters: they are
+        // evaluated forward, so L0 solves it, with no determinacy condition.
+        assert_eq!(t.determinacy, Some(vec![]));
     }
 
     #[test]

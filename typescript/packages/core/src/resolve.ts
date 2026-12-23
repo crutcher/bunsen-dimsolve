@@ -5,8 +5,8 @@
  * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `if`'s short forms, checks
  * the memberships' forms and the given values, finds each operator's requirements with their guards, decides the
  * guards and requirements over constants alone (`operand_domain`), and sorts the rest into implied rules and call
- * requirements by their binding times. It also finds the highest level the contract's operators need: the
- * syntactic part of the profile check.
+ * requirements by their binding times. It is the same at every level: it resolves every operator and relation,
+ * whatever the profile (spec/levels.md, What a level cuts).
  *
  * @module
  */
@@ -14,11 +14,10 @@ import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from ".
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
-import { type Level, levelRank } from "./profile.js";
 import { Rat } from "./rational.js";
 import type { At, CaseTree, Entry, MembershipTree } from "./read.js";
 import type { Expr } from "./sexpr.js";
-import { isRelation, negateRelation, operatorLevel } from "./syntax.js";
+import { isRelation, negateRelation } from "./syntax.js";
 import type {
   ParamDecl,
   Rel,
@@ -84,8 +83,6 @@ const ZERO: Term = { kind: "const", value: Rat.ZERO, at: "" };
 class Resolver {
   readonly problems: Problem[] = [];
   private readonly names = new Map<string, NameRef>();
-  private level: Level = "L0";
-  private levelAt: Path | undefined;
 
   problem(at: Path, code: Problem["code"], message: string): void {
     this.problems.push({ at, code, message });
@@ -97,17 +94,6 @@ class Resolver {
       if (this.names.has(e.name)) this.problem(e.at, "duplicate_name", `'${e.name}' is already defined`);
       else this.names.set(e.name, { kind, index });
     });
-  }
-
-  private noteLevel(level: Level, at: Path): void {
-    const r = levelRank(level);
-    const cur = levelRank(this.level);
-    if (r > cur) {
-      this.level = level;
-      this.levelAt = at;
-    } else if (r === cur && r > 0 && (this.levelAt === undefined || compareText(at, this.levelAt) < 0)) {
-      this.levelAt = at;
-    }
   }
 
   /** Resolves an expression in a value's position. `letIndex` is the index of the `let` entry it defines, if any. */
@@ -128,7 +114,6 @@ class Resolver {
         return { kind: ref.kind, name: e.name, at: e.at };
       }
       case "list": {
-        this.noteLevel(operatorLevel(e.op), e.at);
         if (isRelation(e.op)) {
           for (const a of e.args) this.value(a, letIndex);
           this.problem(e.at, "relation_position", "a relation stands where a value is needed");
@@ -158,7 +143,6 @@ class Resolver {
       this.problem(e.at, "relation_position", "a value stands where a relation is needed");
       return undefined;
     }
-    this.noteLevel(operatorLevel(e.op), e.at);
     const [l, r] = e.args as [Expr, Expr];
     const lhs = this.value(l, letIndex);
     const rhs = this.value(r, letIndex);
@@ -212,10 +196,6 @@ class Resolver {
       ne: m.ne?.value ?? named?.ne,
       residue: m.mod === undefined ? undefined : { mod: m.mod.value.num, rem: m.rem?.value.num ?? 0n },
     });
-  }
-
-  finalLevel(): { level: Level; levelAt: Path | undefined } {
-    return { level: this.level, levelAt: this.levelAt };
   }
 }
 
@@ -371,7 +351,6 @@ export function resolveCase(tree: CaseTree): ResolveOutcome {
   }
 
   if (r.problems.length > 0) return { ok: false, problems: sortProblems(r.problems) };
-  const { level, levelAt } = r.finalLevel();
   const system: System = {
     params: paramDecls,
     variables: varDecls,
@@ -382,8 +361,6 @@ export function resolveCase(tree: CaseTree): ResolveOutcome {
     yields,
     implied: implied.sort(byAt),
     call: call.sort(byAt),
-    level,
-    levelAt,
   };
   return { ok: true, resolved: { system, instances: givens.instances, invocations: givens.invocations } };
 }

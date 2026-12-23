@@ -1,6 +1,6 @@
 /**
  * The expression language's words (spec/format.md, Operators and Relations): each operator's arity and the level
- * that admits it, and the reserved names.
+ * that introduces it, and the reserved names.
  *
  * @module
  */
@@ -91,7 +91,15 @@ export function arityOk(op: Operator, n: number): boolean {
   return n >= info.min && n <= info.max;
 }
 
-/** The level that admits an operator or a relation. */
+/**
+ * The level that introduces an operator or a relation: the level from which the determination may invert, open or
+ * split a term that applies it (spec/levels.md, What a level cuts). Every level reads and evaluates it forward.
+ *
+ * @example
+ * ```ts
+ * operatorLevel("abs"); // "L4"
+ * ```
+ */
 export function operatorLevel(op: Operator): Level {
   return INFO[op].level;
 }

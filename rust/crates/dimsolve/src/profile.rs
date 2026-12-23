@@ -10,10 +10,12 @@ use std::{
     fmt,
 };
 
-/// A level of the expression language: a set of operators, and the inversions
-/// the solver performs.
+/// A level: how much an implementation solves, which terms its determination
+/// may invert, open or split (`spec/levels.md`, What a level cuts).
 ///
-/// Levels are cumulative, so they are ordered: `L0 < L1 < … < L5`.
+/// A level never limits what is read: every level reads, resolves and
+/// evaluates forward the whole language. Levels are cumulative, so they are
+/// ordered: `L0 < L1 < … < L5`.
 ///
 /// ```
 /// use dimsolve::profile::Level;

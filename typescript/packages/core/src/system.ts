@@ -11,7 +11,6 @@
  */
 import type { Membership } from "./membership.js";
 import type { Path } from "./path.js";
-import type { Level } from "./profile.js";
 import type { Rat } from "./rational.js";
 import type { Relation, ValueOperator } from "./syntax.js";
 
@@ -157,10 +156,6 @@ export interface System {
   readonly implied: readonly Requirement[];
   /** The call requirements: requirements over call-time values, checked at invoke, ordered by `at`. */
   readonly call: readonly Requirement[];
-  /** The lowest level whose operators and relations cover every one the contract writes. */
-  readonly level: Level;
-  /** Where the contract first writes something of {@link System.level}, for information. */
-  readonly levelAt: Path | undefined;
 }
 
 /**
