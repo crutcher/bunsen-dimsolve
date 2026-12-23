@@ -317,7 +317,7 @@ solve s schedule given = bound
                    ]
             )
     blocked v = \case
-        BlockSolved xs -> maybe Blocked Reached (Map.lookup (VarNode v) xs)
+        BlockSolved xs _ -> maybe Blocked Reached (Map.lookup (VarNode v) xs)
         BlockBlocked -> Blocked
         _ -> Failed []
     get = \case
@@ -440,6 +440,7 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
                                 Failed _ -> property True
                                 Blocked -> property True
                                 NoInverse{} -> counterexample "an inverse at L1, which has no power" False
+                                StepPastBound{} -> counterexample "a value past the bound, from values well within it" False
                           | (v, descended) <- Lazy.toList (solve s schedule (givenBy r values))
                           ]
                 _ -> property True

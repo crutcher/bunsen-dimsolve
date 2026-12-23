@@ -14,6 +14,9 @@ resolve):
   operand or guards are call-time ('callRequirements');
 * whether one requirement covers another ('coversRequirement'), which pruning
   goes by ("DimSolve.Template");
+* the 'BoundedTerm's: the terms an operator computes whose value and guards are
+  parameter-time, whose values instantiate checks against the bound
+  ('parameterTerms', @spec/stages.md@, Values past the bound);
 * the 'Signature': the parameters' memberships, and the written rules and the
   declared requirements over parameters alone. Instantiate checks parameter
   values against them, and every implied rule.
@@ -38,6 +41,11 @@ module DimSolve.Signature (
     positions,
     coversRequirement,
 
+    -- * Terms within the bound
+    BoundedTerm (..),
+    boundedWhen,
+    parameterTerms,
+
     -- * The signature
     Signature (..),
     signature,
@@ -51,7 +59,14 @@ import Data.Maybe (catMaybes, mapMaybe)
 import DimSolve.Eval (evalExpr, holds)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, dimMembership, member, within)
-import DimSolve.Operand (Guard, Requirement (..), guardExpr, requirements)
+import DimSolve.Operand (
+    Computed (..),
+    Guard,
+    Requirement (..),
+    computedTerms,
+    guardExpr,
+    requirements,
+ )
 import DimSolve.Path (DocPath, Path, docRoot, inDocument, inTerm, renderPath, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
@@ -204,7 +219,6 @@ discovered latest r =
     position (at, e, m) = implied at e m []
     known = symFacts r
     factsOf = facts r known
-    valueOf e = case factsOf e of SymFacts _ v _ -> v
     fromExpression (path, outer, e) =
         [ rule
         | q <- requirements e
@@ -217,7 +231,7 @@ discovered latest r =
             ]
         ]
     implied at operand m written = do
-        guards <- catMaybes <$> traverse decide written
+        guards <- catMaybes <$> traverse (decideGuard r known) written
         let SymFacts time value reads' = factsOf operand
             guardFacts = map (factsOf . guardExpr) guards
             times = time : [t | SymFacts t _ _ <- guardFacts]
@@ -231,14 +245,65 @@ discovered latest r =
                 , impliedGuards = guards
                 , impliedReads = sort (nub (reads' <> concat [ps | SymFacts _ _ ps <- guardFacts]))
                 }
-    -- A guard that is constant and has a value is decided: one that holds is left out, and one that
-    -- doesn't keeps its requirement from applying.
-    decide g = case guardExpr g of
-        Compare rel a b
-            | Just x <- valueOf a
-            , Just y <- valueOf b ->
-                if holds rel x y then Just Nothing else Nothing
-        _ -> Just (Just g)
+
+{- | A guard, decided when it is constant and has a value: one that holds is
+left out ('Just' 'Nothing'), and one that doesn't keeps what it guards from
+applying ('Nothing'). Any other guard is kept.
+-}
+decideGuard :: Resolved -> Map Name SymFacts -> Guard Path -> Maybe (Maybe (Guard Path))
+decideGuard r known g = case guardExpr g of
+    Compare rel a b
+        | Just x <- valueOf a
+        , Just y <- valueOf b ->
+            if holds rel x y then Just Nothing else Nothing
+    _ -> Just (Just g)
+  where
+    valueOf e = case facts r known e of SymFacts _ v _ -> v
+
+{- | A term an operator computes, whose value instantiate checks against the
+bound (@spec/stages.md@, Values past the bound), where its guards hold.
+-}
+data BoundedTerm = BoundedTerm
+    { boundedAt :: Path
+    -- ^ The term's path.
+    , boundedTerm :: Expr
+    -- ^ The term, as written.
+    , boundedGuards :: [Guard Path]
+    -- ^ Its guards, outermost first, less those that are constant and hold, each side where it is written.
+    }
+    deriving stock (Eq, Show)
+
+-- | A bounded term's guards, as relations, outermost first.
+boundedWhen :: BoundedTerm -> [Expr]
+boundedWhen = map guardExpr . boundedGuards
+
+{- | The terms an operator computes whose value and guards are known once the
+parameters are bound, and not all from the text, in the order of their paths
+as text: the parameter-time terms, whose bounds instantiate checks. A term
+under a constant guard that doesn't hold is never computed, and gives none.
+The guards are a declared requirement's @when@ items, for its term, and the
+conditions of the @if@s the term is in ("DimSolve.Operand".'computedTerms').
+
+>>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [(+ h (* t 2))], b: [(if (> t 0) (^ 2 t) h)]}}\ninstances: {}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> [(renderPath (boundedAt q), map (renderSExpr . exprSExpr) (boundedWhen q)) | q <- parameterTerms r]
+[("contract.accepts.a[0]/1",[]),("contract.accepts.b[0]/1",["(> t 0)"])]
+-}
+parameterTerms :: Resolved -> [BoundedTerm]
+parameterTerms r =
+    sortOn
+        (renderPath . boundedAt)
+        [ BoundedTerm (inTerm path (computedAt t)) (computedTerm t) guards
+        | (path, outer, e) <- expressions r
+        , t <- computedTerms e
+        , Just guards <-
+            [ catMaybes <$> traverse (decideGuard r known) (outer <> map (fmap (inTerm path)) (computedGuards t))
+            ]
+        , maximum (map (timeWith r known) (computedTerm t : map guardExpr guards)) == ParameterTime
+        ]
+  where
+    known = symFacts r
 
 {- | The positions that put a membership on a value: each sym with a declared
 membership, at its @let@ entry, on its name; and each yielded dim, at the dim,

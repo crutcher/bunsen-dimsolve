@@ -6,6 +6,12 @@ Values are exact rationals (@spec/format.md@, Numbers): Haskell's 'Rational',
 over unbounded 'Integer's, so no value is ever rounded and no coefficient
 overflows.
 
+Every value is __bounded__: reduced, its numerator and its denominator are
+each at most 'maxMagnitude', 2⁵³ − 1, in magnitude ('isBounded'). A number
+written past the bound is refused at read, and a node whose value would be
+past it has none ("DimSolve.Eval"). 'boundedPower' decides a power from sizes,
+so that no stage computes a power too large to hold.
+
 A value is written as a __number atom__:
 
 > number   := '-'? natural ('/' positive)?
@@ -26,6 +32,12 @@ module DimSolve.Number (
     -- * Number atoms
     parseNumber,
     renderNumber,
+
+    -- * The bound
+    maxMagnitude,
+    isBounded,
+    bounded,
+    boundedPower,
 
     -- * Integrality
     isIntegral,
@@ -87,6 +99,64 @@ renderNumber q
     | otherwise = int (numerator q) <> "/" <> int (denominator q)
   where
     int = T.pack . show
+
+{- | The bound on every value's numerator and denominator (@spec/format.md@,
+Numbers): 2⁵³ − 1, the YAML integer limit, and JavaScript's limit for exact
+integers.
+
+>>> maxMagnitude
+9007199254740991
+-}
+maxMagnitude :: Integer
+maxMagnitude = 2 ^ (53 :: Int) - 1
+
+{- | Whether a value is bounded: reduced, its numerator and its denominator are
+each at most 'maxMagnitude' in magnitude. A 'Rational' is always reduced, so a
+number atom is checked once reduced: @18014398509481982/2@ is bounded, and
+@1/9007199254740992@ is not.
+
+>>> map isBounded [9007199254740991, -9007199254740991, 18014398509481982 / 2]
+[True,True,True]
+>>> map isBounded [9007199254740992, -9007199254740992, 1 / 9007199254740992]
+[False,False,False]
+-}
+isBounded :: Rational -> Bool
+isBounded q = abs (numerator q) <= maxMagnitude && denominator q <= maxMagnitude
+
+{- | A value, when it is bounded ('isBounded'): the one check that every value a
+node takes goes through.
+
+>>> bounded (3 / 2)
+Just (3 % 2)
+>>> bounded (2 ^ (53 :: Int))
+Nothing
+-}
+bounded :: Rational -> Maybe Rational
+bounded q
+    | isBounded q = Just q
+    | otherwise = Nothing
+
+{- | A value to an integer power, @a^k@, when it is bounded, for a bounded base
+that is not 0 when the exponent is negative. It is decided from sizes before
+any large power is computed: with @a@ reduced as @n/d@, @a^k@ is @nᵏ/dᵏ@,
+reduced, so for any base but 0, 1 and -1, an exponent beyond 53 in magnitude
+is past the bound.
+
+>>> boundedPower 2 52
+Just (4503599627370496 % 1)
+>>> boundedPower (-1/2) (-3)
+Just ((-8) % 1)
+>>> map (boundedPower 9) [387420489, 2 ^ (60 :: Int)]
+[Nothing,Nothing]
+>>> boundedPower (-1) (2 ^ (60 :: Int) + 1)
+Just ((-1) % 1)
+-}
+boundedPower :: Rational -> Integer -> Maybe Rational
+boundedPower a k
+    | a == 0 = if k < 0 then Nothing else Just (if k == 0 then 1 else 0)
+    | abs a == 1 = Just (if even k then 1 else a)
+    | abs k > 53 = Nothing
+    | otherwise = bounded (a ^^ k)
 
 {- | Whether a value is an integer: a member of ℤ.
 

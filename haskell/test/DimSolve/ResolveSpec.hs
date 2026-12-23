@@ -11,7 +11,7 @@ import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.Syntax
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
@@ -475,6 +475,47 @@ tests =
                         ]
                     )
                     ["contract.yields.y[1]/1/1: operand_domain"]
+            , localOption (mkTimeout 10000000)
+                $ testCase "bound: a constant past the bound, at its term path, and nothing that reads it"
+                $ hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "let: {big: (^ 9 (^ 9 9)), s: {be: (* 4503599627370496 2), domain: int}, t: (+ big 1)}"
+                        , "rules: {r: (< big 1)}"
+                        , "requires: {q: {term: (* 9007199254740991 2), domain: int}}"
+                        , "accepts: {a: [c, (+ c (* 9007199254740991 9007199254740991))]}"
+                        , "yields: {y: [(- 9007199254740991 -1), (+ (* 2 4503599627370496) 1), (/ 1 (- (^ 2 60) (^ 2 60)))]}"
+                        ]
+                    )
+                    [ "contract.accepts.a[1]/1: bound"
+                    , "contract.let.big: bound"
+                    , "contract.let.s.be: bound"
+                    , "contract.requires.q.term: bound"
+                    , "contract.yields.y[0]: bound"
+                    , "contract.yields.y[1]/0: bound"
+                    , "contract.yields.y[2]/1/0: bound"
+                    , "contract.yields.y[2]/1/1: bound"
+                    ]
+            , testCase "bound: a constant within the bound, at its edge or once reduced, is no problem" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "accepts: {a: [c, (+ c (* 4503599627370496 2 1/2)), (+ 9007199254740991 1 -1)]}"
+                        , "yields: {y: [(^ 2 52), (+ 18014398509481982/2 0)]}"
+                        ]
+                    )
+                    []
+            , testCase "bound: only where the guards hold, and constant" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "requires:"
+                        , "  q: {term: (^ 2 60), domain: int, when: [(< 1 0)]}"
+                        , "  w: {term: c, domain: int, when: [(< (^ 2 60) 0)]}"
+                        , "accepts: {a: [(if (< 1 0) (^ 2 60) 1), (if (> 1 0) (^ 2 60) 1), (if (< c 0) (^ 2 60) c)]}"
+                        ]
+                    )
+                    ["contract.accepts.a[1]/1: bound", "contract.requires.w.when[0]/0: bound"]
             ]
         ]
 

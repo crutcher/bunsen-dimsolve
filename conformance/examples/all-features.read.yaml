@@ -18,7 +18,7 @@ contract:
   let:
     side: "(+ (* h_win tile) (* 2 pad))"
     width: {be: "(+ (* w_win tile) (* 2 pad))", domain: int, mod: 4, rem: 2}
-    area: {be: "(* h_win w_win)", domain: int, ge: 1, le: "9007199254740993"}
+    area: {be: "(* h_win w_win)", domain: int, ge: 1, le: 1048576}
     tokens: "(* gh gw)"
     pooled: "(ceil (/ side stride))"
     up_h: {be: "(* side scale)", domain: int}

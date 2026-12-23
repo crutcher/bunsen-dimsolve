@@ -36,7 +36,7 @@ template:
     - {at: contract.let.side/0/1, membership: {domain: rat, ne: 0}, pruned: true}
     - {at: contract.let.width.be/0/1, membership: {domain: rat, ne: 0}, pruned: true}
   call:                        # y[0] and z[0] are b, whose membership covers them
-    - {at: contract.let.area, membership: {domain: int, ge: 1, le: "9007199254740993"}}
+    - {at: contract.let.area, membership: {domain: int, ge: 1, le: 1048576}}
     - {at: contract.let.tokens, membership: {domain: int, ge: 1}}   # tokens' existence condition
     - {at: contract.let.up_h, membership: {domain: int}}
     - {at: contract.let.width, membership: {domain: int, mod: 4, rem: 2}}

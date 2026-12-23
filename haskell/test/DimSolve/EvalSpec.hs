@@ -1,24 +1,29 @@
 -- | Tests of "DimSolve.Eval".
 module DimSolve.EvalSpec (tests) where
 
-import Data.Ratio (denominator, (%))
+import Data.Ratio (denominator, numerator, (%))
 import DimSolve.Eval
 import DimSolve.Expr
 import DimSolve.ExprSpec (genName)
 import DimSolve.Membership (Membership)
+import DimSolve.Number (bounded, isBounded, maxMagnitude)
 import DimSolve.Operand (integers, ratGt0, ratNe0)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
     Property,
+    checkCoverage,
     chooseInt,
     chooseInteger,
+    cover,
     elements,
     forAll,
     frequency,
     listOf1,
     oneof,
+    property,
+    resize,
     sized,
     testProperty,
     vectorOf,
@@ -31,6 +36,40 @@ genRational = (%) <$> chooseInteger (-60, 60) <*> chooseInteger (1, 6)
 
 genNonZero :: Gen Rational
 genNonZero = (%) <$> elements ([-60 .. -1] <> [1 .. 60]) <*> chooseInteger (1, 6)
+
+-- | A power's base: small enough that its powers by 'exponent'' stay well within the bound.
+genBase :: Gen Rational
+genBase = (%) <$> elements ([-12 .. -1] <> [1 .. 12]) <*> chooseInteger (1, 6)
+
+{- | A value anywhere within the bound: small, near the bound, or with a large
+numerator or denominator.
+-}
+genWide :: Gen Rational
+genWide =
+    frequency
+        [ (3, genRational)
+        , (2, fromInteger <$> chooseInteger (-maxMagnitude, maxMagnitude))
+        , (1, elements [fromInteger maxMagnitude, fromInteger (negate maxMagnitude), 1 % maxMagnitude])
+        , (1, (%) <$> chooseInteger (-maxMagnitude, maxMagnitude) <*> chooseInteger (1, maxMagnitude))
+        ]
+
+-- | An operator that can leave the bound, and two arguments anywhere within it: for a power, a small exponent.
+genApplied :: Gen (Operator, [Rational])
+genApplied = do
+    op <- elements [Add, Mul, Sub, Quot, Pow]
+    a <- genWide
+    b <- if op == Pow then fromInteger <$> chooseInteger (-60, 60) else genWide
+    pure (op, [a, b])
+
+-- | An operator's value as exact arithmetic gives it, when the operator has one: before the bound.
+exact :: Operator -> [Rational] -> Maybe Rational
+exact op args = case (op, args) of
+    (Add, _) -> Just (sum args)
+    (Mul, _) -> Just (product args)
+    (Sub, [a, b]) -> Just (a - b)
+    (Quot, [a, b]) | b /= 0 -> Just (a / b)
+    (Pow, [a, k]) | denominator k == 1, a /= 0 || k >= 0, abs (numerator k) <= 64 -> Just (a ^^ numerator k)
+    _ -> Nothing
 
 value :: Operator -> [Rational] -> Rational
 value op args = either (error . show) id (applyOperator op args)
@@ -55,7 +94,8 @@ genSafe = sized go
             Exactly k -> pure k
             AtLeast k -> chooseInt (k, k + 2)
             Between lo hi -> chooseInt (lo, hi)
-        Apply op <$> vectorOf k (go (n `div` (k + 1)))
+        -- A product of leaves only, so that no value nears the bound.
+        Apply op <$> vectorOf k (if op == Mul then leaf else go (n `div` (k + 1)))
 
 -- | The term paths of an expression's leaves.
 leaves :: Expr -> [[Int]]
@@ -79,7 +119,28 @@ tests =
             "operators"
             [ testProperty "+ and * are the sum and the product of all their arguments" $
                 forAll (listOf1 genRational) $ \xs -> forAll genRational $ \x ->
-                    value Add (x : xs) === x + sum xs .&&. value Mul (x : xs) === x * product xs
+                    applyOperator Add (x : xs) === within (x + sum xs)
+                        .&&. applyOperator Mul (x : xs) === within (x * product xs)
+            , testProperty "an operator's value is its exact value when that is bounded, and none past the bound" $
+                forAll genApplied $ \(op, args) ->
+                    let q = exact op args
+                     in checkCoverage
+                            . cover 20 (maybe False isBounded q) "within the bound"
+                            . cover 20 (maybe False (not . isBounded) q) "past the bound"
+                            $ maybe (property True) ((applyOperator op args ===) . within) q
+            , testCase "the bound: its edge, reduced, and a power decided from sizes" $ do
+                applyOperator Add [fromInteger maxMagnitude, 0] @?= Right (fromInteger maxMagnitude)
+                applyOperator Add [fromInteger maxMagnitude, 1] @?= Left ResultPastBound
+                applyOperator Quot [1, fromInteger maxMagnitude + 1] @?= Left ResultPastBound
+                applyOperator Mul [18014398509481982, 1 / 2] @?= Right (fromInteger maxMagnitude)
+                applyOperator Add [fromInteger maxMagnitude, 1, -1] @?= Right (fromInteger maxMagnitude)
+                map (applyOperator Pow) [[9, 387420489], [-2, 53], [2, 52], [1 / 2, -52], [-1, 2 ^ (60 :: Int)]]
+                    @?= [ Left ResultPastBound
+                        , Left ResultPastBound
+                        , Right (2 ^ (52 :: Int))
+                        , Right (2 ^ (52 :: Int))
+                        , Right 1
+                        ]
             , testProperty "e = c · div + mod, with 0 ≤ mod < c for c > 0" divMod'
             , testProperty "floor and ceil are the nearest integers below and above" $
                 forAll genRational $ \x ->
@@ -94,7 +155,7 @@ tests =
                      in (lo `elem` (x : xs) && all (lo <=) (x : xs)) === True
                             .&&. (hi `elem` (x : xs) && all (hi >=) (x : xs)) === True
             , testProperty "powers add their exponents" $
-                forAll genNonZero $ \x -> forAll exponent' $ \m -> forAll exponent' $ \n ->
+                forAll genBase $ \x -> forAll exponent' $ \m -> forAll exponent' $ \n ->
                     value Pow [x, fromInteger (m + n)]
                         === value Pow [x, fromInteger m] * value Pow [x, fromInteger n]
             , testCase "zero divisors" $
@@ -130,6 +191,9 @@ tests =
                 forAll genSafe $
                     \e -> either (const False) (const True) (evalExpr env e) === True
             , testProperty "a division by zero is reported at its divisor's path" zeroAtLeaf
+            , testProperty
+                "evaluation is exact arithmetic while every term is bounded, and faults at the first past it"
+                exactUntilBound
             , testProperty "an unbound name is reported at its path" $
                 forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p ->
                     let unbound m = if m == missing then Nothing else env m
@@ -167,6 +231,10 @@ tests =
             ]
         ]
 
+-- | A value, or the fault of one past the bound.
+within :: Rational -> Either OperatorError Rational
+within = maybe (Left ResultPastBound) Right . bounded
+
 -- | The fault of an operand of 0 outside a membership.
 zeroOf :: Membership -> EvalProblem
 zeroOf m = OperandOutside m 0
@@ -190,6 +258,66 @@ divMod' = forAll genRational $ \e -> forAll (abs <$> genNonZero) $ \c ->
      in e === c * k + m
             .&&. denominator k === 1
             .&&. (0 <= m && m < c) === True
+
+{- | An expression whose terms may leave the bound: sums, products and powers of
+values anywhere within it, a power's exponent a small integer, as written.
+-}
+genWideExpr :: Gen Expr
+genWideExpr = sized go
+  where
+    go n
+        | n <= 1 = leaf
+        | otherwise = frequency [(1, leaf), (3, node n)]
+    leaf = Number <$> genWide
+    node n = do
+        op <- elements [Add, Mul, Sub, Neg, Pow, Floor, Max]
+        case op of
+            Pow -> (\b k -> Apply Pow [b, Number (fromInteger k)]) <$> go (n `div` 2) <*> chooseInteger (0, 3)
+            _ -> do
+                k <- case operatorArity op of
+                    Exactly k -> pure k
+                    AtLeast k -> chooseInt (k, k + 1)
+                    Between lo hi -> chooseInt (lo, hi)
+                Apply op <$> vectorOf k (go (n `div` (k + 1)))
+
+{- | Each term's value by exact arithmetic, with no bound, in the order forward
+evaluation computes them: each term's arguments, first to last, then the term.
+-}
+exactTerms :: Expr -> [([Int], Rational)]
+exactTerms = snd . go []
+  where
+    go path = \case
+        Number q -> (q, [])
+        Apply op args ->
+            let evaluated = [go (path <> [i]) a | (i, a) <- zip [0 ..] args]
+                xs = map fst evaluated
+                v = case (op, xs) of
+                    (Add, _) -> sum xs
+                    (Mul, _) -> product xs
+                    (Sub, [a, b]) -> a - b
+                    (Neg, [a]) -> negate a
+                    (Pow, [a, k]) -> a ^^ numerator k
+                    (Floor, [a]) -> fromInteger (floor a)
+                    (Max, _) -> maximum xs
+                    _ -> error "exactTerms: an operator genWideExpr doesn't write"
+             in (v, concatMap snd evaluated <> [(path, v)])
+        _ -> error "exactTerms: genWideExpr writes numbers and operators"
+
+{- | Forward evaluation agrees with exact arithmetic wherever every term's
+value is bounded, and otherwise reports the first term past the bound, in the
+order it computes terms: the bound changes nothing within it.
+-}
+exactUntilBound :: Property
+exactUntilBound = forAll (resize 12 genWideExpr) $ \e ->
+    let terms = exactTerms e
+        firstPast = [p | (p, v) <- terms, not (isBounded v)]
+     in checkCoverage
+            . cover 20 (null firstPast) "every term bounded"
+            . cover 20 (not (null firstPast)) "a term past the bound"
+            $ evalExpr env e === case (firstPast, terms) of
+                (p : _, _) -> Left (EvalError p ValuePastBound)
+                ([], _ : _) -> Right (snd (last terms))
+                ([], []) -> Right (case e of Number q -> q; _ -> 0)
 
 zeroAtLeaf :: Property
 zeroAtLeaf = forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p -> forAll genSafe $ \x ->

@@ -6,18 +6,26 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareResults, renderDifference)
-import DimSolve.Number (parseNumber)
+import DimSolve.Diagnostic (renderDiagnostic)
+import DimSolve.Expr (mkName)
+import DimSolve.Instantiate (CheckKind (..), Refusal (..), Unsettled (..))
+import DimSolve.Number (maxMagnitude, parseNumber)
+import DimSolve.Path (renderPath)
 import DimSolve.Plan (SolverLevel (..), atLevel)
 import DimSolve.Profile (Guarantee (..))
 import DimSolve.Result
+import DimSolve.Run (Failure (..), Outcome (..))
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
     Property,
+    checkCoverage,
     chooseInt,
+    chooseInteger,
     counterexample,
+    cover,
     elements,
     forAll,
     frequency,
@@ -27,7 +35,103 @@ import Test.Tasty.QuickCheck (
     sized,
     testProperty,
     vectorOf,
+    (===),
  )
+
+-- * The bound
+
+-- | When a term's value is first known: from the text, once the parameters are bound, or on each call.
+data Stage = Constant | Parameter | Call
+    deriving stock (Eq, Show, Enum, Bounded)
+
+-- | Where a term is written in the case 'pushedCase' makes.
+data Place = InYield | InsideYield | InSym | InLongSym | InRule | InRequirement
+    deriving stock (Eq, Show, Enum, Bounded)
+
+{- | A case with one term, @(* x big)@, at a place: @x@ is a constant, the
+parameter @t@ or the variable @h@, each at least 2, and @big@ is past half the
+bound, so the term is past it, or well inside it, so the term is too. Its
+instance and its invocation give @t@ and @h@ values. The term's path is given
+with the case.
+-}
+pushedCase :: Stage -> Place -> Integer -> Integer -> Integer -> (B.ByteString, Text)
+pushedCase stage place big t h =
+    ( encodeUtf8 . T.unlines $
+        [ "contract:"
+        , "  params: {t: {domain: int, ge: 2, le: 9}}"
+        , "  for_some: {h: {domain: int, ge: 2}}"
+        ]
+            <> placed
+            <> [ "  accepts: {a: [h]}"
+               , "instances: {i: {t: " <> num t <> "}}"
+               , "invocations: {k: {instance: i, shapes: {a: [" <> num h <> "]}}}"
+               ]
+    , at
+    )
+  where
+    num = T.pack . show
+    x = case stage of
+        Constant -> "3"
+        Parameter -> "t"
+        Call -> "h"
+    term = "(* " <> x <> " " <> num big <> ")"
+    (placed, at) = case place of
+        InYield -> (["  yields: {y: [" <> term <> "]}"], "contract.yields.y[0]")
+        InsideYield -> (["  yields: {y: [(+ " <> term <> " 1)]}"], "contract.yields.y[0]/0")
+        InSym -> (["  let: {s: " <> term <> "}", "  yields: {y: [s]}"], "contract.let.s")
+        InLongSym -> (["  let: {s: {be: " <> term <> ", domain: int}}", "  yields: {y: [s]}"], "contract.let.s.be")
+        InRule -> (["  rules: {r: (> " <> term <> " 0)}"], "contract.rules.r/0")
+        InRequirement -> (["  requires: {q: {term: " <> term <> ", domain: int, ge: 1}}"], "contract.requires.q.term")
+
+{- | One term pushed past the bound gives @bound@ at its stage, at its path: a
+problem when it is constant, a refusal when it is over parameters, and a
+failure when it is over a variable, with nothing else reported. Well inside
+the bound, the same case is valid, instantiated and accepted.
+-}
+pushedPastBound :: Property
+pushedPastBound = forAll gen $ \(stage, place, past, big, t, h) ->
+    let (text, at) = pushedCase stage place big t h
+        result = resultSolved (solveCase (atLevel SolveL0) text)
+        summary = case result of
+            Left ds -> Left (map renderDiagnostic ds)
+            Right v ->
+                Right
+                    ( [ (n, o)
+                      | (n, NotInstantiated (Refused (Refusal kind p value))) <- solvedInstances v
+                      , let o = (kind, renderPath p, value)
+                      ]
+                    , [ (n, [(failureCheck f, renderPath (failureAt f), failureValue f) | f <- foldr (:) [] fs])
+                      | Just is <- [solvedInvocations v]
+                      , (n, Ran (Rejected fs)) <- is
+                      ]
+                    , [n | Just is <- [solvedInvocations v], (n, Ran (Accepted _)) <- is]
+                    )
+        name = either (error . show) id . mkName
+        expected
+            | not past = Right ([], [], [name "k"])
+            | otherwise = case stage of
+                Constant -> Left [at <> ": bound"]
+                Parameter -> Right ([(name "i", (BoundKind, at, Nothing))], [], [])
+                Call -> Right ([], [(name "k", [(BoundKind, at, Nothing)])], [])
+     in checkCoverage
+            . cover 10 (past && stage == Constant) "past the bound, constant: at resolve"
+            . cover 10 (past && stage == Parameter) "past the bound, over parameters: at instantiate"
+            . cover 10 (past && stage == Call) "past the bound, over a variable: at invoke"
+            . cover 10 (not past) "well inside the bound"
+            . counterexample (show text)
+            $ summary === expected
+  where
+    gen = do
+        stage <- elements [minBound ..]
+        place <- elements [minBound ..]
+        past <- frequency [(3, pure True), (1, pure False)]
+        big <-
+            if past
+                then chooseInteger (maxMagnitude `div` 2 + 1, maxMagnitude)
+                else chooseInteger (1, 2 ^ (40 :: Int))
+        t <- chooseInteger (2, 9)
+        h <- chooseInteger (2, 1000)
+        pure (stage, place, past, big, t, h)
 
 -- * Written values
 
@@ -146,6 +250,7 @@ tests =
     testGroup
         "DimSolve.Result"
         [ testProperty "a value written reads back as itself" readsBack
+        , testProperty "one value pushed past the bound gives bound at its stage, at its node" pushedPastBound
         , testCase "golden: all-features.yaml, under L5 and latent" $
             golden "all-features" "L5-latent" >>= (@?= Right (Compared []))
         , testCase "format.md's running example, at L1: format.md's result, which leaves out the cases" $

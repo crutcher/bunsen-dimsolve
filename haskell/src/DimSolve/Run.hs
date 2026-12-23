@@ -18,7 +18,8 @@ hold, the term only where all do), and the dims.
 A value is __tainted__ when it fails its own membership, when an operand of its
 operator fails a requirement (and it has no value), when it is a variable
 whose inversion fails a requirement, or whose block is singular or has a
-divisor of 0 in a coefficient, or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean.
+divisor of 0 in a coefficient, when it is past the bound (and it has none:
+@spec/stages.md@, Values past the bound), or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean.
 Which failures are reported doesn't depend on the order checks run in.
 
 A case is __taken__ unless one of its guards is false of the values it
@@ -89,6 +90,7 @@ import DimSolve.Plan (
     isLatent,
     needReads,
     solveBlock,
+    unknownAt,
     variableOf,
  )
 import DimSolve.Resolve
@@ -156,9 +158,9 @@ data Failure = Failure
     { failureCheck :: CheckKind
     -- ^ What failed.
     , failureAt :: Path
-    -- ^ Where: the membership's owner, the operand, the equation, the rule, or the declared requirement.
+    -- ^ Where: the membership's owner, the operand, the equation, the rule, the declared requirement, or the node past the bound.
     , failureValue :: Maybe Rational
-    -- ^ The value checked, for a membership; the expression's value, for an equality; none for a rule.
+    -- ^ The value checked, for a membership; the expression's value, for an equality; none for a rule or a bound.
     }
     deriving stock (Eq, Show)
 
@@ -336,8 +338,8 @@ runCase r concrete given =
         GivenDim x i -> maybe noValue clean (Map.lookup (x, i) givenValues)
         n
             | Just b <- Map.lookup n bindings -> solved b
-            | Just (BlockSolved xs, c) <- Map.lookup n blockOf >>= (`Lazy.lookup` blockTable) ->
-                Value (Map.lookup n xs) c
+            | Just (BlockSolved xs _, c) <- Map.lookup n blockOf >>= (`Lazy.lookup` blockTable) ->
+                maybe noValue (\x -> Value (Just x) c) (Map.lookup n xs)
             | Map.member n blockOf -> noValue
             | Just (op, d) <- Map.lookup n divisionOf ->
                 formula (Applied op [divisionDividend d, divisionDivisor d])
@@ -383,17 +385,14 @@ runCase r concrete given =
               , not (inRange n x)
               ]
             , mapMaybe operatorFailure (Set.toList reached)
+            , mapMaybe divisionFailure (Set.toList reached)
             , concat
                 [ case descend (numberOf . operand) b of
                     Failed ns ->
                         [ (Failure MembershipKind (needAt n) (Just x), all (isClean . operand) (needReads b n)) | (n, x) <- ns
                         ]
-                    NoInverse k at v ->
-                        [
-                            ( Failure InverseKind at (Just v)
-                            , all (isClean . operand) (bindingReads b{bindingSteps = take (k + 1) (bindingSteps b)})
-                            )
-                        ]
+                    NoInverse k at v -> [(Failure InverseKind at (Just v), cleanTo k b)]
+                    StepPastBound k n -> [(Failure BoundKind (unknownAt s n) Nothing, cleanTo k b)]
                     _ -> []
                 | b <- concreteBindings concrete
                 ]
@@ -401,6 +400,7 @@ runCase r concrete given =
                 [ case solution of
                     BlockDivisors ds -> [(Failure MembershipKind at (Just 0), isClean (operand o)) | (at, o) <- ds]
                     BlockSingular -> [(Failure DeterminacyKind (blockAt b) Nothing, c)]
+                    BlockSolved _ past -> [(Failure BoundKind (unknownAt s v) Nothing, c) | v <- past]
                     _ -> []
                 | (i, b) <- zip [0 ..] blocks
                 , Just (solution, c) <- [Lazy.lookup i blockTable]
@@ -426,7 +426,23 @@ runCase r concrete given =
                     (\x -> (Failure MembershipKind (inTerm (definedIn d) (definedSteps d <> [i])) (Just x), isClean v))
                         <$> numberOf v
                 [] -> Nothing
+            Left ResultPastBound -> Just (Failure BoundKind (definedAt d) Nothing, all isClean vs)
             _ -> Nothing
+
+    -- A quotient or a remainder that forward evaluation computes, past the bound: at its division's path.
+    divisionFailure n = do
+        (op, d) <- Map.lookup n divisionOf
+        if Map.member n bindings || Map.member n blockOf
+            then Nothing
+            else do
+                let vs = map operand [divisionDividend d, divisionDivisor d]
+                xs <- traverse numberOf vs
+                case applyOperator op xs of
+                    Left ResultPastBound -> Just (Failure BoundKind (divisionAt d) Nothing, all isClean vs)
+                    _ -> Nothing
+
+    -- Whether every value a binding reads down to its step k is clean.
+    cleanTo k b = all (isClean . operand) (bindingReads b{bindingSteps = take (k + 1) (bindingSteps b)})
 
     computedOperand = \case
         Const q -> Value (Just q) True

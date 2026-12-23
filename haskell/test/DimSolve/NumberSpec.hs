@@ -2,7 +2,7 @@
 module DimSolve.NumberSpec (tests) where
 
 import Data.Maybe (isJust, isNothing)
-import Data.Ratio ((%))
+import Data.Ratio (denominator, numerator, (%))
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Number
@@ -97,6 +97,23 @@ tests =
                     @?= Just (123456789012345678901234567890 % 7)
             ]
         , testGroup
+            "the bound"
+            [ testProperty "a value is bounded exactly when its reduced parts are within 2^53 - 1" boundedParts
+            , testProperty "a bounded power is the power, and a power past the bound is none" powerBound
+            , testCase "the spec's examples: an atom is checked once reduced" $ do
+                isBounded <$> parseNumber "18014398509481982/2" @?= Just True
+                isBounded <$> parseNumber "1/9007199254740992" @?= Just False
+                map isBounded [9007199254740991, -9007199254740991, 9007199254740992, -9007199254740992]
+                    @?= [True, True, False, False]
+            , testCase "a power is decided from sizes, before it is computed" $ do
+                boundedPower 9 387420489 @?= Nothing
+                boundedPower (1 / 2) (-(10 ^ (30 :: Int))) @?= Nothing
+                boundedPower (-1) (10 ^ (30 :: Int) + 1) @?= Just (-1)
+                boundedPower 0 (10 ^ (30 :: Int)) @?= Just 0
+                boundedPower 2 53 @?= Nothing
+                boundedPower (-2) 52 @?= Just (2 ^ (52 :: Int))
+            ]
+        , testGroup
             "floored division"
             [ testProperty "e = c · div + mod" $
                 forAll genRational $ \e -> forAll genNonZero $ \c ->
@@ -128,6 +145,40 @@ tests =
                 exactLog 2 6 @?= Nothing
             ]
         ]
+
+-- | A value near the bound: a numerator, a denominator, or both, at or past it, or well inside.
+genNearBound :: Gen Rational
+genNearBound = (%) <$> part True <*> part False
+  where
+    part signed = do
+        k <- frequency [(2, chooseInteger (0, 3)), (1, chooseInteger (0, 10 ^ (6 :: Int)))]
+        near <- elements [maxMagnitude - k, maxMagnitude + 1 + k, k + 1]
+        sign <- if signed then elements [1, -1] else pure 1
+        pure (sign * near)
+
+boundedParts :: Property
+boundedParts = forAll genNearBound $ \q ->
+    let inside = abs (numerator q) <= maxMagnitude && denominator q <= maxMagnitude
+     in checkCoverage
+            . cover 20 inside "bounded"
+            . cover 20 (not inside) "past the bound"
+            $ (isBounded q, bounded q) === (inside, if inside then Just q else Nothing)
+
+powerBound :: Property
+powerBound = forAll base $ \c -> forAll (chooseInteger (-60, 60)) $ \k ->
+    let exact = c ^^ k
+        inside = abs (numerator exact) <= maxMagnitude && denominator exact <= maxMagnitude
+     in checkCoverage
+            . cover 20 inside "bounded"
+            . cover 20 (not inside) "past the bound"
+            $ boundedPower c k === (if inside then Just exact else Nothing)
+  where
+    -- Any base but 0: small, ±1, or at the bound.
+    base =
+        frequency
+            [ (6, (%) <$> (chooseInteger (1, 20) >>= \n -> elements [n, -n]) <*> chooseInteger (1, 20))
+            , (1, elements [1, -1, fromInteger maxMagnitude, 1 % maxMagnitude])
+            ]
 
 -- | Every atom the grammar allows reads, fractions and unreduced atoms included.
 atomsRead :: Property

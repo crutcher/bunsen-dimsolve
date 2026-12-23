@@ -20,7 +20,7 @@ module DimSolve.Diagnostic (
     Code (..),
     codeName,
     Stage (..),
-    codeStage,
+    codeStages,
 
     -- * Problems
     Diagnostic (..),
@@ -77,6 +77,8 @@ data Code
       OperandDomain
     | -- | A written rule or a declared requirement over constants alone that doesn't hold.
       NeverHolds
+    | -- | A number past the bound: written in a case, or a constant's value.
+      Bound
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | A code as results write it.
@@ -98,6 +100,7 @@ codeName = \case
     GivenMismatch -> "given_mismatch"
     OperandDomain -> "operand_domain"
     NeverHolds -> "never_holds"
+    Bound -> "bound"
 
 -- | The stages that report problems (@spec/stages.md@).
 data Stage
@@ -107,29 +110,34 @@ data Stage
       Resolve
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
-{- | The stage that reports a code (@spec/format.md@, Reading a case).
+{- | The stages that report a code (@spec/format.md@, Reading a case): one,
+but for @bound@, which read reports for a written number, and resolve for a
+constant's value.
 
->>> [c | c <- [minBound ..], codeStage c == Read]
-[Yaml,WrongKind,UnknownKey,MissingKey,Syntax,NotANumber,ReservedName,Arity]
+>>> [c | c <- [minBound ..], Read `elem` codeStages c]
+[Yaml,WrongKind,UnknownKey,MissingKey,Syntax,NotANumber,ReservedName,Arity,Bound]
+>>> codeStages Bound
+[Read,Resolve]
 -}
-codeStage :: Code -> Stage
-codeStage = \case
-    Yaml -> Read
-    WrongKind -> Read
-    UnknownKey -> Read
-    MissingKey -> Read
-    Syntax -> Read
-    NotANumber -> Read
-    ReservedName -> Read
-    Arity -> Read
-    UnknownName -> Resolve
-    DuplicateName -> Resolve
-    RelationPosition -> Resolve
-    LetOrder -> Resolve
-    MembershipForm -> Resolve
-    GivenMismatch -> Resolve
-    OperandDomain -> Resolve
-    NeverHolds -> Resolve
+codeStages :: Code -> [Stage]
+codeStages = \case
+    Yaml -> [Read]
+    WrongKind -> [Read]
+    UnknownKey -> [Read]
+    MissingKey -> [Read]
+    Syntax -> [Read]
+    NotANumber -> [Read]
+    ReservedName -> [Read]
+    Arity -> [Read]
+    UnknownName -> [Resolve]
+    DuplicateName -> [Resolve]
+    RelationPosition -> [Resolve]
+    LetOrder -> [Resolve]
+    MembershipForm -> [Resolve]
+    GivenMismatch -> [Resolve]
+    OperandDomain -> [Resolve]
+    NeverHolds -> [Resolve]
+    Bound -> [Read, Resolve]
 
 -- | One problem: a code, at a path.
 data Diagnostic = Diagnostic

@@ -134,7 +134,7 @@ import DimSolve.Algebra
 import DimSolve.Eval (holds)
 import DimSolve.Expr
 import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member, mkResidue)
-import DimSolve.Number (exactLog, exactRoot)
+import DimSolve.Number (bounded, exactLog, exactRoot, isBounded)
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path
 import DimSolve.Profile
@@ -720,7 +720,11 @@ variableOf = \case
     VarNode v -> Just v
     _ -> Nothing
 
--- | Where an unknown is declared: a variable's @for_some@ entry, or an opened division's first term.
+{- | Where an unknown is declared: a variable's @for_some@ entry, or an opened
+division's first term; and where any other node is written ('nodePath'). A
+node past the bound is reported there (@spec/format.md@, An invocation's
+outcome).
+-}
 unknownAt :: System -> Node -> Path
 unknownAt s n = case [divisionAt d | d <- systemDivisions s, n `elem` [divisionQuotient d, divisionRemainder d]] of
     at : _ -> at
@@ -1299,8 +1303,11 @@ blockTime s b = case isConstant det of
 
 -- | How solving a block at a call ends.
 data BlockSolution
-    = -- | Each unknown's value.
-      BlockSolved (Map Node Rational)
+    = {- | Each unknown's value within the bound; and the unknowns whose values
+      are past it, which have none, in order (@spec/stages.md@, Values past
+      the bound).
+      -}
+      BlockSolved (Map Node Rational) [Node]
     | -- | A value it reads has none.
       BlockBlocked
     | -- | Divisors whose values are 0: each one's term path, and the divisor, in path order.
@@ -1315,7 +1322,11 @@ data BlockSolution
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> let given xs = \case Of (GivenDim _ i) -> Just (xs !! i); Const q -> Just q; _ -> Nothing
 >>> [solveBlock system (given [6, 3]) b | b <- scheduleBlocks s]
-[BlockSolved (fromList [(VarNode (Name "h"),4 % 1),(VarNode (Name "w"),1 % 1)])]
+[BlockSolved (fromList [(VarNode (Name "h"),4 % 1),(VarNode (Name "w"),1 % 1)]) []]
+>>> [solveBlock system (given [1 / 9007199254740991, 1 / 9007199254740991]) b | b <- scheduleBlocks s]
+[BlockSolved (fromList [(VarNode (Name "h"),1 % 9007199254740991),(VarNode (Name "w"),0 % 1)]) []]
+>>> [solveBlock system (given [1 / 9007199254740991, 0]) b | b <- scheduleBlocks s]
+[BlockSolved (fromList []) [VarNode (Name "h"),VarNode (Name "w")]]
 -}
 solveBlock :: System -> (Operand -> Maybe Rational) -> Block -> BlockSolution
 solveBlock s value b = case (divisors, sequence forms) of
@@ -1323,7 +1334,10 @@ solveBlock s value b = case (divisors, sequence forms) of
     (_, Left _) -> BlockBlocked
     (_, Right fs) -> case solve [[coefficient v f | v <- vs] | f <- fs] [negate c | Affine _ c <- fs] of
         Nothing -> BlockSingular
-        Just xs -> BlockSolved (Map.fromList (zip vs xs))
+        Just xs ->
+            BlockSolved
+                (Map.fromList [(v, x) | (v, Just x) <- zip vs (map bounded xs)])
+                [v | (v, x) <- zip vs xs, not (isBounded x)]
   where
     vs = blockUnknowns b
     forms = map (equationForm s (Set.fromList vs) value) (blockEquations b)
@@ -1408,13 +1422,19 @@ data Descent
       the step, counted from 0 at the top, the power's term path, and the value.
       -}
       NoInverse Int Path Rational
+    | {- | At a step that would give its operand a value past the bound
+      (@spec/stages.md@, Values past the bound): the step, counted from 0 at
+      the top, and the operand, which has no value.
+      -}
+      StepPastBound Int Node
     deriving stock (Eq, Show)
 
 {- | Computes a binding's variable, from the values of what it reads: the
 value of the equation's other side, taken down step by step, each operator
 inverted for its operand that holds the variable. At each step its needs are
 checked first ('bindingNeeds'); where some fail, the way stops. Then a power
-whose value has no root or log stops it too.
+whose value has no root or log stops it too, and so does a value past the
+bound: each value on the way down is a term's, a sym's or the variable's.
 
 >>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, (+ (* h b) 2)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
@@ -1448,13 +1468,18 @@ descend value b = maybe Blocked (go 0 (bindingSteps b)) (value (bindingFrom b))
                             , Just x <- [valueOf v n]
                             , not (member (needMembership n) x)
                             ] of
-                [] -> maybe (NoInverse k (definedAt d) v) (go (k + 1) rest) (inverse op step v xs)
+                [] -> maybe (NoInverse k (definedAt d) v) (down k (drop i os) rest) (inverse op step v xs)
                 fs -> Failed fs
-        Opened op _ _ -> go (k + 1) rest (if op == Ceil then negate v else v)
+        Opened op _ part -> down k [Of part] rest (if op == Ceil then negate v else v)
         Chosen{} -> Blocked
     valueOf v n = case needOperand n of
         Just o -> value o
         Nothing -> Just v
+    -- The way on below step k, with the value its operand, the first of these, takes: within the bound.
+    down k operand rest v' = case (bounded v', operand) of
+        (Just _, _) -> go (k + 1) rest v'
+        (Nothing, Of n : _) -> StepPastBound k n
+        (Nothing, _) -> Blocked
 
 {- | The value of an operator's operand, the step's, given the operator's
 value and the other operands' values, in order: for an operator L1 inverts,

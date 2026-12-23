@@ -7,7 +7,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
-import DimSolve.Eval (evalExpr, evalRelation)
+import DimSolve.Eval (EvalError (..), EvalProblem (..), evalExpr, evalRelation)
 import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (Membership (..), member, toWritten)
@@ -20,7 +20,7 @@ import DimSolve.Signature
 import DimSolve.SignatureSpec (genMember, genTerm)
 import DimSolve.Syntax
 import DimSolve.System
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
@@ -98,6 +98,7 @@ genInstance = do
 refusedBy :: Maybe Refusal -> Text
 refusedBy = \case
     Nothing -> "not refused"
+    Just Refusal{refusalCheck = BoundKind} -> "a bound"
     Just x -> case T.splitOn "." (renderPath (refusalAt x)) of
         "$values" : _ -> "a membership"
         _ : "rules" : _ -> "a rule"
@@ -171,6 +172,14 @@ necessary = forAll genInstance $ \(r, values) ->
                                     && not (member (impliedMembership q) v)
                                 | q <- discoveredRules r
                                 , impliedAt q == at
+                                ]
+                                === True
+                        (BoundKind, _, Nothing) ->
+                            or
+                                [ all (\g -> evalRelation env g == Right True) (boundedWhen t)
+                                    && evalExpr env (boundedTerm t) == Left (EvalError [] ValuePastBound)
+                                | t <- parameterTerms r
+                                , boundedAt t == at
                                 ]
                                 === True
                         _ -> counterexample "an unexpected refusal" False
@@ -266,6 +275,72 @@ tests =
                     @?= [ ("zero", Just "membership at contract.rules.big/0/1: 0")
                         , ("negative", Just "rule at contract.rules.big")
                         ]
+            , testCase "bound: after the memberships and the rules, among the implied rules in path order" $
+                refusals
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {t: {domain: int, ge: 0}, u: {domain: rat}}"
+                        , "  for_some: {h: {domain: int}}"
+                        , "  rules: {small: (< u 10)}"
+                        , "  accepts: {a: [h, (* h (^ 2 t))], b: [(* h (/ 1 u))], c: [(* h (^ 3 t))]}"
+                        , "instances:"
+                        , "  member: {t: -1, u: 0}"
+                        , "  rule: {t: 60, u: 20}"
+                        , "  bound_first: {t: 60, u: 0}"
+                        , "  implied_first: {t: 34, u: 0}"
+                        , "  bound_last: {t: 34, u: 1}"
+                        , "  fine: {t: 33, u: 1}"
+                        ]
+                    )
+                    @?= [ ("member", Just "membership at $values.t: -1")
+                        , ("rule", Just "rule at contract.rules.small")
+                        , ("bound_first", Just "bound at contract.accepts.a[1]/1")
+                        , ("implied_first", Just "membership at contract.accepts.b[0]/1/1: 0")
+                        , ("bound_last", Just "bound at contract.accepts.c[0]/1")
+                        , ("fine", Nothing)
+                        ]
+            , testCase "bound: what reads a term past the bound is passed over, a rule or an implied rule" $
+                refusals
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {t: {domain: int}}"
+                        , "  for_some: {h: {domain: int}}"
+                        , "  let: {s: {be: (+ (^ 2 t) 1), domain: int, le: 10}}"
+                        , "  rules: {r: (< (* (^ 2 t) 2) 5)}"
+                        , "  accepts: {a: [h, (/ h s)]}"
+                        , "instances: {big: {t: 60}, small: {t: 1}}"
+                        ]
+                    )
+                    @?= [("big", Just "bound at contract.let.s.be/0"), ("small", Nothing)]
+            , testCase "bound: checked where its guards are known, so at the call for a call-time guard" $
+                refusals
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {t: {domain: int}}"
+                        , "  for_some: {h: {domain: int}}"
+                        , "  accepts: {a: [h, (if (> h 0) (^ 2 t) h), (if (< t 0) (^ 2 t) h), (if (> t 5) (^ 2 60) h)]}"
+                        , "instances: {call: {t: 60}, constant: {t: 6}}"
+                        ]
+                    )
+                    @?= [ ("call", Just "bound at contract.accepts.a[3]/1")
+                        , ("constant", Just "bound at contract.accepts.a[3]/1")
+                        ]
+            , localOption (mkTimeout 10000000)
+                $ testCase "bound: a power far past it is refused promptly"
+                $ refusals
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {t: {domain: int}}"
+                        , "  for_some: {h: {domain: int}}"
+                        , "  accepts: {a: [h, (+ h (^ 9 (^ t t)))]}"
+                        , "instances: {nine: {t: 9}, two: {t: 2}}"
+                        ]
+                    )
+                    @?= [("nine", Just "bound at contract.accepts.a[1]/1"), ("two", Nothing)]
             ]
         , testGroup
             "instances"

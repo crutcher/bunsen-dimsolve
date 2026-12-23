@@ -13,8 +13,8 @@ import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.ExprSpec (genExpr, genName)
 import DimSolve.Membership (Written (..))
-import DimSolve.Number (renderNumber)
-import DimSolve.Path (DocPath, docRoot, inDocument, (.!), (./))
+import DimSolve.Number (isBounded, renderNumber)
+import DimSolve.Path (DocPath, Path, docRoot, inDocument, inTerm, renderPath, (.!), (./))
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax
 import DimSolve.Yaml (maxInteger)
@@ -43,11 +43,13 @@ import Test.Tasty.QuickCheck (
 genNamed :: Gen a -> Gen (Named a)
 genNamed g = nubBy ((==) `on` fst) <$> resize 4 (listOf ((,) <$> genName <*> g))
 
+-- | A number within the bound: most often small, sometimes beyond 32 bits, quoted when it is a fraction.
 genRational :: Gen Rational
 genRational =
     frequency
         [ (4, (%) <$> chooseInteger (-100, 100) <*> chooseInteger (1, 5))
-        , (1, fromInteger <$> chooseInteger (-(10 ^ (20 :: Int)), 10 ^ (20 :: Int)))
+        , (1, fromInteger <$> chooseInteger (-maxInteger, maxInteger))
+        , (1, (%) <$> chooseInteger (-maxInteger, maxInteger) <*> chooseInteger (1, maxInteger))
         ]
 
 genSmallExpr :: Gen Expr
@@ -254,7 +256,7 @@ tests =
                                 , "inner"
                                 ]
                         (lookupName "area" (contractLet c) >>= definitionMembership >>= writtenLe)
-                            @?= Just 9007199254740993
+                            @?= Just 1048576
                         (lookupName "gh" (contractForSome c) >>= writtenLatent) @?= Just True
                         (caseInstances p >>= lookupName "base" >>= lookupName "scale")
                             @?= Just (3 % 2)
@@ -279,6 +281,29 @@ tests =
             , testProperty "a name position holding no name" $
                 injected isName $
                     \path _ -> Just (DName "2x", path, Syntax)
+            , testProperty "a number position holding a number past the bound" $
+                injected isNumber $
+                    \path _ -> Just (DNumber ("\"" <> pastAtom path <> "\""), path, Bound)
+            , testProperty "an expression holding a number atom past the bound, at its term path" $
+                injectedWith isExpr $
+                    \path _ -> Just (DExpr ("\"(+ 1 " <> pastAtom path <> ")\""), inTerm path [1], Bound)
+            ]
+        , testGroup
+            "the bound"
+            [ testProperty "a number atom reads exactly when it is within the bound, once reduced" atomWithinBound
+            , testCase "bound, in a number position and in an expression" $ do
+                hasProblems
+                    ( yaml
+                        [ "contract: {for_some: {c: {domain: int, le: '9007199254740992'}}, accepts: {a: [c]}}"
+                        , "instances: {i: {t: 18014398509481982/2, u: 1/9007199254740992}}"
+                        ]
+                    )
+                    ["contract.for_some.c.le: bound", "instances.i.u: bound"]
+                hasProblems
+                    (contractOf ["for_some: {}", "accepts: {a: [(* 2 9007199254740992), (neg 18014398509481982/2)]}"])
+                    ["contract.accepts.a[0]/1: bound"]
+            , testCase "a YAML integer past the bound is yaml, not bound" $
+                hasProblems (withBase "instances: {i: {t: 9007199254740992}}") ["(root): yaml"]
             ]
         , testGroup
             "each code, at its path"
@@ -394,15 +419,52 @@ roundTrip = forAll genCase $ \p ->
 predicate picks, is reported alone, at the path the injection gives.
 -}
 injected :: (Doc -> Bool) -> (DocPath -> Doc -> Maybe (Doc, DocPath, Code)) -> Property
-injected pick inject = forAll (genCase `suchThat` hasPick) $ \p ->
+injected pick inject = injectedWith pick (\path d -> (\(new, at, code) -> (new, inDocument at, code)) <$> inject path d)
+
+-- | 'injected', with the fault reported at any path: a term path in an expression among them.
+injectedWith :: (Doc -> Bool) -> (DocPath -> Doc -> Maybe (Doc, Path, Code)) -> Property
+injectedWith pick inject = forAll (genCase `suchThat` hasPick) $ \p ->
     let doc = docCase p
         candidates = [(path, d) | (path, d) <- nodes docRoot doc, pick d]
      in forAll (elements candidates) $ \(path, d) -> case inject path d of
             Just (new, at, code) ->
-                readDoc (replaceAt path new doc) === Left [Diagnostic (inDocument at) code]
+                readDoc (replaceAt path new doc) === Left [Diagnostic at code]
             Nothing -> readDoc doc === Right p
   where
     hasPick p = any (pick . snd) (nodes docRoot (docCase p))
+
+-- | A number atom past the bound, one of several, by the path it is written at.
+pastAtom :: DocPath -> Text
+pastAtom path = atoms !! (T.length (renderPath (inDocument path)) `mod` length atoms)
+  where
+    atoms =
+        [ "9007199254740992"
+        , "-9007199254740992"
+        , "1/9007199254740992"
+        , "18014398509481984/2"
+        , "123456789012345678901"
+        ]
+
+-- | A number atom near the bound, reduced or not, read in an instance's value.
+atomWithinBound :: Property
+atomWithinBound = forAll genNear $ \(n, d, k) ->
+    let q = n % d
+        atom = renderNumber (fromInteger (numerator q * k)) <> "/" <> T.pack (show (denominator q * k))
+        doc = withBase ("instances: {i: {t: \"" <> encodeUtf8 atom <> "\"}}")
+     in checkCoverage
+            . cover 20 (isBounded q) "bounded"
+            . cover 20 (not (isBounded q)) "past the bound"
+            . cover 3 (isBounded q && denominator q * k > maxInteger) "bounded once reduced"
+            $ problemsOf doc === ["instances.i.t: bound" | not (isBounded q)]
+  where
+    genNear = do
+        n <- near >>= \x -> elements [x, -x]
+        d <- near
+        k <- frequency [(2, pure 1), (1, chooseInteger (2, 4))]
+        pure (n, d, k)
+    near = do
+        j <- chooseInteger (0, 3)
+        elements [maxInteger - j, maxInteger + 1 + j, j + 1]
 
 isRecord, isMap, isExpr, isNumber, isName :: Doc -> Bool
 isRecord = \case

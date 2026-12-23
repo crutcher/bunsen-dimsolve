@@ -38,7 +38,7 @@ tests =
             nub names @?= names
             filter (T.any (\c -> not (isAsciiLower c || c == '_'))) names @?= []
         , testCase "read reports the spec's read codes" $
-            [codeName c | c <- [minBound ..], codeStage c == Read]
+            [codeName c | c <- [minBound ..], Read `elem` codeStages c]
                 @?= [ "yaml"
                     , "wrong_kind"
                     , "unknown_key"
@@ -47,6 +47,19 @@ tests =
                     , "not_a_number"
                     , "reserved_name"
                     , "arity"
+                    , "bound"
+                    ]
+        , testCase "resolve reports the other codes, and bound" $
+            [codeName c | c <- [minBound ..], Resolve `elem` codeStages c]
+                @?= [ "unknown_name"
+                    , "duplicate_name"
+                    , "relation_position"
+                    , "let_order"
+                    , "membership_form"
+                    , "given_mismatch"
+                    , "operand_domain"
+                    , "never_holds"
+                    , "bound"
                     ]
         , testProperty "sorted problems are in key order, each once" $
             forAll (resize 30 (listOf genDiagnostic)) $ \ds ->

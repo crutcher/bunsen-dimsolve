@@ -670,7 +670,9 @@ nameNode r n = case kindOf r n of
 
 -- | Why a node has no value.
 data SystemError
-    = -- | An operator has no value: the path of the operand outside its membership on it, and why.
+    = {- | An operator has no value, and why: the path of the operand outside its
+      membership on it, or of the node whose value is past the bound.
+      -}
       Faulted Path EvalProblem
     | -- | An input that was given no value.
       NotGiven Node
@@ -713,3 +715,4 @@ evaluate s inputs = value
             Faulted (inTerm (definedIn d) (definedSteps d <> [i])) (OperandOutside m (values !! i))
         WrongArgumentCount -> Faulted (definedAt d) ArgumentCount
         NotAValueOperator -> Faulted (definedAt d) ArgumentCount
+        ResultPastBound -> Faulted (definedAt d) ValuePastBound
