@@ -1,0 +1,28 @@
+# The result of forward.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 6, w: 2}
+    shapes:
+      x: [6, 2, 6, 2]
+      y: [2, 4]
+  swapped:
+    outcome: rejected
+    failures:
+      - {check: rule, at: contract.rules.tall}
+      - {check: membership, at: "contract.yields.y[0]", value: 0}
+  wrong:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.x[2]", value: 6}
+      - {check: equality, at: "contract.accepts.x[3]", value: 2}

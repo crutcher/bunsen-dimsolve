@@ -132,7 +132,9 @@ impl Op {
         }
     }
 
-    /// The lowest level that admits it.
+    /// The level that introduces it: the level from which the determination
+    /// may invert, open or split a term that applies it. Every level
+    /// evaluates it forward.
     pub fn level(self) -> Level {
         match self {
             Op::Add | Op::Mul | Op::Sub | Op::Neg | Op::Div => Level::L0,
@@ -181,7 +183,9 @@ impl Rel {
         Rel::ALL.into_iter().find(|r| r.word() == word)
     }
 
-    /// The lowest level that admits it.
+    /// The level that introduces it: the level from which the determination
+    /// may invert, open or split a term that applies it. Every level
+    /// evaluates it forward.
     pub fn level(self) -> Level {
         match self {
             Rel::Eq => Level::L0,

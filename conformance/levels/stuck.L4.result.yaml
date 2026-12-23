@@ -1,0 +1,8 @@
+# The result of stuck.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: undetermined
+  free: [h, w]
+template: {implied: [], call: []}

@@ -48,12 +48,39 @@ contract:
     expect(bindings(text)).toEqual(["0 b contract.accepts.x[0]", "1 n contract.rules.b_n", "2 w contract.rules.a_w"]);
   });
 
-  it("is beyond L0 for an unknown it can't bind, for a later operator, and for a latent variable", () => {
+  it("evaluates operators and relations above L0 forward, over values bound", () => {
+    const text = `
+contract:
+  for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}}
+  let: {big: (max h w)}
+  rules: {tall: (>= h w), half: (= n (div h 2)), even: (= 0 (mod w 2))}
+  accepts: {x: [h, w, big, (^ w 2), (if (> h 4) (abs (- h w)) 1)]}
+`;
+    expect(bindings(text)).toEqual([
+      "0 h contract.accepts.x[0]",
+      "0 w contract.accepts.x[1]",
+      "1 n contract.rules.half",
+    ]);
+  });
+
+  it("is beyond L0 for an unknown it can't bind, stuck on a term above the level, and for a latent variable", () => {
     const sys = (t: string) => resolvedCase(t).system;
     const inversion = determine(sys("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h 1)]}}"), L0);
-    expect(inversion).toMatchObject({ outcome: "beyond_profile", needs: { level: "L1" } });
-    const later = determine(sys("contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (abs h)]}}"), L0);
-    expect(later).toMatchObject({ outcome: "beyond_profile", needs: { level: "L4" }, at: "contract.accepts.a[1]" });
+    expect(inversion).toMatchObject({ outcome: "beyond_profile", needs: { level: "L1" }, at: "contract.for_some.h" });
+    const stuck = determine(sys("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ 1 (abs h))]}}"), L0);
+    expect(stuck).toMatchObject({ outcome: "beyond_profile", needs: { level: "L4" }, at: "contract.accepts.a[0]/1" });
+    const nested = `
+contract:
+  for_some: {h: {domain: int}, w: {domain: int}}
+  let: {sq: (^ w 2)}
+  rules: {r: (= h (abs sq))}
+  accepts: {a: [h]}
+`;
+    expect(determine(sys(nested), L0)).toMatchObject({
+      outcome: "beyond_profile",
+      needs: { level: "L5" },
+      at: "contract.let.sq",
+    });
     const latent = determine(sys("contract: {for_some: {h: {domain: int, latent: true}}, accepts: {a: [h]}}"), L0);
     expect(latent).toMatchObject({ outcome: "beyond_profile", needs: { level: "L2", extensions: ["latent"] } });
   });

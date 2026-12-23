@@ -139,7 +139,6 @@ instances: {i: {t: 1, k: 1}}
       ["contract.let.half", ""],
       ["contract.yields.y[0]", ""],
     ]);
-    expect(r.system.level).toBe("L5");
   });
 
   it("expands named classes and if's short forms", () => {

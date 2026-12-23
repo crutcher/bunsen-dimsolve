@@ -7,9 +7,17 @@
 //! and only bound values on the other, in the rounds after. Every other
 //! equation is a check.
 //!
+//! A level cuts only the determination (`spec/levels.md`, What a level cuts):
+//! every operator and relation, whatever its level, may appear wherever forward
+//! evaluation reaches it from values already bound, and an equation that reads
+//! one over bound values alone is a check. So `x: [h, w, (max h w)]` is solved
+//! at L0, with `x₂` a check.
+//!
 //! An L0 implementation can't tell an undetermined contract from one that needs
 //! inversion, so a variable the rounds leave unbound makes the determination
-//! beyond profile, needing L1 (`spec/format.md`, The determination's outcome).
+//! beyond profile (`spec/format.md`, The determination's outcome). It needs the
+//! level of a term the rounds are stuck on, when an equation that defines no
+//! variable reads an unbound one through a term above L0, and L1 otherwise.
 
 use std::fmt;
 
@@ -30,6 +38,7 @@ use crate::{
         RuleId,
         ShapeId,
         System,
+        TermId,
         TermKind,
         VarId,
     },
@@ -143,7 +152,7 @@ pub fn try_determine(
     if !profile.within(&implemented_profile()) {
         return Err(Unsupported(profile.clone()));
     }
-    if let Some((needs, at)) = syntactic_profile(sys, profile) {
+    if let Some((needs, at)) = latent_profile(sys, profile) {
         return Ok(Determination::BeyondProfile {
             needs,
             at: Some(at),
@@ -165,55 +174,64 @@ pub fn determine(
     try_determine(sys, profile).unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// The syntactic part of the profile check (resolve's, `spec/stages.md`): the
-/// first operator or relation above the profile's level in path order, then a
-/// latent variable, which needs `latent`.
-fn syntactic_profile(
+/// The profile a latent variable needs, when the profile lacks `latent`: the
+/// first latent variable in path order, and the profile with `latent`, from L2.
+fn latent_profile(
     sys: &System,
     profile: &Profile,
 ) -> Option<(Profile, Path)> {
-    let mut above: Vec<(Path, Level)> = Vec::new();
-    for t in &sys.terms {
-        match &t.kind {
-            TermKind::Op(op, _) if op.level() > profile.level() => {
-                above.push((t.at.clone(), op.level()))
-            }
-            TermKind::If(r, _, _) => {
-                above.push((t.at.clone(), Level::L4));
-                if r.rel.level() > profile.level() {
-                    above.push((r.at.clone(), r.rel.level()));
-                }
-            }
-            _ => {}
-        }
+    if profile.has(Extension::Latent) {
+        return None;
     }
-    let relations = sys
-        .rules
+    let v = sys
+        .vars
         .iter()
-        .map(|r| &r.relation)
-        .chain(sys.requires.iter().flat_map(|d| d.when.iter()));
-    for r in relations {
-        if r.rel.level() > profile.level() {
-            above.push((r.at.clone(), r.rel.level()));
+        .filter(|v| v.latent)
+        .min_by(|a, b| a.at.cmp(&b.at))?;
+    Some((
+        Profile::new(profile.level().max(Level::L2), [Extension::Latent]),
+        v.at.clone(),
+    ))
+}
+
+/// The level that introduces a term's operator, when it applies one: `if` is
+/// L4, as its condition's relation is at most.
+fn term_level(kind: &TermKind) -> Option<Level> {
+    match kind {
+        TermKind::Op(op, _) => Some(op.level()),
+        TermKind::If(..) => Some(Level::L4),
+        TermKind::Num(_) | TermKind::Ref(_) => None,
+    }
+}
+
+/// Whether the rounds are stuck above `level` on an equation
+/// (`spec/levels.md`, What a level cuts): the highest level of the terms, and
+/// of the relation, above `level` through which the equation reads an unbound
+/// variable.
+fn stuck_level(
+    sys: &System,
+    level: Level,
+    relation: Option<Rel>,
+    sides: &[TermId],
+    unbound: &[bool],
+) -> Option<Level> {
+    let reads_unbound = |t: TermId| sys.vars_read(t).iter().any(|v| unbound[v.0]);
+    let mut stuck = None;
+    if let Some(rel) = relation
+        && rel.level() > level
+        && sides.iter().copied().any(reads_unbound)
+    {
+        stuck = Some(rel.level());
+    }
+    for t in sides.iter().flat_map(|side| sys.subterms(*side)) {
+        if let Some(l) = term_level(&sys.term(t).kind)
+            && l > level
+            && reads_unbound(t)
+        {
+            stuck = stuck.max(Some(l));
         }
     }
-    if let Some((at, _)) = above.iter().min_by(|a, b| a.0.cmp(&b.0)) {
-        let level = above.iter().map(|(_, l)| *l).max().unwrap_or(Level::L0);
-        return Some((Profile::of_level(level), at.clone()));
-    }
-    if !profile.has(Extension::Latent)
-        && let Some(v) = sys
-            .vars
-            .iter()
-            .filter(|v| v.latent)
-            .min_by(|a, b| a.at.cmp(&b.at))
-    {
-        return Some((
-            Profile::new(profile.level().max(Level::L2), [Extension::Latent]),
-            v.at.clone(),
-        ));
-    }
-    None
+    stuck
 }
 
 /// L0's rounds: round 0 reads variables from accepted dims that are the
@@ -287,20 +305,32 @@ fn l0_rounds(sys: &System) -> Determination {
         rounds.push(this_round);
     }
 
-    let unbound = sys
+    let rule_checks: Vec<RuleId> = rules.into_iter().filter(|r| !used[r.0]).collect();
+    let unbound: Vec<bool> = sys
         .vars
         .iter()
-        .enumerate()
-        .filter(|(i, v)| defs[*i].is_none() && !v.latent)
-        .map(|(_, v)| &v.at)
+        .zip(&defs)
+        .map(|(v, d)| d.is_none() && !v.latent)
+        .collect();
+    let first_unbound = sys
+        .vars
+        .iter()
+        .zip(&unbound)
+        .filter(|(_, u)| **u)
+        .map(|(v, _)| &v.at)
         .min();
-    if let Some(at) = unbound {
-        return Determination::BeyondProfile {
-            needs: Profile::of_level(Level::L1),
-            at: Some(at.clone()),
-        };
+    if let Some(at) = first_unbound {
+        return stuck_above(sys, Level::L0, &unbound, &dim_checks, &rule_checks).map_or_else(
+            || Determination::BeyondProfile {
+                needs: Profile::of_level(Level::L1),
+                at: Some(at.clone()),
+            },
+            |(needs, at)| Determination::BeyondProfile {
+                needs: Profile::of_level(needs),
+                at: Some(at),
+            },
+        );
     }
-    let rule_checks = rules.into_iter().filter(|r| !used[r.0]).collect();
     Determination::Solvable(Reference {
         defs: defs
             .into_iter()
@@ -310,6 +340,36 @@ fn l0_rounds(sys: &System) -> Determination {
         dim_checks,
         rule_checks,
     })
+}
+
+/// The first equation in path order, of the accepted dims and the equality
+/// rules that define no variable, on which the rounds are stuck above `level`;
+/// with the level it needs, and its path. A comparison rule is not an
+/// equation: no level solves from it, so it is never stuck.
+fn stuck_above(
+    sys: &System,
+    level: Level,
+    unbound: &[bool],
+    dim_checks: &[DimRef],
+    rule_checks: &[RuleId],
+) -> Option<(Level, Path)> {
+    let dims = dim_checks.iter().map(|d| {
+        let dim = &sys.accepts[d.shape.0].dims[d.index];
+        (&dim.at, stuck_level(sys, level, None, &[dim.term], unbound))
+    });
+    let rules = rule_checks
+        .iter()
+        .filter(|r| sys.rules[r.0].relation.rel == Rel::Eq)
+        .map(|r| {
+            let rel = &sys.rules[r.0].relation;
+            (
+                &rel.at,
+                stuck_level(sys, level, Some(rel.rel), &[rel.lhs, rel.rhs], unbound),
+            )
+        });
+    dims.chain(rules)
+        .filter_map(|(at, stuck)| Some((stuck?, at.clone())))
+        .min_by(|a, b| a.1.cmp(&b.1))
 }
 
 fn dim_at(
@@ -390,6 +450,16 @@ contract:
         assert_eq!(checks, [10, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     }
 
+    fn beyond(text: &str) -> (Level, String) {
+        match determination(text) {
+            Determination::BeyondProfile {
+                needs,
+                at: Some(at),
+            } => (needs.level(), at.to_string()),
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn beyond_l0() {
         let unbound = determination(
@@ -402,16 +472,6 @@ contract:
                 at: Some(Path::root().key("contract").key("for_some").key("d")),
             }
         );
-        let piecewise =
-            determination("contract: {for_some: {b: {domain: int}}, accepts: {a: [b, (max b 1)]}}");
-        assert!(matches!(
-            piecewise,
-            Determination::BeyondProfile { needs, .. } if needs == Profile::of_level(Level::L4)
-        ));
-        let comparison = determination(
-            "contract: {for_some: {b: {domain: int}}, rules: {r: (< b 3)}, accepts: {a: [b]}}",
-        );
-        assert!(matches!(comparison, Determination::BeyondProfile { .. }));
         let latent = determination(
             "contract: {for_some: {b: {domain: int}, g: {domain: int, latent: true}}, accepts: {a: [b]}}",
         );
@@ -419,6 +479,76 @@ contract:
             latent,
             Determination::BeyondProfile { needs, .. } if needs.has(Extension::Latent)
         ));
+    }
+
+    #[test]
+    fn operators_above_l0_over_bound_values_are_checks() {
+        // `max`, `div`, `^` and `if` read only h and w, which round 0 binds:
+        // each dim that applies one is a check, as is the comparison rule.
+        let text = "
+contract:
+  for_some: {h: {domain: int}, w: {domain: int}}
+  rules: {tall: (>= h w), even: (= 0 (mod w 2))}
+  accepts: {x: [h, w, (max h w), (div h 4), (^ w 2), (if (> h 4) (- h 4) 1)]}
+  yields: {y: [(abs (- h w)), (ceil (/ h 3))]}
+";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+            panic!()
+        };
+        assert_eq!(r.rounds.len(), 1);
+        let checks: Vec<usize> = r.dim_checks.iter().map(|d| d.index).collect();
+        assert_eq!(checks, [2, 3, 4, 5]);
+        let rules: Vec<&str> = r
+            .rule_checks
+            .iter()
+            .map(|id| sys.rules[id.0].name.as_str())
+            .collect();
+        assert_eq!(rules, ["even", "tall"]);
+        // An equality rule binds a variable from a term above L0 over bound
+        // values: it is evaluated forward, not inverted.
+        let text = "
+contract:
+  for_some: {h: {domain: int}, w: {domain: int}}
+  rules: {wide: (= w (max h 2))}
+  accepts: {x: [h]}
+";
+        assert_eq!(rounds(text), [vec!["h"], vec!["w"]]);
+    }
+
+    #[test]
+    fn stuck_above_l0_needs_the_level_of_the_term() {
+        // h is read only through `max`: the rounds are stuck on it.
+        let stuck = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, (max h w)]}}";
+        assert_eq!(
+            beyond(stuck),
+            (Level::L4, "contract.accepts.x[1]".to_string())
+        );
+        // Through `^`, inside a sym.
+        let pow = "contract: {for_some: {h: {domain: int}}, let: {sq: (^ h 2)}, accepts: {x: [(+ sq 1)]}}";
+        assert_eq!(
+            beyond(pow),
+            (Level::L5, "contract.accepts.x[0]".to_string())
+        );
+        // A comparison rule, the only rule that reads h, is a check, never
+        // an equation: nothing is stuck, and h needs L1.
+        let rel = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: (< h w)}, accepts: {x: [w]}}";
+        assert_eq!(beyond(rel), (Level::L1, "contract.for_some.h".to_string()));
+        // The first stuck equation in path order: L4 splits the `abs`, which
+        // binds w.
+        let first =
+            "contract: {for_some: {w: {domain: int}}, accepts: {x: [(abs (- w 4)), (^ w 2)]}}";
+        assert_eq!(
+            beyond(first),
+            (Level::L4, "contract.accepts.x[0]".to_string())
+        );
+        // A term above L0 over bound values alone doesn't make it stuck: h
+        // needs an inversion of `*`.
+        let inversion = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, (max w 2), (* 2 h)]}}";
+        assert_eq!(
+            beyond(inversion),
+            (Level::L1, "contract.for_some.h".to_string())
+        );
     }
 
     #[test]

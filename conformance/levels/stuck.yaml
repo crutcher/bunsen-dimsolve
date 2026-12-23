@@ -1,0 +1,14 @@
+# A term above the level that reads an unknown the rounds leave unbound: the
+# determination is stuck on it, and the contract is beyond profile below L4,
+# needing the level that splits max. That is decided before the
+# under-determined part (levels.md, What a level cuts): at L1 it is not
+# undetermined. At L4, which can split it, the one equation reads both h and w:
+# undetermined, with both free.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    x: [(max h w)]
+invocations:
+  one: {shapes: {x: [3]}}
