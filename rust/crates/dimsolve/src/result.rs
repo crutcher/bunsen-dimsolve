@@ -1,0 +1,307 @@
+//! A case's result: every stage, run in turn, written as a result document.
+//!
+//! [`run_case`] reads a case, resolves it, compiles its contract at a profile,
+//! instantiates each instance and invokes each invocation, and writes what each
+//! stage gives as a [`Doc`] in the result format (`spec/format.md`, Results).
+
+use crate::{
+    determine::{
+        Determination,
+        Unsupported,
+    },
+    doc::Doc,
+    eval::Failure,
+    membership::{
+        Membership,
+        MembershipValue,
+    },
+    problem::Problems,
+    process::{
+        InstanceOutcome,
+        InvocationOutcome,
+        ProcessInvocation,
+        ProcessTemplate,
+        Refusal,
+        TargetConfig,
+    },
+    profile::Profile,
+    rational::Rat,
+    read::read_case,
+    resolve::resolve_case,
+    template::{
+        CompleteTemplate,
+        Item,
+        Signature,
+    },
+};
+
+/// The guarantees this implementation makes: its reports are the reference's,
+/// and its pruning is the cover rule's.
+pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
+    [
+        crate::profile::Guarantee::Diagnostics,
+        crate::profile::Guarantee::Pruning,
+    ]
+    .into()
+}
+
+/// Runs a case at a profile, and gives its result document.
+///
+/// # Errors
+///
+/// [`Unsupported`] when the case is valid and the profile is beyond this
+/// implementation's.
+///
+/// ```
+/// use dimsolve::{
+///     determine::implemented_profile,
+///     result::try_run_case,
+/// };
+///
+/// let result = try_run_case(
+///     "contract: {for_some: {b: {domain: int_ge_1}}, accepts: {x: [b, b]}}
+/// invocations: {apart: {shapes: {x: [2, 3]}}}",
+///     &implemented_profile(),
+/// )
+/// .unwrap();
+/// assert_eq!(
+///     result.to_yaml(),
+///     "\
+/// profile: {level: L0, extensions: []}
+/// outcome: valid
+/// signature: {params: {}, rules: [], requires: []}
+/// determination: {outcome: solvable}
+/// template: {implied: [], determinacy: [], call: []}
+/// invocations:
+///   apart:
+///     outcome: rejected
+///     failures: [{check: equality, at: \"contract.accepts.x[1]\", value: 2}]
+/// "
+/// );
+/// ```
+pub fn try_run_case(
+    text: &str,
+    profile: &Profile,
+) -> Result<Doc, Unsupported> {
+    let mut doc = vec![("profile".to_string(), profile_doc(profile))];
+    let case = match read_case(text) {
+        Ok(case) => case,
+        Err(problems) => return Ok(invalid(doc, &problems)),
+    };
+    let resolved = match resolve_case(&case) {
+        Ok(r) => r,
+        Err(problems) => return Ok(invalid(doc, &problems)),
+    };
+    let template = ProcessTemplate::try_compile(
+        case.contract.clone(),
+        resolved.system.clone(),
+        profile,
+        TargetConfig::default(),
+    )?;
+    let sys = template.system();
+    doc.push(("outcome".into(), Doc::str("valid")));
+    doc.push(("signature".into(), signature_doc(template.signature())));
+    doc.push((
+        "determination".into(),
+        determination_doc(template.determination()),
+    ));
+    doc.push(("template".into(), template_doc(template.template())));
+
+    // Instances: each instantiated, or refused.
+    let instances: Vec<InstanceOutcome<'_>> = match &resolved.instances {
+        Some(list) => list
+            .iter()
+            .map(|i| template.instantiate(i.values.clone()))
+            .collect(),
+        None => vec![],
+    };
+    if let Some(list) = &resolved.instances {
+        let entries = list
+            .iter()
+            .zip(&instances)
+            .map(|(i, outcome)| (i.name.clone(), instance_doc(outcome)));
+        doc.push(("instances".into(), Doc::map(entries)));
+    }
+
+    // Invocations, when the determination is solvable. A case with no instances
+    // invokes the one instance with no parameter values.
+    if matches!(template.determination(), Determination::Solvable(_)) {
+        let one_shot = template.instantiate(vec![Rat::zero(); sys.params.len()]);
+        let entries = resolved.invocations.iter().map(|inv| {
+            let instance = match inv.instance {
+                Some(k) => &instances[k],
+                None => &one_shot,
+            };
+            let outcome = match instance {
+                InstanceOutcome::Instantiated(i) => i.invoke(&ProcessInvocation {
+                    shapes: inv.shapes.clone(),
+                }),
+                InstanceOutcome::Refused(_) => None,
+            };
+            (inv.name.clone(), invocation_doc(outcome))
+        });
+        doc.push(("invocations".into(), Doc::map(entries)));
+    }
+    Ok(Doc::Map(doc))
+}
+
+/// Runs a case at a profile; the panicking half of [`try_run_case`].
+///
+/// # Panics
+///
+/// With `try_run_case`'s error.
+pub fn run_case(
+    text: &str,
+    profile: &Profile,
+) -> Doc {
+    try_run_case(text, profile).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn invalid(
+    mut doc: Vec<(String, Doc)>,
+    problems: &Problems,
+) -> Doc {
+    doc.push(("outcome".into(), Doc::str("invalid")));
+    let items = problems
+        .iter()
+        .map(|p| {
+            Doc::map([
+                ("at", Doc::str(p.at.to_string())),
+                ("code", Doc::str(p.code.name())),
+            ])
+        })
+        .collect();
+    doc.push(("problems".into(), Doc::List(items)));
+    Doc::Map(doc)
+}
+
+fn profile_doc(p: &Profile) -> Doc {
+    Doc::map([
+        ("level", Doc::str(p.level().name())),
+        (
+            "extensions",
+            Doc::List(p.extensions().map(|e| Doc::str(e.name())).collect()),
+        ),
+    ])
+}
+
+/// A membership, written expanded.
+pub fn membership_doc(m: &Membership) -> Doc {
+    Doc::map(m.keys().into_iter().map(|(k, v)| {
+        let v = match v {
+            MembershipValue::Word(w) => Doc::str(w),
+            MembershipValue::Number(n) => Doc::Num(n),
+        };
+        (k, v)
+    }))
+}
+
+fn names_doc(names: &[String]) -> Doc {
+    Doc::List(names.iter().map(|n| Doc::str(n.clone())).collect())
+}
+
+fn signature_doc(s: &Signature) -> Doc {
+    Doc::map([
+        (
+            "params",
+            Doc::map(s.params.iter().map(|(n, m)| (n.clone(), membership_doc(m)))),
+        ),
+        ("rules", names_doc(&s.rules)),
+        ("requires", names_doc(&s.requires)),
+    ])
+}
+
+fn determination_doc(d: &Determination) -> Doc {
+    let mut entries = vec![("outcome".to_string(), Doc::str(d.outcome_name()))];
+    match d {
+        Determination::Solvable(_) => {}
+        Determination::Undetermined { free } => entries.push(("free".into(), names_doc(free))),
+        Determination::BeyondProfile { needs, at } => {
+            entries.push(("needs".into(), profile_doc(needs)));
+            if let Some(at) = at {
+                entries.push(("at".into(), Doc::str(at.to_string())));
+            }
+        }
+    }
+    Doc::Map(entries)
+}
+
+fn item_doc(i: &Item) -> Doc {
+    let mut entries = vec![
+        ("at".to_string(), Doc::str(i.at.to_string())),
+        ("membership".into(), membership_doc(&i.membership)),
+    ];
+    if !i.when.is_empty() {
+        entries.push(("when".into(), names_doc(&i.when)));
+    }
+    if i.pruned {
+        entries.push(("pruned".into(), Doc::Bool(true)));
+    }
+    Doc::Map(entries)
+}
+
+fn template_doc(t: &CompleteTemplate) -> Doc {
+    let list = |items: &[Item]| Doc::List(items.iter().map(item_doc).collect());
+    let mut entries = vec![("implied".to_string(), list(&t.implied))];
+    if let Some(d) = &t.determinacy {
+        entries.push(("determinacy".into(), list(d)));
+    }
+    entries.push(("call".into(), list(&t.call)));
+    Doc::Map(entries)
+}
+
+fn instance_doc(outcome: &InstanceOutcome<'_>) -> Doc {
+    match outcome {
+        InstanceOutcome::Instantiated(_) => Doc::map([("outcome", Doc::str("instantiated"))]),
+        InstanceOutcome::Refused(Refusal::Membership { at, value }) => Doc::map([
+            ("outcome", Doc::str("refused")),
+            ("check", Doc::str("membership")),
+            ("at", Doc::str(at.to_string())),
+            ("value", Doc::Num(value.clone())),
+        ]),
+        InstanceOutcome::Refused(Refusal::Rule { at }) => Doc::map([
+            ("outcome", Doc::str("refused")),
+            ("check", Doc::str("rule")),
+            ("at", Doc::str(at.to_string())),
+        ]),
+    }
+}
+
+fn failure_doc(f: &Failure) -> Doc {
+    let mut entries = vec![
+        ("check".to_string(), Doc::str(f.check.name())),
+        ("at".into(), Doc::str(f.at.to_string())),
+    ];
+    if let Some(v) = &f.value {
+        entries.push(("value".into(), Doc::Num(v.clone())));
+    }
+    Doc::Map(entries)
+}
+
+fn invocation_doc(outcome: Option<InvocationOutcome>) -> Doc {
+    match outcome {
+        None => Doc::map([("outcome", Doc::str("not_run"))]),
+        Some(InvocationOutcome::Accepted(s)) => Doc::map([
+            ("outcome", Doc::str("accepted")),
+            (
+                "witness",
+                Doc::map(s.witness.into_iter().map(|(n, v)| (n, Doc::Num(v)))),
+            ),
+            (
+                "shapes",
+                Doc::map(
+                    s.shapes
+                        .into_iter()
+                        .map(|(n, vs)| (n, Doc::List(vs.into_iter().map(Doc::Num).collect()))),
+                ),
+            ),
+        ]),
+        Some(InvocationOutcome::Rejected(failures)) => Doc::map([
+            ("outcome", Doc::str("rejected")),
+            (
+                "failures",
+                Doc::List(failures.iter().map(failure_doc).collect()),
+            ),
+        ]),
+    }
+}

@@ -33,6 +33,8 @@ jobs:
           workspaces: rust
       - run: cargo clippy --workspace --all-targets --all-features
       - run: cargo test --workspace
+      - name: Run the conformance corpus
+        run: cargo run --bin dimsolve -- conformance ../conformance
       - name: Document
         run: cargo doc --no-deps --workspace
         env:
