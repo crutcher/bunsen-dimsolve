@@ -1,0 +1,110 @@
+# Resolve's output for inversion.yaml.
+outcome: valid
+system:
+  params:
+    tile: {domain: int}
+    pad: {domain: int, ge: 0}
+  variables:
+    b: {domain: int, ge: 1}
+    h: {domain: int, ge: 1}
+    d: {domain: int, ge: 0}
+    n: {domain: int}
+    s: {domain: rat}
+  syms: []
+  terms:
+    "contract.accepts.a[1]":
+      apply: +
+      args:
+        - {term: "contract.accepts.a[1]/0"}
+        - {term: "contract.accepts.a[1]/1"}
+      time: call
+    "contract.accepts.a[1]/0":
+      apply: "*"
+      args: [h, tile]
+      time: call
+    "contract.accepts.a[1]/1":
+      apply: "*"
+      args: [2, pad]
+      time: parameter
+    "contract.accepts.a[2]":
+      apply: +
+      args: [d, 1]
+      time: call
+    "contract.accepts.p[0]":
+      apply: "*"
+      args: [s, d]
+      time: call
+    "contract.accepts.x[0]":
+      apply: "-"
+      args: [n, 1]
+      time: call
+    contract.rules.after/1:
+      apply: +
+      args: [b, 1]
+      time: call
+    "contract.yields.y[2]":
+      apply: "*"
+      args: [s, 2]
+      time: call
+  yields:
+    y:
+      - h
+      - n
+      - {term: "contract.yields.y[2]"}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: b}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: {term: "contract.accepts.a[2]"}}
+    - {at: "contract.accepts.p[0]", left: {given: "contract.accepts.p[0]"}, right: {term: "contract.accepts.p[0]"}}
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: contract.rules.after, left: n, right: {term: contract.rules.after/1}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.p[0]", of: {given: "contract.accepts.p[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.b, of: b, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.d, of: d, membership: {domain: int, ge: 0}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: contract.for_some.s, of: s, membership: {domain: rat}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: h, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: n, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[2]", of: {term: "contract.yields.y[2]"}, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    base: {tile: 4, pad: 1}
+    flat: {tile: 0, pad: 1}
+  invocations:
+    fits:
+      instance: base
+      shapes:
+        a: [3, 14, 3]
+        x: [3]
+        p: [5]
+    untiled:
+      instance: base
+      shapes:
+        a: [3, 15, 3]
+        x: [3]
+        p: [5]
+    empty:
+      instance: base
+      shapes:
+        a: [3, 14, 1]
+        x: [3]
+        p: [5]
+    shifted:
+      instance: base
+      shapes:
+        a: [3, 14, 3]
+        x: [4]
+        p: [5]
+    unrun:
+      instance: flat
+      shapes:
+        a: [3, 14, 3]
+        x: [3]
+        p: [5]

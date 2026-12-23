@@ -6,7 +6,14 @@ signature:
     tile: {domain: int, ge: 1}
   rules: []
   requires: []
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: {remainder: "contract.accepts.a[0]"}, at: "contract.accepts.a[0]", round: 1}
+        - {unknown: {quotient: "contract.accepts.a[0]"}, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: h, at: "contract.accepts.a[0]/0", round: 2}
+      checks: []
 template:
   implied:
     - {at: "contract.accepts.a[0]/1", membership: {domain: rat, gt: 0}, pruned: true}

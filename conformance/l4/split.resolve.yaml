@@ -1,0 +1,40 @@
+# Resolve's output for split.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    w: {domain: int, ge: 1, le: 6}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: abs
+      args:
+        - {term: "contract.accepts.x[0]/0"}
+      time: call
+    "contract.accepts.x[0]/0":
+      apply: "-"
+      args: [w, 4]
+      time: call
+  yields:
+    y: [w]
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1, le: 6}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: w, membership: {domain: int, ge: 1}, time: call}
+  invocations:
+    one:
+      shapes:
+        x: [3]
+    two:
+      shapes:
+        x: [1]
+    none:
+      shapes:
+        x: [5]
+    zero:
+      shapes:
+        x: [0]

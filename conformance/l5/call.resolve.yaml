@@ -1,0 +1,50 @@
+# Resolve's output for call.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    k: {domain: int}
+    c: {domain: int}
+    w: {domain: int}
+    n: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.x[2]":
+      apply: ^
+      args: [w, k]
+      time: call
+    "contract.accepts.x[3]":
+      apply: ^
+      args: [c, n]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: k}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: c}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: {term: "contract.accepts.x[2]"}}
+    - {at: "contract.accepts.x[3]", left: {given: "contract.accepts.x[3]"}, right: {term: "contract.accepts.x[3]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[3]", of: {given: "contract.accepts.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.c, of: c, membership: {domain: int}}
+    - {at: contract.for_some.k, of: k, membership: {domain: int}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+  requirements:
+    - {at: "contract.accepts.x[2]/0", of: w, membership: {domain: rat, ne: 0}, when: ["(< k 0)"], time: call}
+    - {at: "contract.accepts.x[2]/1", of: k, membership: {domain: int}, time: call}
+    - {at: "contract.accepts.x[3]/0", of: c, membership: {domain: rat, ne: 0}, when: ["(< n 0)"], time: call}
+    - {at: "contract.accepts.x[3]/1", of: n, membership: {domain: int}, time: call}
+  invocations:
+    solved:
+      shapes:
+        x: [3, 2, 8, 16]
+    even:
+      shapes:
+        x: [2, 2, 4, 16]
+    one:
+      shapes:
+        x: [3, 1, 8, 1]

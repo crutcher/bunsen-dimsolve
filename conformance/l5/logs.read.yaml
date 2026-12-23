@@ -1,0 +1,18 @@
+# Read's output for logs.yaml.
+contract:
+  for_some:
+    n: {domain: int}
+    m: {domain: int}
+    k: {domain: int, ge: 0}
+  accepts:
+    x: ["(^ 2 n)", "(^ (/ 1 2) m)", "(^ 3 (+ k 1))"]
+invocations:
+  logs:
+    shapes:
+      x: [8, 4, 27]
+  none:
+    shapes:
+      x: [8, 4, 6]
+  ones:
+    shapes:
+      x: [1, 1, 3]

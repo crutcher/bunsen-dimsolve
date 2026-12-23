@@ -1,0 +1,109 @@
+# Resolve's output for roots.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, le: -1}
+    w: {domain: int}
+    c: {domain: int}
+    r: {domain: rat, gt: 0}
+    f: {domain: rat, ge: 0}
+  syms:
+    - {name: s, be: {term: contract.let.s.be}, membership: {domain: int, ge: 0}, time: call}
+  terms:
+    "contract.accepts.x[0]":
+      apply: +
+      args:
+        - {term: "contract.accepts.x[0]/0"}
+        - 1
+      time: call
+    "contract.accepts.x[0]/0":
+      apply: ^
+      args: [h, 2]
+      time: call
+    "contract.accepts.x[1]":
+      apply: ^
+      args: [s, 2]
+      time: call
+    "contract.accepts.x[2]":
+      apply: +
+      args:
+        - {term: "contract.accepts.x[2]/0"}
+        - 10
+      time: call
+    "contract.accepts.x[2]/0":
+      apply: ^
+      args: [c, 3]
+      time: call
+    "contract.accepts.x[3]":
+      apply: +
+      args:
+        - {term: "contract.accepts.x[3]/0"}
+        - 1
+      time: call
+    "contract.accepts.x[3]/0":
+      apply: ^
+      args: [r, -2]
+      time: call
+    "contract.accepts.x[4]":
+      apply: "*"
+      args:
+        - 9
+        - {term: "contract.accepts.x[4]/1"}
+      time: call
+    "contract.accepts.x[4]/1":
+      apply: ^
+      args: [f, 2]
+      time: call
+    contract.let.s.be:
+      apply: +
+      args: [w, 1]
+      time: call
+    "contract.yields.y[0]":
+      apply: neg
+      args: [h]
+      time: call
+    "contract.yields.y[1]":
+      apply: "*"
+      args: [2, r]
+      time: call
+    "contract.yields.y[2]":
+      apply: "*"
+      args: [3, f]
+      time: call
+  yields:
+    y:
+      - {term: "contract.yields.y[0]"}
+      - {term: "contract.yields.y[1]"}
+      - {term: "contract.yields.y[2]"}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: {term: "contract.accepts.x[2]"}}
+    - {at: "contract.accepts.x[3]", left: {given: "contract.accepts.x[3]"}, right: {term: "contract.accepts.x[3]"}}
+    - {at: "contract.accepts.x[4]", left: {given: "contract.accepts.x[4]"}, right: {term: "contract.accepts.x[4]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[3]", of: {given: "contract.accepts.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[4]", of: {given: "contract.accepts.x[4]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.c, of: c, membership: {domain: int}}
+    - {at: contract.for_some.f, of: f, membership: {domain: rat, ge: 0}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, le: -1}}
+    - {at: contract.for_some.r, of: r, membership: {domain: rat, gt: 0}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+  requirements:
+    - {at: "contract.accepts.x[3]/0/0", of: r, membership: {domain: rat, ne: 0}, time: call}
+    - {at: contract.let.s, of: s, membership: {domain: int, ge: 0}, time: call}
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[2]", of: {term: "contract.yields.y[2]"}, membership: {domain: int, ge: 1}, time: call}
+  invocations:
+    solved:
+      shapes:
+        x: [10, 16, 2, 5, 4]
+    none:
+      shapes:
+        x: [10, 15, 2, 1, 4]

@@ -9,6 +9,14 @@ signature:
   requires: []
 determination:
   outcome: solvable                             # b from a₀, n by after, h and d by inversion, then s
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: n, at: contract.rules.after, round: 1}
+        - {unknown: h, at: "contract.accepts.a[1]", round: 2}
+        - {unknown: d, at: "contract.accepts.a[2]", round: 2}
+        - {unknown: s, at: "contract.accepts.p[0]", round: 3}
+      checks: ["contract.accepts.x[0]"]
 template:
   implied: []
   determinacy:

@@ -1,0 +1,50 @@
+# Resolve's output for pair.yaml.
+outcome: valid
+system:
+  params:
+    tile: {domain: int, ge: 1}
+  variables:
+    h: {domain: int, ge: 1}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: mod
+      args: [h, tile]
+      value: {remainder: "contract.accepts.a[0]"}
+      time: call
+    "contract.accepts.a[1]":
+      apply: div
+      args: [h, tile]
+      value: {quotient: "contract.accepts.a[0]"}
+      time: call
+    "contract.yields.y[0]":
+      apply: "-"
+      args: [h, 1]
+      time: call
+  yields:
+    y:
+      - {term: "contract.yields.y[0]"}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+  divisions:
+    - {at: "contract.accepts.a[0]", dividend: h, divisor: tile}
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "contract.accepts.a[0]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "contract.accepts.a[1]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    base: {tile: 8}
+  invocations:
+    fits:
+      instance: base
+      shapes:
+        a: [3, 4]
+    wide:
+      instance: base
+      shapes:
+        a: [8, 4]

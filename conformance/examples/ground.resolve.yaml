@@ -1,0 +1,77 @@
+# Resolve's output for ground.yaml.
+outcome: valid
+system:
+  params:
+    tile: {domain: int, ge: 1}
+    scale: {domain: rat}
+  variables:
+    b: {domain: int, ge: 1}
+    n: {domain: int, ge: 1}
+    w: {domain: int}
+  syms:
+    - {name: half, be: {term: contract.let.half.be}, membership: {domain: int}, time: call}
+    - {name: step, be: {term: contract.let.step}, time: parameter}
+  terms:
+    contract.let.half.be:
+      apply: /
+      args: [n, 2]
+      time: call
+    contract.let.step:
+      apply: /
+      args: [tile, scale]
+      time: parameter
+    contract.requires.ordered.term:
+      apply: "-"
+      args: [n, b]
+      time: call
+    contract.rules.wide/1:
+      apply: "*"
+      args: [n, tile]
+      time: call
+  yields:
+    y: [b, w, half, step]
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: b}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: n}
+    - {at: contract.rules.wide, left: w, right: {term: contract.rules.wide/1}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.b, of: b, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+    - {at: contract.requires.ordered, of: {term: contract.requires.ordered.term}, membership: {domain: int, ge: 0}}
+  requirements:
+    - {at: contract.let.half, of: half, membership: {domain: int}, time: call}
+    - {at: contract.let.step/1, of: scale, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "contract.yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: w, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[2]", of: half, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[3]", of: step, membership: {domain: int, ge: 1}, time: parameter}
+  instances:
+    base: {tile: 4, scale: 2}
+    flat: {tile: 4, scale: 0}
+  invocations:
+    fits:
+      instance: base
+      shapes:
+        x: [2, 2, 6]
+    apart:
+      instance: base
+      shapes:
+        x: [2, 3, 6]
+    odd:
+      instance: base
+      shapes:
+        x: [2, 2, 5]
+    zero:
+      instance: base
+      shapes:
+        x: [2, 2, 0]
+    unrun:
+      instance: flat
+      shapes:
+        x: [2, 2, 6]

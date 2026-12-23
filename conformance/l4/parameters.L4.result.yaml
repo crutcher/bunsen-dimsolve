@@ -9,6 +9,15 @@ signature:
   requires: []
 determination:
   outcome: solvable
+  cases:
+    - when: ["(> pad 0)"]
+      bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+      checks: []
+    - when: ["(<= pad 0)"]
+      bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+      checks: []
 template:
   implied: []
   determinacy:

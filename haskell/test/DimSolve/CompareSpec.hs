@@ -78,6 +78,17 @@ tests =
             differences marked unmarked @?= ["template.call[0].pruned: expected true, got nothing"]
             differencesUnder [] marked "{template: {call: [{at: x}]}}"
                 @?= ["template.call: expected 2 items, got 1 item"]
+        , testCase "without stages, the determination's cases are skipped, and its outcome is not" $ do
+            let withCases = "{determination: {outcome: solvable, cases: [{bindings: [], checks: [x]}]}}"
+            differencesUnder
+                [DiagnosticsGuarantee, PruningGuarantee]
+                withCases
+                "{determination: {outcome: solvable}}"
+                @?= []
+            differences withCases "{determination: {outcome: solvable}}"
+                @?= ["determination.cases: expected a list of 1, got nothing"]
+            differencesUnder [] withCases "{determination: {outcome: undetermined}}"
+                @?= ["determination.outcome: expected solvable, got undetermined"]
         , testCase "scalars of different kinds" $
             differences "{a: true, b: null, c: x}" "{a: \"true\", b: null, c: 1}"
                 @?= ["a: expected true, got true", "c: expected x, got 1"]

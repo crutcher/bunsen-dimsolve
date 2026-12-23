@@ -7,7 +7,14 @@ signature:
     c: {domain: rat}
   rules: []
   requires: []
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 1}
+        - {unknown: n, at: "contract.accepts.x[2]", round: 1}
+      checks: []
 template:
   implied:
     - {at: "contract.accepts.x[0]/1", membership: {domain: int}, pruned: true}

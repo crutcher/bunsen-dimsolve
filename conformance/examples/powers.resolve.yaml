@@ -1,0 +1,39 @@
+# Resolve's output for powers.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1}
+    n: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: ^
+      args: [h, 2]
+      time: call
+    "contract.accepts.a[1]":
+      apply: ^
+      args: [2, n]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+  requirements:
+    - {at: "contract.accepts.a[1]/1", of: n, membership: {domain: int}, time: call}
+  invocations:
+    both:
+      shapes:
+        a: [9, 8]
+    root:
+      shapes:
+        a: [7, 8]
+    log:
+      shapes:
+        a: [9, 6]

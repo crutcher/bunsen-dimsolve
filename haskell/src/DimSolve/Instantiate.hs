@@ -260,11 +260,12 @@ instantiate r cases values
     settled = [instantiateCase c values | c <- foldr (:) [] cases]
     -- The existence conditions over parameters, with their sealed values as operands.
     existing =
-        [ ImpliedRule (existenceAt c) v (existenceMembership c) [] (existenceReads c)
-        | c <- nub (concatMap caseExistence (foldr (:) [] cases))
-        , existenceTime c <= ParameterTime
-        , Just v <- [existenceValue c]
-        ]
+        nub
+            [ ImpliedRule (existenceAt c) v (existenceMembership c) [] (existenceReads c)
+            | c <- concatMap caseExistence (foldr (:) [] cases)
+            , existenceTime c <= ParameterTime
+            , Just v <- [existenceValue c]
+            ]
 
 -- | Why one case is not settled: a false guard drops it, it leaves variables free, or a quotient drops it.
 data CaseUnsettled

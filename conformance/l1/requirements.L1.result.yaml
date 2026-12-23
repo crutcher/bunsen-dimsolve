@@ -10,6 +10,13 @@ signature:
   requires: []
 determination:
   outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.a[0]", round: 1}
+        - {unknown: s, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: q, at: contract.rules.ratio, round: 1}
+        - {unknown: n, at: contract.rules.after, round: 2}
+      checks: []
 template:
   implied: []
   determinacy:

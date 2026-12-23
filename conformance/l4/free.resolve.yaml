@@ -1,0 +1,22 @@
+# Resolve's output for free.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int}
+    w: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: abs
+      args: [h]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+  requirements: []

@@ -12,7 +12,17 @@ signature:
     r:      {domain: rat, ge: 0, le: 1}
   rules: [centred, pad_fits]
   requires: [margin_fits]
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.t[0]", round: 0}
+        - {unknown: c, at: "contract.accepts.t[2]", round: 0}
+        - {unknown: h_win, at: "contract.accepts.x[1]", round: 1}
+        - {unknown: w_win, at: "contract.accepts.x[2]", round: 1}
+      sealed:
+        - {node: tokens, at: "contract.accepts.t[1]", round: 2}
+      checks: ["contract.accepts.x[0]", "contract.accepts.x[3]", contract.let.kept/0, contract.let.pooled/0, contract.rules.edge, contract.rules.edge/0/0, contract.rules.square, contract.rules.square_area]
 template:
   implied:                     # pruned: those a parameter's membership covers, and y[4], which pyramid's covers
     - {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}, pruned: true}

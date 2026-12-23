@@ -1,0 +1,4 @@
+# Read's output for duplicate-key.yaml.
+outcome: invalid
+problems:
+  - {at: (root), code: yaml}

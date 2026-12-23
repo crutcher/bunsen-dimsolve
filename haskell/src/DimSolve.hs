@@ -39,6 +39,8 @@ own, and its own types:
 * "DimSolve.Operand": the memberships operators put on their operands, and
   the guarded requirements they give in an expression (@spec/format.md@,
   Operand memberships).
+* "DimSolve.Out": the YAML values results and stage files are written as
+  (@spec/format.md@, Writing YAML).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
 * "DimSolve.Plan": the determine stage at L0 to L4: the profile a contract needs,
@@ -56,6 +58,9 @@ own, and its own types:
   (@spec/format.md@, Expressions).
 * "DimSolve.Signature": binding times, implied rules and call requirements,
   and the parameter domain a template publishes (@spec/stages.md@, resolve).
+* "DimSolve.Stages": the stage files: read's tree and resolve's system,
+  printed and loaded, and the reference determination's cases
+  (@spec/format.md@, Stage files).
 * "DimSolve.Syntax": the read stage: a conformance case, read into its parts,
   or its problems (@spec/stages.md@, read).
 * "DimSolve.System": purification: a resolved contract as nodes, definitions,
@@ -77,6 +82,7 @@ module DimSolve (
     module DimSolve.Membership,
     module DimSolve.Number,
     module DimSolve.Operand,
+    module DimSolve.Out,
     module DimSolve.Path,
     module DimSolve.Plan,
     module DimSolve.Profile,
@@ -85,6 +91,7 @@ module DimSolve (
     module DimSolve.Run,
     module DimSolve.SExpr,
     module DimSolve.Signature,
+    module DimSolve.Stages,
     module DimSolve.Syntax,
     module DimSolve.System,
     module DimSolve.Template,
@@ -99,6 +106,7 @@ import DimSolve.Instantiate
 import DimSolve.Membership
 import DimSolve.Number
 import DimSolve.Operand
+import DimSolve.Out
 import DimSolve.Path
 import DimSolve.Plan
 import DimSolve.Profile
@@ -107,6 +115,7 @@ import DimSolve.Result
 import DimSolve.Run
 import DimSolve.SExpr
 import DimSolve.Signature
+import DimSolve.Stages
 import DimSolve.Syntax
 import DimSolve.System
 import DimSolve.Template

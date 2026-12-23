@@ -1,0 +1,20 @@
+# Read's output for forward.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  rules: {even: "(= 0 (mod w 2))", tall: "(>= h w)"}
+  accepts:
+    x: [h, w, "(div h 4)", "(max h w)", "(^ w 2)", "(if (> h 4) (- h 4) 1)"]
+  yields:
+    y: ["(ceil (/ h 3))", "(abs (- h w))", "(floor (/ (* w 3) 4))"]
+invocations:
+  fits:
+    shapes:
+      x: [9, 4, 2, 9, 16, 5]
+  odd:
+    shapes:
+      x: [9, 3, 2, 9, 9, 5]
+  wrong:
+    shapes:
+      x: [9, 4, 3, 4, 16, 1]

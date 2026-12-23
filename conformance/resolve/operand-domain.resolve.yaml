@@ -1,0 +1,5 @@
+# Resolve's output for operand-domain.yaml.
+outcome: invalid
+problems:
+  - {at: "contract.accepts.a[0]/1", code: operand_domain}
+  - {at: "contract.accepts.a[1]/1", code: operand_domain}

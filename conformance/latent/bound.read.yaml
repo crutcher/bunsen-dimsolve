@@ -1,0 +1,15 @@
+# Read's output for bound.yaml.
+contract:
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  accepts:
+    t: [gh, "(* gh gw)", b]
+invocations:
+  whole:
+    shapes:
+      t: [2, 6, 4]
+  fraction:
+    shapes:
+      t: [4, 6, 4]

@@ -1,0 +1,7 @@
+# Read's output for free.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    x: ["(abs h)"]

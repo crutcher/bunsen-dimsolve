@@ -1,0 +1,23 @@
+# Read's output for ranges.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    r: {domain: rat}
+    g: {domain: int}
+  rules: {half: "(= (div h 4) r)"}
+  accepts:
+    a: ["(* 2 r)", "(mod h 4)"]
+    c: ["(ceil (/ g 2))", "(+ (mod (neg (/ g 2)) 1) 1)"]
+invocations:
+  fits:
+    shapes:
+      a: [6, 1]
+      c: [2, 1]
+  odd:
+    shapes:
+      a: [3, 1]
+      c: [2, 1]
+  over:
+    shapes:
+      a: [6, 1]
+      c: [2, 2]

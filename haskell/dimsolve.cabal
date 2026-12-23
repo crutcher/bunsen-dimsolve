@@ -42,6 +42,7 @@ library
     DimSolve.Membership
     DimSolve.Number
     DimSolve.Operand
+    DimSolve.Out
     DimSolve.Path
     DimSolve.Plan
     DimSolve.Profile
@@ -50,6 +51,7 @@ library
     DimSolve.Run
     DimSolve.SExpr
     DimSolve.Signature
+    DimSolve.Stages
     DimSolve.Syntax
     DimSolve.System
     DimSolve.Template
@@ -74,6 +76,7 @@ executable dimsolve
     , base
     , bytestring
     , dimsolve
+    , directory
     , filepath
     , text
 
@@ -101,6 +104,7 @@ test-suite spec
     DimSolve.RunSpec
     DimSolve.SExprSpec
     DimSolve.SignatureSpec
+    DimSolve.StagesSpec
     DimSolve.SyntaxSpec
     DimSolve.SystemSpec
     DimSolve.TemplateSpec
@@ -112,6 +116,7 @@ test-suite spec
     , containers
     , dimsolve
     , bytestring
+    , filepath
     , tasty             >=1.4  && <1.6
     , tasty-hunit       >=0.10 && <0.11
     , tasty-quickcheck  >=0.10 && <0.12

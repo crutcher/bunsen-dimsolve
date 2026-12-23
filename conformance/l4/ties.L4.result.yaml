@@ -5,7 +5,29 @@ signature:
   params: {}
   rules: []
   requires: []
-determination: {outcome: solvable}  # four cases: the max at x[0], then the min at x[1]
+determination:
+  outcome: solvable  # four cases: the max at x[0], then the min at x[1]
+  cases:
+    - when: ["(>= (* 2 v) (+ v 3))", "(<= (* 3 u) (+ u 4))"]
+      bindings:
+        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+      checks: []
+    - when: ["(>= (* 2 v) (+ v 3))", "(< (+ u 4) (* 3 u))"]
+      bindings:
+        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+      checks: []
+    - when: ["(> (+ v 3) (* 2 v))", "(<= (* 3 u) (+ u 4))"]
+      bindings:
+        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+      checks: []
+    - when: ["(> (+ v 3) (* 2 v))", "(< (+ u 4) (* 3 u))"]
+      bindings:
+        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+      checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
   tie:

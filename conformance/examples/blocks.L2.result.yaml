@@ -8,6 +8,13 @@ signature:
   requires: []
 determination:
   outcome: solvable                            # h and w by a block, n by sum, then s and t by a block
+  cases:
+    - bindings:
+        - {unknown: n, at: contract.rules.sum, round: 2}
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["contract.accepts.p[0]", "contract.accepts.p[1]"], unknowns: [s, t], round: 3}
+      checks: ["contract.accepts.a[2]"]
 template:
   implied: []
   determinacy:

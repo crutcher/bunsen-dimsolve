@@ -1,0 +1,21 @@
+# Read's output for pair.yaml.
+contract:
+  params:
+    tile: {domain: int, ge: 1}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: ["(mod h tile)", "(div h tile)"]
+  yields:
+    y: ["(- h 1)"]
+instances:
+  base: {tile: 8}
+invocations:
+  fits:
+    instance: base
+    shapes:
+      a: [3, 4]
+  wide:
+    instance: base
+    shapes:
+      a: [8, 4]

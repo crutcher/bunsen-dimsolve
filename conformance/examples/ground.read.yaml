@@ -1,0 +1,43 @@
+# Read's output for ground.yaml.
+contract:
+  params:
+    tile: {domain: int_ge_1}
+    scale: {domain: rat}
+  for_some:
+    b: {domain: int, ge: 1}
+    n: {domain: int, ge: 1}
+    w: {domain: int}
+  let:
+    half: {be: "(/ n 2)", domain: int}
+    step: "(/ tile scale)"
+  rules: {wide: "(= w (* n tile))"}
+  requires:
+    ordered: {term: "(- n b)", domain: int, ge: 0}
+  accepts:
+    x: [b, b, n]
+  yields:
+    y: [b, w, half, step]
+instances:
+  base: {tile: 4, scale: 2}
+  flat: {tile: 4, scale: 0}
+invocations:
+  fits:
+    instance: base
+    shapes:
+      x: [2, 2, 6]
+  apart:
+    instance: base
+    shapes:
+      x: [2, 3, 6]
+  odd:
+    instance: base
+    shapes:
+      x: [2, 2, 5]
+  zero:
+    instance: base
+    shapes:
+      x: [2, 2, 0]
+  unrun:
+    instance: flat
+    shapes:
+      x: [2, 2, 6]

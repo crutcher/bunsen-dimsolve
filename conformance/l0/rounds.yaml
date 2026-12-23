@@ -1,8 +1,8 @@
 # L0's reference determination: round 0 reads b and c from dims that are the
 # variable alone; then the equality rules bind in rounds, each from variables
-# already bound, by either side and through a sym: n in round 1, then w in
-# round 2. Every equation left over is checked: the third dim of x, and the
-# rule same.
+# already bound, by either side and through a sym: half and same read only b
+# and c, so round 1 binds n and w. Every equation left over is checked: the
+# third dim of x, and the rule wide, which reads n through twice_n.
 contract:
   for_some:
     b: {domain: int, ge: 1}

@@ -1,0 +1,8 @@
+# Read's output for rank.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+  accepts:
+    a: ["(+ h w z)", "(* 2 (+ h w z))", "(- h w)"]

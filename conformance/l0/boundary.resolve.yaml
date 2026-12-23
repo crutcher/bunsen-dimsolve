@@ -1,0 +1,43 @@
+# Resolve's output for boundary.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    b: {domain: int, ge: 2}
+    c: {domain: int, mod: 2}
+  syms: []
+  terms:
+    "contract.accepts.x[2]":
+      apply: +
+      args: [b, 1]
+      time: call
+    "contract.yields.y[0]":
+      apply: "-"
+      args: [b, 1]
+      time: call
+  yields:
+    y:
+      - {term: "contract.yields.y[0]"}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: c}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: {term: "contract.accepts.x[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.b, of: b, membership: {domain: int, ge: 2}}
+    - {at: contract.for_some.c, of: c, membership: {domain: int, mod: 2}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+  invocations:
+    fits:
+      shapes:
+        x: [2, 4, 3]
+    both:
+      shapes:
+        x: [1, 3, 5]
+    dim:
+      shapes:
+        x: [2, 4, 5]

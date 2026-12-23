@@ -1,0 +1,54 @@
+# Resolve's output for parameters.yaml.
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+    c: {domain: rat}
+  variables:
+    h: {domain: int, ge: 1}
+    w: {domain: int}
+    n: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: ^
+      args: [h, k]
+      time: call
+    "contract.accepts.x[1]":
+      apply: ^
+      args: [w, k]
+      time: call
+    "contract.accepts.x[2]":
+      apply: ^
+      args: [c, n]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: {term: "contract.accepts.x[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+  requirements:
+    - {at: "contract.accepts.x[0]/0", of: h, membership: {domain: rat, ne: 0}, when: ["(< k 0)"], time: call}
+    - {at: "contract.accepts.x[0]/1", of: k, membership: {domain: int}, time: parameter}
+    - {at: "contract.accepts.x[1]/0", of: w, membership: {domain: rat, ne: 0}, when: ["(< k 0)"], time: call}
+    - {at: "contract.accepts.x[1]/1", of: k, membership: {domain: int}, time: parameter}
+    - {at: "contract.accepts.x[2]/0", of: c, membership: {domain: rat, ne: 0}, when: ["(< n 0)"], time: call}
+    - {at: "contract.accepts.x[2]/1", of: n, membership: {domain: int}, time: call}
+  instances:
+    odd: {k: 3, c: 2}
+    even: {k: 2, c: 2}
+    zero: {k: 0, c: 2}
+    one: {k: 3, c: 1}
+  invocations:
+    cubes:
+      instance: odd
+      shapes:
+        x: [8, 27, 4]

@@ -1,0 +1,20 @@
+# Read's output for coefficients.yaml.
+contract:
+  params:
+    t: {domain: int}
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: ["(+ (* (^ t 2) h) w)", "(+ (* t t h) w)"]
+    b: ["(+ (* (^ t k) h) w)", "(+ (* (^ t k) h) w)"]
+instances:
+  cube: {t: 2, k: 3}
+  square: {t: 2, k: 2}
+invocations:
+  solved:
+    instance: cube
+    shapes:
+      a: [5, 5]
+      b: [9, 9]

@@ -1,0 +1,13 @@
+# Read's output for names.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+    k: {domain: int}
+  let: {early: "(+ late 1)", late: "(* h 2)"}
+  rules: {loud: "(+ h 1)"}
+  accepts:
+    a: [h, "(+ q 1)", "(* 2 (< h 3))", "(if h 1 2)"]
+instances:
+  i: {k: 1}

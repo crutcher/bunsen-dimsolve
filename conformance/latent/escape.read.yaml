@@ -1,0 +1,11 @@
+# Read's output for escape.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  let: {tokens: "(* gh gw)"}
+  accepts:
+    t: [tokens]
+  yields:
+    z: ["(+ gh h)"]

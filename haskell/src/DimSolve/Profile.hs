@@ -213,17 +213,23 @@ data Guarantee
       DiagnosticsGuarantee
     | -- | Its pruned template is the one the cover rule gives.
       PruningGuarantee
+    | {- | Its tree, its system and its reference determination are the
+      reference's, and its resolve and determine run from the stage files
+      that hold them (@spec/format.md@, Stage files).
+      -}
+      StagesGuarantee
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name of a guarantee, as @conformance/README.md@ writes it.
 
 >>> map guaranteeName [minBound ..]
-["diagnostics","pruning"]
+["diagnostics","pruning","stages"]
 -}
 guaranteeName :: Guarantee -> String
 guaranteeName = \case
     DiagnosticsGuarantee -> "diagnostics"
     PruningGuarantee -> "pruning"
+    StagesGuarantee -> "stages"
 
 {- | Reads a guarantee from its name. This is the inverse of 'guaranteeName'.
 

@@ -1,0 +1,21 @@
+# Read's output for split.yaml.
+contract:
+  for_some:
+    w: {domain: int, ge: 1, le: 6}
+  accepts:
+    x: ["(abs (- w 4))"]
+  yields:
+    y: [w]
+invocations:
+  one:
+    shapes:
+      x: [3]
+  two:
+    shapes:
+      x: [1]
+  none:
+    shapes:
+      x: [5]
+  zero:
+    shapes:
+      x: [0]

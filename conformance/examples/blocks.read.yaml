@@ -1,0 +1,45 @@
+# Read's output for blocks.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+    n: {domain: int}
+    s: {domain: rat}
+    t: {domain: rat}
+  rules: {sum: "(= n (+ h w))"}
+  accepts:
+    a: ["(+ h (* k w))", "(- h w)", "(+ h w)"]
+    p: ["(+ s (* (- n 5) t))", "(- s t)"]
+  yields:
+    y: [n]
+instances:
+  base: {k: 2}
+  flat: {k: -1}
+invocations:
+  fits:
+    instance: base
+    shapes:
+      a: [6, 3, 5]
+      p: [4, 3]
+  apart:
+    instance: base
+    shapes:
+      a: [6, 3, 6]
+      p: [4, 3]
+  thirds:
+    instance: base
+    shapes:
+      a: [7, 3, 6]
+      p: [4, 3]
+  singular:
+    instance: base
+    shapes:
+      a: [5, 2, 4]
+      p: [3, 2]
+  unrun:
+    instance: flat
+    shapes:
+      a: [6, 3, 5]
+      p: [4, 3]
