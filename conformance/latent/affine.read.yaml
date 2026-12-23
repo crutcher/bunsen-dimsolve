@@ -1,0 +1,20 @@
+# Read's output for affine.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, latent: true}
+    w: {domain: int, le: 4, latent: true}
+    p: {domain: int, latent: true}
+    q: {domain: int, ge: 1, le: 3, latent: true}
+  let: {rows: "(+ (* 2 h) 1)", cols: "(- 14 (* 3 w))", mix: "(+ (* 2 p) (* 6 q) 1)"}
+  accepts:
+    x: [rows, cols, mix]
+invocations:
+  fits:
+    shapes:
+      x: [7, 5, 9]
+  even:
+    shapes:
+      x: [4, 5, 9]
+  strides:
+    shapes:
+      x: [7, 3, 8]

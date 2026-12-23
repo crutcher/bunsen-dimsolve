@@ -1,0 +1,75 @@
+# Resolve's output for affine.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1, latent: true}
+    w: {domain: int, le: 4, latent: true}
+    p: {domain: int, latent: true}
+    q: {domain: int, ge: 1, le: 3, latent: true}
+  accepts: {x: 3}
+  syms:
+    - {name: rows, be: {term: contract.let.rows}, time: call}
+    - {name: cols, be: {term: contract.let.cols}, time: call}
+    - {name: mix, be: {term: contract.let.mix}, time: call}
+  terms:
+    contract.let.cols:
+      apply: "-"
+      args:
+        - 14
+        - {term: contract.let.cols/1}
+      time: call
+    contract.let.cols/1:
+      apply: "*"
+      args: [3, w]
+      time: call
+    contract.let.mix:
+      apply: +
+      args:
+        - {term: contract.let.mix/0}
+        - {term: contract.let.mix/1}
+        - 1
+      time: call
+    contract.let.mix/0:
+      apply: "*"
+      args: [2, p]
+      time: call
+    contract.let.mix/1:
+      apply: "*"
+      args: [6, q]
+      time: call
+    contract.let.rows:
+      apply: +
+      args:
+        - {term: contract.let.rows/0}
+        - 1
+      time: call
+    contract.let.rows/0:
+      apply: "*"
+      args: [2, h]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: rows}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: cols}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: mix}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.p, of: p, membership: {domain: int}}
+    - {at: contract.for_some.q, of: q, membership: {domain: int, ge: 1, le: 3}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int, le: 4}}
+  requirements: []
+  invocations:
+    fits:
+      shapes:
+        x: [7, 5, 9]
+    even:
+      shapes:
+        x: [4, 5, 9]
+    strides:
+      shapes:
+        x: [7, 3, 8]

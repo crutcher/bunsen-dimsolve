@@ -1,0 +1,8 @@
+# Read's output for frobenius.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, latent: true}
+    w: {domain: int, ge: 1, latent: true}
+  let: {s: "(+ (* 3 h) (* 5 w))"}
+  accepts:
+    t: [s]

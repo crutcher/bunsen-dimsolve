@@ -1,0 +1,34 @@
+# Resolve's output for frobenius.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1, latent: true}
+    w: {domain: int, ge: 1, latent: true}
+  accepts: {t: 1}
+  syms:
+    - {name: s, be: {term: contract.let.s}, time: call}
+  terms:
+    contract.let.s:
+      apply: +
+      args:
+        - {term: contract.let.s/0}
+        - {term: contract.let.s/1}
+      time: call
+    contract.let.s/0:
+      apply: "*"
+      args: [3, h]
+      time: call
+    contract.let.s/1:
+      apply: "*"
+      args: [5, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.t[0]", left: {given: "contract.accepts.t[0]"}, right: s}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.t[0]", of: {given: "contract.accepts.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements: []

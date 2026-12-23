@@ -37,8 +37,9 @@ determination__.
   rounds go on. The other equations, and every check, are checked.
 * With @latent@, what reads a latent variable left unbound other than through
   a sealed node leaves it free: the contract is 'Undetermined'. Each sealed
-  node must be a sealed product, whose 'Existence' condition is a membership
-  at the node: one of the checks, and one of the complete template's
+  node must be a sealed product, or a sealed affine node whose bounds can't
+  bind ('affineExistence'), and its 'Existence' condition is a membership at
+  the node: one of the checks, and one of the complete template's
   requirements ('existenceRules').
 
 An inversion needs some values to lie in a membership ('Need'): nonzero, for
@@ -72,6 +73,8 @@ module DimSolve.Plan (
     determineWith,
     Existence (..),
     existenceRules,
+    affineExistence,
+    affineForm,
     isLatent,
     needs,
     formulaLevel,
@@ -120,6 +123,8 @@ module DimSolve.Plan (
     determinacy,
 ) where
 
+import Control.Applicative ((<|>))
+import Control.Monad (guard)
 import Data.Graph (flattenSCC, stronglyConnComp)
 import Data.List (nub, nubBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
@@ -156,6 +161,9 @@ import DimSolve.System
 >>> import DimSolve.Profile (Extension (..), Level (..), extension, level, mkProfile, profileLevel)
 >>> import DimSolve.Conformance (resultLabel)
 >>> import DimSolve.System (Equation (..), purify)
+>>> import DimSolve.System (Defined (..), systemDefinitions)
+>>> import DimSolve.Expr (mkName)
+>>> import DimSolve.Membership (Domain (..), Limit (..), Membership (..))
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
 >>> let systemOf text = purify (either (error . show) id (resolve =<< readCase text))
@@ -551,7 +559,8 @@ settle l s choices st = case [ v
         RequiredCheck _ _ o gs -> o : concat [[a, b] | (_, a, b) <- gs]
         RangeCheck n _ _ _ -> [Of n]
         GuardCheck _ a b _ -> [a, b]
-    -- Each sealed node's existence condition, or beyond profile at the first not a sealed product.
+    -- Each sealed node's existence condition, or beyond profile at the first that is neither a sealed product
+    -- nor a sealed affine node whose condition is decided.
     existence = case [x | (x, Nothing) <- products] of
         x : _ -> Left (BeyondProfile (level (solverLevel l) <> extension Latent) (sealedAt x))
         [] ->
@@ -574,23 +583,31 @@ settle l s choices st = case [ v
     timeOf = \case
         Const _ -> ConstantTime
         Of n -> nodeTime s n
-    products = [(x, sealedProduct x) | x <- sortOn (renderPath . sealedAt) (roundSealed st)]
+    products = [(x, sealedProduct x <|> sealedAffine x) | x <- sortOn (renderPath . sealedAt) (roundSealed st)]
     sealedProduct x = case sealedDefinition x of
         Applied Mul os
             | Just vs <- traverse asVariable os
             , length (nub vs) == length vs
             , all (`Set.member` latentLeft) vs
-            , not
-                ( any
-                    (\v -> any (\y -> sealedNode y /= sealedNode x && v `Set.member` sealedReads y) (roundSealed st))
-                    vs
-                )
+            , not (any (sharedBeyond x) vs)
             , Just ms <- traverse (fmap (\m -> m{membershipLatent = False}) . membershipOf s) vs ->
                 if all (== positiveIntegers) ms
                     then Just positiveIntegers
                     else
                         if all (`elem` [positiveIntegers, positiveRationals]) ms then Just positiveRationals else Nothing
         _ -> Nothing
+    -- Whether another sealed node read a latent variable when it was sealed.
+    sharedBeyond x v = any (\y -> sealedNode y /= sealedNode x && v `Set.member` sealedReads y) (roundSealed st)
+    -- A sealed affine node's condition, if it is one and the condition is decided: its variables latent, left
+    -- unbound, and read by no other sealed node.
+    sealedAffine x = do
+        d <- Map.lookup (sealedNode x) (definitionsOf s)
+        (terms, b) <- affineForm s d{definedBy = sealedDefinition x}
+        let vs = map fst terms
+        guard (all (`Set.member` latentLeft) vs)
+        guard (not (any (sharedBeyond x) vs))
+        ms <- traverse (fmap (\m -> m{membershipLatent = False}) . membershipOf s) vs
+        affineExistence (zip (map snd terms) ms) b
     asVariable = \case
         Of v@(VarNode _) -> Just v
         _ -> Nothing
@@ -689,6 +706,77 @@ isLatent s n = or [membershipLatent m | MemberCheck n' m _ <- systemChecks s, n'
 -- | The membership a variable is declared with, if it is one.
 membershipOf :: System -> Node -> Maybe Membership
 membershipOf s n = listToMaybe [m | MemberCheck n' m _ <- systemChecks s, n' == n]
+
+{- | A defined node's formula as an affine form in the unknowns it reads,
+through syms and terms (@spec/levels.md@, @latent@): @a₁·h₁ + … + aₙ·hₙ + b@,
+each unknown with its coefficient, in node order, and @b@. Each unknown must
+occur once, and each coefficient, and @b@, must be a constant integer, and no
+coefficient 0. None for any other, and for one that reads no unknown.
+
+>>> let s = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {u: (neg h), s: (* 2 (+ (- 3 u) w))}, accepts: {x: [s]}}"
+>>> [affineForm s d | d <- systemDefinitions s, definedNode d == SymNode (either (error . show) id (mkName "s"))]
+[Just ([(VarNode (Name "h"),2),(VarNode (Name "w"),2)],6)]
+>>> let twice = systemOf "contract: {for_some: {h: {domain: int}}, let: {s: (+ h h 1)}, accepts: {x: [s]}}"
+>>> [affineForm twice d | d <- systemDefinitions twice, definedNode d == SymNode (either (error . show) id (mkName "s"))]
+[Nothing]
+-}
+affineForm :: System -> Defined -> Maybe ([(Node, Integer)], Integer)
+affineForm s d = do
+    let os = formulaOperands (definedBy d)
+        xs = Set.unions (map (unknownsRead s) os)
+        vs = Set.toList xs
+    guard (not (null vs))
+    guard (all (\v -> sum (map (occurs s v) os) == 1) vs)
+    form <- either (const Nothing) Just (formulaAffine s xs (constantOf s) d)
+    as <- traverse (integral . (`coefficient` form)) vs
+    guard (all (/= 0) as)
+    b <- integral (affineRest form)
+    Just (zip vs as, b)
+  where
+    integral q = if denominator q == 1 then Just (numerator q) else Nothing
+
+{- | A sealed affine node's existence condition (@spec/levels.md@, @latent@):
+given each latent variable's coefficient and membership, in the definition
+@a₁·h₁ + … + aₙ·hₙ + b@, and the constant @b@, the values the definition
+takes, where they are a congruence. Each coefficient must be nonzero, and each
+membership @{domain: int}@ with at most a @ge@ and a @le@.
+
+The condition is decided only where __the bounds can't bind:__ some variables
+have neither bound, and the greatest common divisor @g@ of their coefficients
+divides every coefficient. Those variables alone reach every @b + g·k@: the
+condition is @{domain: int}@, with @mod: g, rem: b mod g@ when @g > 1@.
+Nothing for every other, whose bounds bind: its condition is beyond profile.
+A lone bounded variable is one; a lone unbounded one gives its congruence,
+by the same rule. Neither is ever sealed: inversion binds a lone variable.
+
+>>> let int lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi) Nothing False
+>>> affineExistence [(2, int Nothing Nothing), (6, int (Just 1) (Just 3))] 1
+Just (Membership {membershipDomain = Integers, membershipResidue = Just (Residue 2 1), membershipLower = Nothing, membershipUpper = Nothing, membershipExcluded = Nothing, membershipLatent = False})
+>>> fmap membershipResidue (affineExistence [(4, int Nothing Nothing), (6, int (Just 1) (Just 3))] 1)
+Nothing
+>>> affineExistence [(3, int (Just 1) Nothing), (5, int (Just 1) Nothing)] 0
+Nothing
+>>> affineExistence [(2, int (Just 1) Nothing)] 1
+Nothing
+-}
+affineExistence :: [(Integer, Membership)] -> Integer -> Maybe Membership
+affineExistence terms b = do
+    guard (not (null terms) && all ((/= 0) . fst) terms)
+    ranges <- traverse (traverse rangeOf) terms
+    let unbounded = [a | (a, (Nothing, Nothing)) <- ranges]
+        g = foldr gcd 0 unbounded
+    guard (not (null unbounded) && all ((== 0) . (`mod` g) . fst) ranges)
+    Just (Membership Integers (stride g) Nothing Nothing Nothing False)
+  where
+    -- A variable's range, @[L, U]@, either limit absent; none for any other membership.
+    rangeOf = \case
+        Membership Integers Nothing lo hi Nothing _ -> (,) <$> inclusive lo <*> inclusive hi
+        _ -> Nothing
+    inclusive = \case
+        Nothing -> Just Nothing
+        Just (Inclusive q) -> Just (Just q)
+        Just (Exclusive _) -> Nothing
+    stride m = if m > 1 then mkResidue m (b `mod` m) else Nothing
 
 -- | @{domain: int, ge: 1}@, a latent variable's membership in a sealed product of integers.
 positiveIntegers :: Membership
@@ -1112,6 +1200,10 @@ data Affine a = Affine (Map Node a) a
 coefficient :: (Field a) => Node -> Affine a -> a
 coefficient v (Affine m _) = Map.findWithDefault zero v m
 
+-- | The rest, @d@.
+affineRest :: Affine a -> a
+affineRest (Affine _ c) = c
+
 -- | Why an operand has no affine form.
 data Stop
     = -- | It is not affine in the unknowns.
@@ -1126,35 +1218,46 @@ that reads none of them: their coefficients, read through syms and terms.
 -}
 affineOf
     :: (Field a) => System -> Set Node -> (Operand -> Maybe a) -> Operand -> Either Stop (Affine a)
-affineOf s xs leaf = go
+affineOf s xs leaf o
+    | not (readsAny s xs o) = Affine Map.empty <$> maybe (Left Missing) Right (leaf o)
+    | Of v <- o, v `Set.member` xs = Right (Affine (Map.singleton v one) zero)
+    | Of n <- o
+    , Just d <- Map.lookup n (definitionsOf s) =
+        formulaAffine s xs leaf d
+    | otherwise = Left NotAffine
+
+{- | A defined node's affine form in some unknowns, by its formula, given the
+value of each operand that reads none of them, as for an operand's.
+-}
+formulaAffine
+    :: (Field a) => System -> Set Node -> (Operand -> Maybe a) -> Defined -> Either Stop (Affine a)
+formulaAffine s xs leaf d = case definedBy d of
+    Same o' -> go o'
+    Applied Add os -> foldr add (Affine Map.empty zero) <$> traverse go os
+    Applied Sub [a, b] -> (\x y -> add x (scale (minus zero one) y)) <$> go a <*> go b
+    Applied Neg [a] -> scale (minus zero one) <$> go a
+    Applied Mul os -> case [o' | o' <- os, unknown o'] of
+        [u] -> scale <$> (productOf <$> traverse known [o' | o' <- os, not (unknown o')]) <*> go u
+        _ -> Left NotAffine
+    Applied Quot [a, divisor]
+        | not (unknown divisor) -> do
+            q <- known divisor
+            if isZero q
+                then Left (ZeroDivisor (inTerm (definedIn d) (definedSteps d <> [1])) divisor)
+                else scale (over one q) <$> go a
+    Opened Ceil _ part -> scale (minus zero one) <$> go (Of part)
+    Opened _ _ part -> go (Of part)
+    _ -> Left NotAffine
   where
-    table = definitionsOf s
-    unknown o = not (Set.null (Set.intersection xs (unknownsRead s o)))
+    go = affineOf s xs leaf
+    unknown = readsAny s xs
     known o = maybe (Left Missing) Right (leaf o)
-    go o
-        | not (unknown o) = Affine Map.empty <$> known o
-        | Of v <- o, v `Set.member` xs = Right (Affine (Map.singleton v one) zero)
-        | Of n <- o
-        , Just d <- Map.lookup n table = case definedBy d of
-            Same o' -> go o'
-            Applied Add os -> foldr add (Affine Map.empty zero) <$> traverse go os
-            Applied Sub [a, b] -> (\x y -> add x (scale (minus zero one) y)) <$> go a <*> go b
-            Applied Neg [a] -> scale (minus zero one) <$> go a
-            Applied Mul os -> case [o' | o' <- os, unknown o'] of
-                [u] -> scale <$> (productOf <$> traverse known [o' | o' <- os, not (unknown o')]) <*> go u
-                _ -> Left NotAffine
-            Applied Quot [a, divisor]
-                | not (unknown divisor) -> do
-                    q <- known divisor
-                    if isZero q
-                        then Left (ZeroDivisor (inTerm (definedIn d) (definedSteps d <> [1])) divisor)
-                        else scale (over one q) <$> go a
-            Opened Ceil _ part -> scale (minus zero one) <$> go (Of part)
-            Opened _ _ part -> go (Of part)
-            _ -> Left NotAffine
-        | otherwise = Left NotAffine
     add (Affine m c) (Affine n e) = Affine (Map.unionWith plus m n) (plus c e)
     scale k (Affine m c) = Affine (Map.map (times k) m) (times k c)
+
+-- | Whether an operand reads one of some unknowns, directly or through definitions.
+readsAny :: System -> Set Node -> Operand -> Bool
+readsAny s xs o = not (Set.null (Set.intersection xs (unknownsRead s o)))
 
 -- | An equation's affine form in some unknowns: its left side less its right.
 equationForm

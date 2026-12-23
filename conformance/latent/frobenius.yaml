@@ -1,0 +1,11 @@
+# A sealed affine node whose bounds bind: s, 3h + 5w with h, w ≥ 1, takes
+# 8, 11, 13, 14, and every integer from 16 on, which no stride-interval
+# describes. Beyond profile, at s.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, latent: true}
+    w: {domain: int, ge: 1, latent: true}
+  let:
+    s: (+ (* 3 h) (* 5 w))
+  accepts:
+    t: [s]

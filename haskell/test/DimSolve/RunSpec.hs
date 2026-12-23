@@ -17,11 +17,18 @@ import DimSolve.Membership (dimMembership, member)
 import DimSolve.Number (isBounded, maxMagnitude, renderNumber)
 import DimSolve.Plan
 import DimSolve.PlanSpec (
+    AffineKind (..),
+    AffineNode (..),
     Planned (..),
+    affineCanonical,
+    affineKind,
+    affineLines,
+    genAffineNode,
     genDivided,
     genPiecewise,
     genPlannedWith,
     genPowered,
+    reaches,
     withSyms,
  )
 import DimSolve.Profile (Extension (..), Level (..), extension, level)
@@ -44,6 +51,7 @@ import Test.Tasty.QuickCheck (
     frequency,
     oneof,
     property,
+    suchThat,
     testProperty,
     vectorOf,
     (.&&.),
@@ -418,6 +426,54 @@ sealedExists = forAll gen $ \(rationals, v) ->
                 ]
         pure (rationals, v)
 
+{- | A sealed affine node accepts an invocation exactly when its value is one
+its definition reaches, and fails as @membership@ at it, with its value,
+otherwise. An affine node over one variable is bound by inversion instead:
+it accepts the same values, and otherwise fails at the variable, with the
+value inversion gives it. The node @s@ is sealed by the rule
+@(= s (- b 50))@, so the call gives its value plus 50. Nodes whose bounds
+bind are beyond profile, and left out.
+-}
+affineAccepts :: Property
+affineAccepts = forAll gen $ \(node@(AffineNode terms b), v) ->
+    let ls = affineLines node (affineCanonical node) []
+        text = T.unlines ("contract:" : map ("  " <>) ls)
+        r =
+            resolved
+                (either (error . show) id (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text)))))
+        t = either (error . show) id (mkName "t")
+        outcome = outcomeWith latentSolver r Map.empty [(t, [fromInteger (v + 50)])]
+        reached = reaches node v == Just True
+        kind = affineKind node
+        expected
+            | reached = ["accepted"]
+            | [(a, _, _)] <- terms =
+                ["membership at contract.for_some.h0: " <> renderNumber (fromInteger (v - b) / fromInteger a)]
+            | otherwise = ["membership at contract.let.s: " <> renderNumber (fromInteger v)]
+     in checkCoverage
+            . cover 10 (kind /= CannotBind && reached) "one variable, accepted"
+            . cover 10 (kind /= CannotBind && not reached) "one variable, rejected"
+            . cover 5 (kind == CannotBind && reached) "bounds that can't bind, accepted"
+            . cover 3 (kind == CannotBind && not reached) "bounds that can't bind, rejected"
+            . counterexample (T.unpack text <> "s = " <> show v)
+            $ fmap renderOutcome outcome === Just expected
+  where
+    gen = do
+        node <- genAffineNode `suchThat` ((/= BoundsBind) . affineKind)
+        v <-
+            frequency [(2, reachable node), (1, (+ 1) <$> reachable node), (2, chooseInteger (-30, 30))]
+                `suchThat` (> -50)
+        pure (node, v)
+    -- A value the definition reaches, from values of the variables near their limits; one more is off its stride.
+    reachable (AffineNode terms b) = do
+        hs <- traverse (\(_, lo, hi) -> near lo hi) terms
+        pure (b + sum (zipWith (*) [a | (a, _, _) <- terms] hs))
+    near lo hi = case (lo, hi) of
+        (Just l, Just u) -> chooseInteger (l, u)
+        (Just l, Nothing) -> chooseInteger (l, l + 3)
+        (Nothing, Just u) -> chooseInteger (u - 3, u)
+        (Nothing, Nothing) -> chooseInteger (-3, 3)
+
 -- | The tests.
 tests :: TestTree
 tests =
@@ -440,6 +496,9 @@ tests =
             , testProperty
                 "a sealed product's value is accepted exactly when latent values give it"
                 sealedExists
+            , testProperty
+                "a sealed affine node accepts exactly the values its definition reaches"
+                affineAccepts
             , testProperty "every value a solve reports is bounded, wherever the given values are" reportedBounded
             , testProperty
                 "well inside the bound, a solve is exact arithmetic's: no bound, and the witness back"
@@ -485,6 +544,43 @@ tests =
                     , "  none: {shapes: {t: [3]}}"
                     ]
                     @?= [("six", ["accepted"]), ("none", ["membership at contract.let.tokens: 0"])]
+            , testCase "a sealed affine node: accepted, or failing its existence condition, at the call" $
+                outcomesWith
+                    latentSolver
+                    [ "contract:"
+                    , "  for_some:"
+                    , "    p: {domain: int, latent: true}"
+                    , "    q: {domain: int, ge: 1, le: 3, latent: true}"
+                    , "  let: {s: (+ (* 2 p) (* 6 q) 1)}"
+                    , "  accepts: {t: [s]}"
+                    , "invocations:"
+                    , "  odd: {shapes: {t: [9]}}"
+                    , "  even: {shapes: {t: [8]}}"
+                    ]
+                    @?= [("odd", ["accepted"]), ("even", ["membership at contract.let.s: 8"])]
+            , testCase "a sealed affine node sealed by a parameter: an instance is refused at it" $ do
+                let text =
+                        T.unlines
+                            [ "contract:"
+                            , "  params: {n: {domain: rat}}"
+                            , "  for_some: {b: {domain: int}, p: {domain: int, latent: true}, q: {domain: int, ge: 1, latent: true}}"
+                            , "  let: {s: (+ (* 2 p) (* 6 q) 1)}"
+                            , "  rules: {fit: (= s n)}"
+                            , "  accepts: {t: [b]}"
+                            , "instances: {}"
+                            ]
+                    r =
+                        resolved
+                            (either (error . show) id (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text)))))
+                    n = either (error . show) id (mkName "n")
+                    refusedAt v = case determineWith latentSolver (purify r) of
+                        Solvable cases -> case instantiate r cases (Map.fromList [(n, v)]) of
+                            Left (Refused x) -> Just (renderRefusal x)
+                            Left other -> Just (T.pack (show other))
+                            Right _ -> Nothing
+                        d -> Just (T.pack (show d))
+                map refusedAt [5, 4, 1 / 2]
+                    @?= [Nothing, Just "membership at contract.let.s: 4", Just "membership at contract.let.s: 1/2"]
             , testCase "a witness holds no latent variable, even one the rounds bind" $
                 case resolve
                     =<< readCase

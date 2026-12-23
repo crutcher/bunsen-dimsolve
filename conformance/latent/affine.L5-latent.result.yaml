@@ -1,0 +1,35 @@
+# The result of affine.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 1}
+      sealed:
+        - {node: mix, at: "contract.accepts.x[2]", round: 2}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: contract.let.mix, membership: {domain: int, mod: 2, rem: 1}}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {}
+    shapes:
+      x: [7, 5, 9]
+  even:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.h, value: "3/2"}
+  strides:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.w, value: "11/3"}
+      - {check: membership, at: contract.let.mix, value: 8}
