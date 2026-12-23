@@ -1,0 +1,446 @@
+/**
+ * Stage 2, resolve (spec/stages.md): the tree of the document to the purified {@link System}, and the case's given
+ * values checked against it, or resolve's problems.
+ *
+ * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `if`'s short forms, checks
+ * the memberships' forms and the given values, finds each operator's requirements with their guards, decides the
+ * guards and requirements over constants alone (`operand_domain`), and sorts the rest into implied rules and call
+ * requirements by their binding times. It also finds the highest level the contract's operators need: the
+ * syntactic part of the profile check.
+ *
+ * @module
+ */
+import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from "./evaluate.js";
+import { Membership } from "./membership.js";
+import { compareText, type Path } from "./path.js";
+import { type Problem, sortProblems } from "./problems.js";
+import { type Level, levelRank } from "./profile.js";
+import { Rat } from "./rational.js";
+import type { At, CaseTree, Entry, MembershipTree } from "./read.js";
+import type { Expr } from "./sexpr.js";
+import { isRelation, negateRelation, operatorLevel } from "./syntax.js";
+import type {
+  ParamDecl,
+  Rel,
+  Requirement,
+  RequiresDecl,
+  RuleDecl,
+  ShapeDecl,
+  SymDecl,
+  System,
+  Term,
+  VarDecl,
+} from "./system.js";
+
+/** An instance's given parameter values. */
+export interface InstanceGiven {
+  /** The instance's name. */
+  readonly name: string;
+  /** Its entry's path. */
+  readonly at: Path;
+  /** Each parameter's value, with its path. */
+  readonly values: ReadonlyMap<string, At<Rat>>;
+}
+
+/** An invocation's given values. */
+export interface InvocationGiven {
+  /** The invocation's id. */
+  readonly name: string;
+  /** Its entry's path. */
+  readonly at: Path;
+  /** The instance it runs under; `undefined` for a contract with no parameters. */
+  readonly instance: string | undefined;
+  /** Each accepted shape's given dims, with their paths. */
+  readonly shapes: ReadonlyMap<string, readonly At<Rat>[]>;
+}
+
+/** A valid case, resolved. */
+export interface ResolvedCase {
+  /** The contract's purified system. */
+  readonly system: System;
+  /** The instances, or `undefined` when the case has none. */
+  readonly instances: readonly InstanceGiven[] | undefined;
+  /** The invocations. */
+  readonly invocations: readonly InvocationGiven[];
+}
+
+/** What resolve gives: the resolved case, or the problems of an invalid one, in the result's order. */
+export type ResolveOutcome =
+  | { readonly ok: true; readonly resolved: ResolvedCase }
+  | { readonly ok: false; readonly problems: Problem[] };
+
+type NameRef = { readonly kind: "param" | "var" | "sym"; readonly index: number };
+
+/** A requirement as found, before its constant guards are decided. */
+interface Found {
+  readonly at: Path;
+  readonly operand: Term;
+  readonly membership: Membership;
+  readonly guards: readonly Rel[];
+}
+
+const ZERO: Term = { kind: "const", value: Rat.ZERO, at: "" };
+
+class Resolver {
+  readonly problems: Problem[] = [];
+  private readonly names = new Map<string, NameRef>();
+  private level: Level = "L0";
+  private levelAt: Path | undefined;
+
+  problem(at: Path, code: Problem["code"], message: string): void {
+    this.problems.push({ at, code, message });
+  }
+
+  /** Defines the names of one namespace in order, reporting each name already defined. */
+  define(entries: readonly Entry<unknown>[], kind: NameRef["kind"]): void {
+    entries.forEach((e, index) => {
+      if (this.names.has(e.name)) this.problem(e.at, "duplicate_name", `'${e.name}' is already defined`);
+      else this.names.set(e.name, { kind, index });
+    });
+  }
+
+  private noteLevel(level: Level, at: Path): void {
+    const r = levelRank(level);
+    const cur = levelRank(this.level);
+    if (r > cur) {
+      this.level = level;
+      this.levelAt = at;
+    } else if (r === cur && r > 0 && (this.levelAt === undefined || compareText(at, this.levelAt) < 0)) {
+      this.levelAt = at;
+    }
+  }
+
+  /** Resolves an expression in a value's position. `letIndex` is the index of the `let` entry it defines, if any. */
+  value(e: Expr, letIndex?: number): Term | undefined {
+    switch (e.kind) {
+      case "number":
+        return { kind: "const", value: e.value, at: e.at };
+      case "name": {
+        const ref = this.names.get(e.name);
+        if (ref === undefined) {
+          this.problem(e.at, "unknown_name", `'${e.name}' is not defined`);
+          return undefined;
+        }
+        if (ref.kind === "sym" && letIndex !== undefined && ref.index >= letIndex) {
+          this.problem(e.at, "let_order", `'${e.name}' is this sym or a later one`);
+          return undefined;
+        }
+        return { kind: ref.kind, name: e.name, at: e.at };
+      }
+      case "list": {
+        this.noteLevel(operatorLevel(e.op), e.at);
+        if (isRelation(e.op)) {
+          for (const a of e.args) this.value(a, letIndex);
+          this.problem(e.at, "relation_position", "a relation stands where a value is needed");
+          return undefined;
+        }
+        if (e.op === "if") {
+          const [c, t, f] = e.args as [Expr, Expr | undefined, Expr | undefined];
+          const cond = this.rel(c, letIndex);
+          const then: Term | undefined =
+            t === undefined ? { kind: "const", value: Rat.ONE, at: `${e.at}/1` } : this.value(t, letIndex);
+          const els: Term | undefined =
+            f === undefined ? { kind: "const", value: Rat.ZERO, at: `${e.at}/2` } : this.value(f, letIndex);
+          if (cond === undefined || then === undefined || els === undefined) return undefined;
+          return { kind: "if", cond, then, else: els, at: e.at };
+        }
+        const args = e.args.map((a) => this.value(a, letIndex));
+        if (args.some((a) => a === undefined)) return undefined;
+        return { kind: "op", op: e.op, args: args as Term[], at: e.at };
+      }
+    }
+  }
+
+  /** Resolves an expression in a relation's position. */
+  rel(e: Expr, letIndex?: number): Rel | undefined {
+    if (e.kind !== "list" || !isRelation(e.op)) {
+      this.value(e, letIndex);
+      this.problem(e.at, "relation_position", "a value stands where a relation is needed");
+      return undefined;
+    }
+    this.noteLevel(operatorLevel(e.op), e.at);
+    const [l, r] = e.args as [Expr, Expr];
+    const lhs = this.value(l, letIndex);
+    const rhs = this.value(r, letIndex);
+    return lhs === undefined || rhs === undefined ? undefined : { rel: e.op, lhs, rhs, at: e.at };
+  }
+
+  /** Checks a membership's form, and makes it. `latent` is allowed only in `for_some`. */
+  membership(m: MembershipTree, inForSome: boolean): Membership | undefined {
+    const before = this.problems.length;
+    const named = Membership.NAMED.get(m.domain.value);
+    const known = named !== undefined || m.domain.value === "int" || m.domain.value === "rat";
+    if (!known) this.problem(m.domain.at, "membership_form", `'${m.domain.value}' is not a domain`);
+    const base = named?.data();
+    const pairs: Record<string, string> = { ge: "gt", gt: "ge", le: "lt", lt: "le" };
+    for (const k of ["ge", "gt", "le", "lt", "ne"] as const) {
+      const written = m[k];
+      if (written === undefined || base === undefined) continue;
+      const pair = pairs[k];
+      if (base[k] !== undefined || (pair !== undefined && base[pair as "ge"] !== undefined)) {
+        this.problem(written.at, "membership_form", `the class '${m.domain.value}' already sets '${k}'`);
+      }
+    }
+    if (m.gt !== undefined && m.ge !== undefined) this.problem(m.gt.at, "membership_form", "gt with ge");
+    if (m.lt !== undefined && m.le !== undefined) this.problem(m.lt.at, "membership_form", "lt with le");
+    const domain = base?.domain ?? (m.domain.value === "rat" ? "rat" : "int");
+    if (known) {
+      if (domain === "rat") {
+        if (m.mod !== undefined) this.problem(m.mod.at, "membership_form", "mod needs domain int");
+        if (m.rem !== undefined) this.problem(m.rem.at, "membership_form", "rem needs domain int");
+      } else {
+        const mod = m.mod?.value;
+        const modOk = isModulus(mod);
+        if (m.mod !== undefined && !modOk) this.problem(m.mod.at, "membership_form", "mod is an integer >= 1");
+        if (m.rem !== undefined) {
+          const rem = m.rem.value;
+          if (m.mod === undefined) this.problem(m.rem.at, "membership_form", "rem needs mod");
+          else if (!rem.isInteger() || rem.num < 0n || (modOk && rem.num >= mod.num)) {
+            this.problem(m.rem.at, "membership_form", "rem is an integer in [0, mod)");
+          }
+        }
+      }
+    }
+    if (m.latent !== undefined && !inForSome) this.problem(m.latent.at, "membership_form", "latent is for for_some");
+    if (this.problems.length > before) return undefined;
+    const lowerKey = m.ge ?? m.gt;
+    const upperKey = m.le ?? m.lt;
+    return Membership.make({
+      domain,
+      lower: lowerKey === undefined ? named?.lower : { strict: m.gt !== undefined, value: lowerKey.value },
+      upper: upperKey === undefined ? named?.upper : { strict: m.lt !== undefined, value: upperKey.value },
+      ne: m.ne?.value ?? named?.ne,
+      residue: m.mod === undefined ? undefined : { mod: m.mod.value.num, rem: m.rem?.value.num ?? 0n },
+    });
+  }
+
+  finalLevel(): { level: Level; levelAt: Path | undefined } {
+    return { level: this.level, levelAt: this.levelAt };
+  }
+}
+
+/** Finds the operators' requirements under `t`, each with the guards under which forward evaluation reaches it. */
+function findRequirements(t: Term, guards: readonly Rel[], out: Found[]): void {
+  if (t.kind === "op") {
+    for (const a of t.args) findRequirements(a, guards, out);
+    for (const r of OPERAND_REQUIREMENTS[t.op]) {
+      const operand = t.args[r.index] as Term;
+      const exponent = t.args[1] as Term;
+      const extra: Rel[] = r.whenExponentNegative ? [{ rel: "<", lhs: exponent, rhs: ZERO, at: exponent.at }] : [];
+      out.push({ at: operand.at, operand, membership: r.membership, guards: [...guards, ...extra] });
+    }
+  } else if (t.kind === "if") {
+    findRequirements(t.cond.lhs, guards, out);
+    findRequirements(t.cond.rhs, guards, out);
+    findRequirements(t.then, [...guards, t.cond], out);
+    findRequirements(t.else, [...guards, { ...t.cond, rel: negateRelation(t.cond.rel) }], out);
+  }
+}
+
+/** Whether a value is a valid `mod`: an integer >= 1. */
+function isModulus(v: Rat | undefined): v is Rat {
+  return v?.isInteger() === true && v.num >= 1n;
+}
+
+function byAt(a: { at: Path }, b: { at: Path }): number {
+  return compareText(a.at, b.at);
+}
+
+/**
+ * Resolves a case's tree: the resolved case, or resolve's problems, ordered by path then code.
+ *
+ * @example
+ * ```ts
+ * const read = readCase("contract: {for_some: {h: {domain: rat}}, accepts: {a: [(/ h (- 2 2))]}}");
+ * if (read.ok) resolveCase(read.tree);
+ * // { ok: false, problems: [{ at: "contract.accepts.a[0]/1", code: "operand_domain", … }] }
+ * ```
+ */
+export function resolveCase(tree: CaseTree): ResolveOutcome {
+  const r = new Resolver();
+  const c = tree.contract;
+  const params = c.params ?? [];
+
+  // Namespaces: expressions' (params, for_some, let), then shapes' (accepts, yields).
+  r.define(params, "param");
+  r.define(c.forSome, "var");
+  r.define(c.let, "sym");
+  const shapeNames = new Set<string>();
+  for (const s of [...c.accepts, ...c.yields]) {
+    if (shapeNames.has(s.name)) r.problem(s.at, "duplicate_name", `the shape '${s.name}' is already defined`);
+    shapeNames.add(s.name);
+  }
+
+  const paramDecls: ParamDecl[] = [];
+  for (const p of params) {
+    const m = r.membership(p.value, false);
+    if (m !== undefined) paramDecls.push({ name: p.name, at: p.at, membership: m });
+  }
+  const varDecls: VarDecl[] = [];
+  for (const v of c.forSome) {
+    const m = r.membership(v.value, true);
+    if (m !== undefined)
+      varDecls.push({ name: v.name, at: v.at, membership: m, latent: v.value.latent?.value ?? false });
+  }
+  const symDecls: SymDecl[] = [];
+  c.let.forEach((s, i) => {
+    const def = r.value(s.value.be, i);
+    const m = s.value.membership === undefined ? undefined : r.membership(s.value.membership, false);
+    if (def !== undefined && (s.value.membership === undefined || m !== undefined)) {
+      symDecls.push({ name: s.name, at: s.at, def, membership: m });
+    }
+  });
+  const ruleDecls: RuleDecl[] = [];
+  for (const rule of c.rules) {
+    const rel = r.rel(rule.value);
+    if (rel !== undefined) ruleDecls.push({ name: rule.name, at: rule.at, rel });
+  }
+  const requiresDecls: RequiresDecl[] = [];
+  for (const q of c.requires) {
+    const when = q.value.when.map((w) => r.rel(w));
+    const term = r.value(q.value.term);
+    const m = r.membership(q.value.membership, false);
+    if (term !== undefined && m !== undefined && when.every((w) => w !== undefined)) {
+      requiresDecls.push({ name: q.name, at: q.at, term, when: when as Rel[], membership: m });
+    }
+  }
+  const shapes = (entries: readonly Entry<readonly Expr[]>[]): ShapeDecl[] =>
+    entries.map((s) => ({
+      name: s.name,
+      at: s.at,
+      dims: s.value.map((d) => r.value(d)).filter((d): d is Term => d !== undefined),
+    }));
+  const accepts = shapes(c.accepts);
+  const yields = shapes(c.yields);
+
+  const givens = resolveGivens(tree, r);
+
+  // Requirements: the operators', the syms' declared memberships, and the yielded dims'.
+  const found: Found[] = [];
+  for (const s of symDecls) {
+    findRequirements(s.def, [], found);
+    if (s.membership !== undefined) {
+      found.push({ at: s.at, operand: { kind: "sym", name: s.name, at: s.at }, membership: s.membership, guards: [] });
+    }
+  }
+  for (const rule of ruleDecls) {
+    findRequirements(rule.rel.lhs, [], found);
+    findRequirements(rule.rel.rhs, [], found);
+  }
+  for (const q of requiresDecls) {
+    q.when.forEach((w, i) => {
+      findRequirements(w.lhs, q.when.slice(0, i), found);
+      findRequirements(w.rhs, q.when.slice(0, i), found);
+    });
+    findRequirements(q.term, q.when, found);
+  }
+  for (const s of [...accepts, ...yields]) for (const d of s.dims) findRequirements(d, [], found);
+  for (const s of yields) {
+    for (const d of s.dims) found.push({ at: d.at, operand: d, membership: Membership.INT_GE_1, guards: [] });
+  }
+
+  const partial = { syms: symDecls };
+  const constants = new Evaluator(partial, CONSTANTS_ONLY);
+  const times = new BindingTimes(partial);
+  const implied: Requirement[] = [];
+  const call: Requirement[] = [];
+  for (const f of found) {
+    const guards: Rel[] = [];
+    let applies = true;
+    for (const g of f.guards) {
+      const decided = times.rel(g) === "constant" ? constants.rel(g) : undefined;
+      if (decided === false) applies = false;
+      if (decided === undefined) guards.push(g);
+    }
+    if (!applies) continue;
+    const req: Requirement = { at: f.at, operand: f.operand, membership: f.membership, guards };
+    const operandTime = times.term(f.operand);
+    const guardTimes = guards.map((g) => times.rel(g));
+    if (operandTime === "constant" && guardTimes.every((t) => t === "constant")) {
+      // Every guard over constants that has a value was decided above: one left here has none.
+      const v = constants.term(f.operand);
+      if (guards.length === 0 && v !== undefined && !f.membership.contains(v)) {
+        r.problem(f.at, "operand_domain", `the constant ${v} is outside its membership`);
+      }
+    } else if (operandTime !== "call" && guardTimes.every((t) => t !== "call")) {
+      const v = operandTime === "constant" ? constants.term(f.operand) : undefined;
+      if (!(v !== undefined && f.membership.contains(v))) implied.push(req);
+    } else {
+      call.push(req);
+    }
+  }
+
+  if (r.problems.length > 0) return { ok: false, problems: sortProblems(r.problems) };
+  const { level, levelAt } = r.finalLevel();
+  const system: System = {
+    params: paramDecls,
+    variables: varDecls,
+    syms: symDecls,
+    rules: ruleDecls,
+    requires: requiresDecls,
+    accepts,
+    yields,
+    implied: implied.sort(byAt),
+    call: call.sort(byAt),
+    level,
+    levelAt,
+  };
+  return { ok: true, resolved: { system, instances: givens.instances, invocations: givens.invocations } };
+}
+
+/** Checks the instances and the invocations against the contract's parameters and shapes. */
+function resolveGivens(
+  tree: CaseTree,
+  r: Resolver,
+): { instances: InstanceGiven[] | undefined; invocations: InvocationGiven[] } {
+  const c = tree.contract;
+  const paramNames = new Set((c.params ?? []).map((p) => p.name));
+  const hasParams = c.params !== undefined;
+  const instances = tree.instances;
+  if (hasParams !== (instances !== undefined)) {
+    r.problem("instances", "given_mismatch", "instances are given exactly when the contract has params");
+  }
+  const instanceNames = new Set<string>();
+  const resolvedInstances: InstanceGiven[] = [];
+  for (const inst of instances ?? []) {
+    instanceNames.add(inst.name);
+    const values = new Map<string, At<Rat>>();
+    for (const v of inst.value) {
+      if (!paramNames.has(v.name)) r.problem(v.at, "given_mismatch", `'${v.name}' is not a parameter`);
+      else if (!values.has(v.name)) values.set(v.name, v.value);
+    }
+    if ([...paramNames].some((p) => !values.has(p))) {
+      r.problem(inst.at, "given_mismatch", "the instance doesn't give every parameter");
+    }
+    resolvedInstances.push({ name: inst.name, at: inst.at, values });
+  }
+
+  const accepted = new Map(c.accepts.map((s) => [s.name, s.value.length]));
+  const yielded = new Set(c.yields.map((s) => s.name));
+  const invocations: InvocationGiven[] = [];
+  for (const inv of tree.invocations) {
+    const i = inv.value;
+    if (i.instance !== undefined) {
+      if (instances === undefined) {
+        r.problem(i.instance.at, "given_mismatch", "the case has no instances");
+      } else if (!instanceNames.has(i.instance.value)) {
+        r.problem(i.instance.at, "unknown_name", `'${i.instance.value}' is not an instance`);
+      }
+    } else if (instances !== undefined) {
+      r.problem(inv.at, "given_mismatch", "the invocation names no instance");
+    }
+    const shapes = new Map<string, readonly At<Rat>[]>();
+    for (const s of i.shapes) {
+      const dims = accepted.get(s.name);
+      if (yielded.has(s.name)) r.problem(s.at, "given_mismatch", `'${s.name}' is a yielded shape`);
+      else if (dims === undefined) r.problem(s.at, "unknown_name", `'${s.name}' is not a shape`);
+      else if (dims !== s.value.length) r.problem(s.at, "given_mismatch", `'${s.name}' has ${dims} dims`);
+      else shapes.set(s.name, s.value);
+    }
+    if ([...accepted.keys()].some((name) => !i.shapes.some((s) => s.name === name))) {
+      r.problem(inv.at, "given_mismatch", "the invocation doesn't give every accepted shape");
+    }
+    invocations.push({ name: inv.name, at: inv.at, instance: i.instance?.value, shapes });
+  }
+  return { instances: instances === undefined ? undefined : resolvedInstances, invocations };
+}
