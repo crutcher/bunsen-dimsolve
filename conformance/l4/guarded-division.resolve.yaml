@@ -1,0 +1,103 @@
+# Resolve's output for guarded-division.yaml.
+outcome: valid
+system:
+  params:
+    t: {domain: int}
+    u: {domain: int}
+  variables:
+    h: {domain: int}
+  accepts: {x: 1}
+  syms: []
+  terms:
+    "contract.yields.y[0]":
+      apply: if
+      relation: [">", h, 3]
+      args:
+        - {term: "contract.yields.y[0]/1"}
+        - 1
+      time: call
+    "contract.yields.y[0]/1":
+      apply: div
+      args: [h, t]
+      value: {quotient: "contract.yields.y[0]/1"}
+      time: call
+    "contract.yields.y[1]":
+      apply: if
+      relation: [">", h, 5]
+      args:
+        - {term: "contract.yields.y[1]/1"}
+        - 1
+      time: call
+    "contract.yields.y[1]/1":
+      apply: mod
+      args: [h, t]
+      value: {remainder: "contract.yields.y[0]/1"}
+      time: call
+    "contract.yields.z[0]":
+      apply: if
+      relation: [">", u, 1]
+      args:
+        - {term: "contract.yields.z[0]/1"}
+        - 1
+      time: call
+    "contract.yields.z[0]/1":
+      apply: div
+      args: [h, t]
+      value: {quotient: "contract.yields.y[0]/1"}
+      time: call
+  yields:
+    y:
+      - {term: "contract.yields.y[0]"}
+      - {term: "contract.yields.y[1]"}
+    z:
+      - {term: "contract.yields.z[0]"}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: h}
+  divisions:
+    - {at: "contract.yields.y[0]/1", dividend: h, divisor: t}
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "contract.yields.y[0]/1/1"
+      of: t
+      membership: {domain: rat, gt: 0}
+      when:
+        - [">", h, 3]
+      time: call
+    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "contract.yields.y[1]/1/1"
+      of: t
+      membership: {domain: rat, gt: 0}
+      when:
+        - [">", h, 5]
+      time: call
+    - {at: "contract.yields.z[0]", of: {term: "contract.yields.z[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "contract.yields.z[0]/1/1"
+      of: t
+      membership: {domain: rat, gt: 0}
+      when:
+        - [">", u, 1]
+      time: parameter
+  instances:
+    zero: {t: 0, u: 0}
+    zero_taken: {t: 0, u: 2}
+    two: {t: 2, u: 2}
+  invocations:
+    small:
+      instance: zero
+      shapes:
+        x: [2]
+    one:
+      instance: zero
+      shapes:
+        x: [4]
+    both:
+      instance: zero
+      shapes:
+        x: [7]
+    fits:
+      instance: two
+      shapes:
+        x: [7]

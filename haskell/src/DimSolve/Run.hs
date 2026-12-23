@@ -531,9 +531,15 @@ runCase r concrete solver given =
             , concatMap checkFailure (concreteChecks concrete)
             ]
 
+    -- An opened division's term reads its quotient or remainder, whose bound is its division's
+    -- ('divisionFailure'); its divisor's requirement is the term's own, checked where forward evaluation reaches
+    -- the term, as any operator's is.
     operatorFailure n = do
         d <- Map.lookup n table
-        Applied op os <- pure (definedBy d)
+        (op, os, ownBound) <- case definedBy d of
+            Applied op os -> Just (op, os, True)
+            Opened op os _ -> Just (op, os, False)
+            _ -> Nothing
         let vs = map operand os
             outside i x = Failure MembershipKind (inTerm (definedIn d) (definedSteps d <> [i])) (Just x)
         case traverse numberOf vs of
@@ -541,7 +547,7 @@ runCase r concrete solver given =
                 Left (OutsideOperand i _) -> case drop i vs of
                     v : _ -> (\x -> (outside i x, isClean v)) <$> numberOf v
                     [] -> Nothing
-                Left ResultPastBound -> Just (Failure BoundKind (definedAt d) Nothing, all isClean vs)
+                Left ResultPastBound | ownBound -> Just (Failure BoundKind (definedAt d) Nothing, all isClean vs)
                 _ -> Nothing
             -- Some operand has no value: a requirement is still checked when its own
             -- operand and its guard have values (spec/stages.md, resolve), the first in
