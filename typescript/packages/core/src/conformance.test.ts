@@ -64,6 +64,7 @@ outcome: valid
 system:
   params: {}
   variables: {b: {domain: int}}
+  accepts: {x: 1}
   syms: []
   terms: {}
   yields: {}
@@ -150,5 +151,19 @@ system:
       STAGED,
     );
     expect(r.counts).toEqual({ passed: 1, failed: 0, skipped: 0, malformed: 0, stagesPassed: 1, stagesFailed: 0 });
+  });
+
+  it("reports a resolve stage file beside a read stage file that holds problems as malformed", () => {
+    const r = runCorpus(
+      corpus({
+        "t/a.yaml": "contract: {for_some: {b: {domain: 5}}, accepts: {x: [b]}}",
+        "t/a.read.yaml": "outcome: invalid\nproblems: [{at: contract.for_some.b.domain, code: wrong_kind}]\n",
+        "t/a.L0.result.yaml":
+          "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.b.domain, code: wrong_kind}]\n",
+      }),
+      L0,
+      STAGED,
+    );
+    expect(r.malformed).toEqual(["t/a.resolve.yaml: read has problems, so there is no resolve stage"]);
   });
 });

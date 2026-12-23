@@ -206,25 +206,6 @@ class Resolver {
   }
 }
 
-/**
- * Resolves a relation written as an expression against names already defined, as resolve resolves a guard: its
- * terms at their term paths under the expression's own, `if`'s short forms written out. Gives `undefined` when the
- * expression is not a relation over those names.
- *
- * @example
- * ```ts
- * const r = parseExpr("(< (* 2 pad) 3)", "g");
- * if ("expr" in r) resolveRelation(r.expr, new Map([["pad", "param"]]));
- * // { rel: "<", lhs: { kind: "op", op: "*", … , at: "g/0" }, rhs: { kind: "const", … }, at: "g" }
- * ```
- */
-export function resolveRelation(e: Expr, names: ReadonlyMap<string, NameKind>): Rel | undefined {
-  const r = new Resolver();
-  for (const [name, kind] of names) r.names.set(name, { kind, index: 0 });
-  const rel = r.rel(e);
-  return r.problems.length > 0 ? undefined : rel;
-}
-
 /** Finds the operators' requirements under `t`, each with the guards under which forward evaluation reaches it. */
 function findRequirements(t: Term, guards: readonly Rel[], out: Found[]): void {
   if (t.kind === "op") {

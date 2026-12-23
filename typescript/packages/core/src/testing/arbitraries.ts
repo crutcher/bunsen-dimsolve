@@ -154,6 +154,9 @@ function arbTexts(names: readonly string[]): { e: fc.Arbitrary<string>; r: fc.Ar
       fc.tuple(fc.constantFrom("-", "/", "div", "mod"), tie("e"), tie("e")).map(([op, a, b]) => `(${op} ${a} ${b})`),
       fc.tuple(fc.constantFrom("neg", "abs", "floor", "ceil"), tie("e")).map(([op, a]) => `(${op} ${a})`),
       fc.tuple(tie("e"), fc.integer({ min: -2, max: 3 })).map(([a, k]) => `(^ ${a} ${k})`),
+      // An exponent that isn't a constant, so that the base's guard, [<, k, 0], is not decided at resolve; clamped to
+      // [-2, 2], so that no value grows past what a test can compute.
+      fc.tuple(tie("e"), tie("e")).map(([a, k]) => `(^ ${a} (min 2 (max -2 ${k})))`),
       fc
         .tuple(tie("r"), fc.array(tie("e"), { maxLength: 2 }))
         .map(([r, branches]) => `(if ${[r, ...branches].join(" ")})`),
@@ -172,7 +175,9 @@ function quote(text: string): string {
 
 /**
  * The text of a case that is likely to be valid: parameters, variables, syms in `let` order, rules, a declared
- * requirement, an accepted and a yielded shape over them, and instances and invocations that give what they must.
+ * requirement with guards, one or two accepted shapes, the second often with no dims, and a yielded shape over
+ * them, and instances and invocations that give what they must. Its `if`s and its powers with an exponent that is
+ * not a constant give requirements under guards of every kind.
  * Its expressions use every operator, so resolve may still refuse one: filter on resolve.
  */
 export const arbCaseText: fc.Arbitrary<string> = fc
@@ -204,6 +209,8 @@ export const arbCaseText: fc.Arbitrary<string> = fc
             fc.array(value(all), { maxLength: 1 }),
           )
           .map(([direct, more]) => (direct.length + more.length > 0 ? [...direct, ...more] : [...vars])),
+        // A second accepted shape, written after `x` though its name sorts first, often with no dims.
+        second: fc.option(fc.array(value(all), { maxLength: 2 })),
         yields: fc.array(value(all), { maxLength: 2 }),
         instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
         invocations: fc.array(fc.array(fc.integer({ min: 0, max: 9 }), { minLength: 4, maxLength: 4 }), {
@@ -236,7 +243,8 @@ export const arbCaseText: fc.Arbitrary<string> = fc
           const [term, when] = g.requires;
           lines.push(`  requires: {q: {term: ${quote(term)}, domain: int, when: [${when.map(quote).join(", ")}]}}`);
         }
-        lines.push(`  accepts: {x: [${g.accepts.map(quote).join(", ")}]}`);
+        const second = g.second === null ? "" : `, a: [${g.second.map(quote).join(", ")}]`;
+        lines.push(`  accepts: {x: [${g.accepts.map(quote).join(", ")}]${second}}`);
         if (g.yields.length > 0) lines.push(`  yields: {y: [${g.yields.map(quote).join(", ")}]}`);
         if (params.length > 0) {
           lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
@@ -245,7 +253,8 @@ export const arbCaseText: fc.Arbitrary<string> = fc
           lines.push("invocations:");
           g.invocations.forEach((dims, i) => {
             const instance = params.length > 0 ? "instance: i, " : "";
-            lines.push(`  c${i}: {${instance}shapes: {x: [${dims.slice(0, g.accepts.length).join(", ")}]}}`);
+            const a = g.second === null ? "" : `, a: [${dims.slice(0, g.second.length).reverse().join(", ")}]`;
+            lines.push(`  c${i}: {${instance}shapes: {x: [${dims.slice(0, g.accepts.length).join(", ")}]${a}}}`);
           });
         }
         return `${lines.join("\n")}\n`;

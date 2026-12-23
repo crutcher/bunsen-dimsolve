@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { compareResults, compareStageData, yamlToData } from "./compare.js";
+import { compareResults, compareStageData, keyedByName, yamlToData } from "./compare.js";
 import { Rat } from "./rational.js";
 import { type ResultData, type ResultMap, runCase, writeYaml } from "./result.js";
 import { arbRat } from "./testing/arbitraries.js";
@@ -48,6 +48,44 @@ describe("compareResults", () => {
     const actual = { determination: { outcome: "beyond_profile", needs: { level: "L1" } }, value: Rat.of(10n) };
     expect(compareResults(expected, actual, FULL)).toEqual([]);
     expect(compareResults({ a: ["1"] }, { a: [Rat.of(1n), Rat.of(2n)] }, FULL)).toHaveLength(1);
+  });
+
+  it("skips x_ keys only in maps whose keys the format fixes, never in maps keyed by names", () => {
+    const named = {
+      signature: { params: { x_p: { domain: "int" } } },
+      instances: { x_i: { outcome: "instantiated" } },
+      invocations: {
+        x_c: { outcome: "accepted", witness: { x_w: "1" }, shapes: { x_s: ["2"] } },
+        r: { outcome: "rejected", failures: [], forced: { x_f: "3" }, inadmissible: [] },
+      },
+    };
+    const none = {
+      signature: { params: {} },
+      instances: {},
+      invocations: {
+        x_c: { outcome: "accepted", witness: {}, shapes: {} },
+        r: { outcome: "rejected", failures: [], forced: {}, inadmissible: [] },
+      },
+    };
+    expect(compareResults(named, none, FULL).map((d) => d.at)).toEqual([
+      "instances.x_i",
+      "invocations.r.forced.x_f",
+      "invocations.x_c.shapes.x_s",
+      "invocations.x_c.witness.x_w",
+      "signature.params.x_p",
+    ]);
+    const own = { instances: { i: { outcome: "instantiated", x_note: "a" } }, signature: { params: { p: {} } } };
+    const plain = { instances: { i: { outcome: "instantiated" } }, signature: { params: { p: { x_why: "b" } } } };
+    expect(compareResults(own, plain, FULL)).toEqual([]);
+  });
+
+  it("names the maps keyed by names", () => {
+    expect(keyedByName(["invocations"])).toBe(true);
+    expect(keyedByName(["invocations", "c", "forced"])).toBe(true);
+    expect(keyedByName(["invocations", "c"])).toBe(false);
+    expect(keyedByName(["invocations", "c", "failures", "[0]"])).toBe(false);
+    expect(keyedByName(["signature"])).toBe(false);
+    expect(keyedByName([])).toBe(false);
   });
 
   it("skips what isn't guaranteed", () => {

@@ -193,7 +193,7 @@ function readProfile(text: string): Profile | string {
  * @example
  * ```ts
  * const report = runCorpus(files, { level: "L0", extensions: [] }, { diagnostics: true, pruning: true, stages: true });
- * report.counts; // { passed: 26, failed: 0, skipped: 51, malformed: 0, stagesPassed: 118, stagesFailed: 0 }
+ * report.counts; // { passed: 27, failed: 0, skipped: 51, malformed: 0, stagesPassed: 120, stagesFailed: 0 }
  * ```
  */
 export function runCorpus(files: readonly CorpusFile[], implemented: Profile, guarantees: Guarantees): CorpusReport {

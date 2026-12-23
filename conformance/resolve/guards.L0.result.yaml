@@ -1,0 +1,35 @@
+# The result of guards.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    t: {domain: rat}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
+      checks: []
+template:
+  implied:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[0]/1/1", membership: {domain: rat, ne: 0}, when: ["(> (+ t 1) 0)"]}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]/2/1", membership: {domain: rat, ne: 0}, when: ["(>= (+ t 1) 0)"]}
+  determinacy: []
+  call:
+    - {at: contract.requires.q.term/1, membership: {domain: rat, ne: 0}, when: ["(> (* h 2) 0)"]}
+    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[2]/0", membership: {domain: rat, ne: 0}, when: ["(< (- h h) 0)"]}
+    - {at: "contract.yields.y[2]/1", membership: {domain: int}}
+instances:
+  i: {outcome: instantiated}
+invocations:
+  three:
+    outcome: accepted
+    witness: {h: 3}
+    shapes:
+      x: [3]
+      y: [6, 6, 1]

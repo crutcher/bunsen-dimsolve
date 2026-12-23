@@ -3,16 +3,17 @@
  * its name or its written path, never by an implementation's own `$n` numbering, and loaded back as a system that
  * determine and the later stages run on.
  *
- * {@link systemData} writes a {@link ResolvedCase} in the file's form, keys and orders: the parameters, variables
- * and syms; each compound term by its path, with its binding time, and, for a term of an opened division, the
- * quotient or remainder it takes (spec/levels.md, L3); the yields; the equations; the opened divisions; the checks
- * that are not requirements; the requirements resolve doesn't decide; and the given values.
+ * {@link systemData} writes a {@link ResolvedCase} in the file's form, keys and orders: the parameters, variables,
+ * accepted shapes and syms; each compound term by its path, with its binding time, and, for a term of an opened
+ * division, the quotient or remainder it takes (spec/levels.md, L3); the yields; the equations; the opened
+ * divisions; the checks that are not requirements; the requirements resolve doesn't decide, each guard a relation
+ * over operands; and the given values.
  *
  * {@link loadSystem} takes a file as written (spec/format.md, Running a case by stages): it builds the system from
- * the file's own nodes, never by resolving the case again. The file's form holds more than this implementation's
- * {@link System} keeps (binding times, divisions, the variables' and the dims' checks), and some of the system only
- * as printed text (the guards). So a loaded system is printed again, and a file that doesn't print back the same is
- * one this implementation can't load, and is reported so, rather than run on a system that differs from it.
+ * the file's own nodes, guards included, and never reads or resolves text again. The file's form holds more than
+ * this implementation's {@link System} keeps (binding times, divisions, the variables' and the dims' checks), so a
+ * loaded system is printed again, and a file that doesn't print back the same is one this implementation can't
+ * load, and is reported so, rather than run on a system that differs from it.
  *
  * @module
  */
@@ -23,16 +24,8 @@ import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import { Rat } from "./rational.js";
 import type { At } from "./read.js";
-import {
-  type InstanceGiven,
-  type InvocationGiven,
-  type NameKind,
-  type ResolvedCase,
-  type ResolveOutcome,
-  resolveRelation,
-} from "./resolve.js";
+import type { InstanceGiven, InvocationGiven, NameKind, ResolvedCase, ResolveOutcome } from "./resolve.js";
 import type { ResultData, ResultMap } from "./result.js";
-import { parseExpr } from "./sexpr.js";
 import { arityOk, isOperator, isRelation, type Relation, VALUE_OPERATORS, type ValueOperator } from "./syntax.js";
 import type {
   ParamDecl,
@@ -46,7 +39,6 @@ import type {
   Term,
   VarDecl,
 } from "./system.js";
-import { printRel } from "./system.js";
 import { problemsData } from "./tree.js";
 import type { YEntry, YNode } from "./yaml.js";
 
@@ -76,9 +68,9 @@ function relationData(r: Rel): ResultData {
   return [r.rel, operand(r.lhs), operand(r.rhs)];
 }
 
-/** A requirement's or a declared requirement's guards, printed, under `when`: none when it has no guards. */
+/** A requirement's or a declared requirement's guards, each a relation, under `when`: none when it has no guards. */
 function whenData(rels: readonly Rel[]): Record<string, ResultData> {
-  return rels.length > 0 ? { when: rels.map(printRel) } : {};
+  return rels.length > 0 ? { when: rels.map(relationData) } : {};
 }
 
 /**
@@ -143,6 +135,7 @@ export function systemData(resolved: ResolvedCase): ResultMap {
   const system: Record<string, ResultData> = {
     params: named(s.params, (p) => membershipData(p.membership)),
     variables: named(s.variables, (v) => ({ ...membershipData(v.membership), ...(v.latent ? { latent: true } : {}) })),
+    accepts: named(s.accepts, (a) => Rat.of(BigInt(a.dims.length))),
     syms: s.syms.map((sym) => ({
       name: sym.name,
       be: operand(sym.def),
@@ -348,11 +341,11 @@ class Loader {
     };
   }
 
-  /** A printed relation, a guard, read and resolved against the system's names, with its terms at `at`. */
-  printed(n: YNode, where: string, at: Path): Rel {
-    const r = parseExpr(text(n, where), at);
-    const rel = "expr" in r ? resolveRelation(r.expr, this.names) : undefined;
-    return rel ?? fail(where, "not a relation over the system's names");
+  /** A list of guards under `when`, each a relation, `[rel, a, b]`; the `i`th at the term path `at(i)`. */
+  guards(n: YNode | undefined, where: string, at: (i: number) => Path): Rel[] {
+    return (n === undefined ? [] : items(n, where)).map((g, i) =>
+      this.relation(items(g, `${where}[${i}]`), `${where}[${i}]`, at(i)),
+    );
   }
 }
 
@@ -386,7 +379,18 @@ export function loadSystem(file: YNode): LoadedStage {
   if (outcome !== "valid") fail("outcome", "an outcome is valid or invalid");
   onlyKeys(file, "(root)", ["outcome", "system"]);
   const s = required(file, "(root)", "system");
-  const keys = ["params", "variables", "syms", "terms", "yields", "equations", "divisions", "checks", "requirements"];
+  const keys = [
+    "params",
+    "variables",
+    "accepts",
+    "syms",
+    "terms",
+    "yields",
+    "equations",
+    "divisions",
+    "checks",
+    "requirements",
+  ];
   onlyKeys(s, "system", [...keys, "instances", "invocations"]);
   const get = (k: string) => required(s, "system", k);
 
@@ -409,6 +413,14 @@ export function loadSystem(file: YNode): LoadedStage {
       latent: latent?.kind === "bool" && latent.value,
     };
   });
+  // Each accepted shape, in the order written, with its number of dims: its dims are filled from its equations.
+  const acceptedDims = new Map<string, { count: number; dims: Map<number, Term> }>();
+  for (const e of mapEntries(get("accepts"), "system.accepts")) {
+    const where = `system.accepts.${e.text}`;
+    const count = number(e.value, where);
+    if (!count.isInteger() || count.num < 0n) fail(where, "an accepted shape's number of dims is an integer >= 0");
+    acceptedDims.set(e.text, { count: Number(count.num), dims: new Map() });
+  }
   const symNodes = items(get("syms"), "system.syms");
   const symNames = symNodes.map((n, i) => text(required(n, `system.syms[${i}]`, "name"), `system.syms[${i}].name`));
   for (const [name, kind] of [
@@ -440,7 +452,6 @@ export function loadSystem(file: YNode): LoadedStage {
     syms.push({ name, at: entry, def, membership: m === undefined ? undefined : membership(m, `${where}.membership`) });
   });
 
-  const acceptedDims = new Map<string, Map<number, Term>>();
   const rules: RuleDecl[] = [];
   items(get("equations"), "system.equations").forEach((n, i) => {
     const where = `system.equations[${i}]`;
@@ -453,10 +464,10 @@ export function loadSystem(file: YNode): LoadedStage {
       if (text(required(left, `${where}.left`, "given"), `${where}.left.given`) !== at) {
         fail(`${where}.left`, "an accepted dim's equation has its given value on the left");
       }
-      const dims = acceptedDims.get(dim.shape) ?? new Map<number, Term>();
-      if (dims.has(dim.index)) fail(`${where}.at`, "an accepted dim has one equation");
-      dims.set(dim.index, ld.operand(required(n, where, "right"), `${where}.right`, at));
-      acceptedDims.set(dim.shape, dims);
+      const shape = acceptedDims.get(dim.shape) ?? fail(`${where}.at`, `'${dim.shape}' is no accepted shape`);
+      if (dim.index >= shape.count) fail(`${where}.at`, `'${dim.shape}' has ${shape.count} dims`);
+      if (shape.dims.has(dim.index)) fail(`${where}.at`, "an accepted dim has one equation");
+      shape.dims.set(dim.index, ld.operand(required(n, where, "right"), `${where}.right`, at));
       return;
     }
     const name = entryName(at, "rules") ?? fail(`${where}.at`, "an equation is an accepted dim or an equality rule");
@@ -480,14 +491,11 @@ export function loadSystem(file: YNode): LoadedStage {
       });
     } else if (declared !== undefined) {
       onlyKeys(n, where, ["at", "of", "membership", "when"]);
-      const w = field(n, where, "when");
       requires.push({
         name: declared,
         at,
         term: ld.operand(required(n, where, "of"), `${where}.of`, `${at}.term`),
-        when: (w === undefined ? [] : items(w, `${where}.when`)).map((g, j) =>
-          ld.printed(g, `${where}.when[${j}]`, `${at}.when[${j}]`),
-        ),
+        when: ld.guards(field(n, where, "when"), `${where}.when`, (j) => `${at}.when[${j}]`),
         membership: membership(required(n, where, "membership"), `${where}.membership`),
       });
     } else {
@@ -503,14 +511,11 @@ export function loadSystem(file: YNode): LoadedStage {
     const where = `system.requirements[${i}]`;
     onlyKeys(n, where, ["at", "of", "membership", "when", "time"]);
     const at = text(required(n, where, "at"), `${where}.at`);
-    const w = field(n, where, "when");
     const r: Requirement = {
       at,
       operand: ld.operand(required(n, where, "of"), `${where}.of`, at),
       membership: membership(required(n, where, "membership"), `${where}.membership`),
-      guards: (w === undefined ? [] : items(w, `${where}.when`)).map((g, j) =>
-        ld.printed(g, `${where}.when[${j}]`, at),
-      ),
+      guards: ld.guards(field(n, where, "when"), `${where}.when`, () => at),
     };
     const time = text(required(n, where, "time"), `${where}.time`);
     if (time === "parameter") implied.push(r);
@@ -520,6 +525,7 @@ export function loadSystem(file: YNode): LoadedStage {
 
   const yields: ShapeDecl[] = mapEntries(get("yields"), "system.yields").map((e) => {
     const at = `contract.yields.${e.text}`;
+    if (acceptedDims.has(e.text)) fail(`system.yields.${e.text}`, "a shape is accepted or yielded, not both");
     const dims = items(e.value, `system.yields.${e.text}`).map((d, i) =>
       ld.operand(d, `system.yields.${e.text}[${i}]`, `${at}[${i}]`),
     );
@@ -546,8 +552,7 @@ export function loadSystem(file: YNode): LoadedStage {
     onlyKeys(e.value, `system.${at}`, ["instance", "shapes"]);
     const inst = field(e.value, `system.${at}`, "instance");
     const shapes = new Map<string, readonly At<Rat>[]>();
-    const shapesNode = field(e.value, `system.${at}`, "shapes");
-    for (const sh of shapesNode === undefined ? [] : mapEntries(shapesNode, `system.${at}.shapes`)) {
+    for (const sh of mapEntries(required(e.value, `system.${at}`, "shapes"), `system.${at}.shapes`)) {
       const p = `${at}.shapes.${sh.text}`;
       shapes.set(
         sh.text,
@@ -562,18 +567,22 @@ export function loadSystem(file: YNode): LoadedStage {
     };
   });
 
-  // The accepted shapes are named only by their dims' equations; one with no dims, only by the given values.
-  for (const i of invocations) {
-    for (const name of i.shapes.keys()) {
-      if (!acceptedDims.has(name) && !yields.some((y) => y.name === name)) acceptedDims.set(name, new Map());
-    }
-  }
-  const accepts: ShapeDecl[] = [...acceptedDims].map(([name, byIndex]) => {
-    const dims = [...byIndex.keys()].map(
-      (_, i) => byIndex.get(i) ?? fail("system.equations", `'${name}' lacks dim ${i}`),
+  const accepts: ShapeDecl[] = [...acceptedDims].map(([name, shape]) => {
+    const dims = Array.from(
+      { length: shape.count },
+      (_, i) => shape.dims.get(i) ?? fail("system.equations", `'${name}' has no equation for dim ${i}`),
     );
     return { name, at: `contract.accepts.${name}`, dims };
   });
+  // Invoke reads each accepted shape's given dims: an invocation gives exactly the accepted shapes, each whole.
+  for (const i of invocations) {
+    const where = `system.${i.at}.shapes`;
+    for (const name of i.shapes.keys()) if (!acceptedDims.has(name)) fail(`${where}.${name}`, "no such accepted shape");
+    for (const a of accepts) {
+      const given = i.shapes.get(a.name) ?? fail(where, `'${a.name}' is not given`);
+      if (given.length !== a.dims.length) fail(`${where}.${a.name}`, `'${a.name}' has ${a.dims.length} dims`);
+    }
+  }
 
   const byAt = (a: { at: Path }, b: { at: Path }) => compareText(a.at, b.at);
   const system: System = {
