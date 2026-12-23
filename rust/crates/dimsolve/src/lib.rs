@@ -23,6 +23,7 @@
 //! - [`resolve`]: stage 2, from the tree to the system.
 //! - [`determine`]: stage 3, the reference determination at L0.
 //! - [`template`]: the signature, the complete template, and prune's marks.
+//! - [`process`]: the caller's operations: compile, instantiate and invoke.
 
 pub mod case;
 pub mod determine;
@@ -30,6 +31,7 @@ pub mod eval;
 pub mod membership;
 pub mod path;
 pub mod problem;
+pub mod process;
 pub mod profile;
 pub mod rational;
 pub mod read;

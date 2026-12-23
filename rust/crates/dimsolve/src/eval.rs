@@ -156,6 +156,7 @@ pub struct Evaluator<'a> {
     sys: &'a System,
     params: Option<&'a [Rat]>,
     call: Option<CallInputs<'a>>,
+    witness: Option<&'a [Rat]>,
     terms: Vec<Option<Val>>,
     syms: Vec<Option<Val>>,
     vars: Vec<Option<Val>>,
@@ -173,6 +174,7 @@ impl<'a> Evaluator<'a> {
             sys,
             params,
             call,
+            witness: None,
             terms: vec![None; sys.terms.len()],
             syms: vec![None; sys.syms.len()],
             vars: vec![None; sys.vars.len()],
@@ -207,6 +209,19 @@ impl<'a> Evaluator<'a> {
         call: CallInputs<'a>,
     ) -> Evaluator<'a> {
         Evaluator::new(sys, Some(params), Some(call))
+    }
+
+    /// An evaluator of a witness: parameter values, and each variable's value
+    /// given, by variable. Forward evaluation of a solve's witness gives back
+    /// its shapes.
+    pub fn with_witness(
+        sys: &'a System,
+        params: &'a [Rat],
+        witness: &'a [Rat],
+    ) -> Evaluator<'a> {
+        let mut ev = Evaluator::new(sys, Some(params), None);
+        ev.witness = Some(witness);
+        ev
     }
 
     /// The failures found so far, in the order found.
@@ -318,6 +333,9 @@ impl<'a> Evaluator<'a> {
     ) -> Val {
         if let Some(val) = &self.vars[v.0] {
             return val.clone();
+        }
+        if let Some(w) = self.witness {
+            return Val::clean(w[v.0].clone());
         }
         let Some(call) = self.call else {
             return Val::none();
