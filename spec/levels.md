@@ -395,9 +395,8 @@ Class F of #3, and constant powers: `^`, inverted by exact roots and exact discr
 **Open:**
 
 - whether `monomial` is worth committing to at all (#3);
-- which existence projections `latent` admits beyond products: affine systems, by Hermite normal form, with the
-  congruences that integrality induces, and whether bounds may bind, since positivity-binding affine systems are hard
-  (#5);
+- which existence projections `latent` admits beyond products and sealed affine nodes: affine systems over shared
+  latent variables, by Hermite normal form, and sealed affine nodes whose bounds bind (#5);
 - whether `propagate` needs a relational domain alongside stride-intervals (#6).
 
 ### `latent`
@@ -430,9 +429,23 @@ exposed, and must be determined, as at the level (#5).
   - when each is `{domain: int, ge: 1}` or `{domain: rat, gt: 0}`, and one at least is the second, every positive
     rational: the requirement is `{domain: rat, gt: 0}`.
 
-  A membership that sets more, such as an upper limit or a residue, isn't one of these. Every sealed node must be a
-  sealed product: otherwise the determination is beyond profile, needing the level and `latent`, at the first
-  sealed node in path order that isn't one. A latent variable left unbound that no sealed node reads is read by
+  A membership that sets more, such as an upper limit or a residue, isn't one of these.
+
+  A **sealed affine node** is a sealed node whose definition, through syms, is `a₁·h₁ + … + aₙ·hₙ + b`: latent
+  variables `hᵢ`, each occurring once, each left unbound by the rounds, and each read, when a node is sealed, by no
+  other sealed node; and constant integers `aᵢ ≠ 0` and `b`. Each variable's membership is `{domain: int}` with at
+  most a `ge` and a `le`, and nothing else. A single variable is never sealed this way: the equation that would seal
+  `a·h + b` defines `h` (L1), so inversion binds `h`, and `h`'s own membership decides its existence. Its
+  existence condition is decided only where its values are a congruence, because **the bounds can't bind:** some
+  variables have neither bound, and the greatest common divisor `g` of their coefficients divides every coefficient.
+  Those variables alone reach every value `b + g·k`, whatever values the others take, so no bound limits the values:
+  the requirement is `{domain: int}`, with `mod: g, rem: b mod g` when `g > 1`. So `(+ (* 2 p) (* 6 q) 1)`, with `p`
+  unbounded, requires `{domain: int, mod: 2, rem: 1}`, whatever `q`'s bounds.
+
+  Every other sealed affine node is beyond profile, where the bounds bind: `(+ (* 3 h) (* 5 w))` with `h, w ≥ 1`
+  takes 8, 11, 13, 14, and every integer from 16 on, which no stride-interval describes. Every sealed node must
+  be a sealed product or a sealed affine node whose condition is decided: otherwise the determination is beyond
+  profile, needing the level and `latent`, at the first sealed node in path order that isn't one. A latent variable left unbound that no sealed node reads is read by
   nothing, by non-escape, apart from its own membership, and needs no requirement. Non-escape is decided first.
 
   The requirement is the sealed node's existence condition. Where its value reads only parameters, it is an implied
