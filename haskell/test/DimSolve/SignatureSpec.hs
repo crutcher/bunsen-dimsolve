@@ -356,6 +356,16 @@ tests =
                             , "accepts: {a: [h]}"
                             ]
                 map nameText (signatureRequires (signature r)) @?= ["b", "z"]
+            , testCase "the signature leaves out a rule or a declared requirement over constants alone" $ do
+                let r =
+                        problemOf
+                            [ declarations
+                            , "rules: {one: (< 1 2), with_t: (< 1 t)}"
+                            , "requires: {two: {term: (* 1 2), domain: int}, with_k: {term: (* 2 k), domain: int}}"
+                            , "accepts: {a: [h]}"
+                            ]
+                (map nameText (signatureRules (signature r)), map nameText (signatureRequires (signature r)))
+                    @?= (["with_t"], ["with_k"])
             , testCase "a parameter's membership covers a requirement on its name" $
                 prunes [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"] ["contract.accepts.a[2]/1"]
             , testCase "a requirement covers a later one: an exact match, a weaker one, a guarded one" $

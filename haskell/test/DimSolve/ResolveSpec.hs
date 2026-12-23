@@ -67,7 +67,9 @@ genRelation :: [Name] -> Gen Expr
 genRelation names = Compare <$> elements [minBound ..] <*> genValue names <*> genValue names
 
 {- | Any case that resolves. A yielded dim, and a sym with a membership, read a
-variable, so that neither is a constant outside its membership.
+variable, so that neither is a constant outside its membership; a rule's left
+side, and a declared requirement's term, read a parameter or a variable, so that
+neither is over constants alone and never holds.
 -}
 genResolvable :: Gen Case
 genResolvable = resize 6 $ do
@@ -90,11 +92,15 @@ genResolvable = resize 6 $ do
                     ]
             | i <- [0 .. ns - 1]
             ]
-    rules <- vectorOfNames "r" (chooseInt (0, 2)) (genRelation known)
+    rules <-
+        vectorOfNames "r" (chooseInt (0, 2)) $
+            genRelation known >>= \case
+                Compare rel a b -> (\a' -> Compare rel a' b) <$> readingAVariable (params <> vars) a
+                e -> pure e
     requires <-
         vectorOfNames "q" (chooseInt (0, 1)) $
             Declared
-                <$> genValue known
+                <$> (genValue known >>= readingAVariable (params <> vars))
                 <*> (chooseInt (0, 2) >>= \k -> vectorOf k (genRelation known))
                 <*> membership False
     accepts <- vectorOfNames "a" (chooseInt (1, 2)) (dims known)
@@ -338,6 +344,10 @@ tests =
                 hasProblems
                     (yaml ["contract: {for_some: {}, yields: {a: [1]}}", "instances: {}"])
                     ["instances: given_mismatch"]
+                -- `params: {}` is a contract with parameters, so it needs `instances`.
+                hasProblems
+                    (yaml ["contract: {params: {}, for_some: {}, yields: {a: [1]}}"])
+                    ["instances: given_mismatch"]
                 hasProblems
                     ( contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"]
                         <> "\ninstances: {i: {}, j: {t: 1, u: 2}}"
@@ -372,6 +382,35 @@ tests =
                     , "contract.let.h/1: operand_domain"
                     , "contract.let.m/1: operand_domain"
                     ]
+            , testCase "never_holds: a rule or a declared requirement over constants alone that doesn't hold" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "let: {two: (+ 1 1)}"
+                        , "rules: {fails: (= 1 2), holds: (< 1 two), reads: (= c 2)}"
+                        , "requires:"
+                        , "  half: {term: (/ 3 2), domain: int}"
+                        , "  guarded: {term: (/ 3 2), domain: int, when: [(> two 3)]}"
+                        , "  whole: {term: (/ 4 two), domain: int}"
+                        , "  under: {term: (/ 3 2), domain: int, when: [(> two 1)]}"
+                        , "accepts: {a: [c]}"
+                        ]
+                    )
+                    [ "contract.requires.half: never_holds"
+                    , "contract.requires.under: never_holds"
+                    , "contract.rules.fails: never_holds"
+                    ]
+            , testCase "never_holds: a check that reads a sym outside its membership is a consequence" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "let: {s: {be: (/ 3 2), domain: int}, t: (* s 2)}"
+                        , "rules: {r: (= s 2), u: (= t 4)}"
+                        , "requires: {q: {term: (* s 2), domain: int, ge: 5}}"
+                        , "accepts: {a: [c]}"
+                        ]
+                    )
+                    ["contract.let.s: operand_domain"]
             , testCase "the short forms of if are written out, and guard as the long ones" $ do
                 hasProblems
                     ( contractOf

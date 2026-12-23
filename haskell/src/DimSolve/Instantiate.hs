@@ -167,12 +167,12 @@ refusalWith r more values =
               ]
             , [ Refusal RuleKind (inDocument (contractAt "rules" n)) Nothing
               | (n, e) <- byName (resolvedRules r)
-              , bindingTime r e <= ParameterTime
+              , bindingTime r e == ParameterTime
               , evalRelation env e == Right False
               ]
             , [ Refusal MembershipKind (inDocument (contractAt "requires" n)) (Just v)
               | (n, q) <- byName (resolvedRequires r)
-              , all ((<= ParameterTime) . bindingTime r) (requiredTerm q : requiredWhen q)
+              , maximum (map (bindingTime r) (requiredTerm q : requiredWhen q)) == ParameterTime
               , applies (requiredWhen q)
               , Right v <- [evalExpr env (requiredTerm q)]
               , not (member (requiredMembership q) v)

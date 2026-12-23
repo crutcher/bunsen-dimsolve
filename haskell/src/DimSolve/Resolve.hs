@@ -203,7 +203,7 @@ resolve (Case written instances invocations) =
     letPath = contract ./ "let"
     requiresPath = contract ./ "requires"
     params = concat (contractParams c)
-    hasParams = not (null params)
+    hasParams = isJust (contractParams c)
     hasInstances = isJust instances
     sections = [("accepts", contractAccepts c), ("yields", contractYields c)]
 
@@ -262,6 +262,21 @@ resolve (Case written instances invocations) =
               , (i, e) <- zip [0 ..] dims
               , Just v <- [constant e]
               , not (member dimMembership v)
+              ]
+            , -- A rule over constants alone that doesn't hold.
+              [ problemAt (contract ./ "rules" ./ nameText n) NeverHolds
+              | (n, e) <- contractRules c
+              , Just False <- [cleanRelation e]
+              ]
+            , -- A declared requirement over constants alone whose guards hold and whose term is outside its
+              -- membership.
+              [ problemAt (requiresPath ./ nameText n) NeverHolds
+              | (n, Declared t ws w) <- contractRequires c
+              , Right m <- [fromWritten InRequires w]
+              , Just guards <- [traverse cleanRelation ws]
+              , and guards
+              , Just v <- [fold cleanConstants t]
+              , not (member m v)
               ]
             , [ problemAt (docRoot ./ "instances") GivenMismatch
               | hasParams /= hasInstances
@@ -338,9 +353,12 @@ resolve (Case written instances invocations) =
             , Just v <- [constant (requirementOperand q)]
             , not (member (requirementMembership q) v)
             ]
-        decided = \case
-            Compare rel l r -> holds rel <$> constant l <*> constant r
-            _ -> Nothing
+        decided = decidedRelation
+
+    -- A relation over constants alone, decided; 'Nothing' when it reads anything else, or has no value.
+    decidedRelation = \case
+        Compare rel l r -> holds rel <$> constant l <*> constant r
+        _ -> Nothing
 
     -- The constant syms' values, in order: a sym is constant if its definition is.
     constants :: Map Name Rational
@@ -354,6 +372,24 @@ resolve (Case written instances invocations) =
             _ -> known
 
     constant = fold constants
+
+    -- The constant syms' values that no failure taints: a sym outside its own membership has none, and nor
+    -- has one defined from it. A check that reads a tainted value is a consequence, and is not reported.
+    cleanConstants :: Map Name Rational
+    cleanConstants = foldl define Map.empty (zip [0 :: Int ..] (contractLet c))
+      where
+        define known (i, (n, d)) = case Map.lookup n scope of
+            Just (ScopedSym j)
+                | j == i
+                , Just v <- fold known (definitionBe d)
+                , all (\w -> either (const True) (`member` v) (fromWritten InLet w)) (definitionMembership d) ->
+                    Map.insert n v known
+            _ -> known
+
+    -- A relation over clean constants alone, decided.
+    cleanRelation = \case
+        Compare rel l r -> holds rel <$> fold cleanConstants l <*> fold cleanConstants r
+        _ -> Nothing
 
     instanceProblems n vs =
         [ problemAt (instancePath ./ nameText p) GivenMismatch
