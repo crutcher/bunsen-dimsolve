@@ -3,5 +3,10 @@ outcome: invalid
 problems:
   - {at: "contract.accepts.a[0]", code: reserved_name}
   - {at: "contract.accepts.y[0]/0", code: reserved_name}
+  - {at: contract.for_some._p, code: syntax}
+  - {at: contract.for_some.a__b, code: syntax}
+  - {at: contract.for_some.c_, code: syntax}
+  - {at: contract.for_some.class, code: reserved_name}
   - {at: contract.for_some.off, code: reserved_name}
-  - {at: contract.rules.On, code: reserved_name}
+  - {at: contract.let.type, code: reserved_name}
+  - {at: contract.rules.On, code: syntax}

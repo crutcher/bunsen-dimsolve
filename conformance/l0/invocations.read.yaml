@@ -5,7 +5,7 @@ contract:
   accepts:
     x: [b, "(- b 5)"]
 invocations:
-  fitsAll:
+  fits_all:
     shapes:
       x: [7, 2]
   apart:

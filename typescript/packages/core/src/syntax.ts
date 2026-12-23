@@ -125,8 +125,8 @@ export function negateRelation(r: Relation): Relation {
   }
 }
 
-/** The `name` grammar: `[A-Za-z_] [A-Za-z0-9_]*`. */
-const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The `name` grammar, lowercase snake_case: `[a-z] [a-z0-9]* ('_' [a-z0-9]+)*`. */
+const NAME = /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/;
 
 /** Whether a text matches the `name` grammar, reserved or not. */
 export function isNameToken(text: string): boolean {
@@ -134,18 +134,56 @@ export function isNameToken(text: string): boolean {
 }
 
 const OPERATOR_WORDS = new Set(["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]);
+const PYTHON_KEYWORDS = new Set([
+  "and",
+  "as",
+  "assert",
+  "async",
+  "await",
+  "break",
+  "case",
+  "class",
+  "continue",
+  "def",
+  "del",
+  "elif",
+  "else",
+  "except",
+  "finally",
+  "for",
+  "from",
+  "global",
+  "if",
+  "import",
+  "in",
+  "is",
+  "lambda",
+  "match",
+  "nonlocal",
+  "not",
+  "or",
+  "pass",
+  "raise",
+  "return",
+  "try",
+  "type",
+  "while",
+  "with",
+  "yield",
+]);
 const YAML_WORDS = new Set(["true", "false", "null", "yes", "no", "on", "off"]);
 
 /**
- * Whether a name is reserved (spec/format.md, Reserved names): an operator word, or a word some YAML reader takes
- * for something other than a string, in any letter case. `y` and `n` are left free.
+ * Whether a name is reserved (spec/format.md, Reserved names): an operator word, a Python keyword, hard or soft, or
+ * a word some YAML reader takes for something other than a string. `y` and `n` are left free.
  *
  * @example
  * ```ts
- * isReserved("On"); // true
+ * isReserved("off"); // true
+ * isReserved("class"); // true
  * isReserved("n"); // false
  * ```
  */
 export function isReserved(name: string): boolean {
-  return OPERATOR_WORDS.has(name) || YAML_WORDS.has(name.toLowerCase()) || name.startsWith("$");
+  return OPERATOR_WORDS.has(name) || PYTHON_KEYWORDS.has(name) || YAML_WORDS.has(name);
 }

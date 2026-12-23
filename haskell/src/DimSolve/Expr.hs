@@ -43,7 +43,7 @@ module DimSolve.Expr (
     expandIf,
 ) where
 
-import Data.Char (isAsciiLower, isAsciiUpper, isDigit)
+import Data.Char (isAsciiLower, isDigit)
 import Data.Either (partitionEithers)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -69,7 +69,7 @@ nameText (Name t) = t
 
 -- | Why a text is not a name.
 data NameError
-    = -- | It does not follow the @name@ grammar: @[A-Za-z_] [A-Za-z0-9_]*@.
+    = -- | It does not follow the @name@ grammar, lowercase snake_case: @[a-z] [a-z0-9]* ('_' [a-z0-9]+)*@.
       NotAName
     | -- | It is a reserved word ('isReserved').
       ReservedWord
@@ -77,27 +77,71 @@ data NameError
 
 {- | A name, if the text is one.
 
->>> map (fmap nameText . mkName) ["h_win", "_", "DIV"]
-[Right "h_win",Right "_",Right "DIV"]
->>> map mkName ["2x", "a-b", "div", "Off"]
-[Left NotAName,Left NotAName,Left ReservedWord,Left ReservedWord]
+>>> map (fmap nameText . mkName) ["h_win", "x2", "n"]
+[Right "h_win",Right "x2",Right "n"]
+>>> map mkName ["2x", "a-b", "H", "_p", "a__b", "c_", "Off"]
+[Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName]
+>>> map mkName ["div", "off", "class", "type"]
+[Left ReservedWord,Left ReservedWord,Left ReservedWord,Left ReservedWord]
 -}
 mkName :: Text -> Either NameError Name
 mkName t = case T.uncons t of
-    Just (c, rest)
-        | first c && T.all (\x -> first x || isDigit x) rest ->
+    Just (c, _)
+        | isAsciiLower c
+        , all wordOk (T.splitOn "_" t) ->
             if isReserved t then Left ReservedWord else Right (Name t)
     _ -> Left NotAName
   where
-    first c = isAsciiLower c || isAsciiUpper c || c == '_'
+    -- Each run between single underscores is non-empty, of lowercase letters and digits.
+    wordOk w = not (T.null w) && T.all (\x -> isAsciiLower x || isDigit x) w
 
-{- | Whether a word is reserved: an operator word, exactly as spelled; or, in any
-letter case, a word that a YAML reader may read as other than a string.
+{- | Whether a word is reserved: an operator word, a Python keyword, hard or
+soft, that the grammar allows, or a word that a YAML reader may read as other
+than a string (@spec/format.md@, Reserved names).
 -}
 isReserved :: Text -> Bool
 isReserved t =
     t `elem` map operatorWord [Neg, Div, Mod, Floor, Ceil, Min, Max, Abs, If]
-        || T.toLower t `elem` ["true", "false", "null", "yes", "no", "on", "off"]
+        || t `elem` pythonKeywords
+        || t `elem` ["true", "false", "null", "yes", "no", "on", "off"]
+  where
+    pythonKeywords =
+        [ "and"
+        , "as"
+        , "assert"
+        , "async"
+        , "await"
+        , "break"
+        , "case"
+        , "class"
+        , "continue"
+        , "def"
+        , "del"
+        , "elif"
+        , "else"
+        , "except"
+        , "finally"
+        , "for"
+        , "from"
+        , "global"
+        , "if"
+        , "import"
+        , "in"
+        , "is"
+        , "lambda"
+        , "match"
+        , "nonlocal"
+        , "not"
+        , "or"
+        , "pass"
+        , "raise"
+        , "return"
+        , "try"
+        , "type"
+        , "while"
+        , "with"
+        , "yield"
+        ]
 
 -- | The operators.
 data Operator

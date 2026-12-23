@@ -105,15 +105,20 @@ tests =
         "DimSolve.Expr"
         [ testGroup
             "names"
-            [ testCase "the name grammar, and the reserved words" $
-                map (fmap nameText . mkName) ["h_win", "_", "x1", "2x", "a-b", "", "$1", "λ"]
-                    @?= map Right ["h_win", "_", "x1"] <> replicate 5 (Left NotAName)
-            , testCase "YAML's words are reserved in any case, operator words as spelled" $ do
-                filter isReserved ["true", "TRUE", "tRuE", "Null", "yes", "On", "OFF", "no"]
-                    @?= ["true", "TRUE", "tRuE", "Null", "yes", "On", "OFF", "no"]
-                filter isReserved ["y", "n", "Y", "N", "DIV", "Mod", "IF"] @?= []
+            [ testCase "the name grammar is lowercase snake_case" $ do
+                map (fmap nameText . mkName) ["h_win", "x1", "a_1_b", "n"]
+                    @?= map Right ["h_win", "x1", "a_1_b", "n"]
+                map mkName ["_", "_p", "c_", "a__b", "H", "hWin", "Off", "2x", "a-b", "", "$1", "λ"]
+                    @?= replicate 12 (Left NotAName)
+            , testCase "the reserved words: operator words, Python's keywords, YAML's words" $ do
+                filter isReserved ["true", "false", "null", "yes", "no", "on", "off"]
+                    @?= ["true", "false", "null", "yes", "no", "on", "off"]
                 filter isReserved ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
                     @?= ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
+                filter isReserved ["class", "lambda", "yield", "async", "match", "case", "type"]
+                    @?= ["class", "lambda", "yield", "async", "match", "case", "type"]
+                filter isReserved ["y", "n", "print", "len", "int", "self"] @?= []
+                map mkName ["off", "class", "type"] @?= replicate 3 (Left ReservedWord)
             , testProperty "a name's text is a name" $
                 forAll genName $
                     \n -> mkName (nameText n) === Right n
@@ -149,9 +154,9 @@ tests =
                     let text = renderSExpr (exprSExpr e)
                      in (readExpr =<< either (const (Left [])) Right (readSExpr text)) === Right e
             , testProperty "a reserved word as an argument is reserved_name, at its path" $
-                replaced (elements ["div", "true", "Off", "NULL"]) ReservedName
+                replaced (elements ["div", "true", "off", "class", "type"]) ReservedName
             , testProperty "a token that is no atom is syntax, at its path" $
-                replaced (elements ["1.5", "007", "a-b", "+", "3/0", "λ"]) Syntax
+                replaced (elements ["1.5", "007", "a-b", "+", "3/0", "λ", "Off", "NULL", "_p", "a__b"]) Syntax
             , testProperty "a wrong number of arguments is arity, at the list's path" wrongArity
             , testProperty "a list headed by no operator is syntax, at its path" $
                 forAll genApplied $ \e ->

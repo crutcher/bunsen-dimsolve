@@ -264,27 +264,34 @@ impl fmt::Display for Expr {
     }
 }
 
-/// Whether `text` is a `name`: `[A-Za-z_][A-Za-z0-9_]*`.
+/// Whether `text` is a `name`, lowercase `snake_case`:
+/// `[a-z] [a-z0-9]* ('_' [a-z0-9]+)*`.
 ///
 /// ```
 /// use dimsolve::sexp::is_name;
 ///
 /// assert!(is_name("h_win"));
-/// assert!(is_name("_x1"));
+/// assert!(is_name("x1"));
 /// assert!(!is_name("1x"));
 /// assert!(!is_name("$1"));
+/// assert!(!is_name("Off"));
+/// assert!(!is_name("_x"));
+/// assert!(!is_name("x_"));
+/// assert!(!is_name("a__b"));
 /// ```
 pub fn is_name(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text.split('_').all(|word| {
+            !word.is_empty()
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
 }
 
-/// Whether `text` is a reserved word: an operator word, or, in any letter case,
-/// a word that a YAML reader may read as something other than a string
-/// (`spec/format.md`, Reserved names).
+/// Whether `text` is a reserved word: an operator word, a Python keyword, hard
+/// or soft, or a word that a YAML reader may read as something other than a
+/// string (`spec/format.md`, Reserved names).
 ///
 /// A token starting with `$` is not a `name` at all ([`is_name`]), so it is
 /// `syntax` wherever a name is read, in an expression or in a name position.
@@ -293,8 +300,9 @@ pub fn is_name(text: &str) -> bool {
 /// use dimsolve::sexp::is_reserved;
 ///
 /// assert!(is_reserved("neg"));
-/// assert!(is_reserved("Off"));
-/// assert!(is_reserved("NULL"));
+/// assert!(is_reserved("off"));
+/// assert!(is_reserved("class"));
+/// assert!(is_reserved("type"));
 /// assert!(!is_reserved("n"));
 /// assert!(!is_reserved("y"));
 /// ```
@@ -302,8 +310,14 @@ pub fn is_reserved(text: &str) -> bool {
     const OPERATOR_WORDS: [&str; 9] = [
         "neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if",
     ];
+    const PYTHON_KEYWORDS: [&str; 35] = [
+        "and", "as", "assert", "async", "await", "break", "case", "class", "continue", "def",
+        "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in",
+        "is", "lambda", "match", "nonlocal", "not", "or", "pass", "raise", "return", "try", "type",
+        "while", "with", "yield",
+    ];
     const YAML_WORDS: [&str; 7] = ["true", "false", "null", "yes", "no", "on", "off"];
-    OPERATOR_WORDS.contains(&text) || YAML_WORDS.iter().any(|w| w.eq_ignore_ascii_case(text))
+    OPERATOR_WORDS.contains(&text) || PYTHON_KEYWORDS.contains(&text) || YAML_WORDS.contains(&text)
 }
 
 /// A token tree: atoms and balanced lists.
@@ -516,7 +530,7 @@ mod tests {
     }
 
     fn name() -> impl Strategy<Value = String> {
-        "[a-z_][a-z0-9_]{0,4}".prop_filter("not reserved", |n| !is_reserved(n))
+        "[a-z][a-z0-9]{0,2}(_[a-z0-9]{1,2}){0,2}".prop_filter("not reserved", |n| !is_reserved(n))
     }
 
     fn number() -> impl Strategy<Value = Rat> {

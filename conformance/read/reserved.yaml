@@ -1,10 +1,19 @@
-# Words a YAML 1.1 reader takes for booleans are reserved, as names and in
-# expressions, in any letter case, so that a case reads the same either way:
-# `off` as a variable, and `On` as a rule's name. `n` and `y` are left free.
+# Names are lowercase snake_case, and never a reserved word. YAML's words are
+# reserved: `off` as a variable. So are Python's keywords, hard and soft:
+# `class` as a variable, `type` as a let entry. A capital breaks the grammar,
+# so `On` as a rule's name is `syntax`, not a reserved word; so are a leading
+# underscore (`_p`), a double one (`a__b`) and a trailing one (`c_`). `n` and
+# `y` are left free.
 contract:
   for_some:
     off: {domain: int}
     n: {domain: int}
+    class: {domain: int}
+    _p: {domain: int}
+    a__b: {domain: int}
+    c_: {domain: int}
+  let:
+    type: (+ n 1)
   rules:
     On: (= n 1)
   accepts:

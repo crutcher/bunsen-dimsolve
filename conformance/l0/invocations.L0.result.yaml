@@ -10,7 +10,7 @@ determination:
       checks: ["contract.accepts.x[1]"]
 template: {implied: [], determinacy: [], call: []}
 invocations:
-  fitsAll:
+  fits_all:
     outcome: accepted
     witness: {b: 7}
     shapes:
