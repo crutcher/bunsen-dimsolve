@@ -9,6 +9,11 @@
 //!
 //! [`triangular`] generates a case that L1 always solves: each variable is
 //! read once by its own equation, inside steps that L1 inverts.
+//!
+//! [`blocks`] generates a case of affine equations, solved together at L2:
+//! sums of the variables, each scaled by a constant, the parameter, or a
+//! variable read directly, so that some blocks' coefficients are constant,
+//! some are known at instantiate, and some at the call.
 
 use proptest::prelude::*;
 
@@ -198,6 +203,97 @@ pub(crate) fn triangular() -> impl Strategy<Value = String> {
     )
 }
 
+/// A coefficient of an affine term: a constant, the parameter `k`, a sum
+/// over it, or `d`, which a case may read directly.
+fn coefficient() -> impl Strategy<Value = String> {
+    prop::sample::select(vec!["2", "-1", "3", "1/2", "k", "(+ k 1)", "d"]).prop_map(String::from)
+}
+
+/// An affine term over a variable: alone, scaled, divided or negated.
+fn affine_term() -> impl Strategy<Value = String> {
+    (
+        prop::sample::select(VARS[..3].to_vec()),
+        0usize..5,
+        coefficient(),
+    )
+        .prop_map(|(v, form, c)| match form {
+            0 => v.to_string(),
+            1 => format!("(* {c} {v})"),
+            2 => format!("(* {v} {c})"),
+            3 => format!("(/ {v} {c})"),
+            _ => format!("(neg {v})"),
+        })
+}
+
+/// An affine expression: a sum of one to three terms, and, most of the time,
+/// a constant that keeps a dim positive.
+fn affine_expr() -> impl Strategy<Value = String> {
+    (
+        prop::collection::vec(affine_term(), 1..=3),
+        prop_oneof![1 => Just(0i64), 3 => 10i64..20],
+    )
+        .prop_map(|(terms, c)| {
+            let mut terms = terms;
+            if c != 0 {
+                terms.push(c.to_string());
+            }
+            if terms.len() == 1 {
+                terms.remove(0)
+            } else {
+                format!("(+ {})", terms.join(" "))
+            }
+        })
+}
+
+/// A case of affine equations in `a`, `b` and `c`, with `d` read directly
+/// half the time: two to four accepted dims, and up to one equality rule,
+/// with the parameter `k` of the value given, and two invocations.
+pub(crate) fn blocks() -> impl Strategy<Value = String> {
+    (
+        prop::collection::vec(
+            prop::sample::select(vec!["{domain: int}", "{domain: rat}"]),
+            VARS.len(),
+        ),
+        any::<bool>(),
+        prop::collection::vec(affine_expr(), 2..=4),
+        prop::option::weighted(0.3, (affine_expr(), affine_expr())),
+        prop_oneof![3 => Just(2i64), 1 => Just(-1i64), 1 => Just(0i64), 1 => Just(1i64)],
+    )
+        .prop_flat_map(|(memberships, direct, mut dims, rule, k)| {
+            if direct {
+                dims.insert(0, "d".to_string());
+            }
+            let n = dims.len();
+            (
+                Just((memberships, dims, rule, k)),
+                prop::collection::vec(prop::collection::vec(-2i64..30, n), 2),
+            )
+        })
+        .prop_map(|((memberships, dims, rule, k), givens)| {
+            let for_some: Vec<String> = VARS
+                .iter()
+                .zip(&memberships)
+                .map(|(v, m)| format!("{v}: {m}"))
+                .collect();
+            let mut text = String::from("contract:\n  params: {k: {domain: int}}\n");
+            text.push_str(&format!("  for_some: {{{}}}\n", for_some.join(", ")));
+            if let Some((l, r)) = rule {
+                text.push_str(&format!("  rules: {{r0: (= {l} {r})}}\n"));
+            }
+            text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
+            text.push_str("  yields: {y: [(+ (* a a) (* b b) (* c c) (* d d) 1)]}\n");
+            text.push_str(&format!("instances: {{i: {{k: {k}}}}}\ninvocations:\n"));
+            for (j, g) in givens.iter().enumerate() {
+                let g: Vec<String> = g.iter().map(i64::to_string).collect();
+                text.push_str(&format!(
+                    "  g{j}: {{instance: i, shapes: {{x: [{}]}}}}\n",
+                    g.join(", ")
+                ));
+            }
+            text
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::{
@@ -211,10 +307,19 @@ mod tests {
             Determination,
             determine,
         },
+        eval::Evaluator,
+        process::{
+            InstanceOutcome,
+            InvocationOutcome,
+            ProcessInvocation,
+            ProcessTemplate,
+            TargetConfig,
+        },
         profile::{
             Level,
             Profile,
         },
+        rational::Rat,
         read::read_case,
         resolve::resolve_case,
         result::run_case,
@@ -257,5 +362,68 @@ mod tests {
         assert!(undetermined >= 20, "{counts:?}");
         assert!(accepted >= 10, "{counts:?}");
         eprintln!("coverage (valid, l0, l1_only, undetermined, accepted): {counts:?}");
+    }
+
+    /// The block generator's coverage: of a fixed sample, enough cases are
+    /// solved at L2 with blocks, among them blocks whose coefficients are
+    /// constant, known at instantiate, and known at the call, and enough
+    /// invocations are accepted, for the laws over it to say something.
+    #[test]
+    fn the_block_generator_covers_each_stage() {
+        let mut runner = TestRunner::deterministic();
+        let (mut solvable, mut constant, mut parameter, mut call, mut accepted) = (0, 0, 0, 0, 0);
+        for _ in 0..1000 {
+            let text = blocks().new_tree(&mut runner).unwrap().current();
+            let Ok(c) = read_case(&text) else { continue };
+            let Ok(resolved) = resolve_case(&c) else {
+                continue;
+            };
+            let sys = resolved.system;
+            let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L2)) else {
+                continue;
+            };
+            solvable += 1;
+            for b in &r.blocks {
+                match b.stage {
+                    crate::system::BindingTime::Constant => constant += 1,
+                    crate::system::BindingTime::Parameter => parameter += 1,
+                    crate::system::BindingTime::Call => call += 1,
+                }
+            }
+            // The given values of a witness, invoked.
+            let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+            let witness: Vec<Rat> = (1..=4).map(Rat::from).collect();
+            let mut ev = Evaluator::with_witness(&sys, &params, &witness);
+            let Some(dims) = sys.accepts[0]
+                .dims
+                .iter()
+                .map(|d| ev.term(d.term).value)
+                .collect::<Option<Vec<Rat>>>()
+            else {
+                continue;
+            };
+            let t = ProcessTemplate::compile(
+                c.contract,
+                sys.clone(),
+                &Profile::of_level(Level::L2),
+                TargetConfig::default(),
+            );
+            if let InstanceOutcome::Instantiated(i) = t.instantiate(params)
+                && !r.blocks.is_empty()
+                && matches!(
+                    i.invoke(&ProcessInvocation { shapes: vec![dims] }),
+                    Some(InvocationOutcome::Accepted(_))
+                )
+            {
+                accepted += 1;
+            }
+        }
+        let counts = (solvable, constant, parameter, call, accepted);
+        assert!(solvable >= 200, "{counts:?}");
+        assert!(constant >= 50, "{counts:?}");
+        assert!(parameter >= 50, "{counts:?}");
+        assert!(call >= 20, "{counts:?}");
+        assert!(accepted >= 30, "{counts:?}");
+        eprintln!("coverage (solvable, constant, parameter, call, accepted): {counts:?}");
     }
 }

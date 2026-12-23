@@ -16,15 +16,28 @@
 //! definition's, so it is checked at the definition's term, never at the sym.
 //!
 //! A variable takes its value from its definition ([`VarDef`]): a given dim,
-//! the other side of an equality rule, or, at L1, an inversion
+//! the other side of an equality rule, at L1 an inversion
 //! ([`Evaluator::invert`]), which checks the inversion's requirements on
-//! call-time values on its way down.
+//! call-time values on its way down, or at L2 a block
+//! ([`Evaluator::solve_block`]), solved by exact elimination.
 //!
 //! Resolve evaluates constant terms with it, instantiate parameter-time terms,
 //! and invoke everything, with the values of the accepted dims and the
 //! variables' definitions as its [`CallInputs`].
 
+use std::{
+    collections::{
+        BTreeMap,
+        BTreeSet,
+    },
+    sync::Arc,
+};
+
 use crate::{
+    affine::{
+        Block,
+        Product,
+    },
     invert::{
         self,
         Descent,
@@ -33,6 +46,7 @@ use crate::{
     },
     membership::Membership,
     path::Path,
+    poly,
     rational::{
         PastBound,
         Rat,
@@ -95,6 +109,8 @@ pub enum Check {
     Rule,
     /// A value past the bound.
     Bound,
+    /// A block is singular at the call.
+    Determinacy,
 }
 
 impl Check {
@@ -105,6 +121,7 @@ impl Check {
             Check::Equality => "equality",
             Check::Rule => "rule",
             Check::Bound => "bound",
+            Check::Determinacy => "determinacy",
         }
     }
 }
@@ -160,15 +177,19 @@ pub enum VarDef {
     },
     /// An equation that defines the variable by inversion, at L1.
     Inverse(Inversion),
+    /// A block of equations that binds the variable with its other unknowns,
+    /// at L2.
+    Block(Arc<Block>),
 }
 
 impl VarDef {
-    /// The equation the definition is from.
+    /// The equation the definition is from: a block's first, in path order.
     pub fn equation(&self) -> Equation {
         match self {
             VarDef::Dim(d) => Equation::Dim(*d),
             VarDef::Rule { rule, .. } => Equation::Rule(*rule),
             VarDef::Inverse(inv) => inv.equation,
+            VarDef::Block(b) => b.equations[0],
         }
     }
 
@@ -210,6 +231,7 @@ impl VarDef {
                 })
             }
             VarDef::Inverse(inv) => inv.reads(sys),
+            VarDef::Block(b) => b.reads(sys),
         }
     }
 }
@@ -253,6 +275,10 @@ pub struct Evaluator<'a> {
     syms: Vec<Option<Val>>,
     vars: Vec<Option<Val>>,
     givens: Vec<Vec<Option<Val>>>,
+    blocks: BTreeMap<Equation, Vec<Val>>,
+    /// The blocks whose equations' terms have taken their values forward, by
+    /// first equation.
+    forwarded: BTreeSet<Equation>,
     failures: Vec<Failure>,
 }
 
@@ -276,6 +302,8 @@ impl<'a> Evaluator<'a> {
                 .iter()
                 .map(|s| vec![None; s.dims.len()])
                 .collect(),
+            blocks: BTreeMap::new(),
+            forwarded: BTreeSet::new(),
             failures: Vec::new(),
         }
     }
@@ -501,6 +529,14 @@ impl<'a> Evaluator<'a> {
         let val = match &call.defs[v.0] {
             VarDef::Dim(dim) => self.given(*dim),
             VarDef::Inverse(inv) => self.invert(inv),
+            VarDef::Block(b) => {
+                let at = b
+                    .unknowns
+                    .iter()
+                    .position(|u| *u == v)
+                    .expect("a block binds its unknowns");
+                self.solve_block(b).swap_remove(at)
+            }
             VarDef::Rule { rule, alone } => {
                 let r = &self.sys.rules[rule.0].relation;
                 let other = match alone {
@@ -514,7 +550,34 @@ impl<'a> Evaluator<'a> {
         let (val, _) = self.bounded(Computed::Val(val), &var.at);
         let val = self.check_membership(val, &var.membership, &var.at);
         self.vars[v.0] = Some(val.clone());
+        if let VarDef::Block(b) = &call.defs[v.0] {
+            self.forward(b);
+        }
         val
+    }
+
+    /// Once a block is solved, the terms of its equations take their values
+    /// forward, and meet the bound (`spec/stages.md`, Values past the bound):
+    /// each of its variables first, then each equation's terms, in path
+    /// order. Once for each block.
+    fn forward(
+        &mut self,
+        block: &Block,
+    ) {
+        if !self.forwarded.insert(block.equations[0]) {
+            return;
+        }
+        if self.solve_block(block).iter().any(|v| v.value.is_none()) {
+            return;
+        }
+        for u in &block.unknowns {
+            self.var(*u);
+        }
+        for eq in &block.equations {
+            for t in self.sys.equation_terms(*eq) {
+                self.term(t);
+            }
+        }
     }
 
     /// The value an inversion's target takes: the given dim's, or the rule's
@@ -649,6 +712,213 @@ impl<'a> Evaluator<'a> {
             };
         }
         target
+    }
+
+    /// The values a block gives its unknowns, in the order of its unknowns,
+    /// before each unknown's own bound and membership are checked
+    /// (`spec/levels.md`, L2, Solving a block).
+    ///
+    /// It evaluates every value its equations read: each divisor of a `/`
+    /// over an unknown, whose requirement it checks itself, since forward
+    /// evaluation never applies that division (a divisor of 0 is a
+    /// `membership` failure at the divisor, with the value 0); each
+    /// coefficient and each rest; and each given dim. Each unknown reads all
+    /// of them, so it is tainted when any is, and has no value when any has
+    /// none. Then it eliminates, exactly: a singular block is a `determinacy`
+    /// failure at its first equation in path order, with no value, and its
+    /// unknowns have none. A solve is done once, for all its unknowns.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     eval::{
+    ///         CallInputs,
+    ///         Evaluator,
+    ///         VarDef,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* 2 w)), (- h w)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let VarDef::Block(b) = &r.defs[0] else { panic!() };
+    /// let givens = [vec![Rat::from(6), Rat::from(3)]];
+    /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+    /// let values: Vec<Option<Rat>> = ev.solve_block(b).into_iter().map(|v| v.value).collect();
+    /// assert_eq!(values, [Some(Rat::from(4)), Some(Rat::from(1))]);
+    /// ```
+    pub fn solve_block(
+        &mut self,
+        block: &Block,
+    ) -> Vec<Val> {
+        if let Some(vals) = self.blocks.get(&block.equations[0]) {
+            return vals.clone();
+        }
+        let vals = self.compute_block(block);
+        self.blocks.insert(block.equations[0], vals.clone());
+        vals
+    }
+
+    fn compute_block(
+        &mut self,
+        block: &Block,
+    ) -> Vec<Val> {
+        let sys = self.sys;
+        let mut tainted = false;
+        let mut defined = true;
+        // Every value its equations read, whatever its coefficient.
+        for v in block.reads(sys) {
+            let val = self.var(v);
+            tainted |= val.tainted;
+            defined &= val.value.is_some();
+        }
+        let mut divisors: Vec<TermId> = block
+            .forms
+            .iter()
+            .flat_map(|f| f.divisors.iter().copied())
+            .collect();
+        divisors.sort_by(|a, b| sys.term(*a).at.cmp(&sys.term(*b).at));
+        divisors.dedup();
+        for d in divisors {
+            let v = self.term(d);
+            tainted |= v.tainted;
+            match &v.value {
+                None => defined = false,
+                Some(q) if q.is_zero() => {
+                    let at = sys.term(d).at.clone();
+                    self.fail(Check::Membership, at, Some(Rat::zero()), !v.tainted);
+                    defined = false;
+                }
+                Some(_) => {}
+            }
+        }
+        let (matrix, read_tainted) = self.block_coefficients(block);
+        tainted |= read_tainted;
+        let mut rhs = Vec::new();
+        for f in &block.forms {
+            let rest = self.sum(&f.rest);
+            tainted |= rest.tainted;
+            let given = match f.given {
+                Some(d) => self.given(d),
+                None => Val::clean(Rat::zero()),
+            };
+            tainted |= given.tainted;
+            rhs.push(match (given.value, rest.value) {
+                (Some(g), Some(r)) => Some(g - r),
+                _ => None,
+            });
+        }
+        let none = vec![Val::none(); block.unknowns.len()];
+        let (Some(matrix), Some(rhs), true) = (matrix, rhs.into_iter().collect(), defined) else {
+            return none;
+        };
+        match poly::solve(matrix, rhs) {
+            Some(xs) => xs
+                .into_iter()
+                .map(|x| Val {
+                    value: Some(x),
+                    tainted,
+                })
+                .collect(),
+            None => {
+                let at = sys.equation_at(block.equations[0]).clone();
+                self.fail(Check::Determinacy, at, None, !tainted);
+                none
+            }
+        }
+    }
+
+    /// A block's coefficients' values, a row for each equation and a column
+    /// for each unknown, or none when one has none; and whether any is
+    /// tainted.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     eval::Evaluator,
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+    ///                 accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let params = [Rat::from(-1)];
+    /// let mut ev = Evaluator::with_params(&sys, &params);
+    /// let (m, _) = ev.block_coefficients(&r.blocks[0]);
+    /// let r = |n: i64| Rat::from(n);
+    /// assert_eq!(m, Some(vec![vec![r(1), r(-1)], vec![r(1), r(-1)]]));
+    /// ```
+    pub fn block_coefficients(
+        &mut self,
+        block: &Block,
+    ) -> (Option<Vec<Vec<Rat>>>, bool) {
+        let mut tainted = false;
+        let mut rows = Vec::new();
+        for f in &block.forms {
+            let mut row = Vec::new();
+            for v in &block.unknowns {
+                let c = self.sum(f.coefficient(*v));
+                tainted |= c.tainted;
+                row.push(c.value);
+            }
+            rows.push(row.into_iter().collect::<Option<Vec<Rat>>>());
+        }
+        let matrix: Option<Vec<Vec<Rat>>> = rows.into_iter().collect();
+        let tainted = tainted || matrix.is_none();
+        (matrix, tainted)
+    }
+
+    /// The value of a sum of products: each product's scale, times its
+    /// factors, over its divisors. Every term is evaluated, so its failures
+    /// are found whatever else has no value.
+    fn sum(
+        &mut self,
+        products: &[Product],
+    ) -> Val {
+        let mut tainted = false;
+        let mut total = Some(Rat::zero());
+        for p in products {
+            let mut value = Some(p.scale.clone());
+            for f in &p.factors {
+                let v = self.term(*f);
+                tainted |= v.tainted;
+                value = value.zip(v.value).map(|(a, b)| a * b);
+            }
+            for d in &p.divisors {
+                let v = self.term(*d);
+                tainted |= v.tainted;
+                value = value.zip(v.value).and_then(|(a, b)| a.checked_div(&b));
+            }
+            total = total.zip(value).map(|(a, b)| a + b);
+        }
+        Val {
+            tainted: tainted || total.is_none(),
+            value: total,
+        }
     }
 
     /// The value each quotient on an inversion's way down must take, where the
@@ -1036,6 +1306,306 @@ instances: {i: {t: 1}}",
                 ("contract.for_some.b".to_string(), true),
                 ("contract.let.s".to_string(), false)
             ]
+        );
+    }
+
+    fn l2() -> crate::profile::Profile {
+        crate::profile::Profile::of_level(crate::profile::Level::L2)
+    }
+
+    #[test]
+    fn a_block_is_solved_once_for_all_its_unknowns() {
+        let sys = system(
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}",
+        );
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
+        else {
+            panic!()
+        };
+        let givens = [vec![Rat::from(5), Rat::from(1)]];
+        let mut ev = Evaluator::with_call(
+            &sys,
+            &[],
+            CallInputs {
+                givens: &givens,
+                defs: &r.defs,
+            },
+        );
+        assert_eq!(ev.var(VarId(0)), Val::clean(Rat::from(3)));
+        assert_eq!(ev.var(VarId(1)), Val::clean(Rat::from(2)));
+        assert_eq!(ev.blocks.len(), 1);
+    }
+
+    #[test]
+    fn a_singular_block_fails_at_its_first_equation() {
+        // Singular where n is 4; n is tainted where x[0] is below 1.
+        let sys = system(
+            "contract: {for_some: {n: {domain: int}, s: {domain: rat}, t: {domain: rat}},
+              accepts: {x: [n], p: [(- s t), (+ s (* (- n 5) t))]}}",
+        );
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
+        else {
+            panic!()
+        };
+        let failures = |n: i64| {
+            let givens = [vec![Rat::from(n)], vec![Rat::from(4), Rat::from(2)]];
+            let mut ev = Evaluator::with_call(
+                &sys,
+                &[],
+                CallInputs {
+                    givens: &givens,
+                    defs: &r.defs,
+                },
+            );
+            let s = ev.var(VarId(1));
+            (
+                s.value,
+                ev.failures()
+                    .iter()
+                    .map(|f| (f.check.name(), f.at.to_string(), f.reported))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(failures(6), (Some(Rat::from(3)), vec![]));
+        assert_eq!(
+            failures(4),
+            (
+                None,
+                vec![("determinacy", "contract.accepts.p[0]".to_string(), true)]
+            )
+        );
+    }
+
+    #[test]
+    fn a_block_reads_every_value_its_equations_read() {
+        // t's coefficient reads d through a divisor: with d = 0 the divisor's
+        // requirement fails, and t has no value; with x[0] below 1, d is
+        // tainted, and so is t, though its value is computed.
+        let sys = system(
+            "contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {x: [(+ d 1), (+ t (/ t d))]}}",
+        );
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
+        else {
+            panic!()
+        };
+        let solve = |x0: i64| {
+            let givens = [vec![Rat::from(x0), Rat::from(4)]];
+            let mut ev = Evaluator::with_call(
+                &sys,
+                &[],
+                CallInputs {
+                    givens: &givens,
+                    defs: &r.defs,
+                },
+            );
+            let t = ev.var(VarId(1));
+            let reported: Vec<String> = ev
+                .failures()
+                .iter()
+                .filter(|f| f.reported)
+                .map(|f| format!("{} {}", f.check.name(), f.at))
+                .collect();
+            (t, reported)
+        };
+        assert_eq!(solve(2), (Val::clean(Rat::from(2)), vec![]));
+        assert_eq!(
+            solve(1),
+            (
+                Val::none(),
+                vec!["membership contract.accepts.x[1]/1/1".to_string()]
+            )
+        );
+        let (t, reported) = solve(-1);
+        // d = -2: t - t/2 = 4.
+        assert_eq!(t.value, Some(Rat::from(8)));
+        assert!(t.tainted);
+        assert_eq!(reported, ["membership contract.accepts.x[0]"]);
+    }
+
+    #[test]
+    fn a_block_s_variable_past_the_bound_fails_at_its_entry() {
+        // h - w = B and 2w - h = a₀: w = a₀ + B and h = a₀ + 2B, both past
+        // the bound.
+        let sys = system(
+            "contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, rules: {r: (= (- h w) 9007199254740991)},
+              accepts: {a: [(- (* 2 w) h)]}}",
+        );
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
+        else {
+            panic!()
+        };
+        assert_eq!(r.blocks.len(), 1);
+        let givens = [vec![Rat::from(1)]];
+        let mut ev = Evaluator::with_call(
+            &sys,
+            &[],
+            CallInputs {
+                givens: &givens,
+                defs: &r.defs,
+            },
+        );
+        assert_eq!(ev.var(VarId(0)), Val::none());
+        assert_eq!(ev.var(VarId(1)), Val::none());
+        let failed: Vec<(String, &str, bool)> = ev
+            .failures()
+            .iter()
+            .map(|f| (f.at.to_string(), f.check.name(), f.reported))
+            .collect();
+        assert_eq!(
+            failed,
+            [
+                ("contract.for_some.h".to_string(), "bound", true),
+                ("contract.for_some.w".to_string(), "bound", true),
+            ]
+        );
+    }
+
+    proptest::proptest! {
+        /// Elimination agrees with substitution: the values a block gives
+        /// satisfy each of its equations, evaluated forward, whatever the
+        /// given values; unless a value on the way is past the bound.
+        #[test]
+        fn elimination_agrees_with_substitution(
+            text in proptest::prop_oneof![crate::testing::blocks(), crate::testing::case()],
+        ) {
+            let Ok(case) = read_case(&text) else { return Ok(()) };
+            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
+            let sys = resolved.system;
+            let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2()) else {
+                return Ok(());
+            };
+            let params: Vec<Rat> = resolved
+                .instances
+                .as_ref()
+                .map(|list| list[0].values.clone())
+                .unwrap_or_default();
+            for inv in &resolved.invocations {
+                let mut ev = Evaluator::with_call(&sys, &params, CallInputs { givens: &inv.shapes, defs: &r.defs });
+                for b in &r.blocks {
+                    let values = ev.solve_block(b);
+                    if values.iter().any(|v| v.value.is_none()) {
+                        continue;
+                    }
+                    if b.unknowns.iter().any(|v| ev.var(*v).value.is_none()) {
+                        // Past the bound.
+                        proptest::prop_assert!(ev.failures().iter().any(|f| f.check == Check::Bound));
+                        continue;
+                    }
+                    for eq in &b.equations {
+                        let (lhs, rhs) = match eq {
+                            Equation::Dim(d) => {
+                                let dim = &sys.accepts[d.shape.0].dims[d.index];
+                                (ev.term(dim.term).value, Some(inv.shapes[d.shape.0][d.index].clone()))
+                            }
+                            Equation::Rule(rule) => {
+                                let rel = &sys.rules[rule.0].relation;
+                                (ev.term(rel.lhs).value, ev.term(rel.rhs).value)
+                            }
+                        };
+                        match (lhs, rhs) {
+                            (Some(a), Some(b)) => proptest::prop_assert_eq!(a, b, "{}", text),
+                            _ => proptest::prop_assert!(
+                                ev.failures().iter().any(|f| f.check == Check::Bound),
+                                "{}: {:?}", text, ev.failures()
+                            ),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_block_s_terms_meet_the_bound() {
+        // l2/bound's node: p = 2⁵² and q = 2⁵² - 1 are within the bound, but
+        // (* 3 p) and (* 2 p) are past it, once the block is solved.
+        let sys = system(
+            "contract: {for_some: {p: {domain: int}, q: {domain: int}},
+              accepts: {b: [(- (- (* 3 p) (* 2 p)) q), (+ p q)]}}",
+        );
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
+        else {
+            panic!()
+        };
+        let givens = [vec![Rat::from(1), Rat::from(crate::rational::BOUND)]];
+        let mut ev = Evaluator::with_call(
+            &sys,
+            &[],
+            CallInputs {
+                givens: &givens,
+                defs: &r.defs,
+            },
+        );
+        assert!(ev.var(VarId(0)).value.is_some());
+        assert!(ev.var(VarId(1)).value.is_some());
+        let failed: Vec<(String, &str, bool)> = ev
+            .failures()
+            .iter()
+            .map(|f| (f.at.to_string(), f.check.name(), f.reported))
+            .collect();
+        assert_eq!(
+            failed,
+            [
+                ("contract.accepts.b[0]/0/0".to_string(), "bound", true),
+                ("contract.accepts.b[0]/0/1".to_string(), "bound", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_block_needs_every_value_its_equations_read() {
+        // h's coefficient in a[1] is 0, but a[1] reads h: where h is
+        // tainted, so are w and z; where h has no value, nor do they, and
+        // nothing more is reported.
+        let sys = system(
+            "contract: {for_some: {h: {domain: int}, d: {domain: int}, w: {domain: rat}, z: {domain: rat}},
+              accepts: {x: [(/ 6 h), d], a: [(+ w z), (- (+ w (* h d)) (+ z (* d h)))]}}",
+        );
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
+        else {
+            panic!()
+        };
+        let solve = |x0: i64| {
+            let givens = [
+                vec![Rat::from(x0), Rat::from(1)],
+                vec![Rat::from(4), Rat::from(2)],
+            ];
+            let mut ev = Evaluator::with_call(
+                &sys,
+                &[],
+                CallInputs {
+                    givens: &givens,
+                    defs: &r.defs,
+                },
+            );
+            let w = ev.var(VarId(2));
+            let reported: Vec<String> = ev
+                .failures()
+                .iter()
+                .filter(|f| f.reported)
+                .map(|f| format!("{} {}", f.check.name(), f.at))
+                .collect();
+            (w, reported)
+        };
+        // h = 6 / x₀.
+        assert_eq!(solve(3), (Val::clean(Rat::from(3)), vec![]));
+        assert_eq!(
+            solve(4),
+            (
+                Val {
+                    value: Some(Rat::from(3)),
+                    tainted: true
+                },
+                vec!["membership contract.for_some.h".to_string()]
+            )
+        );
+        // A given of 0 fails the dims' membership, and h has no value.
+        assert_eq!(
+            solve(0),
+            (
+                Val::none(),
+                vec!["membership contract.accepts.x[0]".to_string()]
+            )
         );
     }
 }

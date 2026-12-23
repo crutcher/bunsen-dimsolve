@@ -22,19 +22,26 @@
 //! - [`eval`]: forward evaluation, with taint.
 //! - [`resolve`]: stage 2, from the tree to the system.
 //! - [`invert`]: how an equation defines an unknown by inversion, at L1.
-//! - [`determine`]: stage 3, the reference determination, at L0 and L1.
+//! - [`poly`]: polynomials and rational functions over symbols, and exact rank,
+//!   for L2.
+//! - [`affine`]: affine equations, their coefficients, and blocks, at L2.
+//! - [`dm`]: the Dulmage–Mendelsohn decomposition of equations and unknowns.
+//! - [`determine`]: stage 3, the reference determination, at L0, L1 and L2.
 //! - [`template`]: the signature, the complete template, and prune's marks.
 //! - [`process`]: the caller's operations: compile, instantiate and invoke.
 //! - [`doc`]: result documents, written, read back and compared by structure.
 //! - [`result`]: a case's result, every stage run in turn.
 
+pub mod affine;
 pub mod case;
 pub mod determine;
+pub mod dm;
 pub mod doc;
 pub mod eval;
 pub mod invert;
 pub mod membership;
 pub mod path;
+pub mod poly;
 pub mod problem;
 pub mod process;
 pub mod profile;

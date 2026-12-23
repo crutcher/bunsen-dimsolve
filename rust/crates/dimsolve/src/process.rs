@@ -17,6 +17,7 @@
 use std::fmt;
 
 use crate::{
+    affine::Coefficients,
     case::Contract,
     determine::{
         Determination,
@@ -346,12 +347,14 @@ impl ProcessTemplate {
     /// inside them fails.
     ///
     /// When the determination is solvable, every determinacy condition is
-    /// checked next, none left out by pruning: when some fail, the instance is
-    /// undetermined, and the variables left free are those whose defining
-    /// equation needs one that fails, and those defined from them, directly or
-    /// not. Last, the value each quotient must take where its divisor is solved
-    /// for, where the parameters give it: when one is 0, the instance is
-    /// vacuous, at the first such quotient in path order.
+    /// checked next, none left out by pruning: the requirements of inversions,
+    /// and the block conditions, each of which must be nonsingular. When some
+    /// fail, the instance is undetermined, and the variables left free are
+    /// those whose defining equation or block needs one that fails, and those
+    /// defined from them, directly or not. Last, the value each quotient must
+    /// take where its divisor is solved for, where the parameters give it: when
+    /// one is 0, the instance is vacuous, at the first such quotient in path
+    /// order.
     ///
     /// ```
     /// use dimsolve::{
@@ -564,8 +567,9 @@ pub enum InstanceOutcome<'t> {
 }
 
 /// The variables a reference leaves free under parameter values: those whose
-/// defining equation needs a determinacy condition that fails, and those
-/// defined from them, directly or not; by name, sorted.
+/// defining equation needs a determinacy condition that fails, the unknowns of
+/// each block condition that is singular under them, and those defined from
+/// them, directly or not; by name, sorted.
 fn undetermined_under(
     sys: &System,
     reference: &Reference,
@@ -580,6 +584,16 @@ fn undetermined_under(
             .is_some_and(|q| !c.requirement.membership.contains(&q))
         {
             free[c.unknown.0] = true;
+        }
+    }
+    for b in reference.block_conditions(sys) {
+        let mut c = Coefficients::with_params(sys, values);
+        if let Some(rows) = c.rows(&b.forms.iter().collect::<Vec<_>>(), &b.unknowns)
+            && crate::poly::rank(&rows) < b.unknowns.len()
+        {
+            for v in &b.unknowns {
+                free[v.0] = true;
+            }
         }
     }
     if !free.iter().any(|f| *f) {
@@ -877,6 +891,7 @@ mod tests {
     use crate::{
         determine::implemented_profile,
         membership::Membership,
+        profile::Level,
         read::read_case,
         resolve::resolve_case,
     };
@@ -996,12 +1011,14 @@ instances: {i: {tile: 8, pad: 1, k: 2}}
 
     #[test]
     fn no_section_beyond_profile() {
-        let (t, _) = template("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h h)]}}");
+        let (t, _) = template(
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* h w), (+ h w)]}}",
+        );
         assert!(t.sections().is_empty());
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
             panic!()
         };
-        assert_eq!(i.invoke(&given(&[&[4]])), None);
+        assert_eq!(i.invoke(&given(&[&[4, 4]])), None);
     }
 
     #[test]
@@ -1343,10 +1360,155 @@ instances: {}
         assert_eq!(instance_outcome(&t, &[0]), "vacuous contract.rules.za/0/0");
     }
 
+    const BLOCKS: &str = "
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}
+  rules: {sum: (= n (+ h w))}
+  accepts: {a: [(+ h (* k w)), (- h w), (+ h w)], p: [(+ s (* (- n 5) t)), (- s t)]}
+  yields: {y: [n]}
+instances: {}
+";
+
+    #[test]
+    fn a_block_condition_makes_an_instance_undetermined() {
+        // blocks.yaml: where k is -1, a[0] and a[1] are singular; n is
+        // defined from h and w, and s and t from n.
+        let (t, _) = template(BLOCKS);
+        assert_eq!(instance_outcome(&t, &[2]), "instantiated");
+        assert_eq!(instance_outcome(&t, &[-1]), "undetermined h n s t w");
+        // A block whose determinant is a nonzero constant is no condition,
+        // whatever k is; one over constants alone never is.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: rat}, w: {domain: rat}, u: {domain: rat}, v: {domain: rat}}
+  accepts: {a: [(+ h (* k w)), w, (+ u v), (- u v)]}
+instances: {}
+",
+        );
+        assert_eq!(t.template().determinacy, Some(vec![]));
+        for k in [-1, 0, 1] {
+            assert_eq!(instance_outcome(&t, &[k]), "instantiated");
+        }
+        // An inversion's condition and a block's, each freeing its own.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}, m: {domain: int}}
+  for_some: {h: {domain: rat}, w: {domain: rat}, u: {domain: rat}, z: {domain: rat}}
+  rules: {after: (= z (+ u 1))}
+  accepts: {a: [(+ h (* k w)), (- h w), (* u m)]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
+        assert_eq!(instance_outcome(&t, &[-1, 1]), "undetermined h w");
+        assert_eq!(instance_outcome(&t, &[1, 0]), "undetermined u z");
+        assert_eq!(instance_outcome(&t, &[-1, 0]), "undetermined h u w z");
+    }
+
+    #[test]
+    fn a_block_s_coefficient_is_checked_at_the_call() {
+        // d = x₀ - 2. h's coefficient is 1 + 1/d: where d is 0 its divisor
+        // fails, and where d is -1 the block is singular. Either way h has
+        // no value, and w, which reads it, is not reported.
+        let t = instance_of(CONTRACTS[5]);
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        assert_eq!(
+            failures(i.invoke(&given(&[&[2, 6, 4]]))),
+            ["membership contract.accepts.x[1]/1/1 0"]
+        );
+        assert_eq!(
+            failures(i.invoke(&given(&[&[1, 6, 4]]))),
+            ["determinacy contract.accepts.x[1]"]
+        );
+        // d = 1: h = 3, w = 7.
+        match i.invoke(&given(&[&[3, 6, 4]])) {
+            Some(InvocationOutcome::Accepted(s)) => {
+                let w: Vec<String> = s.witness.iter().map(|(n, v)| format!("{n}={v}")).collect();
+                assert_eq!(w, ["d=1", "h=3", "w=7"]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_block_condition_is_decided_by_its_determinant() {
+        // l2/stage: (+ k (- n n)) is k, so the determinant, -1 - k, is known
+        // at instantiate, though the coefficient reads n.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int}}
+  accepts: {m: [n], a: [(+ h (* (+ k (- n n)) w)), (- h w)]}
+instances: {}
+",
+        );
+        assert_eq!(t.template().determinacy.as_ref().map(Vec::len), Some(1));
+        assert_eq!(instance_outcome(&t, &[-1]), "undetermined h w");
+        assert_eq!(instance_outcome(&t, &[1]), "instantiated");
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(1)]) else {
+            panic!()
+        };
+        match i.invoke(&given(&[&[3], &[5, 1]])) {
+            Some(InvocationOutcome::Accepted(s)) => {
+                let w: Vec<String> = s.witness.iter().map(|(n, v)| format!("{n}={v}")).collect();
+                assert_eq!(w, ["h=3", "n=3", "w=2"]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_block_is_solved_at_the_call() {
+        let (t, _) = template(BLOCKS);
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
+            panic!()
+        };
+        match i.invoke(&given(&[&[6, 3, 5], &[4, 3]])) {
+            Some(InvocationOutcome::Accepted(s)) => {
+                let w: Vec<String> = s.witness.iter().map(|(n, v)| format!("{n}={v}")).collect();
+                assert_eq!(w, ["h=4", "n=5", "s=4", "t=1", "w=1"]);
+                assert_eq!(s.shapes[2].1, [Rat::from(5)]);
+            }
+            other => panic!("{other:?}"),
+        }
+        // a[2] differs from h + w; h and w aren't integers; the block of p
+        // is singular where n is 4, at its first equation, with no value.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[6, 3, 6], &[4, 3]]))),
+            ["equality contract.accepts.a[2] 5"]
+        );
+        assert_eq!(
+            failures(i.invoke(&given(&[&[7, 3, 6], &[4, 3]]))),
+            [
+                "membership contract.for_some.h 13/3",
+                "membership contract.for_some.w 4/3"
+            ]
+        );
+        assert_eq!(
+            failures(i.invoke(&given(&[&[5, 2, 4], &[3, 2]]))),
+            ["determinacy contract.accepts.p[0]"]
+        );
+        // p[1]'s given fails the dims' membership, so the singular block
+        // reads a tainted value: only the given is reported.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[5, 2, 4], &[3, 0]]))),
+            ["membership contract.accepts.p[1] 0"]
+        );
+    }
+
     /// Contracts with one accepted shape `x` of three dims, and no
-    /// parameters: three that L0 solves, and one that needs L1, whose
-    /// inversions have requirements at the call.
-    const CONTRACTS: [&str; 4] = [
+    /// parameters: three that L0 solves; one that needs L1, whose inversions
+    /// have requirements at the call; and two that need L2: a block of two
+    /// over a direct read, and a block of one whose coefficient reads a
+    /// divisor at the call, singular where `d` is -1.
+    const CONTRACTS: [&str; 6] = [
         BOUNDARY,
         "
 contract:
@@ -1372,6 +1534,18 @@ contract:
   rules: {quot: (= (/ n q) (- d 1)), nr: (= n (+ d 1))}
   accepts: {x: [d, (+ t 1), (- n d)]}
   yields: {y: [(* q 2), (+ s 1)]}
+",
+        "
+contract:
+  for_some: {h: {domain: int}, w: {domain: int, ge: 1}, d: {domain: int}}
+  accepts: {x: [(+ h w d), (- h w), d]}
+  yields: {y: [(* h w), (+ w d)]}
+",
+        "
+contract:
+  for_some: {d: {domain: int}, h: {domain: rat}, w: {domain: rat}}
+  accepts: {x: [(+ d 2), (+ h (/ h d)), (- (* d w) h)]}
+  yields: {y: [(+ (* 2 h) 1), (* w w)]}
 ",
     ];
 
@@ -1467,6 +1641,181 @@ contract:
         Ok(())
     }
 
+    /// A solve at a profile agrees with forward evaluation of the witness it
+    /// gives: every accepted dim gives back its given value, every rule
+    /// holds, every membership holds, every sym and requirement is defined,
+    /// and the yields are the solution's. And from the given values that a
+    /// chosen witness gives, the solve gives that witness back.
+    fn agrees_with_forward_evaluation(
+        text: &str,
+        chosen: &[i64],
+        profile: &Profile,
+    ) -> Result<(), TestCaseError> {
+        let Ok(case) = read_case(text) else {
+            return Ok(());
+        };
+        let Ok(resolved) = resolve_case(&case) else {
+            return Ok(());
+        };
+        let t = ProcessTemplate::compile(
+            case.contract,
+            resolved.system.clone(),
+            profile,
+            TargetConfig::default(),
+        );
+        if !matches!(t.determination(), Determination::Solvable(_)) {
+            return Ok(());
+        }
+        let params: Vec<Rat> = resolved
+            .instances
+            .as_ref()
+            .map(|list| list[0].values.clone())
+            .unwrap_or_default();
+        let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
+            return Ok(());
+        };
+        let sys = t.system();
+        for inv in &resolved.invocations {
+            let outcome = i
+                .invoke(&ProcessInvocation {
+                    shapes: inv.shapes.clone(),
+                })
+                .unwrap();
+            let InvocationOutcome::Accepted(s) = outcome else {
+                continue;
+            };
+            let w: Vec<Rat> = sys
+                .vars
+                .iter()
+                .map(|v| {
+                    s.witness
+                        .iter()
+                        .find(|(n, _)| *n == v.name)
+                        .unwrap()
+                        .1
+                        .clone()
+                })
+                .collect();
+            let mut ev = Evaluator::with_witness(sys, &params, &w);
+            for (k, dim) in sys.accepts[0].dims.iter().enumerate() {
+                prop_assert_eq!(
+                    ev.term(dim.term).value,
+                    Some(inv.shapes[0][k].clone()),
+                    "{}",
+                    text
+                );
+            }
+            for r in &sys.rules {
+                prop_assert_eq!(ev.relation(&r.relation).0, Some(true), "{}", text);
+            }
+            for (v, value) in sys.vars.iter().zip(&w) {
+                prop_assert!(v.membership.contains(value));
+            }
+            for (k, dim) in sys.yields[0].dims.iter().enumerate() {
+                prop_assert_eq!(ev.term(dim.term).value, Some(s.shapes[1].1[k].clone()));
+            }
+            for r in sys.call.iter().chain(&sys.implied) {
+                let _ = ev.operand(r.operand);
+            }
+            prop_assert!(ev.failures().is_empty(), "{}: {:?}", text, ev.failures());
+        }
+        // From the given values that forward evaluation gives from a
+        // chosen witness of which the rules hold, the reference
+        // determination gives that witness back, whatever the dims'
+        // memberships, unless an inversion's requirement fails of it, or a
+        // block is singular under it, or a value on the way is past the
+        // bound.
+        // When every check holds of it, the solve accepts the given
+        // values, with that witness.
+        let w: Vec<Rat> = sys
+            .vars
+            .iter()
+            .zip(chosen)
+            .map(|(_, v)| Rat::from(*v))
+            .collect();
+        let mut ev = Evaluator::with_witness(sys, &params, &w);
+        let Some(dims) = sys.accepts[0]
+            .dims
+            .iter()
+            .map(|d| ev.term(d.term).value)
+            .collect::<Option<Vec<Rat>>>()
+        else {
+            return Ok(());
+        };
+        let mut holds = true;
+        for r in &sys.rules {
+            holds &= ev.relation(&r.relation).0 == Some(true);
+        }
+        if !holds || !ev.failures().is_empty() {
+            return Ok(());
+        }
+        let Determination::Solvable(reference) = t.determination() else {
+            unreachable!()
+        };
+        let givens = vec![dims.clone()];
+        let mut solve = Evaluator::with_call(
+            sys,
+            &params,
+            CallInputs {
+                givens: &givens,
+                defs: &reference.defs,
+            },
+        );
+        for (k, x) in w.iter().enumerate() {
+            match solve.var(VarId(k)).value {
+                Some(got) => prop_assert_eq!(&got, x, "{}", text),
+                None => prop_assert!(
+                    solve.failures().iter().any(|f| {
+                        f.value.as_ref().is_some_and(Rat::is_zero)
+                            || matches!(f.check, Check::Bound | Check::Determinacy)
+                    }),
+                    "{}",
+                    text
+                ),
+            }
+        }
+        // An inversion's requirement, or a block's, that fails of the witness
+        // leaves its unknowns undetermined by the given values, so the solve
+        // rejects them, though every check holds of the witness.
+        if !solve.failures().is_empty() {
+            return Ok(());
+        }
+        holds &= dims.iter().all(|d| Membership::int_ge_1().contains(d))
+            && sys
+                .vars
+                .iter()
+                .zip(&w)
+                .all(|(v, x)| v.membership.contains(x));
+        for d in &sys.yields[0].dims {
+            holds &= ev
+                .term(d.term)
+                .value
+                .is_some_and(|y| Membership::int_ge_1().contains(&y));
+        }
+        for k in 0..sys.syms.len() {
+            holds &= ev.sym(SymId(k)).value.is_some();
+        }
+        for r in &sys.call {
+            holds &= ev
+                .operand(r.operand)
+                .value
+                .is_some_and(|q| r.membership.contains(&q));
+        }
+        if !holds || !ev.failures().is_empty() {
+            return Ok(());
+        }
+        match i.invoke(&ProcessInvocation { shapes: givens }).unwrap() {
+            InvocationOutcome::Accepted(s) => {
+                let mut expected: Vec<(String, Rat)> =
+                    sys.vars.iter().map(|v| v.name.clone()).zip(w).collect();
+                expected.sort_by(|a, b| a.0.cmp(&b.0));
+                prop_assert_eq!(s.witness, expected, "{}", text);
+            }
+            InvocationOutcome::Rejected(fs) => prop_assert!(false, "{}: {:?}", text, fs),
+        }
+        Ok(())
+    }
+
     proptest! {
         /// A solve agrees with forward evaluation of its witness: every accepted dim gives back its given value,
         /// every rule holds, every membership holds, and the yields are the solution's.
@@ -1507,124 +1856,23 @@ contract:
         }
 
         /// A solve at L1 agrees with forward evaluation of the witness it
-        /// gives: every accepted dim gives back its given value, every rule
-        /// holds, every membership holds, every sym and requirement is
-        /// defined, and the yields are the solution's.
+        /// gives, and gives back a chosen witness.
         #[test]
         fn an_l1_solve_agrees_with_forward_evaluation_of_its_witness(
             text in crate::testing::case(),
             chosen in prop::collection::vec(prop_oneof![3 => 1i64..7, 1 => -2i64..1], 4),
         ) {
-            let Ok(case) = read_case(&text) else { return Ok(()) };
-            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
-            let t = ProcessTemplate::compile(
-                case.contract,
-                resolved.system.clone(),
-                &implemented_profile(),
-                TargetConfig::default(),
-            );
-            if !matches!(t.determination(), Determination::Solvable(_)) {
-                return Ok(());
-            }
-            let params: Vec<Rat> = resolved
-                .instances
-                .as_ref()
-                .map(|list| list[0].values.clone())
-                .unwrap_or_default();
-            let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
-                return Ok(());
-            };
-            let sys = t.system();
-            for inv in &resolved.invocations {
-                let outcome = i.invoke(&ProcessInvocation { shapes: inv.shapes.clone() }).unwrap();
-                let InvocationOutcome::Accepted(s) = outcome else { continue };
-                let w: Vec<Rat> = sys
-                    .vars
-                    .iter()
-                    .map(|v| s.witness.iter().find(|(n, _)| *n == v.name).unwrap().1.clone())
-                    .collect();
-                let mut ev = Evaluator::with_witness(sys, &params, &w);
-                for (k, dim) in sys.accepts[0].dims.iter().enumerate() {
-                    prop_assert_eq!(ev.term(dim.term).value, Some(inv.shapes[0][k].clone()), "{}", text);
-                }
-                for r in &sys.rules {
-                    prop_assert_eq!(ev.relation(&r.relation).0, Some(true), "{}", text);
-                }
-                for (v, value) in sys.vars.iter().zip(&w) {
-                    prop_assert!(v.membership.contains(value));
-                }
-                for (k, dim) in sys.yields[0].dims.iter().enumerate() {
-                    prop_assert_eq!(ev.term(dim.term).value, Some(s.shapes[1].1[k].clone()));
-                }
-                for r in sys.call.iter().chain(&sys.implied) {
-                    let _ = ev.operand(r.operand);
-                }
-                prop_assert!(ev.failures().is_empty(), "{}: {:?}", text, ev.failures());
-            }
-            // From the given values that forward evaluation gives from a
-            // chosen witness of which the rules hold, the reference
-            // determination gives that witness back, whatever the dims'
-            // memberships, unless an inversion's requirement fails of it.
-            // When every check holds of it, the solve accepts the given
-            // values, with that witness.
-            let w: Vec<Rat> = sys.vars.iter().zip(&chosen).map(|(_, v)| Rat::from(*v)).collect();
-            let mut ev = Evaluator::with_witness(sys, &params, &w);
-            let Some(dims) = sys.accepts[0]
-                .dims
-                .iter()
-                .map(|d| ev.term(d.term).value)
-                .collect::<Option<Vec<Rat>>>()
-            else {
-                return Ok(());
-            };
-            let mut holds = true;
-            for r in &sys.rules {
-                holds &= ev.relation(&r.relation).0 == Some(true);
-            }
-            if !holds || !ev.failures().is_empty() {
-                return Ok(());
-            }
-            let Determination::Solvable(reference) = t.determination() else { unreachable!() };
-            let givens = vec![dims.clone()];
-            let mut solve = Evaluator::with_call(sys, &params, CallInputs { givens: &givens, defs: &reference.defs });
-            for (k, x) in w.iter().enumerate() {
-                match solve.var(VarId(k)).value {
-                    Some(got) => prop_assert_eq!(&got, x, "{}", text),
-                    None => prop_assert!(
-                        solve.failures().iter().any(|f| f.value.as_ref().is_some_and(Rat::is_zero) || f.check == Check::Bound),
-                        "{}", text
-                    ),
-                }
-            }
-            // An inversion's requirement that fails of the witness leaves its
-            // unknown undetermined by the given values, so the solve rejects
-            // them, though every check holds of the witness.
-            if !solve.failures().is_empty() {
-                return Ok(());
-            }
-            holds &= dims.iter().all(|d| Membership::int_ge_1().contains(d))
-                && sys.vars.iter().zip(&w).all(|(v, x)| v.membership.contains(x));
-            for d in &sys.yields[0].dims {
-                holds &= ev.term(d.term).value.is_some_and(|y| Membership::int_ge_1().contains(&y));
-            }
-            for k in 0..sys.syms.len() {
-                holds &= ev.sym(SymId(k)).value.is_some();
-            }
-            for r in &sys.call {
-                holds &= ev.operand(r.operand).value.is_some_and(|q| r.membership.contains(&q));
-            }
-            if !holds || !ev.failures().is_empty() {
-                return Ok(());
-            }
-            match i.invoke(&ProcessInvocation { shapes: givens }).unwrap() {
-                InvocationOutcome::Accepted(s) => {
-                    let mut expected: Vec<(String, Rat)> =
-                        sys.vars.iter().map(|v| v.name.clone()).zip(w).collect();
-                    expected.sort_by(|a, b| a.0.cmp(&b.0));
-                    prop_assert_eq!(s.witness, expected, "{}", text);
-                }
-                InvocationOutcome::Rejected(fs) => prop_assert!(false, "{}: {:?}", text, fs),
-            }
+            agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L1))?;
+        }
+
+        /// A solve at L2 agrees with forward evaluation of the witness it
+        /// gives, and gives back a chosen witness, over contracts with blocks.
+        #[test]
+        fn an_l2_solve_agrees_with_forward_evaluation_of_its_witness(
+            text in prop_oneof![crate::testing::case(), crate::testing::blocks()],
+            chosen in prop::collection::vec(prop_oneof![3 => 1i64..7, 1 => -2i64..1], 4),
+        ) {
+            agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L2))?;
         }
 
         /// Inversion gives back a witness: L1 solves every triangular
