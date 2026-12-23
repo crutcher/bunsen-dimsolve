@@ -368,3 +368,114 @@ export const arbL1CaseText: fc.Arbitrary<string> = fc
         return `${lines.join("\n")}\n`;
       });
   });
+
+/**
+ * The text of a case that L2 is likely to solve: a variable read directly now and then, and the rest defined by a
+ * system of affine equations, accepted dims and equality rules, sometimes through a sym, as many as the variables
+ * they solve; each equation a sum over the solved variables, with coefficients from constants, parameters and the
+ * variables read directly, among them a term over constants alone and a parameter written with a variable that
+ * cancels, a repeated unknown, or a division by a constant now and then; sometimes a surplus dim,
+ * a check; sometimes a yielded dim over every variable; an instance, and invocations with dims from 1 to 9. Its
+ * variables are mostly rationals, so that many invocations are accepted.
+ */
+export const arbL2CaseText: fc.Arbitrary<string> = fc
+  .record({
+    params: fc.subarray([...PARAMS]),
+    vars: fc.shuffledSubarray(["h", "w", "c", "n"], { minLength: 1, maxLength: 3 }),
+    direct: fc.constantFrom(0, 1, 1),
+  })
+  .chain(({ params, vars, direct }) => {
+    const read = vars.slice(0, Math.min(direct, vars.length - 1));
+    const solved = vars.slice(read.length);
+    const coef = fc.oneof(
+      { arbitrary: fc.integer({ min: 1, max: 3 }).map(String), weight: 6 },
+      { arbitrary: fc.integer({ min: -2, max: 0 }).map(String), weight: 1 },
+      {
+        arbitrary: fc.constantFrom("1/2", "(/ 3 2)", "(max 1 2)", ...params, ...params.map((p) => `(+ ${p} 1)`)),
+        weight: 2,
+      },
+      {
+        arbitrary: fc.constantFrom(
+          "2",
+          ...read,
+          ...read.map((v) => `(- ${v} 1)`),
+          ...params.flatMap((p) => read.map((v) => `(+ ${p} (- ${v} ${v}))`)),
+        ),
+        weight: 2,
+      },
+    );
+    const term = fc.record({
+      present: fc.oneof({ arbitrary: fc.constant(true), weight: 4 }, fc.constant(false)),
+      coef,
+      repeat: fc.oneof({ arbitrary: fc.constant(false), weight: 5 }, fc.constant(true)),
+    });
+    const equation = fc.record({
+      terms: fc.tuple(...solved.map(() => term)),
+      constant: fc.integer({ min: 0, max: 3 }),
+      halve: fc.oneof({ arbitrary: fc.constant(false), weight: 5 }, fc.constant(true)),
+      place: fc.constantFrom("dim", "dim", "dim", "rule", "sym"),
+      other: fc.constantFrom("6", "9", ...read),
+    });
+    return fc
+      .record({
+        params: fc.tuple(
+          ...params.map(() => fc.constantFrom("{domain: int}", "{domain: int, ge: 1}", "{domain: rat}")),
+        ),
+        vars: fc.tuple(
+          ...vars.map(() =>
+            fc.oneof({ arbitrary: fc.constant("{domain: rat}"), weight: 3 }, fc.constant("{domain: int}")),
+          ),
+        ),
+        equations: fc.tuple(...solved.map(() => equation)),
+        surplus: rarely(fc.constant(`(+ ${vars.join(" ")} 0)`)),
+        yields: rarely(fc.constant(`(+ ${vars.join(" ")} 1)`)),
+        instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
+        invocations: fc.array(fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 6, maxLength: 6 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+      })
+      .map((g) => {
+        const dims: string[] = [...read];
+        const lets: string[] = [];
+        const rules: string[] = [];
+        g.equations.forEach((e, i) => {
+          const parts = e.terms.flatMap((t, j) => {
+            const v = solved[j] as string;
+            // The first variable is always present, so that each equation reads a solved variable.
+            if (!t.present && j !== 0) return [];
+            const base = t.coef === "1" ? v : `(* ${t.coef} ${v})`;
+            return [t.repeat ? `(+ ${base} ${v})` : base];
+          });
+          const sum = `(+ ${[...parts, String(e.constant)].join(" ")})`;
+          const expr = e.halve ? `(/ ${sum} 2)` : sum;
+          if (e.place === "rule") rules.push(`    r${i}: ${quote(`(= ${expr} ${e.other})`)}`);
+          else if (e.place === "sym") {
+            lets.push(`    s${i}: ${quote(expr)}`);
+            dims.push(`s${i}`);
+          } else dims.push(expr);
+        });
+        if (g.surplus !== null) dims.push(g.surplus);
+        if (dims.length === 0) dims.push("1");
+        const lines = ["contract:"];
+        if (params.length > 0) {
+          lines.push("  params:");
+          for (const [i, p] of params.entries()) lines.push(`    ${p}: ${g.params[i]}`);
+        }
+        lines.push("  for_some:");
+        for (const [i, v] of vars.entries()) lines.push(`    ${v}: ${g.vars[i]}`);
+        if (lets.length > 0) lines.push("  let:", ...lets);
+        if (rules.length > 0) lines.push("  rules:", ...rules);
+        lines.push(`  accepts: {x: [${dims.map(quote).join(", ")}]}`);
+        if (g.yields !== null) lines.push(`  yields: {y: [${quote(g.yields)}]}`);
+        if (params.length > 0) {
+          lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
+        }
+        lines.push("invocations:");
+        g.invocations.forEach((given, i) => {
+          const instance = params.length > 0 ? "instance: i, " : "";
+          lines.push(`  c${i}: {${instance}shapes: {x: [${given.slice(0, dims.length).join(", ")}]}}`);
+        });
+        return `${lines.join("\n")}\n`;
+      });
+  });

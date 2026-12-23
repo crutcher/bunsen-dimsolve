@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compile } from "./template.js";
+import { compile, type DeterminacyItem } from "./template.js";
 import { resolvedCase } from "./testing/cases.js";
 
 const GROUND = `
@@ -30,8 +30,10 @@ describe("compile", () => {
   it("gives the complete template, with the cover rule's marks", () => {
     const t = compile(resolvedCase(GROUND), { level: "L0", extensions: [] });
     expect(t.determination.outcome).toBe("solvable");
-    const show = (items: readonly { requirement: { at: string }; pruned: boolean }[] | undefined) =>
-      items?.map((i) => `${i.requirement.at}${i.pruned ? " pruned" : ""}`);
+    const show = (items: readonly DeterminacyItem[] | undefined) =>
+      items?.map((i) =>
+        i.kind === "requirement" ? `${i.requirement.at}${i.pruned ? " pruned" : ""}` : `block ${i.block.unknowns}`,
+      );
     expect(show(t.template.implied)).toEqual(["contract.let.step/1", "contract.yields.y[3]"]);
     expect(show(t.template.determinacy)).toEqual([]);
     expect(show(t.template.call)).toEqual([

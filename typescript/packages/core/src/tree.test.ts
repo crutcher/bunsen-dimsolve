@@ -84,8 +84,8 @@ instances: {}
     });
   });
 
-  it("reads a printed tree back as the same tree", () => {
-    fc.assert(
+  it("reads a printed tree back as the same tree", async () => {
+    await fc.assert(
       fc.property(arbCaseTree, (loose) => {
         const first = readCase(printed(loose));
         expect(first.ok).toBe(true);
@@ -96,8 +96,8 @@ instances: {}
     );
   });
 
-  it("is idempotent: printing a printed tree, read, gives the same text", () => {
-    fc.assert(
+  it("is idempotent: printing a printed tree, read, gives the same text", async () => {
+    await fc.assert(
       fc.property(arbCaseTree, (loose) => {
         const text = printed(loose);
         const r = readCase(text);

@@ -3,8 +3,10 @@
  * {@link ProcessSolution}, or a rejection with the reference report.
  *
  * Invoke runs the reference determination: each variable from its defining equation, by the way down from the side
- * that holds it (invert.ts), each sym from its definition, each yielded dim from its expression, and every other
- * equation as a check. Each value is **clean** or **tainted**: tainted
+ * that holds it (invert.ts), or from its block, by exact elimination (elimination.ts), each sym from its definition,
+ * each yielded dim from its expression, and every other equation as a check. A block's variables read every value
+ * its equations read: they are tainted when any is, when a divisor in a coefficient is 0, a `membership` failure at
+ * the divisor, and when the block is singular, a `determinacy` failure at its first equation, with no value. Each value is **clean** or **tainted**: tainted
  * when it fails its own membership, when an operand of its operator fails a requirement, when it is past the bound, or
  * when it reads a tainted value; a variable is tainted too when its inversion fails a requirement checked at the call,
  * a `membership` failure at the operand, or at the quotient. A rejection reports every failure on the boundary, the failures that read only clean
@@ -13,22 +15,25 @@
  *
  * @module
  */
-import type { Binding } from "./determine.js";
+import { blockLinear, type LinearOps } from "./affine.js";
+import { type Binding, type Block, firstPath } from "./determine.js";
+import { solve } from "./elimination.js";
 import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
 import { invertStep, requirementAt, stepRequirements } from "./invert.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
-import type { Rat } from "./rational.js";
+import { Rat } from "./rational.js";
 import type { Rel, Term } from "./system.js";
 
 /** A check that failed at a call (spec/format.md, An invocation's outcome). */
 export interface Failure {
   /**
    * What failed. L0 and L1 give `membership`, an inversion's requirement among them, `equality`, and `bound`, a value
-   * past the bound, with no value; `rule` is a comparison rule's, from L4.
+   * past the bound, with no value; L2 gives `determinacy`, a block singular at the call, with no value; `rule` is a
+   * comparison rule's, from L4.
    */
-  readonly check: "membership" | "equality" | "rule" | "bound";
+  readonly check: "membership" | "equality" | "rule" | "determinacy" | "bound";
   /** The path of the constraint that failed. */
   readonly at: Path;
   /** The value that failed it, if the check has one. */
@@ -69,12 +74,20 @@ class Run {
   private readonly vars = new Map<string, Val>();
   private readonly syms = new Map<string, Val>();
   private readonly givens = new Map<Path, Val>();
+  private readonly solved = new Map<Block, ReadonlyMap<string, Val>>();
   private readonly instance: ProcessInstance;
   private readonly shapes: ReadonlyMap<string, readonly Rat[]>;
+  private readonly bindingOf = new Map<string, Binding>();
+  private readonly blockOf = new Map<string, Block>();
 
   constructor(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>) {
     this.instance = instance;
     this.shapes = shapes;
+    const d = instance.template.determination;
+    if (d.outcome === "solvable") {
+      for (const b of d.reference.bindings) this.bindingOf.set(b.variable, b);
+      for (const k of d.reference.blocks) for (const v of k.unknowns) this.blockOf.set(v, k);
+    }
   }
 
   private get system() {
@@ -105,10 +118,15 @@ class Run {
   variable(name: string): Val {
     const known = this.vars.get(name);
     if (known !== undefined) return known;
-    const d = this.instance.template.determination;
-    const binding = d.outcome === "solvable" ? d.reference.bindings.find((b) => b.variable === name) : undefined;
+    const binding = this.bindingOf.get(name);
+    const block = this.blockOf.get(name);
     const decl = this.system.variables.find((v) => v.name === name);
-    let v: Val = binding === undefined ? TAINTED : this.inverted(binding);
+    let v: Val =
+      binding !== undefined
+        ? this.inverted(binding)
+        : block !== undefined
+          ? (this.block(block).get(name) ?? TAINTED)
+          : TAINTED;
     if (decl !== undefined) v = this.member(v, decl.membership, decl.at);
     this.vars.set(name, v);
     return v;
@@ -148,6 +166,64 @@ class Run {
       cur = { value, tainted };
     }
     return cur;
+  }
+
+  /**
+   * A block's variables, by exact elimination over the values its equations read: their coefficients and rests
+   * (affine.ts), the given dims and the values bound before it. Each is tainted when any value the block reads is,
+   * and has none when one has none, when a divisor in a coefficient is 0, which fails as `membership` at the
+   * divisor, or when the block is singular, which fails as `determinacy` at its first equation. A value past the bound
+   * fails as `bound` at the variable.
+   */
+  private block(k: Block): ReadonlyMap<string, Val> {
+    const known = this.solved.get(k);
+    if (known !== undefined) return known;
+    const none = new Map(k.unknowns.map((v) => [v, TAINTED]));
+    this.solved.set(k, none);
+    const ops: LinearOps<Val> = {
+      constant: (value) => ({ value, tainted: false }),
+      leaf: (t) => {
+        const v = this.term(t);
+        return v.value === undefined ? undefined : v;
+      },
+      add: (a, b) => ({ value: (a.value as Rat).add(b.value as Rat), tainted: a.tainted || b.tainted }),
+      neg: (a) => ({ value: (a.value as Rat).neg(), tainted: a.tainted }),
+      mul: (a, b) => ({ value: (a.value as Rat).mul(b.value as Rat), tainted: a.tainted || b.tainted }),
+      invert: (d, divisor) => {
+        const value = Rat.ONE.div(d.value as Rat);
+        if (value === undefined && !d.tainted) this.fail("membership", divisor.at, d.value);
+        return value === undefined ? undefined : { value, tainted: d.tainted };
+      },
+    };
+    const rows = blockLinear(this.system, k, ops, (e) => {
+      if (e.kind !== "dim") return { value: Rat.ZERO, tainted: false };
+      const g = this.given(e.shape, e.index, e.at);
+      return g.value === undefined ? undefined : g;
+    });
+    if (rows === undefined) return none;
+    const tainted = rows.some((r) => r.rest.tainted || [...r.coefs.values()].some((c) => c.tainted));
+    const zero: Val = { value: Rat.ZERO, tainted: false };
+    const matrix = rows.map((r) => k.unknowns.map((v) => (r.coefs.get(v) ?? zero).value as Rat));
+    const values = solve(
+      matrix,
+      rows.map((r) => (r.rest.value as Rat).neg()),
+    );
+    if (values === undefined) {
+      if (!tainted) this.fail("determinacy", firstPath(k), undefined);
+      return none;
+    }
+    const out = new Map<string, Val>();
+    k.unknowns.forEach((name, i) => {
+      const value = values[i] as Rat;
+      if (value.isBounded()) out.set(name, { value, tainted });
+      else {
+        const at = this.system.variables.find((v) => v.name === name)?.at;
+        if (!tainted && at !== undefined) this.fail("bound", at, undefined);
+        out.set(name, TAINTED);
+      }
+    });
+    this.solved.set(k, out);
+    return out;
   }
 
   sym(name: string): Val {
@@ -230,8 +306,15 @@ class Run {
     const s = this.system;
     const d = this.instance.template.determination;
     if (d.outcome !== "solvable") return;
-    const defining = new Set(d.reference.bindings.map((b) => b.at));
+    const defining = new Set([
+      ...d.reference.bindings.map((b) => b.at),
+      ...d.reference.blocks.flatMap((k) => k.equations.map((e) => e.at)),
+    ]);
     for (const v of s.variables) this.variable(v.name);
+    // A block's equations hold, and are no checks; every node in them takes its value forward, and meets the bound.
+    for (const k of d.reference.blocks) {
+      for (const e of k.equations) for (const side of e.kind === "dim" ? [e.expr] : [e.lhs, e.rhs]) this.term(side);
+    }
     for (const sym of s.syms) this.sym(sym.name);
     for (const shape of s.accepts) {
       shape.dims.forEach((dim, i) => {

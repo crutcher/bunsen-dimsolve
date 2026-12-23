@@ -69,7 +69,7 @@ describe("apply", () => {
     expect(Date.now() - start).toBeLessThan(1000);
   });
 
-  it("agrees with exact arithmetic within the bound, and is past the bound exactly where the exact value is", () => {
+  it("agrees with exact arithmetic within the bound, and is past the bound exactly where the exact value is", async () => {
     const arbCall = fc.oneof(
       fc
         .tuple(fc.constantFrom<ArithOperator>("+", "*"), fc.array(arbBounded, { minLength: 2, maxLength: 3 }))
@@ -81,7 +81,7 @@ describe("apply", () => {
         .tuple(arbBounded, fc.bigInt({ min: -70n, max: 70n }))
         .map(([a, k]) => ({ op: "^" as ArithOperator, args: [a, Rat.of(k)] })),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(arbCall, ({ op, args }) => {
         const r = apply(op, args);
         if (r.kind === "operand") return;

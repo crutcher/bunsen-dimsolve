@@ -112,7 +112,7 @@ describe("invertStep", () => {
     expect(invertStep("/", 1, r(0n), [r(6n), r(0n)])).toBeUndefined();
   });
 
-  it("gives a value that forward evaluation takes back to the value the operator must take", () => {
+  it("gives a value that forward evaluation takes back to the value the operator must take", async () => {
     const arbStep = fc
       .tuple(
         fc.constantFrom<ArithOperator>("+", "-", "neg", "*", "/"),
@@ -122,7 +122,7 @@ describe("invertStep", () => {
         const arity = op === "neg" ? 1 : op === "-" || op === "/" ? 2 : 3;
         return fc.tuple(fc.constant(op), fc.constant(args.slice(0, arity)), fc.nat({ max: arity - 1 }), arbRat);
       });
-    fc.assert(
+    await fc.assert(
       fc.property(arbStep, ([op, args, index, v]) => {
         const x = invertStep(op, index, v, args);
         fc.pre(x !== undefined);

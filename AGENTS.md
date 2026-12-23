@@ -49,7 +49,7 @@ settle on one implementation for bunsen. So:
 | `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
 | `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/dimsolve` (the core: pure Rust, builds for wasm) and `crates/dimsolve-cli` (the `dimsolve` binary and the conformance runner) | started: `L2`, guarantees `diagnostics`, `pruning` |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
-| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@dimsolve/core` (pure, no Node APIs) and `@dimsolve/cli` | started: `L1`, guarantees `diagnostics`, `pruning`, `stages` |
+| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@dimsolve/core` (pure, no Node APIs) and `@dimsolve/cli` | started: `L2`, guarantees `diagnostics`, `pruning`, `stages` |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
 
@@ -133,7 +133,8 @@ These are defaults until the first PR for each tree settles them. That PR update
   `Rat`, reduced and on `bigint`; invariants live in private constructors, and closed sets are discriminated unions.
   The core's one runtime dependency is `yaml`, whose node tree our own code reads by the YAML 1.2 core rules. Tests
   sit next to the code as `src/*.test.ts`; laws are fast-check properties, with shared arbitraries in
-  `src/testing/`.
+  `src/testing/`. Each `fc.assert` is awaited in an async test: fast-check 5 reports a failure as a rejected
+  promise, which vitest otherwise counts against no test.
 - **Haskell** (the reference implementation, [#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)):
   - **Toolchain:** GHC 9.4 and cabal, with `GHC2021`, `-Wall` and no warnings left (`-Werror` in CI), formatted by
     fourmolu (`haskell/fourmolu.yaml`).

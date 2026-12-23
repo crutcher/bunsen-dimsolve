@@ -30,12 +30,12 @@ describe("Rat", () => {
     expect(Rat.of(-4n).floor()).toBe(-4n);
   });
 
-  it("prints a value that reads back as itself", () => {
-    fc.assert(fc.property(arbRat, (q) => Rat.parse(q.toString())?.equals(q) === true));
+  it("prints a value that reads back as itself", async () => {
+    await fc.assert(fc.property(arbRat, (q) => Rat.parse(q.toString())?.equals(q) === true));
   });
 
-  it("is a field: a - b + b = a, and (a / b) * b = a for b != 0", () => {
-    fc.assert(
+  it("is a field: a - b + b = a, and (a / b) * b = a for b != 0", async () => {
+    await fc.assert(
       fc.property(arbRat, arbRat, (a, b) => {
         expect(a.sub(b).add(b).equals(a)).toBe(true);
         const q = a.div(b);
@@ -45,8 +45,8 @@ describe("Rat", () => {
     );
   });
 
-  it("orders consistently with subtraction", () => {
-    fc.assert(fc.property(arbRat, arbRat, (a, b) => Math.sign(a.compare(b)) === a.sub(b).sign()));
+  it("orders consistently with subtraction", async () => {
+    await fc.assert(fc.property(arbRat, arbRat, (a, b) => Math.sign(a.compare(b)) === a.sub(b).sign()));
   });
 
   it("is bounded when its reduced numerator and denominator are within 2^53 - 1", () => {

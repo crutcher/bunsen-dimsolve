@@ -27,8 +27,8 @@ const arbData: fc.Arbitrary<ResultData> = fc.letrec<{ d: ResultData }>((tie) => 
 })).d;
 
 describe("writeYaml", () => {
-  it("writes YAML that reads back as the same data", () => {
-    fc.assert(
+  it("writes YAML that reads back as the same data", async () => {
+    await fc.assert(
       fc.property(fc.dictionary(fc.constantFrom("a", "b", "on", "y"), arbData, { maxKeys: 4 }), (d) => {
         expect(compareResults(roundTrip(d), d, FULL)).toEqual([]);
       }),
@@ -170,11 +170,11 @@ describe("runCase", () => {
 });
 
 describe("a result at L1", () => {
-  it("gives every contract L0 solves the same outcomes, reports and cases as L0", () => {
+  it("gives every contract L0 solves the same outcomes, reports and cases as L0", async () => {
     const L0 = { level: "L0", extensions: [] } as const;
     const L1 = { level: "L1", extensions: [] } as const;
     const ALL = { diagnostics: true, pruning: true, stages: true };
-    fc.assert(
+    await fc.assert(
       fc.property(fc.oneof(arbCaseText, arbL1CaseText), (text) => {
         const at0 = runCase(text, L0);
         const solvable = (r: ResultMap) => (r.determination as ResultMap | undefined)?.outcome === "solvable";
@@ -184,5 +184,33 @@ describe("a result at L1", () => {
       }),
       { numRuns: 300, seed: 19 },
     );
+  });
+});
+
+describe("runCase at L2", () => {
+  it("writes each block in the determination's cases, and each block condition in the template", () => {
+    const text = `
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: rat}, w: {domain: rat}}
+  accepts: {a: [(+ h (* k w)), (- h w)]}
+instances: {i: {k: 2}}
+`;
+    const r = runCase(text, { level: "L2", extensions: [] });
+    expect(r.determination).toEqual({
+      outcome: "solvable",
+      cases: [
+        {
+          bindings: [],
+          blocks: [{ block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: ["h", "w"], round: Rat.ONE }],
+          checks: [],
+        },
+      ],
+    });
+    expect(r.template).toEqual({
+      implied: [],
+      determinacy: [{ block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: ["h", "w"] }],
+      call: [],
+    });
   });
 });

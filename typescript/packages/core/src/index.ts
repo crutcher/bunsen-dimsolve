@@ -1,15 +1,17 @@
 /**
- * dimsolve's core, at L1: the stages of spec/stages.md, from a case's text to its result; the stage files of
+ * dimsolve's core, at L2: the stages of spec/stages.md, from a case's text to its result; the stage files of
  * spec/format.md, read's tree and resolve's system, printed and loaded; and the comparison of results and stage
  * files that the conformance corpus needs. Pure TypeScript: no Node APIs, so it runs in a browser too.
  *
  * @module
  */
 
+export * from "./affine.js";
 export * from "./bound.js";
 export * from "./compare.js";
 export * from "./conformance.js";
 export * from "./determine.js";
+export * from "./elimination.js";
 export * from "./evaluate.js";
 export * from "./instantiate.js";
 export * from "./invert.js";
@@ -17,6 +19,7 @@ export * from "./invoke.js";
 export * from "./matching.js";
 export * from "./membership.js";
 export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
+export * from "./poly.js";
 export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
 export * from "./profile.js";
 export { BOUND, Rat } from "./rational.js";

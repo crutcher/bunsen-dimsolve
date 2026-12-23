@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { instantiate } from "./instantiate.js";
 import { Rat } from "./rational.js";
-import { compile, type ProcessTemplate } from "./template.js";
+import { compile, type DeterminacyItem, type ProcessTemplate } from "./template.js";
 import { resolvedCase } from "./testing/cases.js";
 
 const REFUSALS = `
@@ -86,10 +86,9 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   const values = { tile: 4n, scale: 2n, k: 3n, j: 3n };
 
   it("publishes the determinacy conditions, and marks what the cover rule leaves out", () => {
-    expect(t.template.determinacy?.map((i) => `${i.requirement.at}${i.pruned ? " pruned" : ""}`)).toEqual([
-      "contract.accepts.a[0]/1",
-      "contract.accepts.a[1]/1 pruned",
-    ]);
+    const show = (i: DeterminacyItem) =>
+      i.kind === "requirement" ? `${i.requirement.at}${i.pruned ? " pruned" : ""}` : `block ${i.block.unknowns}`;
+    expect(t.template.determinacy?.map(show)).toEqual(["contract.accepts.a[0]/1", "contract.accepts.a[1]/1 pruned"]);
   });
 
   it("is undetermined when a condition fails, with the variables defined from those it frees, directly or not", () => {
@@ -113,5 +112,78 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   it("settles the determinacy conditions before vacuity", () => {
     const both = new Map(Object.entries({ ...values, tile: 0n, k: 0n }).map(([k, v]) => [k, Rat.of(v)]));
     expect(instantiate(t, both).outcome).toBe("undetermined");
+  });
+});
+
+describe("instantiate at L2", () => {
+  const text = `
+contract:
+  params: {k: {domain: int}, d: {domain: rat}}
+  for_some: {h: {domain: rat}, w: {domain: rat}, n: {domain: rat}, s: {domain: rat}, t: {domain: rat}, z: {domain: rat}}
+  rules: {sum: (= n (+ h w)), other: (= z 1)}
+  accepts: {a: [(+ h (* k w)), (- (/ h d) w)], p: [(+ s (* n t)), (- s t)], q: [(+ (* 2 w) h), z]}
+instances: {i: {k: 1, d: 1}}
+`;
+  const t = compile(resolvedCase(text), { level: "L2", extensions: [] });
+  const at = (k: bigint, d = 1n) =>
+    instantiate(
+      t,
+      new Map([
+        ["k", Rat.of(k)],
+        ["d", Rat.of(d)],
+      ]),
+    );
+
+  it("publishes a block over parameters as a block condition, in path order with the requirements", () => {
+    const show = (i: DeterminacyItem) =>
+      i.kind === "requirement" ? i.requirement.at : `block ${i.block.equations.map((e) => e.at).join(" ")}`;
+    expect(t.template.determinacy?.map(show)).toEqual(["block contract.accepts.a[0] contract.accepts.a[1]"]);
+  });
+
+  it("is undetermined where a block condition's block is singular, with the variables defined from it", () => {
+    expect(at(1n)).toMatchObject({ outcome: "instantiated" });
+    // k = −1: a₀ and a₁ are singular; n reads h and w, the block of p reads n, and q₀ is a check that reads them.
+    expect(at(-1n)).toEqual({ outcome: "undetermined", free: ["h", "n", "s", "t", "w"] });
+  });
+
+  it("settles a block condition whose equations read a bound variable outside their coefficients", () => {
+    // h is bound at the call, so a₀'s rest is not known here; its coefficients, over p, are.
+    const t2 = compile(
+      resolvedCase(`
+contract:
+  params: {p: {domain: int}}
+  for_some: {h: {domain: rat}, w: {domain: rat}, c: {domain: rat}}
+  accepts: {x: [(+ (* 0 h) w (* (+ p 2) c)), (+ h 1), (+ h (* 2 w) (* 2 c))]}
+instances: {i: {p: 0}}
+`),
+      { level: "L2", extensions: [] },
+    );
+    expect(instantiate(t2, new Map([["p", Rat.of(-1n)]]))).toEqual({ outcome: "undetermined", free: ["c", "w"] });
+    expect(instantiate(t2, new Map([["p", Rat.ZERO]])).outcome).toBe("instantiated");
+  });
+
+  it("settles a block condition on its determinant, though a coefficient is written with a bound variable", () => {
+    // conformance/l2/stage.yaml: (+ k (- n n)) is k, so the determinant, −1 − k, is known here.
+    const t2 = compile(
+      resolvedCase(`
+contract:
+  params: {k: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int}}
+  accepts: {m: [n], a: [(+ h (* (+ k (- n n)) w)), (- h w)]}
+instances: {i: {k: 1}}
+`),
+      { level: "L2", extensions: [] },
+    );
+    expect(instantiate(t2, new Map([["k", Rat.of(-1n)]]))).toEqual({ outcome: "undetermined", free: ["h", "w"] });
+    expect(instantiate(t2, new Map([["k", Rat.ONE]])).outcome).toBe("instantiated");
+  });
+
+  it("refuses a divisor of 0 in a coefficient by its implied rule, before the block is settled", () => {
+    expect(at(-1n, 0n)).toEqual({
+      outcome: "refused",
+      check: "membership",
+      at: "contract.accepts.a[1]/0/1",
+      value: Rat.ZERO,
+    });
   });
 });

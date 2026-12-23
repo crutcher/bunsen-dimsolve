@@ -1,5 +1,5 @@
 /**
- * Stage 3, determine (spec/stages.md): the reference determination at L0 or L1, or why there is none.
+ * Stage 3, determine (spec/stages.md): the reference determination at L0, L1 or L2, or why there is none.
  *
  * **L0** binds a variable only by a direct read or by an equality rule (spec/levels.md, L0), in rounds: round 0
  * reads each variable from the first accepted dim, in path order, that is the variable alone; each later round binds
@@ -14,28 +14,50 @@
  * parameter, it is a **determinacy condition**, which the template publishes and instantiate checks, or, for the
  * value a quotient must take, a vacuity check at instantiate; at a call, invoke checks it.
  *
+ * **L2** adds blocks of affine equations, solved together (spec/levels.md, L2; affine.ts, elimination.ts). When a
+ * round of inversion binds nothing, a **round of blocks** takes the affine equations that define nothing, in path
+ * order, and keeps each that raises their rank over their coefficients as symbols: the first basis. The blocks of
+ * the well-determined part of its Dulmage–Mendelsohn decomposition (matching.ts), with an edge wherever a
+ * coefficient is not zero, that read among the unbound variables only their own, bind them. Then L0's rounds run
+ * again. A block whose coefficients read a parameter, and no bound variable, and whose determinant is not a nonzero
+ * constant, gives a **block condition**, which instantiate checks; one whose coefficients read a bound variable is
+ * checked at the call.
+ *
  * Every accepted dim and equality rule that binds nothing is a check, and so is every opened division's defining
  * equation (divisions.ts): a division's quotient and remainder are bound with its dividend, so the equation holds.
  *
  * A level cuts only the determination (spec/levels.md, What a level cuts): every operator and relation is evaluated
  * forward wherever what it reads is bound. When the rounds leave variables unbound, and an equation that defines
- * none reads one through a term above the level, the contract is beyond profile, needing that term's level. Else,
- * at L1, the Dulmage–Mendelsohn decomposition of the equations that define none and the unbound variables
- * (matching.ts) decides: a nonempty under-determined part is `undetermined`, with its variables free; with none,
- * the contract is beyond profile, needing L2. L0 can't tell the two apart: it is beyond profile, needing L1.
+ * none reads one through a term above the level, the contract is beyond profile, needing that term's level. Else
+ * the Dulmage–Mendelsohn decomposition decides: a nonempty under-determined part is `undetermined`, with its
+ * variables free; with none, the contract is beyond profile. At L1 its rows are the equations that define none, with
+ * an edge wherever one reads an unbound variable; at L2 they are the first basis, with an edge wherever a coefficient
+ * is not zero, and the equations that define none and are not affine, with an edge wherever one reads an unbound
+ * variable. L0 can't tell the two apart: it is beyond profile, needing L1.
  *
  * @module
  */
 
+import { affineForm, Symbolic } from "./affine.js";
 import { openDivisions, systemTerms } from "./divisions.js";
+import { basis, determinant } from "./elimination.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
 import { findWay, occurrences, requirementAt, stepRequirements, valuesDown, type Way } from "./invert.js";
-import { underDetermined } from "./matching.js";
+import { decompose, underDetermined } from "./matching.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
+import { type Poly, RatFunc } from "./poly.js";
 import { LEVELS, type Level, levelRank, type Profile, withinProfile } from "./profile.js";
 import { operatorLevel } from "./syntax.js";
-import { printTerm, type Requirement, readsRelVariables, readsVariables, type System, type Term } from "./system.js";
+import {
+  type BindingTime,
+  printTerm,
+  type Requirement,
+  readsRelVariables,
+  readsVariables,
+  type System,
+  type Term,
+} from "./system.js";
 
 /** An equation of the system: an accepted dim, whose given value equals its expression, or an equality rule. */
 export type Equation =
@@ -101,18 +123,49 @@ export interface Binding {
 }
 
 /**
- * The reference determination of a solvable contract (spec/format.md, The determination's outcome): at L0 and L1,
- * one case, with each variable's binding in round order, and the equations that define nothing.
+ * A block (spec/levels.md, L2): affine equations that bind their unknowns together, by elimination. Its
+ * coefficients, as symbols, are nonsingular.
+ */
+export interface Block {
+  /** Its equations, in path order. */
+  readonly equations: readonly Equation[];
+  /** The variables it binds, sorted. */
+  readonly unknowns: readonly string[];
+  /** The round that binds it. */
+  readonly round: number;
+  /**
+   * The variables unbound when its round began, sorted: its equations are affine in them, and read, among them, only
+   * its unknowns.
+   */
+  readonly scope: readonly string[];
+  /** The stage of its determinant, as a rational function: when whether it is singular is decided. */
+  readonly time: BindingTime;
+  /**
+   * Whether it is a block condition, which determine publishes and instantiate checks: its determinant's stage is
+   * `parameter`, so the determinant is not a constant.
+   */
+  readonly condition: boolean;
+  /** Its determinant's numerator in lowest terms: it is singular, for given values, exactly where this is 0. */
+  readonly numerator: Poly;
+  /** The term each symbol of {@link Block.numerator} stands for. */
+  readonly symbols: ReadonlyMap<string, Term>;
+}
+
+/**
+ * The reference determination of a solvable contract (spec/format.md, The determination's outcome): at L0 to L2,
+ * one case, with each variable's binding and each block in round order, and the equations that define nothing.
  */
 export interface ReferenceDetermination {
   /** Each variable's binding, by round, then by path. */
   readonly bindings: readonly Binding[];
+  /** Each block, by round, then by its first equation's path. */
+  readonly blocks: readonly Block[];
   /**
    * The paths of the equations that define nothing, sorted: accepted dims, equality rules, and the defining equations
    * of opened divisions.
    */
   readonly checks: readonly Path[];
-  /** The determinacy conditions of every binding, ordered by `at`, each once. */
+  /** The determinacy conditions of every binding, ordered by `at`, each once: requirements, not block conditions. */
   readonly conditions: readonly Requirement[];
 }
 
@@ -273,14 +326,43 @@ class Inverter {
   }
 }
 
+/** An affine equation that defines nothing, with its coefficients as symbols: a row of a round of blocks. */
+interface AffineRow {
+  /** The equation. */
+  readonly equation: Equation;
+  /** Each unknown whose coefficient is not zero, with its coefficient. */
+  readonly coefs: ReadonlyMap<string, RatFunc>;
+}
+
 /**
- * Determines a contract at a profile within L1: the reference determination, `undetermined` with the variables
+ * The first basis of the affine equations among `open`, in path order, in the variables of `scope`: each kept when
+ * it raises the rank of those kept before it. Also the equations of `open` that are not affine in them.
+ */
+function affineBasis(
+  symbolic: Symbolic,
+  system: System,
+  open: readonly Equation[],
+  scope: ReadonlySet<string>,
+): { basis: AffineRow[]; nonAffine: Equation[] } {
+  const rows: AffineRow[] = [];
+  const nonAffine: Equation[] = [];
+  for (const e of open) {
+    const coefs = affineForm(symbolic, system, e, scope);
+    if (coefs === undefined) nonAffine.push(e);
+    else rows.push({ equation: e, coefs });
+  }
+  const kept = basis(rows.map((r) => r.coefs));
+  return { basis: kept.map((i) => rows[i] as AffineRow), nonAffine };
+}
+
+/**
+ * Determines a contract at a profile within L2: the reference determination, `undetermined` with the variables
  * the accepted shapes never determine, or `beyond_profile` with what the contract needs, for information.
  *
  * @example
  * ```ts
  * determine(system, { level: "L1", extensions: [] });
- * // { outcome: "solvable", reference: { bindings: [{ variable: "b", round: 0, … }, …], checks: […], conditions: […] } }
+ * // { outcome: "solvable", reference: { bindings: [{ variable: "b", round: 0, … }, …], blocks: [], checks: […], conditions: […] } }
  * ```
  */
 export function determine(system: System, profile: Profile): Determination {
@@ -290,19 +372,24 @@ export function determine(system: System, profile: Profile): Determination {
     if (!withinProfile(needs, profile)) return { outcome: "beyond_profile", needs, at: latent[0]?.at };
   }
   const inverts = levelRank(profile.level) >= levelRank("L1");
+  const solvesBlocks = levelRank(profile.level) >= levelRank("L2");
   const inverter = new Inverter(system);
+  const symbolic = new Symbolic(system);
   const eqs = equations(system);
   const bound = new Map<string, Binding>();
+  const blocks: Block[] = [];
+  const boundNames = new Set<string>();
   const defining = new Set<Path>();
   const variables = system.variables.map((v) => v.name);
   const bind = (b: Binding) => {
     bound.set(b.variable, b);
+    boundNames.add(b.variable);
     defining.add(b.at);
   };
 
   // Round 0: direct reads, from the first accepted dim in path order.
   for (const e of eqs) {
-    if (e.kind !== "dim" || e.expr.kind !== "var" || bound.has(e.expr.name)) continue;
+    if (e.kind !== "dim" || e.expr.kind !== "var" || boundNames.has(e.expr.name)) continue;
     const b = inverter.defines(e, e.expr.name, new Set(), 0, true);
     if (b !== undefined) bind(b);
   }
@@ -310,10 +397,10 @@ export function determine(system: System, profile: Profile): Determination {
   // A round binds each variable still unbound from the first equation in path order that defines it from the
   // variables bound before the round; L0's rounds take only equality rules with the variable alone on one side.
   const round = (n: number, alone: boolean): boolean => {
-    const before = new Set(bound.keys());
+    const before = new Set(boundNames);
     let any = false;
     for (const x of variables) {
-      if (bound.has(x)) continue;
+      if (boundNames.has(x)) continue;
       for (const e of eqs) {
         if (defining.has(e.at) || (alone && e.kind !== "rule")) continue;
         const b = inverter.defines(e, x, before, n, alone);
@@ -325,20 +412,73 @@ export function determine(system: System, profile: Profile): Determination {
     }
     return any;
   };
+
+  // A round of blocks: the first basis, its decomposition, and each block of the well-determined part that reads,
+  // among the unbound variables, only its own.
+  const blockRound = (n: number): boolean => {
+    const scope = variables.filter((v) => !boundNames.has(v)).sort(compareText);
+    const open = eqs.filter((e) => !defining.has(e.at));
+    const { basis: rows } = affineBasis(symbolic, system, open, new Set(scope));
+    const edges = rows.map((r) => [...r.coefs.keys()]);
+    const inScope = new Set(scope);
+    const reads = rows.map((r) => [...equationReads(system, r.equation)].filter((v) => inScope.has(v)));
+    const found: Block[] = [];
+    for (const blk of decompose(edges, scope).blocks) {
+      const own = new Set(blk.columns);
+      if (!blk.rows.every((r) => (reads[r] ?? []).every((v) => own.has(v)))) continue;
+      const members = blk.rows
+        .map((r) => rows[r] as AffineRow)
+        .sort((a, b) => compareText(a.equation.at, b.equation.at));
+      const det = determinant(members.map((m) => blk.columns.map((v) => m.coefs.get(v) ?? RatFunc.ZERO)));
+      const time = symbolic.stage(det);
+      const numerator = det.reduced().num;
+      found.push({
+        equations: members.map((m) => m.equation),
+        unknowns: blk.columns,
+        round: n,
+        scope,
+        time,
+        condition: time === "parameter",
+        numerator,
+        symbols: new Map(numerator.symbols().map((x) => [x, symbolic.symbolTerm(x) as Term])),
+      });
+    }
+    for (const b of found) {
+      blocks.push(b);
+      for (const v of b.unknowns) boundNames.add(v);
+      for (const e of b.equations) defining.add(e.at);
+    }
+    return found.length > 0;
+  };
+
   let next = 1;
   for (;;) {
     while (round(next, true)) next++;
-    if (!inverts || !round(next, false)) break;
-    next++;
+    if (!inverts) break;
+    if (round(next, false) || (solvesBlocks && blockRound(next))) {
+      next++;
+      continue;
+    }
+    break;
   }
 
-  const unbound = system.variables.filter((v) => !bound.has(v.name)).sort((a, b) => compareText(a.at, b.at));
+  const unbound = system.variables.filter((v) => !boundNames.has(v.name)).sort((a, b) => compareText(a.at, b.at));
   const first = unbound[0];
   if (first !== undefined) {
     const names = new Set(unbound.map((v) => v.name));
     const open = eqs.filter((e) => !defining.has(e.at));
     const stuck = stuckOn(system, profile, names, open);
     if (stuck !== undefined) return stuck;
+    if (solvesBlocks) {
+      const { basis: rows, nonAffine } = affineBasis(symbolic, system, open, names);
+      const edges = [
+        ...rows.map((r) => [...r.coefs.keys()]),
+        ...nonAffine.map((e) => [...equationReads(system, e)].filter((v) => names.has(v))),
+      ];
+      const free = underDetermined(edges, [...names]);
+      if (free.length > 0) return { outcome: "undetermined", free };
+      return { outcome: "beyond_profile", needs: { level: "L2", extensions: ["monomial"] }, at: first.at };
+    }
     if (inverts) {
       const rows = open.map((e) => [...equationReads(system, e)].filter((v) => names.has(v)));
       const free = underDetermined(rows, [...names]);
@@ -358,10 +498,16 @@ export function determine(system: System, profile: Profile): Determination {
     outcome: "solvable",
     reference: {
       bindings,
+      blocks: blocks.sort((a, b) => a.round - b.round || compareText(firstPath(a), firstPath(b))),
       checks: checks.sort(compareText),
       conditions: [...conditions.values()].sort((a, b) => compareText(a.at, b.at)),
     },
   };
+}
+
+/** A block's first equation's path, in path order. */
+export function firstPath(b: Pick<Block, "equations">): Path {
+  return (b.equations[0] as Equation).at;
 }
 
 /**

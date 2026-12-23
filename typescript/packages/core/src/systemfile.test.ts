@@ -396,8 +396,8 @@ invocations: {i: {shapes: {x: [2, 3]}}}
     expect(edit("{instance: i, shapes: {x: [3], e: []}}", "{instance: i}")).toBe("system.invocations.three.shapes");
   });
 
-  it("loads a printed system as one that prints the same, and runs as its case does", () => {
-    fc.assert(
+  it("loads a printed system as one that prints the same, and runs as its case does", async () => {
+    await fc.assert(
       fc.property(resolvable, (text) => {
         const resolved = resolvedCase(text);
         const data = resolveStageData({ ok: true, resolved });

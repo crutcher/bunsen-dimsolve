@@ -94,9 +94,9 @@ const arbPower = fc.tuple(fc.bigInt({ min: 2n, max: 1n << 26n }), fc.boolean()).
 });
 
 describe("values are bounded", () => {
-  it("every value a solve reports is bounded", () => {
+  it("every value a solve reports is bounded", async () => {
     let pastSeen = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(arbCaseText, (text) => {
         const r = runCase(text, L0);
         for (const v of values(r)) expect(v.isBounded()).toBe(true);
@@ -107,9 +107,9 @@ describe("values are bounded", () => {
     expect(pastSeen).toBeGreaterThan(0);
   });
 
-  it("values well inside the bound solve as exact arithmetic says", () => {
+  it("values well inside the bound solve as exact arithmetic says", async () => {
     const small = fc.bigInt({ min: -(1n << 15n), max: 1n << 15n });
-    fc.assert(
+    await fc.assert(
       fc.property(small, small, fc.bigInt({ min: 1n, max: 1n << 15n }), small, (k, t, w, c) => {
         const r = runCase(caseText(`(+ (* w t ${k}) ${c})`, t, w), L0);
         expect(at(r, "instances", "i", "outcome")).toBe('"instantiated"');
@@ -128,12 +128,12 @@ describe("values are bounded", () => {
     );
   });
 
-  it("one value pushed past the bound gives `bound` at its node, at the stage of its binding time", () => {
+  it("one value pushed past the bound gives `bound` at its node, at the stage of its binding time", async () => {
     const arbNode = fc.oneof(
       arbProduct.map(({ p, q, past }) => ({ p, past, node: (a: string) => `(* ${a} ${q})` })),
       arbPower.map(({ p, k, past }) => ({ p, past, node: (a: string) => `(^ ${a} ${k})` })),
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom<Stage>("constant", "parameter", "call"), arbNode, (stage, { p, past, node }) => {
         const operand = stage === "constant" ? `${p}` : stage === "parameter" ? "t" : "w";
         const r = runCase(caseText(node(operand), stage === "parameter" ? p : 1n, stage === "call" ? p : 1n), L0);
