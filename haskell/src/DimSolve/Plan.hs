@@ -470,7 +470,7 @@ unbound; the cases of a split; or why there are none.
 -}
 settle :: SolverLevel -> System -> [Choice] -> Rounds -> Either Determination (NonEmpty SolveCase)
 settle l s choices st = case [ v
-                             | v <- variables s <> divisionUnknowns s
+                             | v <- variables s <> divisionParts
                              , not (isLatent s v)
                              , v `Set.notMember` roundBound st
                              ] of
@@ -497,11 +497,11 @@ settle l s choices st = case [ v
                         )
     unbound@(v : _) -> case l of
         SolveL0 -> stuckOr (BeyondProfile (level L1) (unknownAt s v))
-        SolveL1 -> stuckOr $ case free unbound [readsAmong unbound e | e <- left] of
+        SolveL1 -> stuckOr $ case free unbound [readsAmong unbound e | e <- rows] of
             [] -> BeyondProfile (level L2) (unknownAt s v)
             vs -> undeterminedBy (mapMaybe variableOf vs)
         _ ->
-            let (basis, others) = basisOf s unbound left
+            let (basis, others) = basisOf s unbound rows
              in case free unbound (map snd basis <> [readsAmong unbound e | e <- others]) of
                     []
                         | l >= SolveL4
@@ -521,13 +521,22 @@ settle l s choices st = case [ v
     -- Beyond profile at the first equation left, in path order, that reads an unknown left unbound through a
     -- term above the level, with the highest such term's level; or else the determination given.
     stuckOr d = Left $ case [ (lv, equationAt e)
-                            | e <- sortOn (renderPath . equationAt) left
+                            | e <- sortOn (renderPath . equationAt) rows
                             , let lvs = above l s (`elem` leftUnbound) e
                             , not (null lvs)
                             , let lv = maximum lvs
                             ] of
         (lv, at) : _ -> BeyondProfile (level lv) at
         [] -> d
+    -- A division's quotient and remainder join the unknowns from L3 (levels.md, L3); below it, they are bound
+    -- with their dividend, or not at all, and never left among the unknowns.
+    divisionParts = if l >= SolveL3 then divisionUnknowns s else []
+    -- The decomposition's equations: those left, without the opened divisions' defining equations below L3
+    -- (levels.md, L1).
+    rows = [e | e <- left, l >= SolveL3 || not (isDivisionEquation e)]
+    isDivisionEquation e = case equationOrigin e of
+        DivisionEquation{} -> True
+        _ -> False
     leftUnbound =
         [ v
         | v <- variables s <> divisionUnknowns s

@@ -358,11 +358,19 @@ isConstant (RatFun n@(Poly nm) d@(Poly dm)) = case Map.lookupMax dm of
         let c = Map.findWithDefault 0 mono nm / q
          in if n == scalePoly c d then Just c else Nothing
 
--- | Divides through by a constant denominator, so that constants stay small.
-tidy :: RatFun v -> RatFun v
+{- | Keeps a result of the field's operations small: divides through by a
+constant denominator, and puts any other in lowest terms ('reduced'). Without
+it, elimination multiplies denominators that never cancel, and their degrees
+grow with each row.
+-}
+tidy :: (Ord v) => RatFun v -> RatFun v
 tidy r@(RatFun n d) = case constantOf d of
-    Just q | q /= 1 -> RatFun (scalePoly (1 / q) n) (polyConst 1)
-    _ -> r
+    Just q
+        | q /= 1 -> RatFun (scalePoly (1 / q) n) (polyConst 1)
+        | otherwise -> r
+    Nothing
+        | n == polyConst 0 -> ratConst 0
+        | otherwise -> reduced r
 
 instance (Ord v) => Field (RatFun v) where
     zero = ratConst 0

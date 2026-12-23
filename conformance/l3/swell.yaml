@@ -1,0 +1,22 @@
+# Eight affine equations over twelve unknowns, with coefficients that are
+# rational functions of the parameters k and s: elimination must keep them in
+# lowest terms, or their degrees grow with every row. The under-determined
+# part holds quotients and remainders, so the contract is beyond profile,
+# needing propagate.
+contract:
+  params:
+    k: {domain: int}
+    s: {domain: int}
+  for_some:
+    a: {domain: rat}
+    b: {domain: int}
+    c: {domain: int, ge: 1}
+  rules:
+    r1: (= a (ceil (/ (* 2 c) k)))
+  accepts:
+    x: [(+ (div (+ c a) 3) (mod (+ c a) 3)), (+ b (floor (* s b))), (div (+ c a) 3), (mod (neg (/ (- a b) (+ k 1))) 1)]
+  yields:
+    y: [(+ (mod a 2) (div b 3) 1)]
+
+instances:
+  i: {k: 3, s: 2}

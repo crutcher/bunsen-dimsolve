@@ -54,7 +54,10 @@ An implementation's **profile** is its level plus its extensions. For example: `
   its level performs, and an equation that defines none reads one of them through a term whose operator or relation
   is above the level, the contract is beyond profile. Its `needs` is the highest such level, and its `at` the first
   such equation in path order, both for information only ([`format.md`](format.md)). The equations are the accepted
-  dims, the `let` definitions and the equality rules. A comparison rule is a check, never an equation, since no
+  dims and the equality rules. A `let` definition always defines its sym (L0), so it is never such an equation: it
+  counts through the equations that read its sym, which read what it reads. With `let: {sq: (^ w 2)}` and
+  `rules: {r: (= h (abs sq))}` at L1, the contract is stuck at `contract.rules.r`; a `let` that no equation reads
+  leaves what it reads free. A comparison rule is a check, never an equation, since no
   level solves from it (L4), so the rounds are never stuck on one; nor on a declared requirement or a yielded dim.
   This is decided before the under-determined part (L1): the contract is not `undetermined` at a level that could
   not solve through all it reads. With `x: [(abs (- w 4)), (^ w 2)]`, L4 splits the `abs`, which binds `w` in each

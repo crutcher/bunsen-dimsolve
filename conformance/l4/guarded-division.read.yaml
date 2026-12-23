@@ -1,0 +1,33 @@
+# Read's output for guarded-division.yaml.
+contract:
+  params:
+    t: {domain: int}
+    u: {domain: int}
+  for_some:
+    h: {domain: int}
+  accepts:
+    x: [h]
+  yields:
+    y: ["(if (> h 3) (div h t) 1)", "(if (> h 5) (mod h t) 1)"]
+    z: ["(if (> u 1) (div h t) 1)"]
+instances:
+  zero: {t: 0, u: 0}
+  zero_taken: {t: 0, u: 2}
+  two: {t: 2, u: 2}
+invocations:
+  small:
+    instance: zero
+    shapes:
+      x: [2]
+  one:
+    instance: zero
+    shapes:
+      x: [4]
+  both:
+    instance: zero
+    shapes:
+      x: [7]
+  fits:
+    instance: two
+    shapes:
+      x: [7]

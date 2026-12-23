@@ -1,0 +1,53 @@
+# The result of guarded-division.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    t: {domain: int}
+    u: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
+      checks: ["contract.yields.y[0]/1/0"]
+template:
+  implied:
+    - {at: "contract.yields.z[0]/1/1", membership: {domain: rat, gt: 0}, when: ["(> u 1)"]}
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[0]/1/1", membership: {domain: rat, gt: 0}, when: ["(> h 3)"]}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]/1/1", membership: {domain: rat, gt: 0}, when: ["(> h 5)"]}
+    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
+instances:
+  zero: {outcome: instantiated}
+  zero_taken: {outcome: refused, check: membership, at: "contract.yields.z[0]/1/1", value: 0}
+  two: {outcome: instantiated}
+invocations:
+  small:
+    outcome: accepted
+    witness: {h: 2}
+    shapes:
+      x: [2]
+      y: [1, 1]
+      z: [1]
+  one:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.yields.y[0]/1/1", value: 0}
+  both:
+    outcome: rejected
+    failures:
+      - {check: membership, at: "contract.yields.y[0]/1/1", value: 0}
+      - {check: membership, at: "contract.yields.y[1]/1/1", value: 0}
+  fits:
+    outcome: accepted
+    witness: {h: 7}
+    shapes:
+      x: [7]
+      y: [3, 1]
+      z: [3]
