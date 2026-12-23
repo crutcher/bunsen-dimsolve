@@ -84,6 +84,9 @@ Runners today:
 ## Adding a Case
 
 1. Write the case, with its leading comment, in a topic's directory; a new topic gets a row in the table above.
+   Every name in it, invocations and instances included, follows the spec's name rule
+   ([`format.md`](../spec/format.md), Reserved names): words such as `on`, `off`, `yes`, `no`, `if`, `in` and
+   `max` are `reserved_name`, unless the case is about them.
 2. Bless it at each profile it pins (`bless CASE PROFILE`), and read each new result against the spec. A result that
    disagrees with the spec is an implementation's bug, or the spec's: fix the one that is wrong, and bless again.
 3. Run every runner.
