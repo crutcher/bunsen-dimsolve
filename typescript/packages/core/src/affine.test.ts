@@ -1,5 +1,16 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { affineForm, isAffine, linearize, numeric, Symbolic } from "./affine.js";
+import {
+  affineForm,
+  equationLinear,
+  equationRest,
+  isAffine,
+  linearize,
+  linearRest,
+  numeric,
+  Symbolic,
+  timeOps,
+} from "./affine.js";
 import { equations } from "./determine.js";
 import { Evaluator } from "./evaluate.js";
 import { Rat } from "./rational.js";
@@ -148,5 +159,54 @@ describe("affineForm", () => {
   it("is undefined for an equation that is not affine", () => {
     const s = systemOf(["(* h w)"]);
     expect(affineForm(new Symbolic(s), s, equations(s)[0] as never, HW)).toBeUndefined();
+  });
+});
+
+describe("linearRest", () => {
+  it("is the rest alone, the term's value with every unknown 0", () => {
+    const s = systemOf(["(+ (* 2 h) (/ (- 7 w) 4))", "(* k (+ h n 1))"]);
+    const ev = new Evaluator(s, { param: (x) => (x === "k" ? Rat.of(2n) : undefined), variable: () => Rat.of(5n) });
+    const ops = numeric((t) => ev.term(t));
+    expect(linearRest(s, dim(s, 0), HW, ops)?.toString()).toBe("7/4");
+    expect(linearRest(s, dim(s, 1), HW, ops)?.toString()).toBe("12");
+  });
+
+  it("gives the rest linearize gives, wherever linearize gives one, over generated affine equations", async () => {
+    const leaf = fc.constantFrom("1", "2", "1/2", "k", "d", "n", "(+ k 1)", "(- n d)");
+    const unknown = fc.constantFrom("h", "w");
+    const arbTerm: fc.Arbitrary<string> = fc.letrec<{ t: string }>((tie) => ({
+      t: fc.oneof(
+        { depthSize: "small" },
+        leaf,
+        unknown,
+        fc.tuple(tie("t"), tie("t")).map(([a, b]) => `(+ ${a} ${b})`),
+        fc.tuple(tie("t"), tie("t")).map(([a, b]) => `(- ${a} ${b})`),
+        tie("t").map((a) => `(neg ${a})`),
+        fc.tuple(leaf, tie("t")).map(([a, b]) => `(* ${a} ${b})`),
+        fc.tuple(tie("t"), leaf).map(([a, b]) => `(/ ${a} ${b})`),
+      ),
+    })).t;
+    const values = fc.record({ k: fc.integer({ min: -2, max: 2 }), d: fc.integer({ min: -2, max: 2 }) });
+    let compared = 0;
+    await fc.assert(
+      fc.property(arbTerm, values, fc.integer({ min: 1, max: 9 }), (text, v, given) => {
+        const s = systemOf([text]);
+        const params = new Map([
+          ["k", Rat.of(BigInt(v.k))],
+          ["d", Rat.of(BigInt(v.d))],
+        ]);
+        const ev = new Evaluator(s, { param: (x) => params.get(x), variable: () => Rat.of(3n) });
+        const ops = numeric((t) => ev.term(t));
+        const eq = { kind: "dim", at: "a[0]", shape: "a", index: 0, expr: dim(s) } as const;
+        const full = equationLinear(s, eq, HW, ops, Rat.of(BigInt(given)));
+        const rest = equationRest(s, eq, HW, ops, Rat.of(BigInt(given)));
+        expect(rest?.toString()).toBe(full?.rest.toString());
+        if (full !== undefined) compared++;
+        // Binding times walk the same terms: a form there is one wherever there is one in values.
+        if (full !== undefined) expect(linearize(s, dim(s), HW, timeOps(s))).toBeDefined();
+      }),
+      { numRuns: 1000 },
+    );
+    expect(compared).toBeGreaterThan(100);
   });
 });

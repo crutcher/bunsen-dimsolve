@@ -2,8 +2,10 @@
  * A case's result (spec/format.md, Results): every stage run in turn on a case's text, and the result document
  * written as data and as YAML.
  *
- * {@link runCase} is the whole pipeline: read, resolve, compile, instantiate each instance, invoke each
- * invocation. {@link runResolved} is the part from determine on, which runs on a resolved case however it was
+ * {@link runCase} is the whole pipeline: read, resolve, compile for a target config (strategy.ts), instantiate each
+ * instance, invoke each invocation. A result is the same under every target config: each invocation runs its
+ * instance's first section, and a bare rejection is run again through the reference strategy (invoke.ts), so every
+ * rejection written has the reference report. {@link runResolved} is the part from determine on, which runs on a resolved case however it was
  * made: resolved from the case, or loaded from its system file (systemfile.ts). {@link ResultData} is the document
  * as plain data, which {@link writeYaml} writes in the result's YAML
  * form and the runner compares with an expected result (compare.ts).
@@ -18,6 +20,7 @@ import type { Profile } from "./profile.js";
 import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
 import { type ResolvedCase, resolveCase } from "./resolve.js";
+import { DEFAULT_TARGET, type TargetConfig } from "./strategy.js";
 import { printRel } from "./system.js";
 import { compile, type DeterminacyItem, type TemplateItem } from "./template.js";
 import { MAX_INTEGER } from "./yaml.js";
@@ -130,7 +133,8 @@ function invocationData(o: InvocationOutcome | undefined): ResultMap {
 }
 
 /**
- * Runs every stage on a case's text at a profile within this implementation's, and gives its result document.
+ * Runs every stage on a case's text at a profile within this implementation's, for a target config, by default the
+ * reference strategy alone, and gives its result document.
  *
  * @example
  * ```ts
@@ -141,12 +145,12 @@ function invocationData(o: InvocationOutcome | undefined): ResultMap {
  * // { profile: …, outcome: "valid", …, invocations: { i: { outcome: "accepted", witness: { b: 3 }, … } } }
  * ```
  */
-export function runCase(text: string, profile: Profile): ResultMap {
+export function runCase(text: string, profile: Profile, target: TargetConfig = DEFAULT_TARGET): ResultMap {
   const read = readCase(text);
   if (!read.ok) return invalidResult(read.problems, profile);
   const resolved = resolveCase(read.tree);
   if (!resolved.ok) return invalidResult(resolved.problems, profile);
-  return runResolved(resolved.resolved, profile);
+  return runResolved(resolved.resolved, profile, target);
 }
 
 function profileData(profile: Profile): ResultMap {
@@ -167,8 +171,8 @@ export function invalidResult(problems: readonly StageProblem[], profile: Profil
 }
 
 /**
- * Runs determine and every stage after it on a resolved case, at a profile within this implementation's, and gives
- * its result document.
+ * Runs determine and every stage after it on a resolved case, at a profile within this implementation's, for a
+ * target config, by default the reference strategy alone, and gives its result document.
  *
  * @example
  * ```ts
@@ -176,9 +180,9 @@ export function invalidResult(problems: readonly StageProblem[], profile: Profil
  * // { outcome: "solvable", cases: [{ bindings: [{ unknown: "b", at: "contract.accepts.x[0]", round: 0 }], checks: [] }] }
  * ```
  */
-export function runResolved(r: ResolvedCase, profile: Profile): ResultMap {
+export function runResolved(r: ResolvedCase, profile: Profile, target: TargetConfig = DEFAULT_TARGET): ResultMap {
   const head = { profile: profileData(profile) };
-  const t = compile(r, profile);
+  const t = compile(r, profile, target);
 
   const params: Record<string, ResultData> = {};
   for (const p of t.signature.params) params[p.name] = membershipData(p.membership);

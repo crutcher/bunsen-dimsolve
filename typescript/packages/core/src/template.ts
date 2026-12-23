@@ -5,8 +5,11 @@
  *
  * Pruning applies exactly the cover rule (spec/stages.md, prune), so this implementation guarantees `pruning`. The
  * determinacy conditions are those of the reference determination's inversions, and its block conditions
- * (determine.ts): none at L0, which inverts nothing. Pruning leaves out no block condition. This implementation keeps no strategy section: the reference determination is its plan, and
- * invoke runs it.
+ * (determine.ts): none at L0, which inverts nothing. Pruning leaves out no block condition.
+ *
+ * Compile takes a target config, and plans each strategy it selects (strategy.ts): the template keeps their
+ * sections, beside its shared part. The default config is the reference strategy alone, whose plan is the reference
+ * determination.
  *
  * @module
  */
@@ -15,6 +18,7 @@ import type { Membership } from "./membership.js";
 import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
 import type { ResolvedCase } from "./resolve.js";
+import { DEFAULT_TARGET, planSections, type TargetConfig, type TemplateSection } from "./strategy.js";
 import {
   type ParamDecl,
   printRel,
@@ -86,6 +90,13 @@ export interface ProcessTemplate {
   readonly determination: Determination;
   /** The complete template. */
   readonly template: CompleteTemplate;
+  /** The target config it was compiled for. */
+  readonly target: TargetConfig;
+  /**
+   * The strategy sections, in the target's order: under `select: first`, the first sufficient strategy's; under
+   * `all`, every sufficient one's. None when the determination is not `solvable`.
+   */
+  readonly sections: readonly TemplateSection[];
 }
 
 /** Whether a written rule reads parameters and constants alone. */
@@ -157,16 +168,23 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
 }
 
 /**
- * Compiles a resolved contract at a profile within L2: its signature, determination and complete template.
+ * Compiles a resolved contract at a profile within L2, for a target config: its signature, determination and
+ * complete template, and the sections of the strategies the target selects.
  *
  * @example
  * ```ts
  * const t = compile(resolved, { level: "L0", extensions: [] });
  * t.determination.outcome; // "solvable"
  * t.template.call.map((i) => [i.requirement.at, i.pruned]); // [["contract.yields.y[0]", true], …]
+ * t.sections; // [{ strategy: "reference" }]
+ * compile(resolved, L2, { strategies: [strategy("factored")], select: "first" }).sections[0]?.strategy; // "factored"
  * ```
  */
-export function compile(resolved: ResolvedCase, profile: Profile): ProcessTemplate {
+export function compile(
+  resolved: ResolvedCase,
+  profile: Profile,
+  target: TargetConfig = DEFAULT_TARGET,
+): ProcessTemplate {
   const system = resolved.system;
   const determination = determine(system, profile);
   const solvable = determination.outcome === "solvable";
@@ -183,5 +201,7 @@ export function compile(resolved: ResolvedCase, profile: Profile): ProcessTempla
     signature: signatureOf(system),
     determination,
     template: { implied, determinacy: solvable ? conditions : undefined, call },
+    target,
+    sections: planSections(system, determination, target),
   };
 }

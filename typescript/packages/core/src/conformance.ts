@@ -3,7 +3,8 @@
  * it needs no file system. The command line reads the files; this module checks the corpus, runs each result at
  * its own profile, and compares.
  *
- * - **A result runs at its own profile**, and is compared under the guarantees this implementation makes.
+ * - **A result runs at its own profile**, for the target config given, and is compared under the guarantees this
+ *   implementation makes. A result is the same under every target config, so the corpus passes under each.
  * - **Skips are explicit:** a result whose profile is beyond this implementation's is skipped, with the reason.
  * - **The corpus is checked too:** each result's label must match its profile, every result must have its case,
  *   and every case a result. A corpus that breaks these is malformed, which is a different failure from a wrong
@@ -23,6 +24,7 @@ import { type Extension, isExtension, isLevel, type Profile, profileLabel, withi
 import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
 import { invalidResult, type ResultMap, runCase, runResolved } from "./result.js";
+import { DEFAULT_TARGET, type TargetConfig, targetLabel } from "./strategy.js";
 import { LoadError, loadSystem, resolveStageData } from "./systemfile.js";
 import { readStageData } from "./tree.js";
 import { isYamlFailure, readYaml, type YNode } from "./yaml.js";
@@ -52,6 +54,8 @@ export interface CorpusReport {
   readonly implemented: Profile;
   /** The guarantees results were compared under. */
   readonly guarantees: Guarantees;
+  /** The target config results were run for. */
+  readonly target: TargetConfig;
   /** Each result file's report, by path. */
   readonly results: readonly ResultReport[];
   /** Each stage file's report, by path: none without `stages`. */
@@ -96,6 +100,7 @@ function checkStages(
   g: Guarantees,
   stageFiles: StageReport[],
   malformed: string[],
+  target: TargetConfig,
 ): Staged {
   const stem = c.path.slice(0, -".yaml".length);
   const readFile = files.get(`${stem}.read.yaml`);
@@ -144,7 +149,7 @@ function checkStages(
   try {
     const loaded = loadSystem(expectedResolve);
     if (!loaded.ok) return { run: (profile) => invalidResult(loaded.problems, profile) };
-    return { run: (profile) => runResolved(loaded.resolved, profile) };
+    return { run: (profile) => runResolved(loaded.resolved, profile, target) };
   } catch (e) {
     if (e instanceof LoadError) return { error: `its system file can't be loaded: ${e.message}` };
     throw e;
@@ -187,8 +192,8 @@ function readProfile(text: string): Profile | string {
 }
 
 /**
- * Runs a corpus: checks its form, runs each result within the implemented profile at its own profile, and
- * compares under the guarantees.
+ * Runs a corpus: checks its form, runs each result within the implemented profile at its own profile, for a target
+ * config, by default the reference strategy alone, and compares under the guarantees.
  *
  * @example
  * ```ts
@@ -196,7 +201,12 @@ function readProfile(text: string): Profile | string {
  * report.counts; // { passed: 27, failed: 0, skipped: 51, malformed: 0, stagesPassed: 120, stagesFailed: 0 }
  * ```
  */
-export function runCorpus(files: readonly CorpusFile[], implemented: Profile, guarantees: Guarantees): CorpusReport {
+export function runCorpus(
+  files: readonly CorpusFile[],
+  implemented: Profile,
+  guarantees: Guarantees,
+  target: TargetConfig = DEFAULT_TARGET,
+): CorpusReport {
   const sorted = [...files].filter((f) => f.path.endsWith(".yaml")).sort((a, b) => compareText(a.path, b.path));
   const byPath = new Map(sorted.map((f) => [f.path, f]));
   const isStageFile = (path: string) => stageSuffix(path) !== undefined;
@@ -211,7 +221,8 @@ export function runCorpus(files: readonly CorpusFile[], implemented: Profile, gu
 
   const staged = new Map<string, Staged>();
   if (guarantees.stages) {
-    for (const c of cases.values()) staged.set(c.path, checkStages(c, byPath, guarantees, stageFiles, malformed));
+    for (const c of cases.values())
+      staged.set(c.path, checkStages(c, byPath, guarantees, stageFiles, malformed, target));
     for (const f of sorted) {
       const suffix = stageSuffix(f.path);
       if (suffix !== undefined && !cases.has(`${f.path.slice(0, -suffix.length)}.yaml`)) {
@@ -254,7 +265,7 @@ export function runCorpus(files: readonly CorpusFile[], implemented: Profile, gu
     }
     const from = staged.get(c.path);
     let actual: ResultMap;
-    if (from === undefined) actual = runCase(c.text, profile);
+    if (from === undefined) actual = runCase(c.text, profile, target);
     else if ("run" in from) actual = from.run(profile);
     else {
       const differences = [{ at: "(root)", expected: "a result run by stages", actual: from.error }];
@@ -277,6 +288,7 @@ export function runCorpus(files: readonly CorpusFile[], implemented: Profile, gu
   return {
     implemented,
     guarantees,
+    target,
     results,
     stageFiles,
     malformed,
@@ -293,7 +305,7 @@ export function runCorpus(files: readonly CorpusFile[], implemented: Profile, gu
 
 /**
  * Writes a corpus report as text: each failed result with its differences, each skipped one with its reason,
- * each malformed part, then the counts and the guarantees compared under.
+ * each malformed part, then the profile, the strategies run and the guarantees compared under, and the counts.
  */
 export function formatCorpusReport(r: CorpusReport): string {
   const lines: string[] = [];
@@ -320,7 +332,7 @@ export function formatCorpusReport(r: CorpusReport): string {
     .filter(([, on]) => on)
     .map(([k]) => k);
   lines.push(
-    `profile ${profileLabel(r.implemented)}; guarantees compared: ${g.length > 0 ? g.join(", ") : "none (outcomes only)"}`,
+    `profile ${profileLabel(r.implemented)}; strategies ${targetLabel(r.target)}; guarantees compared: ${g.length > 0 ? g.join(", ") : "none (outcomes only)"}`,
   );
   const c = r.counts;
   const stages = r.guarantees.stages

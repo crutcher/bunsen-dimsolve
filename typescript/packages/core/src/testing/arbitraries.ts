@@ -479,3 +479,66 @@ export const arbL2CaseText: fc.Arbitrary<string> = fc
         return `${lines.join("\n")}\n`;
       });
   });
+
+/** A given dim at an edge: outside the implicit membership of dims, or as large as the bound allows. */
+const EDGE_DIMS = ["0", "-1", "9007199254740991", "4503599627370496"] as const;
+
+/**
+ * A case's text from `arb`, with up to two of its invocations' given dims replaced by an edge value
+ * ({@link EDGE_DIMS}): a dim that fails the implicit membership of dims, and so taints what reads it, or one so large
+ * that a value solved from it, or a node over it, is past the bound. An invocation is a line `  cN: {…shapes: {x:
+ * […]}}`, as {@link arbL1CaseText} and {@link arbL2CaseText} write them.
+ */
+export function withEdgeDims(arb: fc.Arbitrary<string>): fc.Arbitrary<string> {
+  const edit = fc.record({ line: fc.nat(), dim: fc.nat(), value: fc.constantFrom(...EDGE_DIMS) });
+  return fc.tuple(arb, fc.array(edit, { maxLength: 2 })).map(([text, edits]) => {
+    const lines = text.split("\n");
+    const calls = lines.flatMap((l, i) => (/^ {2}c\d+: \{.*shapes: \{x: \[.*\]\}\}$/.test(l) ? [i] : []));
+    for (const e of edits) {
+      const i = calls[e.line % Math.max(calls.length, 1)];
+      if (i === undefined) continue;
+      lines[i] = (lines[i] as string).replace(/\[(.*)\]/, (_, dims: string) => {
+        const ds = dims.split(", ");
+        ds[e.dim % ds.length] = e.value;
+        return `[${ds.join(", ")}]`;
+      });
+    }
+    return lines.join("\n");
+  });
+}
+
+/**
+ * A case's text from `arb`, made to hold blocks over parameters that are often singular at instantiate: where it
+ * has the parameter `p`, some constant coefficients `(* 2 h)` become `(* p h)` or `(* (+ p 1) h)`; its parameters'
+ * memberships are widened to `{domain: int}`; and its instance's values are drawn again from -1, 0 and 1, the zeros
+ * of those coefficients. It reads the lines {@link arbL2CaseText} writes: a parameter `    p: …`, a membership
+ * `{domain: int, ge: 1}`, and an instance `instances: {i: {…}}`.
+ */
+export function withSingularBlocks(arb: fc.Arbitrary<string>): fc.Arbitrary<string> {
+  const coef = fc.constantFrom(undefined, "p", "(+ p 1)");
+  return fc
+    .tuple(
+      arb,
+      fc.array(coef, { minLength: 6, maxLength: 6 }),
+      fc.array(fc.constantFrom("-1", "0", "1"), { minLength: 4, maxLength: 4 }),
+    )
+    .map(([text, coefs, values]) => {
+      let c = 0;
+      let k = 0;
+      const hasP = /^ {4}p: /m.test(text);
+      const contract = hasP
+        ? text.replace(/\(\* [123] ([hwcn])\)/g, (whole, v: string) => {
+            const by = coefs[c++ % coefs.length];
+            return by === undefined ? whole : `(* ${by} ${v})`;
+          })
+        : text;
+      const wide = contract.replaceAll("{domain: int, ge: 1}", "{domain: int}");
+      return wide.replace(/^instances: \{i: \{(.*)\}\}$/m, (_, entries: string) => {
+        const next = entries
+          .split(", ")
+          .map((e) => `${e.slice(0, e.indexOf(":"))}: ${values[k++ % values.length]}`)
+          .join(", ");
+        return `instances: {i: {${next}}}`;
+      });
+    });
+}

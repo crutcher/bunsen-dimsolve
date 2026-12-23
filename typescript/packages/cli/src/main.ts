@@ -10,6 +10,10 @@
  * - `dimsolve conformance DIR`: runs the conformance corpus under `DIR`, by stages, prints a report, and exits
  *   nonzero when a result or a stage file fails, or the corpus is malformed.
  *
+ * `run` and `conformance` take a target config (strategy.ts in `@dimsolve/core`): `--strategies LIST`, the
+ * strategies' names, in order, joined by `,` (`reference`, `factored`, `fast-reject`; default `reference`), and
+ * `--select first|all` (default `first`). A result is the same under each.
+ *
  * @module
  */
 import { readFileSync, realpathSync } from "node:fs";
@@ -30,13 +34,19 @@ import {
   resolveStageData,
   runCase,
   runCorpus,
+  type Select,
+  type TargetConfig,
+  targetConfig,
   withinProfile,
   writeYaml,
 } from "@dimsolve/core";
 import { loadCorpus } from "./corpus.js";
 
-const USAGE =
-  "usage: dimsolve run CASE [LABEL] | dimsolve read CASE | dimsolve resolve CASE | dimsolve conformance DIR";
+const USAGE = [
+  "usage: dimsolve run CASE [LABEL] [TARGET] | dimsolve read CASE | dimsolve resolve CASE",
+  "       | dimsolve conformance DIR [TARGET]",
+  "TARGET: [--strategies reference,factored,fast-reject] [--select first|all]",
+].join("\n");
 
 /**
  * The guarantees this implementation makes: its reports, its pruned template, and its tree, system and reference
@@ -50,6 +60,46 @@ export function parseLabel(label: string): Profile | undefined {
   if (level === undefined || !isLevel(level) || !rest.every(isExtension)) return undefined;
   const p: Profile = { level, extensions: rest as Extension[] };
   return profileLabel(p) === label ? p : undefined;
+}
+
+/**
+ * Splits a command line's words from its target options, `--strategies LIST` and `--select first|all`, each at most
+ * once, anywhere after the command: the words, and the target config, or why the options are wrong. `targeted` is
+ * whether either option was given.
+ *
+ * @example
+ * ```ts
+ * parseTarget(["conformance", "dir", "--strategies", "factored,reference", "--select", "all"]);
+ * // { words: ["conformance", "dir"], target: { strategies: [factored, reference], select: "all" }, targeted: true }
+ * parseTarget(["run", "--select", "some"]); // "--select takes first or all, not 'some'"
+ * ```
+ */
+export function parseTarget(
+  args: readonly string[],
+): { words: string[]; target: TargetConfig; targeted: boolean } | string {
+  const words: string[] = [];
+  let names: string[] | undefined;
+  let select: Select | undefined;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] as string;
+    if (a !== "--strategies" && a !== "--select") {
+      words.push(a);
+      continue;
+    }
+    const v = args[++i];
+    if (v === undefined) return `${a} takes a value`;
+    if (a === "--strategies") {
+      if (names !== undefined) return "--strategies is given twice";
+      names = v.split(",");
+    } else {
+      if (select !== undefined) return "--select is given twice";
+      if (v !== "first" && v !== "all") return `--select takes first or all, not '${v}'`;
+      select = v;
+    }
+  }
+  const target = targetConfig(names ?? ["reference"], select ?? "first");
+  if (typeof target === "string") return target;
+  return { words, target, targeted: names !== undefined || select !== undefined };
 }
 
 /**
@@ -72,8 +122,18 @@ export function main(
   err: (s: string) => void,
   guarantees: Guarantees = GUARANTEES,
 ): number {
-  const [command, target, label] = args;
-  if (command === "run" && target !== undefined && args.length <= 3) {
+  const parsed = parseTarget(args);
+  if (typeof parsed === "string") {
+    err(`${parsed}\n${USAGE}\n`);
+    return 2;
+  }
+  const { words, target: config, targeted } = parsed;
+  const [command, target, label] = words;
+  if (targeted && command !== "run" && command !== "conformance") {
+    err(`${USAGE}\n`);
+    return 2;
+  }
+  if (command === "run" && target !== undefined && words.length <= 3) {
     const profile = parseLabel(label ?? profileLabel(IMPLEMENTED));
     if (profile === undefined) {
       err(`'${label}' is not a profile label\n`);
@@ -83,14 +143,14 @@ export function main(
       err(`the profile ${label} is beyond this implementation's, ${profileLabel(IMPLEMENTED)}\n`);
       return 2;
     }
-    out(writeYaml(runCase(readFileSync(target, "utf8"), profile)));
+    out(writeYaml(runCase(readFileSync(target, "utf8"), profile, config)));
     return 0;
   }
-  if (command === "read" && target !== undefined && args.length === 2) {
+  if (command === "read" && target !== undefined && words.length === 2) {
     out(stageFile("Read", target, readStageData(readCase(readFileSync(target, "utf8")))));
     return 0;
   }
-  if (command === "resolve" && target !== undefined && args.length === 2) {
+  if (command === "resolve" && target !== undefined && words.length === 2) {
     const read = readCase(readFileSync(target, "utf8"));
     if (!read.ok) {
       err(`read has problems with ${target}, so it has no resolve stage: see \`dimsolve read\`\n`);
@@ -99,8 +159,8 @@ export function main(
     out(stageFile("Resolve", target, resolveStageData(resolveCase(read.tree))));
     return 0;
   }
-  if (command === "conformance" && target !== undefined && args.length === 2) {
-    const report = runCorpus(loadCorpus(target), IMPLEMENTED, guarantees);
+  if (command === "conformance" && target !== undefined && words.length === 2) {
+    const report = runCorpus(loadCorpus(target), IMPLEMENTED, guarantees, config);
     out(formatCorpusReport(report));
     const c = report.counts;
     return c.failed === 0 && c.malformed === 0 && c.stagesFailed === 0 ? 0 : 1;
