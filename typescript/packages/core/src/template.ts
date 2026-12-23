@@ -9,12 +9,20 @@
  *
  * @module
  */
-import { type Determination, determine, readsRelVariables, readsVariables } from "./determine.js";
+import { type Determination, determine } from "./determine.js";
 import type { Membership } from "./membership.js";
 import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
 import type { ResolvedCase } from "./resolve.js";
-import { type ParamDecl, printRel, printTerm, type Requirement, type System } from "./system.js";
+import {
+  type ParamDecl,
+  printRel,
+  printTerm,
+  type Requirement,
+  readsRelVariables,
+  readsVariables,
+  type System,
+} from "./system.js";
 
 /** The parameter domain as written (spec/format.md, The document): `signature`. */
 export interface Signature {

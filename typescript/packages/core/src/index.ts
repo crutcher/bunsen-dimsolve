@@ -1,6 +1,7 @@
 /**
- * dimsolve's core, at L0: the stages of spec/stages.md, from a case's text to its result, and the comparison of
- * results that the conformance corpus needs. Pure TypeScript: no Node APIs, so it runs in a browser too.
+ * dimsolve's core, at L0: the stages of spec/stages.md, from a case's text to its result; the stage files of
+ * spec/format.md, read's tree and resolve's system, printed and loaded; and the comparison of results and stage
+ * files that the conformance corpus needs. Pure TypeScript: no Node APIs, so it runs in a browser too.
  *
  * @module
  */
@@ -22,5 +23,7 @@ export * from "./result.js";
 export { type Expr, parseExpr, printExpr } from "./sexpr.js";
 export * from "./syntax.js";
 export * from "./system.js";
+export * from "./systemfile.js";
 export * from "./template.js";
+export * from "./tree.js";
 export { isYamlFailure, MAX_INTEGER, readYaml, type YamlFailure, type YEntry, type YNode } from "./yaml.js";

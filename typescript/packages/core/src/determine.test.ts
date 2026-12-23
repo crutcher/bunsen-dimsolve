@@ -84,4 +84,24 @@ contract:
     const latent = determine(sys("contract: {for_some: {h: {domain: int, latent: true}}, accepts: {a: [h]}}"), L0);
     expect(latent).toMatchObject({ outcome: "beyond_profile", needs: { level: "L2", extensions: ["latent"] } });
   });
+
+  it("checks every equation that binds nothing: dims, equality rules, and opened divisions' defining equations", () => {
+    const text = `
+contract:
+  params: {t: {domain: int_ge_1}}
+  for_some: {h: {domain: int}, w: {domain: int}}
+  rules: {same: (= w h), fixed: (= t 4), two: (= (mod h 2) 0)}
+  accepts: {x: [h, (+ h 1)]}
+  yields: {y: [(ceil (/ w 2))]}
+instances: {i: {t: 4}}
+`;
+    const d = determine(resolvedCase(text).system, L0);
+    expect(d.outcome === "solvable" && d.reference.checks).toEqual([
+      "contract.accepts.x[1]",
+      "contract.rules.fixed",
+      "contract.rules.two",
+      "contract.rules.two/0/0",
+      "contract.yields.y[0]/0",
+    ]);
+  });
 });

@@ -6,8 +6,248 @@
  */
 import * as fc from "fast-check";
 import { Rat } from "../rational.js";
+import type {
+  At,
+  CaseTree,
+  ContractTree,
+  Entry,
+  InvocationTree,
+  LetTree,
+  MembershipTree,
+  RequiresTree,
+} from "../read.js";
+import type { Expr } from "../sexpr.js";
+import { arityOk, type Operator, RELATIONS, VALUE_OPERATORS } from "../syntax.js";
 
 /** Any rational, from small numerators and denominators, so that laws reach equal values often. */
 export const arbRat: fc.Arbitrary<Rat> = fc
   .tuple(fc.bigInt({ min: -60n, max: 60n }), fc.bigInt({ min: 1n, max: 12n }))
   .map(([n, d]) => Rat.of(n, d));
+
+/** Names that are not reserved, `x_`-prefixed and YAML-ambiguous ones among them. */
+const NAMES = ["h", "w_win", "n", "y", "_x1", "x_win", "tile", "pad"] as const;
+
+/** Any well-formed expression over a few names, with operators and relations at an arity each takes. */
+export const arbExpr: fc.Arbitrary<Expr> = fc.letrec<{ e: Expr }>((tie) => ({
+  e: fc.oneof(
+    { depthSize: "small", withCrossShrink: true },
+    arbRat.map((value): Expr => ({ kind: "number", value, at: "" })),
+    fc.constantFrom(...NAMES).map((name): Expr => ({ kind: "name", name, at: "" })),
+    fc
+      .tuple(fc.constantFrom<Operator>(...VALUE_OPERATORS, "="), fc.array(tie("e"), { minLength: 1, maxLength: 4 }))
+      .filter(([op, args]) => arityOk(op, args.length))
+      .map(([op, args]): Expr => ({ kind: "list", op, args, at: "" })),
+  ),
+})).e;
+
+function at<T>(value: T): At<T> {
+  return { value, at: "" };
+}
+
+/** Entries with distinct names, in a random order. */
+function arbEntries<T>(value: fc.Arbitrary<T>, maxLength = 3): fc.Arbitrary<Entry<T>[]> {
+  return fc
+    .uniqueArray(fc.constantFrom(...NAMES), { maxLength })
+    .chain((names) =>
+      fc
+        .tuple(...names.map(() => value))
+        .map((vs) => vs.map((v, i) => ({ name: names[i] as string, at: "", value: v }))),
+    );
+}
+
+/** A membership as read writes it: any `domain` word, any keys, whatever resolve would make of them. */
+const arbMembershipTree: fc.Arbitrary<MembershipTree> = fc
+  .record(
+    {
+      domain: fc.constantFrom("int", "rat", "int_ge_1", "rat_ne_0", "real"),
+      ge: arbRat,
+      gt: arbRat,
+      le: arbRat,
+      lt: arbRat,
+      ne: arbRat,
+      mod: arbRat,
+      rem: arbRat,
+      latent: fc.boolean(),
+    },
+    { requiredKeys: ["domain"] },
+  )
+  .map((r) => {
+    const out: { -readonly [K in keyof MembershipTree]: MembershipTree[K] } = { at: "", domain: at(r.domain) };
+    for (const k of ["ge", "gt", "le", "lt", "ne", "mod", "rem"] as const) {
+      const v = r[k];
+      if (v !== undefined) out[k] = at(v);
+    }
+    if (r.latent !== undefined) out.latent = at(r.latent);
+    return out;
+  });
+
+const arbLet: fc.Arbitrary<LetTree> = fc.oneof(
+  arbExpr.map((be) => ({ be })),
+  fc.tuple(arbExpr, arbMembershipTree).map(([be, membership]) => ({ be, membership })),
+);
+
+const arbRequires: fc.Arbitrary<RequiresTree> = fc
+  .tuple(arbExpr, fc.array(arbExpr, { maxLength: 2 }), arbMembershipTree)
+  .map(([term, when, membership]) => ({ term, when, membership }));
+
+const arbDims = fc.array(arbExpr, { maxLength: 3 });
+
+const arbContract: fc.Arbitrary<ContractTree> = fc
+  .record({
+    params: fc.option(arbEntries(arbMembershipTree), { nil: undefined }),
+    forSome: arbEntries(arbMembershipTree),
+    let: arbEntries(arbLet, 2),
+    rules: arbEntries(arbExpr, 2),
+    requires: arbEntries(arbRequires, 2),
+    accepts: arbEntries(arbDims, 2).filter((a) => a.length > 0),
+    yields: arbEntries(arbDims, 2),
+  })
+  .map((c) => c);
+
+const arbInvocation: fc.Arbitrary<InvocationTree> = fc
+  .record(
+    { instance: fc.constantFrom(...NAMES), shapes: arbEntries(fc.array(arbRat.map(at), { maxLength: 3 }), 2) },
+    {
+      requiredKeys: ["shapes"],
+    },
+  )
+  .map((i) =>
+    i.instance === undefined ? { at: "", shapes: i.shapes } : { at: "", instance: at(i.instance), shapes: i.shapes },
+  );
+
+/**
+ * Any tree that read can give, with its paths left empty: names, keys and memberships of every form read accepts,
+ * whatever resolve would make of them. Reading its printed text gives the same tree, with its paths.
+ */
+export const arbCaseTree: fc.Arbitrary<CaseTree> = fc.record({
+  contract: arbContract,
+  instances: fc.option(arbEntries(arbEntries(arbRat.map(at))), { nil: undefined }),
+  invocations: arbEntries(arbInvocation, 2),
+});
+
+const VARIABLES = ["h", "w", "c"] as const;
+const PARAMS = ["p", "q"] as const;
+const MEMBERSHIPS = [
+  "{domain: int}",
+  "{domain: int, ge: 1}",
+  "{domain: int_ge_1}",
+  "{domain: rat}",
+  "{domain: rat, ne: 0}",
+  "{domain: int, ge: 1, mod: 2}",
+  "{domain: int, mod: 3, rem: 1}",
+];
+
+/** Expressions' text over `names`, values (`e`) and relations (`r`), each operator at an arity it takes. */
+function arbTexts(names: readonly string[]): { e: fc.Arbitrary<string>; r: fc.Arbitrary<string> } {
+  const leaf = fc.oneof(
+    fc.constantFrom(...names),
+    fc.integer({ min: -3, max: 9 }).map(String),
+    fc.constantFrom("1/2", "3/2"),
+  );
+  return fc.letrec<{ e: string; r: string }>((tie) => ({
+    e: fc.oneof(
+      { depthSize: "small", withCrossShrink: true },
+      leaf,
+      fc
+        .tuple(fc.constantFrom("+", "*", "min", "max"), fc.array(tie("e"), { minLength: 2, maxLength: 3 }))
+        .map(([op, args]) => `(${op} ${args.join(" ")})`),
+      fc.tuple(fc.constantFrom("-", "/", "div", "mod"), tie("e"), tie("e")).map(([op, a, b]) => `(${op} ${a} ${b})`),
+      fc.tuple(fc.constantFrom("neg", "abs", "floor", "ceil"), tie("e")).map(([op, a]) => `(${op} ${a})`),
+      fc.tuple(tie("e"), fc.integer({ min: -2, max: 3 })).map(([a, k]) => `(^ ${a} ${k})`),
+      fc
+        .tuple(tie("r"), fc.array(tie("e"), { maxLength: 2 }))
+        .map(([r, branches]) => `(if ${[r, ...branches].join(" ")})`),
+    ),
+    r: fc.tuple(fc.constantFrom(...RELATIONS), tie("e"), tie("e")).map(([rel, a, b]) => `(${rel} ${a} ${b})`),
+  }));
+}
+
+function arbRelationText(names: readonly string[]): fc.Arbitrary<string> {
+  return arbTexts(names).r;
+}
+
+function quote(text: string): string {
+  return JSON.stringify(text);
+}
+
+/**
+ * The text of a case that is likely to be valid: parameters, variables, syms in `let` order, rules, a declared
+ * requirement, an accepted and a yielded shape over them, and instances and invocations that give what they must.
+ * Its expressions use every operator, so resolve may still refuse one: filter on resolve.
+ */
+export const arbCaseText: fc.Arbitrary<string> = fc
+  .record({
+    params: fc.subarray([...PARAMS]),
+    vars: fc.subarray([...VARIABLES], { minLength: 1 }),
+    symCount: fc.integer({ min: 0, max: 2 }),
+  })
+  .chain(({ params, vars, symCount }) => {
+    const syms = ["s0", "s1"].slice(0, symCount);
+    const scope = (i: number) => [...params, ...vars, ...syms.slice(0, i)];
+    const all = [...params, ...vars, ...syms];
+    const value = (names: readonly string[]) => arbTexts(names).e;
+    return fc
+      .record({
+        params: fc.tuple(...params.map(() => fc.constantFrom(...MEMBERSHIPS))),
+        vars: fc.tuple(...vars.map(() => fc.constantFrom(...MEMBERSHIPS))),
+        latent: fc.boolean().map((b) => b && vars.length > 1),
+        syms: fc.tuple(...syms.map((_, i) => fc.tuple(value(scope(i)), fc.option(fc.constantFrom(...MEMBERSHIPS))))),
+        rules: fc.array(arbRelationText(all), { maxLength: 2 }),
+        requires: fc.option(fc.tuple(value(all), fc.array(arbRelationText(all), { maxLength: 1 }))),
+        // Each variable read directly, most often, so that L0 solves many of them.
+        accepts: fc
+          .tuple(
+            fc.oneof(
+              { arbitrary: fc.constant([...vars]), weight: 3 },
+              { arbitrary: fc.shuffledSubarray([...vars]), weight: 1 },
+            ),
+            fc.array(value(all), { maxLength: 1 }),
+          )
+          .map(([direct, more]) => (direct.length + more.length > 0 ? [...direct, ...more] : [...vars])),
+        yields: fc.array(value(all), { maxLength: 2 }),
+        instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
+        invocations: fc.array(fc.array(fc.integer({ min: 0, max: 9 }), { minLength: 4, maxLength: 4 }), {
+          maxLength: 2,
+        }),
+      })
+      .map((g) => {
+        const lines = ["contract:"];
+        if (params.length > 0) {
+          lines.push("  params:");
+          for (const [i, p] of params.entries()) lines.push(`    ${p}: ${g.params[i]}`);
+        }
+        lines.push("  for_some:");
+        vars.forEach((v, i) => {
+          const m = g.vars[i] as string;
+          lines.push(`    ${v}: ${g.latent && i === vars.length - 1 ? m.replace("}", ", latent: true}") : m}`);
+        });
+        if (syms.length > 0) {
+          lines.push("  let:");
+          syms.forEach((s, i) => {
+            const [be, m] = g.syms[i] as [string, string | null];
+            lines.push(m === null ? `    ${s}: ${quote(be)}` : `    ${s}: {be: ${quote(be)}, ${m.slice(1)}`);
+          });
+        }
+        if (g.rules.length > 0) {
+          lines.push("  rules:");
+          for (const [i, r] of g.rules.entries()) lines.push(`    r${i}: ${quote(r)}`);
+        }
+        if (g.requires !== null) {
+          const [term, when] = g.requires;
+          lines.push(`  requires: {q: {term: ${quote(term)}, domain: int, when: [${when.map(quote).join(", ")}]}}`);
+        }
+        lines.push(`  accepts: {x: [${g.accepts.map(quote).join(", ")}]}`);
+        if (g.yields.length > 0) lines.push(`  yields: {y: [${g.yields.map(quote).join(", ")}]}`);
+        if (params.length > 0) {
+          lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
+        }
+        if (g.invocations.length > 0) {
+          lines.push("invocations:");
+          g.invocations.forEach((dims, i) => {
+            const instance = params.length > 0 ? "instance: i, " : "";
+            lines.push(`  c${i}: {${instance}shapes: {x: [${dims.slice(0, g.accepts.length).join(", ")}]}}`);
+          });
+        }
+        return `${lines.join("\n")}\n`;
+      });
+  });

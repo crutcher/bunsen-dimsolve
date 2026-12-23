@@ -1,26 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Expr, parseExpr, printExpr } from "./sexpr.js";
-import { arityOk, type Operator, VALUE_OPERATORS } from "./syntax.js";
-import { arbRat } from "./testing/arbitraries.js";
+import { parseExpr, printExpr } from "./sexpr.js";
+import { arbExpr } from "./testing/arbitraries.js";
 
 function codes(text: string): string[] {
   const r = parseExpr(text, "e");
   return "problems" in r ? r.problems.map((p) => `${p.at} ${p.code}`) : [];
 }
-
-/** Any well-formed expression over a few names, with value operators at an arity each takes. */
-const arbExpr: fc.Arbitrary<Expr> = fc.letrec<{ e: Expr }>((tie) => ({
-  e: fc.oneof(
-    { depthSize: "small", withCrossShrink: true },
-    arbRat.map((value): Expr => ({ kind: "number", value, at: "" })),
-    fc.constantFrom("h", "w_win", "n", "_x1").map((name): Expr => ({ kind: "name", name, at: "" })),
-    fc
-      .tuple(fc.constantFrom<Operator>(...VALUE_OPERATORS, "="), fc.array(tie("e"), { minLength: 1, maxLength: 4 }))
-      .filter(([op, args]) => arityOk(op, args.length))
-      .map(([op, args]): Expr => ({ kind: "list", op, args, at: "" })),
-  ),
-})).e;
 
 describe("parseExpr", () => {
   it("gives term paths, the operator not counted", () => {

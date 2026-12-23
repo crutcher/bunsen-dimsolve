@@ -4,21 +4,30 @@
  *
  * - `dimsolve run CASE [LABEL]`: runs a case at a profile (by its label, default `L0`), and prints its result as
  *   YAML.
- * - `dimsolve conformance DIR`: runs the conformance corpus under `DIR`, prints a report, and exits nonzero when a
- *   result fails or the corpus is malformed.
+ * - `dimsolve read CASE`: prints the case's tree file, read's output (spec/format.md, Stage files).
+ * - `dimsolve resolve CASE`: prints the case's system file, resolve's output. A case that read has problems with
+ *   has none: the command says so, and exits 1.
+ * - `dimsolve conformance DIR`: runs the conformance corpus under `DIR`, by stages, prints a report, and exits
+ *   nonzero when a result or a stage file fails, or the corpus is malformed.
  *
  * @module
  */
 import { readFileSync, realpathSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   type Extension,
   formatCorpusReport,
+  type Guarantees,
   IMPLEMENTED,
   isExtension,
   isLevel,
   type Profile,
   profileLabel,
+  readCase,
+  readStageData,
+  resolveCase,
+  resolveStageData,
   runCase,
   runCorpus,
   withinProfile,
@@ -26,10 +35,14 @@ import {
 } from "@dimsolve/core";
 import { loadCorpus } from "./corpus.js";
 
-const USAGE = "usage: dimsolve run CASE [LABEL] | dimsolve conformance DIR";
+const USAGE =
+  "usage: dimsolve run CASE [LABEL] | dimsolve read CASE | dimsolve resolve CASE | dimsolve conformance DIR";
 
-/** The guarantees this implementation makes: its reports and its pruned template are the reference's. */
-export const GUARANTEES = { diagnostics: true, pruning: true } as const;
+/**
+ * The guarantees this implementation makes: its reports, its pruned template, and its tree, system and reference
+ * determination are the reference's, and its resolve and determine run from the stage files, loaded.
+ */
+export const GUARANTEES: Guarantees = { diagnostics: true, pruning: true, stages: true };
 
 /** Reads a profile label, `L2` or `L5-latent`, or gives `undefined`. */
 export function parseLabel(label: string): Profile | undefined {
@@ -39,8 +52,26 @@ export function parseLabel(label: string): Profile | undefined {
   return profileLabel(p) === label ? p : undefined;
 }
 
+/**
+ * A stage file's text: a comment naming its case, then the file's YAML.
+ *
+ * @example
+ * ```ts
+ * stageFile("Read", "l0/rounds.yaml", { outcome: "invalid", problems: [] });
+ * // "# Read's output for rounds.yaml.\noutcome: invalid\nproblems: []\n"
+ * ```
+ */
+export function stageFile(stage: "Read" | "Resolve", casePath: string, data: Parameters<typeof writeYaml>[0]): string {
+  return `# ${stage}'s output for ${basename(casePath)}.\n${writeYaml(data)}`;
+}
+
 /** Runs the command line on its arguments, writing to `out` and `err`, and gives the exit code. */
-export function main(args: readonly string[], out: (s: string) => void, err: (s: string) => void): number {
+export function main(
+  args: readonly string[],
+  out: (s: string) => void,
+  err: (s: string) => void,
+  guarantees: Guarantees = GUARANTEES,
+): number {
   const [command, target, label] = args;
   if (command === "run" && target !== undefined && args.length <= 3) {
     const profile = parseLabel(label ?? "L0");
@@ -55,10 +86,24 @@ export function main(args: readonly string[], out: (s: string) => void, err: (s:
     out(writeYaml(runCase(readFileSync(target, "utf8"), profile)));
     return 0;
   }
+  if (command === "read" && target !== undefined && args.length === 2) {
+    out(stageFile("Read", target, readStageData(readCase(readFileSync(target, "utf8")))));
+    return 0;
+  }
+  if (command === "resolve" && target !== undefined && args.length === 2) {
+    const read = readCase(readFileSync(target, "utf8"));
+    if (!read.ok) {
+      err(`read has problems with ${target}, so it has no resolve stage: see \`dimsolve read\`\n`);
+      return 1;
+    }
+    out(stageFile("Resolve", target, resolveStageData(resolveCase(read.tree))));
+    return 0;
+  }
   if (command === "conformance" && target !== undefined && args.length === 2) {
-    const report = runCorpus(loadCorpus(target), IMPLEMENTED, GUARANTEES);
+    const report = runCorpus(loadCorpus(target), IMPLEMENTED, guarantees);
     out(formatCorpusReport(report));
-    return report.counts.failed === 0 && report.counts.malformed === 0 ? 0 : 1;
+    const c = report.counts;
+    return c.failed === 0 && c.malformed === 0 && c.stagesFailed === 0 ? 0 : 1;
   }
   err(`${USAGE}\n`);
   return 2;
