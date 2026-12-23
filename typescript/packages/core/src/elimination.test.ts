@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { basis, determinant, Echelon, type Row, rank, solve } from "./elimination.js";
+import { basis, determinant, Echelon, inverse, multiply, type Row, rank, solve } from "./elimination.js";
 import { RatFunc } from "./poly.js";
 import { Rat } from "./rational.js";
 
@@ -185,6 +185,53 @@ describe("solve", () => {
             const lhs = row.reduce((acc, c, j) => acc.add(c.mul(x[j] as Rat)), Rat.ZERO);
             expect(lhs.equals(b[i] as Rat)).toBe(true);
           });
+        },
+      ),
+      { numRuns: 1000 },
+    );
+  });
+});
+
+describe("inverse", () => {
+  it("inverts a nonsingular matrix, and finds a singular one", () => {
+    const inv = inverse([
+      [r(1), r(2)],
+      [r(1), r(-1)],
+    ]);
+    expect(inv?.map((row) => row.map(String))).toEqual([
+      ["1/3", "2/3"],
+      ["1/3", "-1/3"],
+    ]);
+    expect(multiply(inv ?? [], [r(6), r(3)]).map(String)).toEqual(["4", "1"]);
+    expect(
+      inverse([
+        [r(1), r(1)],
+        [r(2), r(2)],
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("gives, multiplied by a right side, what solve gives, and exists exactly when solve finds a solution", async () => {
+    const small = fc.oneof(
+      fc.integer({ min: -3, max: 3 }).map((x) => r(x)),
+      fc.constantFrom(r(1, 2), r(-2, 3)),
+    );
+    await fc.assert(
+      fc.property(
+        fc
+          .integer({ min: 1, max: 4 })
+          .chain((size) =>
+            fc.tuple(
+              fc.array(fc.array(small, { minLength: size, maxLength: size }), { minLength: size, maxLength: size }),
+              fc.array(small, { minLength: size, maxLength: size }),
+            ),
+          ),
+        ([a, b]) => {
+          const inv = inverse(a);
+          const x = solve(a, b);
+          expect(inv === undefined).toBe(x === undefined);
+          if (inv === undefined || x === undefined) return;
+          expect(multiply(inv, b).map(String)).toEqual(x.map(String));
         },
       ),
       { numRuns: 1000 },

@@ -11,8 +11,11 @@
  * {@link linearize} computes a linear form over any {@link LinearOps}: determine takes the coefficients as symbols
  * ({@link affineForm}, {@link Symbolic}, poly.ts), to decide rank exactly and the stage of a block's determinant;
  * invoke takes them as values with their taint (invoke.ts), to solve a block by elimination (elimination.ts);
- * {@link numeric} is the plain arithmetic of values. Each walks the
+ * {@link numeric} is the plain arithmetic of values; {@link timeOps} the binding times of what each coefficient
+ * reads, by which a strategy decides whether a block can be factored at instantiate (strategy.ts). Each walks the
  * same terms, so a block's values satisfy its equations wherever its coefficients are those determine saw.
+ * {@link linearRest} is the rest alone, the same value {@link linearize} gives, for a block whose coefficients are
+ * already known.
  *
  * @module
  */
@@ -254,6 +257,131 @@ export function blockLinear<C>(
     rows.push(row);
   }
   return rows;
+}
+
+/**
+ * The rest of a term's linear form in `unknowns`, over `ops`: {@link linearize}'s `rest`, computed without its
+ * coefficients, from the same values in the same arithmetic. It is the term's value with every unknown 0. A block
+ * factored once (strategy.ts) needs only this at each call. `undefined` as for {@link linearize}.
+ *
+ * @example
+ * ```ts
+ * // (+ (* 2 h) (/ (- 7 w) 4)) in h and w: 7/4.
+ * linearRest(system, term, new Set(["h", "w"]), numeric((t) => ev.term(t)))?.toString(); // "7/4"
+ * ```
+ */
+export function linearRest<C>(
+  system: Pick<System, "syms">,
+  t: Term,
+  unknowns: ReadonlySet<string>,
+  ops: LinearOps<C>,
+): C | undefined {
+  if (!holdsUnknown(system, t, unknowns)) return ops.leaf(t);
+  const zero = ops.constant(Rat.ZERO);
+  const rest = (a: Term) => linearRest(system, a, unknowns, ops);
+  switch (t.kind) {
+    case "var":
+      return zero;
+    case "sym": {
+      const def = definition(system, t.name);
+      return def === undefined ? undefined : rest(def);
+    }
+    case "op":
+      switch (t.op) {
+        case "+": {
+          let acc = zero;
+          for (const a of t.args) {
+            const r = rest(a);
+            if (r === undefined) return undefined;
+            acc = ops.add(acc, r);
+          }
+          return acc;
+        }
+        case "-": {
+          const [a, b] = [rest(t.args[0] as Term), rest(t.args[1] as Term)];
+          return a === undefined || b === undefined ? undefined : ops.add(a, ops.neg(b));
+        }
+        case "neg": {
+          const a = rest(t.args[0] as Term);
+          return a === undefined ? undefined : ops.neg(a);
+        }
+        case "*": {
+          const holding = t.args.filter((a) => holdsUnknown(system, a, unknowns));
+          if (holding.length !== 1) return undefined;
+          const inner = rest(holding[0] as Term);
+          if (inner === undefined) return undefined;
+          let k = ops.constant(Rat.ONE);
+          for (const a of t.args) {
+            if (a === holding[0]) continue;
+            const v = ops.leaf(a);
+            if (v === undefined) return undefined;
+            k = ops.mul(k, v);
+          }
+          return ops.mul(inner, k);
+        }
+        case "/": {
+          const divisor = t.args[1] as Term;
+          if (holdsUnknown(system, divisor, unknowns)) return undefined;
+          const inner = rest(t.args[0] as Term);
+          const d = ops.leaf(divisor);
+          if (inner === undefined || d === undefined) return undefined;
+          const r = ops.invert(d, divisor);
+          return r === undefined ? undefined : ops.mul(inner, r);
+        }
+        default:
+          return undefined;
+      }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The rest of an equation's linear form in `unknowns`, its left side less its right, over `ops`: {@link
+ * equationLinear}'s `rest`, without its coefficients. `given` is an accepted dim's given value, its left side.
+ *
+ * @example
+ * ```ts
+ * // a: [(+ h h 1)], given 7: 7 − (2h + 1), whose rest is 6.
+ * equationRest(system, eq, new Set(["h"]), numeric((t) => ev.term(t)), Rat.of(7n))?.toString(); // "6"
+ * ```
+ */
+export function equationRest<C>(
+  system: Pick<System, "syms">,
+  e: Equation,
+  unknowns: ReadonlySet<string>,
+  ops: LinearOps<C>,
+  given: C,
+): C | undefined {
+  const { left, right } = equationSides(e);
+  const l = left === "given" ? given : linearRest(system, left, unknowns, ops);
+  const r = linearRest(system, right, unknowns, ops);
+  return l === undefined || r === undefined ? undefined : ops.add(l, ops.neg(r));
+}
+
+/**
+ * The binding-time arithmetic of a linear form (spec/stages.md, Binding times): each coefficient and the rest as the
+ * latest binding time of what computing it reads, as written, whether or not it cancels. A leaf's is its term's;
+ * `given`, an accepted dim's, is `call`. A block whose every coefficient is `constant` or `parameter` here reads only
+ * constants and parameters in its coefficients, and can be factored at instantiate (strategy.ts).
+ *
+ * @example
+ * ```ts
+ * // (+ h (* k w) (* (+ k (- n n)) c)), with k a parameter and n a bound variable: h's is constant, w's parameter,
+ * // and c's call, though (+ k (- n n)) is k as a rational function.
+ * linearize(system, term, new Set(["h", "w", "c"]), timeOps(system))?.coefs.get("c"); // "call"
+ * ```
+ */
+export function timeOps(system: Pick<System, "syms">): LinearOps<BindingTime> {
+  const times = new BindingTimes(system);
+  return {
+    constant: () => "constant",
+    leaf: (t) => times.term(t),
+    add: laterTime,
+    neg: (a) => a,
+    mul: laterTime,
+    invert: (d) => d,
+  };
 }
 
 /** Whether an equation is affine in `unknowns` ({@link isAffine}), both its sides. */

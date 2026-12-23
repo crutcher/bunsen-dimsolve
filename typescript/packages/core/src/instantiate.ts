@@ -14,6 +14,9 @@
  * defining equation or block needs it free, and those defined from them, directly or not; else, when a quotient whose divisor is solved for must take the value 0 under these values,
  * no input can be accepted, and the instance is vacuous, at the first such quotient in path order.
  *
+ * These checks are shared by every strategy. An instantiated instance then gets a section for each of its template's
+ * (strategy.ts): a factored strategy factors its blocks here.
+ *
  * @module
  */
 import { boundChecks, boundTime } from "./bound.js";
@@ -22,6 +25,7 @@ import { BindingTimes, Evaluator } from "./evaluate.js";
 import { valuesDown } from "./invert.js";
 import { compareText, type Path } from "./path.js";
 import type { Rat } from "./rational.js";
+import { type InstanceSection, instantiateSections } from "./strategy.js";
 import type { ProcessTemplate } from "./template.js";
 
 /** A template with its parameter values, checked: what invoke runs. */
@@ -30,6 +34,8 @@ export interface ProcessInstance {
   readonly template: ProcessTemplate;
   /** Its parameter values. */
   readonly params: ReadonlyMap<string, Rat>;
+  /** A section for each of its template's sections, in the same order. */
+  readonly sections: readonly InstanceSection[];
 }
 
 /** An instance's outcome (spec/format.md, An instance's outcome). */
@@ -113,7 +119,12 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
     if (refused !== undefined) return refused;
   }
 
-  return settle(template, ev) ?? { outcome: "instantiated", instance: { template, params } };
+  return (
+    settle(template, ev) ?? {
+      outcome: "instantiated",
+      instance: { template, params, sections: instantiateSections(system, template.sections, ev) },
+    }
+  );
 }
 
 /**

@@ -2,8 +2,10 @@
  * Stage 7, invoke (spec/stages.md): a {@link ProcessInstance} and the accepted shapes' values to a
  * {@link ProcessSolution}, or a rejection with the reference report.
  *
- * Invoke runs the reference determination: each variable from its defining equation, by the way down from the side
- * that holds it (invert.ts), or from its block, by exact elimination (elimination.ts), each sym from its definition,
+ * Invoke runs an instance's strategy section (strategy.ts) on the reference determination: each variable from its
+ * defining equation, by the way down from the side that holds it (invert.ts), or from its block, by exact
+ * elimination (elimination.ts), or, for a block the section factored at instantiate, by its rests and the factor's
+ * inverse, each sym from its definition,
  * each yielded dim from its expression, and every other equation as a check. A block's variables read every value
  * its equations read: they are tainted when any is, when a divisor in a coefficient is 0, a `membership` failure at
  * the divisor, and when the block is singular, a `determinacy` failure at its first equation, with no value. Each value is **clean** or **tainted**: tainted
@@ -13,17 +15,23 @@
  * values, and no other. That set doesn't depend on the order of evaluation, so this implementation guarantees
  * `diagnostics`: its reports are the reference's.
  *
+ * A `fast-reject` section stops at the first check that fails, whatever the taint of what it reads, and gives a
+ * {@link BareRejection}. {@link invokeSection} gives a section's own outcome; {@link invoke} runs an instance's first
+ * section, and runs a bare rejection again through the reference strategy, so that what it gives always has the
+ * reference report.
+ *
  * @module
  */
-import { blockLinear, type LinearOps } from "./affine.js";
-import { type Binding, type Block, firstPath } from "./determine.js";
-import { solve } from "./elimination.js";
+import { blockLinear, equationRest, type LinearOps } from "./affine.js";
+import { type Binding, type Block, type Equation, firstPath } from "./determine.js";
+import { multiply, solve } from "./elimination.js";
 import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
 import { invertStep, requirementAt, stepRequirements } from "./invert.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import { Rat } from "./rational.js";
+import { type Factor, type InstanceSection, REFERENCE_SECTION } from "./strategy.js";
 import type { Rel, Term } from "./system.js";
 
 /** A check that failed at a call (spec/format.md, An invocation's outcome). */
@@ -48,10 +56,61 @@ export interface ProcessSolution {
   readonly shapes: ReadonlyMap<string, readonly Rat[]>;
 }
 
-/** An invocation's outcome. */
+/** An invocation's outcome, a rejection with its report. */
 export type InvocationOutcome =
   | { readonly outcome: "accepted"; readonly solution: ProcessSolution }
   | { readonly outcome: "rejected"; readonly failures: readonly Failure[] };
+
+/** A rejection with no report: what a fast strategy gives (spec/format.md, An invocation's outcome). */
+export interface BareRejection {
+  /** The outcome. */
+  readonly outcome: "rejected";
+  /** No failures. */
+  readonly failures: undefined;
+}
+
+/** A strategy section's own outcome: accepted, rejected with its failures, or a bare rejection. */
+export type SectionOutcome = InvocationOutcome | BareRejection;
+
+/**
+ * Whether a section's outcome is a bare rejection.
+ *
+ * @example
+ * ```ts
+ * isBare({ outcome: "rejected", failures: undefined }); // true
+ * ```
+ */
+export function isBare(o: SectionOutcome): o is BareRejection {
+  return o.outcome === "rejected" && o.failures === undefined;
+}
+
+/** How a block was solved at a call, for a {@link BlockTrace}. */
+export type BlockSolve = "solved" | "no-value" | "singular" | "bound";
+
+/** What became of one block at a call: whether it was factored, how it was solved, and whether it was tainted. */
+export interface BlockTrace {
+  /** The block. */
+  readonly block: Block;
+  /** Whether the section factored it at instantiate; else it was eliminated at the call. */
+  readonly factored: boolean;
+  /**
+   * `solved`; `no-value`, when a value it reads has none; `singular`; or `bound`, when a variable's value is past
+   * the bound.
+   */
+  readonly result: BlockSolve;
+  /** Whether a value it reads is tainted. */
+  readonly tainted: boolean;
+}
+
+/** Thrown by a run that stops at its first failure. */
+class Stop {}
+
+/** How a run runs: the blocks factored at instantiate, and whether it stops at the first failure. */
+interface RunMode {
+  readonly factors: ReadonlyMap<Block, Factor>;
+  readonly stop: boolean;
+  readonly trace: ((t: BlockTrace) => void) | undefined;
+}
 
 /** A value, with whether it is tainted. A term with no value is always tainted. */
 interface Val {
@@ -79,10 +138,12 @@ class Run {
   private readonly shapes: ReadonlyMap<string, readonly Rat[]>;
   private readonly bindingOf = new Map<string, Binding>();
   private readonly blockOf = new Map<string, Block>();
+  private readonly mode: RunMode;
 
-  constructor(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>) {
+  constructor(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>, mode: RunMode) {
     this.instance = instance;
     this.shapes = shapes;
+    this.mode = mode;
     const d = instance.template.determination;
     if (d.outcome === "solvable") {
       for (const b of d.reference.bindings) this.bindingOf.set(b.variable, b);
@@ -94,14 +155,19 @@ class Run {
     return this.instance.template.system;
   }
 
-  fail(check: Failure["check"], at: Path, value: Rat | undefined): void {
-    this.failures.push({ check, at, value });
+  /**
+   * A check that failed, `clean` when every value it reads is: it is on the boundary, and reported. A run that
+   * stops at its first failure stops here, clean or not.
+   */
+  fail(clean: boolean, check: Failure["check"], at: Path, value: Rat | undefined): void {
+    if (this.mode.stop) throw new Stop();
+    if (clean) this.failures.push({ check, at, value });
   }
 
-  /** Checks a clean value against a membership; a failure is reported, and taints the value. */
+  /** Checks a value against a membership; a failure is reported when the value is clean, and taints it. */
   member(v: Val, m: Membership, at: Path): Val {
-    if (v.tainted || v.value === undefined || m.contains(v.value)) return v;
-    this.fail("membership", at, v.value);
+    if (v.value === undefined || m.contains(v.value)) return v;
+    this.fail(!v.tainted, "membership", at, v.value);
     return { value: v.value, tainted: true };
   }
 
@@ -150,7 +216,7 @@ class Run {
         const operand = r.kind === "quotient" ? cur : others[r.index];
         if (operand?.value === undefined || !operand.value.isZero()) continue;
         failed = true;
-        if (!operand.tainted) this.fail("membership", requirementAt(step, r), operand.value);
+        this.fail(!operand.tainted, "membership", requirementAt(step, r), operand.value);
       }
       if (failed) return TAINTED;
       const values = others.map((o) => o.value);
@@ -160,7 +226,7 @@ class Run {
       const tainted = others.some((o) => o.tainted);
       if (!value.isBounded()) {
         const child = steps[k + 1]?.node.at ?? this.system.variables.find((v) => v.name === b.variable)?.at;
-        if (!tainted && child !== undefined) this.fail("bound", child, undefined);
+        if (child !== undefined) this.fail(!tainted, "bound", child, undefined);
         return TAINTED;
       }
       cur = { value, tainted };
@@ -170,16 +236,21 @@ class Run {
 
   /**
    * A block's variables, by exact elimination over the values its equations read: their coefficients and rests
-   * (affine.ts), the given dims and the values bound before it. Each is tainted when any value the block reads is,
-   * and has none when one has none, when a divisor in a coefficient is 0, which fails as `membership` at the
-   * divisor, or when the block is singular, which fails as `determinacy` at its first equation. A value past the bound
-   * fails as `bound` at the variable.
+   * (affine.ts), the given dims and the values bound before it; or, for a block the section factored at instantiate,
+   * from its rests alone and the factor's inverse. Each is tainted when any value the block reads is, and has none
+   * when one has none, when a divisor in a coefficient is 0, which fails as `membership` at the divisor, or when the
+   * block is singular, which fails as `determinacy` at its first equation. A value past the bound fails as `bound` at
+   * the variable. A factored block's coefficients read only constants and parameters, which are clean, and are
+   * nonzero where they divide, and it is nonsingular, so only its rests can taint it or leave it with no value.
    */
   private block(k: Block): ReadonlyMap<string, Val> {
     const known = this.solved.get(k);
     if (known !== undefined) return known;
     const none = new Map(k.unknowns.map((v) => [v, TAINTED]));
     this.solved.set(k, none);
+    const f = this.mode.factors.get(k);
+    const done = (result: BlockSolve, tainted: boolean) =>
+      this.mode.trace?.({ block: k, factored: f !== undefined, result, tainted });
     const ops: LinearOps<Val> = {
       constant: (value) => ({ value, tainted: false }),
       leaf: (t) => {
@@ -191,38 +262,68 @@ class Run {
       mul: (a, b) => ({ value: (a.value as Rat).mul(b.value as Rat), tainted: a.tainted || b.tainted }),
       invert: (d, divisor) => {
         const value = Rat.ONE.div(d.value as Rat);
-        if (value === undefined && !d.tainted) this.fail("membership", divisor.at, d.value);
+        if (value === undefined) this.fail(!d.tainted, "membership", divisor.at, d.value);
         return value === undefined ? undefined : { value, tainted: d.tainted };
       },
     };
-    const rows = blockLinear(this.system, k, ops, (e) => {
+    const given = (e: Equation): Val | undefined => {
       if (e.kind !== "dim") return { value: Rat.ZERO, tainted: false };
       const g = this.given(e.shape, e.index, e.at);
       return g.value === undefined ? undefined : g;
-    });
-    if (rows === undefined) return none;
-    const tainted = rows.some((r) => r.rest.tainted || [...r.coefs.values()].some((c) => c.tainted));
-    const zero: Val = { value: Rat.ZERO, tainted: false };
-    const matrix = rows.map((r) => k.unknowns.map((v) => (r.coefs.get(v) ?? zero).value as Rat));
-    const values = solve(
-      matrix,
-      rows.map((r) => (r.rest.value as Rat).neg()),
-    );
-    if (values === undefined) {
-      if (!tainted) this.fail("determinacy", firstPath(k), undefined);
-      return none;
+    };
+
+    let values: Rat[] | undefined;
+    let tainted: boolean;
+    if (f !== undefined) {
+      const scope = new Set(k.scope);
+      const rests: Val[] = [];
+      for (const e of k.equations) {
+        const g = given(e);
+        const r = g === undefined ? undefined : equationRest(this.system, e, scope, ops, g);
+        if (r === undefined) {
+          done("no-value", true);
+          return none;
+        }
+        rests.push(r);
+      }
+      tainted = rests.some((r) => r.tainted);
+      values = multiply(
+        f.inverse,
+        rests.map((r) => (r.value as Rat).neg()),
+      );
+    } else {
+      const rows = blockLinear(this.system, k, ops, given);
+      if (rows === undefined) {
+        done("no-value", true);
+        return none;
+      }
+      tainted = rows.some((r) => r.rest.tainted || [...r.coefs.values()].some((c) => c.tainted));
+      const zero: Val = { value: Rat.ZERO, tainted: false };
+      const matrix = rows.map((r) => k.unknowns.map((v) => (r.coefs.get(v) ?? zero).value as Rat));
+      values = solve(
+        matrix,
+        rows.map((r) => (r.rest.value as Rat).neg()),
+      );
+      if (values === undefined) {
+        this.fail(!tainted, "determinacy", firstPath(k), undefined);
+        done("singular", tainted);
+        return none;
+      }
     }
     const out = new Map<string, Val>();
+    let past = false;
     k.unknowns.forEach((name, i) => {
-      const value = values[i] as Rat;
+      const value = (values as Rat[])[i] as Rat;
       if (value.isBounded()) out.set(name, { value, tainted });
       else {
+        past = true;
         const at = this.system.variables.find((v) => v.name === name)?.at;
-        if (!tainted && at !== undefined) this.fail("bound", at, undefined);
+        if (at !== undefined) this.fail(!tainted, "bound", at, undefined);
         out.set(name, TAINTED);
       }
     });
     this.solved.set(k, out);
+    done(past ? "bound" : "solved", tainted);
     return out;
   }
 
@@ -269,8 +370,8 @@ class Run {
             ? [args[failed], args[1]]
             : [args[failed]];
           const v = values[failed];
-          if (v !== undefined && reads.every((a) => a !== undefined && !a.tainted))
-            this.fail("membership", t.args[failed]?.at ?? t.at, v);
+          const clean = reads.every((a) => a !== undefined && !a.tainted);
+          if (v !== undefined) this.fail(clean, "membership", t.args[failed]?.at ?? t.at, v);
           return TAINTED;
         }
         if (values.some((v) => v === undefined)) return TAINTED;
@@ -279,7 +380,7 @@ class Run {
         if (applied.kind === "operand") return TAINTED;
         if (applied.kind === "bound") {
           // A value past the bound is no value: on the boundary when the operands it is computed from are clean.
-          if (!tainted) this.fail("bound", t.at, undefined);
+          this.fail(!tainted, "bound", t.at, undefined);
           return TAINTED;
         }
         return { value: applied.value, tainted };
@@ -321,8 +422,8 @@ class Run {
         const g = this.given(shape.name, i, dim.at);
         if (defining.has(dim.at)) return;
         const e = this.term(dim);
-        if (e.value !== undefined && g.value !== undefined && !e.tainted && !g.tainted && !e.value.equals(g.value)) {
-          this.fail("equality", dim.at, e.value);
+        if (e.value !== undefined && g.value !== undefined && !e.value.equals(g.value)) {
+          this.fail(!e.tainted && !g.tainted, "equality", dim.at, e.value);
         }
       });
     }
@@ -332,9 +433,9 @@ class Run {
     for (const rule of s.rules) {
       if (defining.has(rule.at) || signatureRules.has(rule.name)) continue;
       const r = this.rel(rule.rel);
-      if (r.holds !== false || r.tainted) continue;
-      if (rule.rel.rel === "=") this.fail("equality", rule.at, r.rhs.value);
-      else this.fail("rule", rule.at, undefined);
+      if (r.holds !== false) continue;
+      if (rule.rel.rel === "=") this.fail(!r.tainted, "equality", rule.at, r.rhs.value);
+      else this.fail(!r.tainted, "rule", rule.at, undefined);
     }
     const signatureRequires = new Set(this.instance.template.signature.requires);
     for (const q of s.requires) {
@@ -351,8 +452,8 @@ class Run {
       }
       if (!applies) continue;
       const v = this.term(q.term);
-      if (!tainted && !v.tainted && v.value !== undefined && !q.membership.contains(v.value)) {
-        this.fail("membership", q.at, v.value);
+      if (v.value !== undefined && !q.membership.contains(v.value)) {
+        this.fail(!tainted && !v.tainted, "membership", q.at, v.value);
       }
     }
   }
@@ -377,7 +478,44 @@ class Run {
 }
 
 /**
- * Invokes an instance on the accepted shapes' values. The instance's template must be `solvable`.
+ * Runs one strategy section of an instance on the accepted shapes' values, and gives the section's own outcome:
+ * a `fast-reject` section gives a {@link BareRejection} for a call it rejects. `trace`, when given, hears what
+ * became of each block. The instance's template must be `solvable`.
+ *
+ * @example
+ * ```ts
+ * const fast = instance.sections.find((s) => s.strategy === "fast-reject");
+ * invokeSection(instance, fast, new Map([["x", [Rat.of(2n), Rat.of(3n), Rat.of(6n)]]]));
+ * // { outcome: "rejected", failures: undefined }
+ * invokeSection(instance, REFERENCE_SECTION, shapes);
+ * // { outcome: "rejected", failures: [{ check: "equality", at: "contract.accepts.x[1]", value: 2 }] }
+ * ```
+ */
+export function invokeSection(
+  instance: ProcessInstance,
+  section: InstanceSection,
+  shapes: ReadonlyMap<string, readonly Rat[]>,
+  trace?: (t: BlockTrace) => void,
+): SectionOutcome {
+  const factors = section.strategy === "reference" ? new Map<Block, Factor>() : section.plan.factors;
+  const run = new Run(instance, shapes, { factors, stop: section.strategy === "fast-reject", trace });
+  try {
+    run.all();
+  } catch (e) {
+    if (e instanceof Stop) return { outcome: "rejected", failures: undefined };
+    throw e;
+  }
+  if (run.failures.length === 0) return { outcome: "accepted", solution: run.solution() };
+  const sorted = [...run.failures].sort(compareFailures);
+  const failures = sorted.filter((f, i) => i === 0 || compareFailures(f, sorted[i - 1] as Failure) !== 0);
+  return { outcome: "rejected", failures };
+}
+
+/**
+ * Invokes an instance on the accepted shapes' values, by its first strategy section, or by the reference strategy
+ * when it has none. A bare rejection is run again through the reference strategy, which every solvable contract's
+ * instance can run, so the rejection has the reference report: this is where this implementation's `diagnostics`
+ * guarantee is kept. The instance's template must be `solvable`.
  *
  * @example
  * ```ts
@@ -386,10 +524,24 @@ class Run {
  * ```
  */
 export function invoke(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>): InvocationOutcome {
-  const run = new Run(instance, shapes);
-  run.all();
-  if (run.failures.length === 0) return { outcome: "accepted", solution: run.solution() };
-  const sorted = [...run.failures].sort(compareFailures);
-  const failures = sorted.filter((f, i) => i === 0 || compareFailures(f, sorted[i - 1] as Failure) !== 0);
-  return { outcome: "rejected", failures };
+  const o = invokeSection(instance, instance.sections[0] ?? REFERENCE_SECTION, shapes);
+  return isBare(o) ? reportByReference(instance, shapes) : o;
+}
+
+/**
+ * The reference strategy's outcome for a call: what a bare rejection is run again through, to give its report.
+ *
+ * @example
+ * ```ts
+ * reportByReference(instance, shapes);
+ * // { outcome: "rejected", failures: [{ check: "equality", at: "contract.accepts.x[1]", value: 2 }] }
+ * ```
+ */
+export function reportByReference(
+  instance: ProcessInstance,
+  shapes: ReadonlyMap<string, readonly Rat[]>,
+): InvocationOutcome {
+  const o = invokeSection(instance, REFERENCE_SECTION, shapes);
+  if (isBare(o)) throw new Error("the reference strategy gives no bare rejection");
+  return o;
 }
