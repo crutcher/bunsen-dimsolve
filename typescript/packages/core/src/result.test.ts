@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { compareResults, compareStageData, keyedByName, yamlToData } from "./compare.js";
 import { Rat } from "./rational.js";
 import { type ResultData, type ResultMap, runCase, writeYaml } from "./result.js";
-import { arbRat } from "./testing/arbitraries.js";
+import { arbCaseText, arbL1CaseText, arbRat } from "./testing/arbitraries.js";
 import { isYamlFailure, readYaml } from "./yaml.js";
 
 const FULL = { diagnostics: true, pruning: true, stages: false };
@@ -165,6 +165,24 @@ describe("runCase", () => {
         "  i: {outcome: rejected, failures: [{check: membership, at: contract.for_some.b, value: 1}]}",
         "",
       ].join("\n"),
+    );
+  });
+});
+
+describe("a result at L1", () => {
+  it("gives every contract L0 solves the same outcomes, reports and cases as L0", () => {
+    const L0 = { level: "L0", extensions: [] } as const;
+    const L1 = { level: "L1", extensions: [] } as const;
+    const ALL = { diagnostics: true, pruning: true, stages: true };
+    fc.assert(
+      fc.property(fc.oneof(arbCaseText, arbL1CaseText), (text) => {
+        const at0 = runCase(text, L0);
+        const solvable = (r: ResultMap) => (r.determination as ResultMap | undefined)?.outcome === "solvable";
+        if (!solvable(at0)) return;
+        const at1 = runCase(text, L1);
+        expect(compareResults({ ...at0, profile: "" }, { ...at1, profile: "" }, ALL)).toEqual([]);
+      }),
+      { numRuns: 300, seed: 19 },
     );
   });
 });

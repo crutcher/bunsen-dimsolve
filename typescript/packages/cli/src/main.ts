@@ -2,8 +2,8 @@
 /**
  * The dimsolve command line.
  *
- * - `dimsolve run CASE [LABEL]`: runs a case at a profile (by its label, default `L0`), and prints its result as
- *   YAML.
+ * - `dimsolve run CASE [LABEL]`: runs a case at a profile (by its label, default this implementation's, `L1`),
+ *   and prints its result as YAML.
  * - `dimsolve read CASE`: prints the case's tree file, read's output (spec/format.md, Stage files).
  * - `dimsolve resolve CASE`: prints the case's system file, resolve's output. A case that read has problems with
  *   has none: the command says so, and exits 1.
@@ -74,7 +74,7 @@ export function main(
 ): number {
   const [command, target, label] = args;
   if (command === "run" && target !== undefined && args.length <= 3) {
-    const profile = parseLabel(label ?? "L0");
+    const profile = parseLabel(label ?? profileLabel(IMPLEMENTED));
     if (profile === undefined) {
       err(`'${label}' is not a profile label\n`);
       return 2;

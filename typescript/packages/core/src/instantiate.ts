@@ -7,13 +7,19 @@
  * name; then every implied rule, none left out by pruning, and the bound of every parameter-time node, by path, a
  * node's bound first. Name order is sorted by code point. A rule or a declared requirement over constants alone was
  * checked at resolve, and is not checked again. The first check that fails is the refusal. A check whose terms have
- * no value is passed over: an implied rule or a bound inside them fails, and is reported. At L0 there are no
- * determinacy conditions and no quotients, so an instance is never undetermined or vacuous.
+ * no value is passed over: an implied rule or a bound inside them fails, and is reported.
+ *
+ * Then the determination's inversions (determine.ts) are settled on the values: when a determinacy condition fails,
+ * the instance is undetermined, with the variables whose defining equation needs it free, and those defined from
+ * them, directly or not; else, when a quotient whose divisor is solved for must take the value 0 under these values,
+ * no input can be accepted, and the instance is vacuous, at the first such quotient in path order.
  *
  * @module
  */
 import { boundChecks, boundTime } from "./bound.js";
+import { equationReads } from "./determine.js";
 import { BindingTimes, Evaluator } from "./evaluate.js";
+import { valuesDown } from "./invert.js";
 import { compareText, type Path } from "./path.js";
 import type { Rat } from "./rational.js";
 import type { ProcessTemplate } from "./template.js";
@@ -107,5 +113,51 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
     if (refused !== undefined) return refused;
   }
 
-  return { outcome: "instantiated", instance: { template, params } };
+  return settle(template, ev) ?? { outcome: "instantiated", instance: { template, params } };
+}
+
+/**
+ * Settles the determination's inversions on the parameter values (spec/stages.md, instantiate, steps 3 and 4):
+ * `undetermined` when a determinacy condition fails, `vacuous` when a quotient must take the value 0, or
+ * `undefined` when neither.
+ */
+function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | undefined {
+  const d = template.determination;
+  if (d.outcome !== "solvable") return undefined;
+  const system = template.system;
+  const bindings = d.reference.bindings;
+
+  // Every determinacy condition, none left out by pruning.
+  const free = new Set(
+    bindings
+      .filter((b) =>
+        b.conditions.some((c) => {
+          const v = ev.term(c.operand);
+          return v !== undefined && !c.membership.contains(v);
+        }),
+      )
+      .map((b) => b.variable),
+  );
+  if (free.size > 0) {
+    // And the variables defined from them, directly or not: bindings are in round order, so one pass will do.
+    for (const b of bindings) {
+      if ([...equationReads(system, b.equation)].some((v) => v !== b.variable && free.has(v))) free.add(b.variable);
+    }
+    return { outcome: "undetermined", free: [...free].sort(compareText) };
+  }
+
+  // The value a quotient must take, where its divisor is solved for and that value is known here.
+  const vacuous: Path[] = [];
+  for (const b of bindings) {
+    if (b.source.kind !== "term") continue;
+    const source = b.source.term;
+    b.way.steps.forEach((step, k) => {
+      if (step.node.op !== "/" || step.index !== 1 || step.time === "call") return;
+      const top = ev.term(source);
+      const v = top === undefined ? undefined : valuesDown(b.way, top, (t) => ev.term(t))[k];
+      if (v?.isZero()) vacuous.push(step.node.at);
+    });
+  }
+  const first = vacuous.sort(compareText)[0];
+  return first === undefined ? undefined : { outcome: "vacuous", at: first };
 }

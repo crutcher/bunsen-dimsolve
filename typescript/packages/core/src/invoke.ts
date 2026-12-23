@@ -2,17 +2,21 @@
  * Stage 7, invoke (spec/stages.md): a {@link ProcessInstance} and the accepted shapes' values to a
  * {@link ProcessSolution}, or a rejection with the reference report.
  *
- * Invoke runs the reference determination: each variable from its defining equation, each sym from its definition, each
- * yielded dim from its expression, and every other equation as a check. Each value is **clean** or **tainted**: tainted
+ * Invoke runs the reference determination: each variable from its defining equation, by the way down from the side
+ * that holds it (invert.ts), each sym from its definition, each yielded dim from its expression, and every other
+ * equation as a check. Each value is **clean** or **tainted**: tainted
  * when it fails its own membership, when an operand of its operator fails a requirement, when it is past the bound, or
- * when it reads a tainted value. A rejection reports every failure on the boundary, the failures that read only clean
+ * when it reads a tainted value; a variable is tainted too when its inversion fails a requirement checked at the call,
+ * a `membership` failure at the operand, or at the quotient. A rejection reports every failure on the boundary, the failures that read only clean
  * values, and no other. That set doesn't depend on the order of evaluation, so this implementation guarantees
  * `diagnostics`: its reports are the reference's.
  *
  * @module
  */
-import { apply, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
+import type { Binding } from "./determine.js";
+import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
+import { invertStep, requirementAt, stepRequirements } from "./invert.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import type { Rat } from "./rational.js";
@@ -21,8 +25,8 @@ import type { Rel, Term } from "./system.js";
 /** A check that failed at a call (spec/format.md, An invocation's outcome). */
 export interface Failure {
   /**
-   * What failed. L0 gives `membership`, `equality` and `bound`, a value past the bound, with no value; `rule` is a
-   * comparison rule's, from L4.
+   * What failed. L0 and L1 give `membership`, an inversion's requirement among them, `equality`, and `bound`, a value
+   * past the bound, with no value; `rule` is a comparison rule's, from L4.
    */
   readonly check: "membership" | "equality" | "rule" | "bound";
   /** The path of the constraint that failed. */
@@ -104,15 +108,46 @@ class Run {
     const d = this.instance.template.determination;
     const binding = d.outcome === "solvable" ? d.reference.bindings.find((b) => b.variable === name) : undefined;
     const decl = this.system.variables.find((v) => v.name === name);
-    let v: Val = TAINTED;
-    if (binding?.kind === "dim") v = this.given(binding.shape, binding.index, binding.at);
-    if (binding?.kind === "rule") {
-      const rule = this.system.rules.find((r) => r.name === binding.rule);
-      if (rule !== undefined) v = this.term(binding.side === "lhs" ? rule.rel.rhs : rule.rel.lhs);
-    }
+    let v: Val = binding === undefined ? TAINTED : this.inverted(binding);
     if (decl !== undefined) v = this.member(v, decl.membership, decl.at);
     this.vars.set(name, v);
     return v;
+  }
+
+  /**
+   * A variable's value from its defining equation: the value its side must take, then each step of the way down
+   * to it (invert.ts). It reads the other side and every other operand on the way. A step whose requirements fail
+   * reports each that reads only clean values, and the variable has no value; so does a value past the bound, at
+   * its node: the step's child, or the variable's `for_some` entry.
+   */
+  private inverted(b: Binding): Val {
+    let cur =
+      b.source.kind === "given" ? this.given(b.source.shape, b.source.index, b.source.at) : this.term(b.source.term);
+    const steps = b.way.steps;
+    for (const [k, step] of steps.entries()) {
+      if (cur.value === undefined) return TAINTED;
+      const others = step.node.args.map((a, j) => (j === step.index ? cur : this.term(a)));
+      let failed = false;
+      for (const r of stepRequirements(step)) {
+        const operand = r.kind === "quotient" ? cur : others[r.index];
+        if (operand?.value === undefined || !operand.value.isZero()) continue;
+        failed = true;
+        if (!operand.tainted) this.fail("membership", requirementAt(step, r), operand.value);
+      }
+      if (failed) return TAINTED;
+      const values = others.map((o) => o.value);
+      if (values.some((x) => x === undefined)) return TAINTED;
+      const value = invertStep(step.node.op, step.index, cur.value, values as Rat[]);
+      if (value === undefined) return TAINTED;
+      const tainted = others.some((o) => o.tainted);
+      if (!value.isBounded()) {
+        const child = steps[k + 1]?.node.at ?? this.system.variables.find((v) => v.name === b.variable)?.at;
+        if (!tainted && child !== undefined) this.fail("bound", child, undefined);
+        return TAINTED;
+      }
+      cur = { value, tainted };
+    }
+    return cur;
   }
 
   sym(name: string): Val {
@@ -149,20 +184,23 @@ class Run {
         const args = t.args.map((a) => this.term(a));
         const values = args.map((a) => a.value);
         const tainted = args.some((a) => a.tainted);
-        if (values.some((v) => v === undefined)) return TAINTED;
-        const vs = values as Rat[];
-        const applied = apply(t.op, vs);
-        if (applied.kind === "operand") {
-          // A failed requirement taints the operator's value, not the operand's; it is on the boundary when the
-          // values it reads, the operand and any value that decides whether it applies, are clean.
-          const failed = applied.index;
+        // A requirement is checked when its operand, and what decides whether it applies, have values, whether or
+        // not the other operands do. A failed one taints the operator's value, not the operand's; it is on the
+        // boundary when the values it reads are clean.
+        const failed = failedOperand(t.op, values as Rat[]);
+        if (failed !== undefined) {
           const reads = OPERAND_REQUIREMENTS[t.op].some((r) => r.index === failed && r.whenExponentNegative)
             ? [args[failed], args[1]]
             : [args[failed]];
-          if (reads.every((a) => a !== undefined && !a.tainted))
-            this.fail("membership", t.args[failed]?.at ?? t.at, vs[failed]);
+          const v = values[failed];
+          if (v !== undefined && reads.every((a) => a !== undefined && !a.tainted))
+            this.fail("membership", t.args[failed]?.at ?? t.at, v);
           return TAINTED;
         }
+        if (values.some((v) => v === undefined)) return TAINTED;
+        const vs = values as Rat[];
+        const applied = apply(t.op, vs);
+        if (applied.kind === "operand") return TAINTED;
         if (applied.kind === "bound") {
           // A value past the bound is no value: on the boundary when the operands it is computed from are clean.
           if (!tainted) this.fail("bound", t.at, undefined);
