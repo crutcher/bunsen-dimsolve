@@ -15,11 +15,22 @@
 //! failure at the node, and the node has no value. A sym's value is its
 //! definition's, so it is checked at the definition's term, never at the sym.
 //!
+//! A variable takes its value from its definition ([`VarDef`]): a given dim,
+//! the other side of an equality rule, or, at L1, an inversion
+//! ([`Evaluator::invert`]), which checks the inversion's requirements on
+//! call-time values on its way down.
+//!
 //! Resolve evaluates constant terms with it, instantiate parameter-time terms,
 //! and invoke everything, with the values of the accepted dims and the
 //! variables' definitions as its [`CallInputs`].
 
 use crate::{
+    invert::{
+        self,
+        Descent,
+        Inversion,
+        Target,
+    },
     membership::Membership,
     path::Path,
     rational::{
@@ -29,6 +40,7 @@ use crate::{
     sexp::Op,
     system::{
         DimRef,
+        Equation,
         Guard,
         GuardSide,
         NameRef,
@@ -134,7 +146,7 @@ enum Computed {
 }
 
 /// Which equation defines a variable, in the reference determination.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum VarDef {
     /// A direct read: an accepted dim that is the variable alone.
     Dim(DimRef),
@@ -146,6 +158,60 @@ pub enum VarDef {
         /// The side the variable is alone on.
         alone: Side,
     },
+    /// An equation that defines the variable by inversion, at L1.
+    Inverse(Inversion),
+}
+
+impl VarDef {
+    /// The equation the definition is from.
+    pub fn equation(&self) -> Equation {
+        match self {
+            VarDef::Dim(d) => Equation::Dim(*d),
+            VarDef::Rule { rule, .. } => Equation::Rule(*rule),
+            VarDef::Inverse(inv) => inv.equation,
+        }
+    }
+
+    /// The variables the definition reads, besides the one it defines.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::VarId,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {r: (= n (+ b 1))}, accepts: {x: [b]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+    /// assert!(r.defs[0].reads(&sys).is_empty());
+    /// assert_eq!(r.defs[1].reads(&sys), [VarId(0)]);
+    /// assert_eq!(sys.equation_at(r.defs[1].equation()).to_string(), "contract.rules.r");
+    /// ```
+    pub fn reads(
+        &self,
+        sys: &System,
+    ) -> Vec<VarId> {
+        match self {
+            VarDef::Dim(_) => vec![],
+            VarDef::Rule { rule, alone } => {
+                let r = &sys.rules[rule.0].relation;
+                sys.vars_read(match alone {
+                    Side::Lhs => r.rhs,
+                    Side::Rhs => r.lhs,
+                })
+            }
+            VarDef::Inverse(inv) => inv.reads(sys),
+        }
+    }
 }
 
 /// What a call gives an evaluator: the given dims, and each variable's
@@ -432,8 +498,9 @@ impl<'a> Evaluator<'a> {
         let Some(call) = self.call else {
             return Val::none();
         };
-        let val = match call.defs[v.0] {
-            VarDef::Dim(dim) => self.given(dim),
+        let val = match &call.defs[v.0] {
+            VarDef::Dim(dim) => self.given(*dim),
+            VarDef::Inverse(inv) => self.invert(inv),
             VarDef::Rule { rule, alone } => {
                 let r = &self.sys.rules[rule.0].relation;
                 let other = match alone {
@@ -448,6 +515,203 @@ impl<'a> Evaluator<'a> {
         let val = self.check_membership(val, &var.membership, &var.at);
         self.vars[v.0] = Some(val.clone());
         val
+    }
+
+    /// The value an inversion's target takes: the given dim's, or the rule's
+    /// other side's.
+    fn target(
+        &mut self,
+        target: Target,
+    ) -> Val {
+        match target {
+            Target::Given(d) => self.given(d),
+            Target::Term(t) => self.term(t),
+        }
+    }
+
+    /// The other arguments of an inversion's step, each with its value.
+    fn others(
+        &mut self,
+        step: Descent,
+    ) -> (Op, Vec<(TermId, Val)>) {
+        let TermKind::Op(op, args) = &self.sys.term(step.term).kind else {
+            unreachable!("an inversion steps through operators")
+        };
+        let others = args
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != step.arg)
+            .map(|(_, a)| (*a, self.term(*a)))
+            .collect();
+        (*op, others)
+    }
+
+    /// The value an inversion gives its unknown (`spec/levels.md`, L1), before
+    /// the unknown's own bound and membership are checked.
+    ///
+    /// It goes down from the equation's side, each step from the value its
+    /// term must take to the value of the argument that holds the unknown. At
+    /// each step it checks the step's requirements on call-time values: each
+    /// other factor of `*`, the divisor or the numerator of `/`, and, with the
+    /// unknown in a divisor, the value the quotient must take, each nonzero. A
+    /// zero is a `membership` failure at the operand, or at the quotient's
+    /// term, with the value 0; the way stops at the first step where some
+    /// fail, and the unknown is tainted. Each term on the way down takes the
+    /// value the step gives it, which must be bounded: one past the bound is a
+    /// `bound` failure at the term. The unknown reads the target and every
+    /// other operand on the way down.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         implemented_profile,
+    ///         determine,
+    ///     },
+    ///     eval::{
+    ///         CallInputs,
+    ///         Evaluator,
+    ///         VarDef,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {d: {domain: int}, s: {domain: rat}}, accepts: {a: [d, (* s d)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let VarDef::Inverse(inv) = &r.defs[1] else { panic!() };
+    /// let givens = [vec![Rat::from(2), Rat::from(5)]];
+    /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+    /// assert_eq!(ev.invert(inv).value, Some("5/2".parse().unwrap()));
+    /// ```
+    pub fn invert(
+        &mut self,
+        inv: &Inversion,
+    ) -> Val {
+        let sys = self.sys;
+        let mut target = self.target(inv.target);
+        for step in &inv.steps {
+            let (op, others) = self.others(*step);
+            let tainted = target.tainted || others.iter().any(|(_, v)| v.tainted);
+            let zero = |v: &Val| v.value.as_ref().is_some_and(Rat::is_zero);
+            let mut failed = false;
+            if matches!(op, Op::Mul | Op::Div) {
+                for (o, v) in &others {
+                    if zero(v) {
+                        let at = sys.term(*o).at.clone();
+                        self.fail(Check::Membership, at, Some(Rat::zero()), !v.tainted);
+                        failed = true;
+                    }
+                }
+            }
+            if invert::in_divisor(sys, *step) && zero(&target) {
+                let at = sys.term(step.term).at.clone();
+                self.fail(Check::Membership, at, Some(Rat::zero()), !target.tainted);
+                failed = true;
+            }
+            if failed {
+                return Val::none();
+            }
+            let Some(xs) = others
+                .into_iter()
+                .map(|(_, v)| v.value)
+                .collect::<Option<Vec<Rat>>>()
+            else {
+                return Val::none();
+            };
+            let Some(value) = target
+                .value
+                .as_ref()
+                .and_then(|t| invert::step_value(op, step.arg, t, &xs))
+            else {
+                return Val::none();
+            };
+            let TermKind::Op(_, args) = &sys.term(step.term).kind else {
+                unreachable!("an inversion steps through operators")
+            };
+            let next = sys.through_syms(args[step.arg]);
+            if !matches!(sys.term(next).kind, TermKind::Ref(NameRef::Var(_))) && !value.is_bounded()
+            {
+                let at = sys.term(next).at.clone();
+                self.fail(Check::Bound, at, None, !tainted);
+                return Val::none();
+            }
+            target = Val {
+                value: Some(value),
+                tainted,
+            };
+        }
+        target
+    }
+
+    /// The value each quotient on an inversion's way down must take, where the
+    /// unknown is in its divisor: the quotient's term, and the value, or none
+    /// where the evaluator doesn't know it. Under parameter values alone, a
+    /// value here is known at instantiate. No requirement is checked.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     eval::{
+    ///         Evaluator,
+    ///         VarDef,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {k: {domain: rat}}, for_some: {q: {domain: rat}}, rules: {r: (= (+ (/ 6 q) 1) k)}, yields: {y: [1]}}
+    /// instances: {}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+    /// let VarDef::Inverse(inv) = &r.defs[0] else { panic!() };
+    /// let params = [Rat::from(1)];
+    /// let mut ev = Evaluator::with_params(&sys, &params);
+    /// let targets = ev.quotient_targets(inv);
+    /// assert_eq!(sys.term(targets[0].0).at.to_string(), "contract.rules.r/0/0");
+    /// assert_eq!(targets[0].1.value, Some(Rat::zero()));
+    /// ```
+    pub fn quotient_targets(
+        &mut self,
+        inv: &Inversion,
+    ) -> Vec<(TermId, Val)> {
+        let mut out = Vec::new();
+        let mut target = self.target(inv.target);
+        for step in &inv.steps {
+            if invert::in_divisor(self.sys, *step) {
+                out.push((step.term, target.clone()));
+            }
+            let (op, others) = self.others(*step);
+            let tainted = target.tainted || others.iter().any(|(_, v)| v.tainted);
+            let xs: Option<Vec<Rat>> = others.into_iter().map(|(_, v)| v.value).collect();
+            let value = match (&target.value, xs) {
+                (Some(t), Some(xs)) => invert::step_value(op, step.arg, t, &xs),
+                _ => None,
+            };
+            target = match value {
+                Some(v) => Val {
+                    value: Some(v),
+                    tainted,
+                },
+                None => Val::none(),
+            };
+        }
+        out
     }
 
     /// A relation's truth: `None` when a side has no value; and whether it

@@ -4,8 +4,9 @@
 //! operations): its shared part (the source, the names and the system, the
 //! [`Signature`], the [`CompleteTemplate`] with prune's marks) and its strategy
 //! sections. A [`ProcessInstance`] is a template with parameter values, checked
-//! against the parameter domain. Invoking an instance with a
-//! [`ProcessInvocation`], the values of the accepted shapes, gives a
+//! against the parameter domain, with the determinacy conditions holding and
+//! no quotient made 0 by them ([`InstanceOutcome`]). Invoking an instance with
+//! a [`ProcessInvocation`], the values of the accepted shapes, gives a
 //! [`ProcessSolution`] or a rejection.
 //!
 //! This implementation has one strategy, [`Strategy::Reference`]: its plan is a
@@ -28,6 +29,7 @@ use crate::{
         Check,
         Evaluator,
         Failure,
+        VarDef,
     },
     path::Path,
     profile::Profile,
@@ -343,6 +345,40 @@ impl ProcessTemplate {
     /// the instance. A check whose terms have no value is passed over: a check
     /// inside them fails.
     ///
+    /// When the determination is solvable, every determinacy condition is
+    /// checked next, none left out by pruning: when some fail, the instance is
+    /// undetermined, and the variables left free are those whose defining
+    /// equation needs one that fails, and those defined from them, directly or
+    /// not. Last, the value each quotient must take where its divisor is solved
+    /// for, where the parameters give it: when one is 0, the instance is
+    /// vacuous, at the first such quotient in path order.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::implemented_profile,
+    ///     process::{
+    ///         InstanceOutcome,
+    ///         ProcessTemplate,
+    ///         TargetConfig,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {tile: {domain: int}, k: {domain: rat}}, for_some: {h: {domain: rat}, q: {domain: rat}},
+    ///                 rules: {ratio: (= (/ 6 q) k)}, accepts: {a: [(* h tile)]}}\ninstances: {}",
+    /// )
+    /// .unwrap();
+    /// let system = resolve_case(&case).unwrap().system;
+    /// let t = ProcessTemplate::compile(case.contract, system, &implemented_profile(), TargetConfig::default());
+    /// let outcome = |tile: i64, k: i64| t.instantiate(vec![Rat::from(tile), Rat::from(k)]);
+    /// assert!(matches!(outcome(4, 3), InstanceOutcome::Instantiated(_)));
+    /// assert_eq!(outcome(0, 3), InstanceOutcome::Undetermined { free: vec!["h".into()] });
+    /// assert!(matches!(outcome(4, 0), InstanceOutcome::Vacuous { at } if at.to_string() == "contract.rules.ratio/0"));
+    /// ```
+    ///
     /// # Panics
     ///
     /// When `values` doesn't hold one value for each parameter.
@@ -358,6 +394,15 @@ impl ProcessTemplate {
         );
         if let Some(refusal) = self.refusal(&values) {
             return InstanceOutcome::Refused(refusal);
+        }
+        if let Determination::Solvable(reference) = &self.determination {
+            let free = undetermined_under(sys, reference, &values);
+            if !free.is_empty() {
+                return InstanceOutcome::Undetermined { free };
+            }
+            if let Some(at) = vacuous_under(sys, reference, &values) {
+                return InstanceOutcome::Vacuous { at };
+            }
         }
         InstanceOutcome::Instantiated(ProcessInstance {
             template: self,
@@ -504,6 +549,80 @@ pub enum InstanceOutcome<'t> {
     Instantiated(ProcessInstance<'t>),
     /// They are not.
     Refused(Refusal),
+    /// They are, but a determinacy condition fails under them: the accepted
+    /// shapes don't determine these variables, by name, sorted.
+    Undetermined {
+        /// The variables left free, sorted.
+        free: Vec<String>,
+    },
+    /// No input can be accepted under them: a quotient whose divisor is
+    /// solved for must take the value 0.
+    Vacuous {
+        /// The quotient's term path; for information only.
+        at: Path,
+    },
+}
+
+/// The variables a reference leaves free under parameter values: those whose
+/// defining equation needs a determinacy condition that fails, and those
+/// defined from them, directly or not; by name, sorted.
+fn undetermined_under(
+    sys: &System,
+    reference: &Reference,
+    values: &[Rat],
+) -> Vec<String> {
+    let mut ev = Evaluator::with_params(sys, values);
+    let mut free = vec![false; sys.vars.len()];
+    for c in reference.conditions(sys) {
+        if ev
+            .operand(c.requirement.operand)
+            .value
+            .is_some_and(|q| !c.requirement.membership.contains(&q))
+        {
+            free[c.unknown.0] = true;
+        }
+    }
+    if !free.iter().any(|f| *f) {
+        return vec![];
+    }
+    // A definition reads only variables of earlier rounds.
+    for round in &reference.rounds {
+        for v in round {
+            if reference.defs[v.0].reads(sys).iter().any(|w| free[w.0]) {
+                free[v.0] = true;
+            }
+        }
+    }
+    let mut names: Vec<String> = sys
+        .vars
+        .iter()
+        .zip(&free)
+        .filter(|(_, f)| **f)
+        .map(|(v, _)| v.name.clone())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The first quotient in path order, among those whose divisor a reference
+/// solves for, that must take the value 0 under parameter values.
+fn vacuous_under(
+    sys: &System,
+    reference: &Reference,
+    values: &[Rat],
+) -> Option<Path> {
+    let mut ev = Evaluator::with_params(sys, values);
+    reference
+        .defs
+        .iter()
+        .filter_map(|d| match d {
+            VarDef::Inverse(inv) => Some(inv),
+            _ => None,
+        })
+        .flat_map(|inv| ev.quotient_targets(inv))
+        .filter(|(_, v)| v.value.as_ref().is_some_and(Rat::is_zero))
+        .map(|(t, _)| sys.term(t).at.clone())
+        .min()
 }
 
 /// A template with parameter values in its parameter domain.
@@ -757,6 +876,7 @@ mod tests {
     use super::*;
     use crate::{
         determine::implemented_profile,
+        membership::Membership,
         read::read_case,
         resolve::resolve_case,
     };
@@ -859,6 +979,7 @@ instances: {i: {tile: 8, pad: 1, k: 2}}
         let r = |vals: [i64; 3]| match t.instantiate(vals.iter().map(|v| Rat::from(*v)).collect()) {
             InstanceOutcome::Instantiated(_) => "instantiated".to_string(),
             InstanceOutcome::Refused(r) => r.to_string(),
+            other => format!("{other:?}"),
         };
         assert_eq!(r([8, 1, 2]), "instantiated");
         assert_eq!(r([0, -1, 2]), "-1 breaks the membership at $values.pad");
@@ -875,7 +996,7 @@ instances: {i: {tile: 8, pad: 1, k: 2}}
 
     #[test]
     fn no_section_beyond_profile() {
-        let (t, _) = template("contract: {for_some: {h: {domain: int}}, accepts: {a: [(* 2 h)]}}");
+        let (t, _) = template("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h h)]}}");
         assert!(t.sections().is_empty());
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
             panic!()
@@ -930,6 +1051,7 @@ instances: {i: {t: 1, u: 1}}
         let r = |tv: i64, u: i64| match t.instantiate(vec![Rat::from(tv), Rat::from(u)]) {
             InstanceOutcome::Instantiated(_) => "instantiated".to_string(),
             InstanceOutcome::Refused(r) => r.to_string(),
+            other => format!("{other:?}"),
         };
         // The rule reads a value past the bound, so it is passed over, and the
         // bound is reported; it comes before b's divisor by path.
@@ -1021,9 +1143,210 @@ contract:
         );
     }
 
-    /// L0 contracts with one accepted shape `x` of three dims, and no
-    /// parameters.
-    const CONTRACTS: [&str; 3] = [
+    fn instance_outcome(
+        t: &ProcessTemplate,
+        values: &[i64],
+    ) -> String {
+        match t.instantiate(values.iter().map(|v| Rat::from(*v)).collect()) {
+            InstanceOutcome::Instantiated(_) => "instantiated".to_string(),
+            InstanceOutcome::Refused(r) => format!("refused: {r}"),
+            InstanceOutcome::Undetermined { free } => format!("undetermined {}", free.join(" ")),
+            InstanceOutcome::Vacuous { at } => format!("vacuous {at}"),
+        }
+    }
+
+    #[test]
+    fn requirements_of_inversion_are_checked_at_their_binding_time() {
+        // tile, a parameter, is a determinacy condition; d, bound at the call,
+        // is checked there; 3, a constant, is decided at determine.
+        let (t, _) = template(
+            "
+contract:
+  params: {tile: {domain: int}}
+  for_some: {h: {domain: rat}, d: {domain: int}, s: {domain: rat}, u: {domain: rat}}
+  accepts: {a: [(* h tile), d, (* s d), (* u 3)]}
+  yields: {y: [1]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[2]), "instantiated");
+        assert_eq!(instance_outcome(&t, &[0]), "undetermined h");
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
+            panic!()
+        };
+        match i.invoke(&given(&[&[6, 2, 5, 6]])) {
+            Some(InvocationOutcome::Accepted(s)) => assert_eq!(
+                s.witness,
+                [
+                    ("d".to_string(), Rat::from(2)),
+                    ("h".to_string(), Rat::from(3)),
+                    ("s".to_string(), "5/2".parse().unwrap()),
+                    ("u".to_string(), Rat::from(2)),
+                ]
+            ),
+            other => panic!("{other:?}"),
+        }
+        // A given d of 0 fails the dims' membership, so the factor's failure
+        // reads a tainted value: only the given is reported.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[6, 0, 5, 6]]))),
+            ["membership contract.accepts.a[1] 0"]
+        );
+    }
+
+    #[test]
+    fn a_zero_at_the_call_fails_at_the_operand_and_taints_the_unknown() {
+        let (t, _) = template(
+            "
+contract:
+  for_some: {d: {domain: int}, n: {domain: int}, s: {domain: rat}, q: {domain: rat}, w: {domain: rat}}
+  rules: {zero: (= d (- n 1)), quot: (= (/ n q) (- n 1)), over: (= (/ w d) 2)}
+  accepts: {a: [n, (* s d)]}
+  yields: {y: [(+ s 1), (* q 2), (+ w 1)]}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // n = 1: d = 0, the other factor of s and the divisor of w; and the
+        // quotient (/ n q) must be 0. Each taints its unknown, so the yields
+        // aren't checked.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[1, 6]]))),
+            [
+                "membership contract.accepts.a[1]/1 0",
+                "membership contract.rules.over/0/1 0",
+                "membership contract.rules.quot/0 0",
+            ]
+        );
+        match i.invoke(&given(&[&[3, 6]])) {
+            Some(InvocationOutcome::Accepted(s)) => {
+                assert_eq!(s.shapes[1].1, [Rat::from(4), Rat::from(3), Rat::from(5)])
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_way_stops_at_the_first_step_that_fails() {
+        // u is in a divisor under a product: with d = 0 the product's step
+        // fails, and the quotient below it is never reached.
+        let (t, _) = template(
+            "
+contract:
+  for_some: {d: {domain: int}, u: {domain: rat}}
+  accepts: {a: [d, (+ (* d (/ 6 u)) 1)]}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // d is 0 only through a given of 0, which is tainted; d = 1 and a
+        // given of 1 make the quotient 0.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[1, 1]]))),
+            ["membership contract.accepts.a[1]/0/1 0"]
+        );
+        let (t, _) = template(
+            "
+contract:
+  for_some: {n: {domain: int}, u: {domain: rat}}
+  rules: {r: (= (* (- n 1) (/ 6 u)) 0)}
+  accepts: {a: [n]}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // n = 1: the factor fails; the quotient, which would be 0, is not
+        // reported.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[1]]))),
+            ["membership contract.rules.r/0/0 0"]
+        );
+    }
+
+    #[test]
+    fn a_term_on_the_way_down_past_the_bound_is_a_bound_failure() {
+        let (t, _) = template(
+            "
+contract:
+  for_some: {h: {domain: rat}}
+  let: {s: (* 4 h)}
+  accepts: {a: [(- s 9007199254740991)]}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // s must be a₀ + (2⁵³ − 1), past the bound at its definition's term.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[5]]))),
+            ["bound contract.let.s"]
+        );
+        // s = a₀ − (2⁵³ − 1) is bounded: accepted.
+        let (t, _) = template(
+            "
+contract:
+  for_some: {h: {domain: rat}}
+  let: {s: (* 4 h)}
+  accepts: {a: [(+ s 9007199254740991)]}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        assert!(matches!(
+            i.invoke(&given(&[&[5]])),
+            Some(InvocationOutcome::Accepted(_))
+        ));
+    }
+
+    #[test]
+    fn undetermined_instances_free_what_is_defined_from_them() {
+        // h needs tile; n is defined from h by a rule, and m from n by
+        // inversion; b needs nothing.
+        let (t, _) = template(
+            "
+contract:
+  params: {tile: {domain: int}, k: {domain: rat}}
+  for_some: {b: {domain: int}, h: {domain: rat}, n: {domain: rat}, m: {domain: rat}, q: {domain: rat}}
+  rules: {after: (= n (+ h 1)), twice: (= (* 2 m) n), ratio: (= (/ b q) k)}
+  accepts: {a: [b, (* h tile)]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
+        assert_eq!(instance_outcome(&t, &[0, 1]), "undetermined h m n");
+        // k = 0: the quotient must be 0, so no input is accepted.
+        assert_eq!(
+            instance_outcome(&t, &[1, 0]),
+            "vacuous contract.rules.ratio/0"
+        );
+        // The determinacy condition is checked first.
+        assert_eq!(instance_outcome(&t, &[0, 0]), "undetermined h m n");
+    }
+
+    #[test]
+    fn vacuity_reports_the_first_quotient_in_path_order() {
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: rat}}
+  for_some: {p: {domain: rat}, q: {domain: rat}}
+  rules: {zb: (= (/ 1 q) k), za: (= (+ (/ 2 p) 1) (+ k 1))}
+  yields: {y: [1]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[2]), "instantiated");
+        assert_eq!(instance_outcome(&t, &[0]), "vacuous contract.rules.za/0/0");
+    }
+
+    /// Contracts with one accepted shape `x` of three dims, and no
+    /// parameters: three that L0 solves, and one that needs L1, whose
+    /// inversions have requirements at the call.
+    const CONTRACTS: [&str; 4] = [
         BOUNDARY,
         "
 contract:
@@ -1041,6 +1364,14 @@ contract:
   rules: {sr: (= s (/ 1 (- n 2)))}
   accepts: {x: [b, n, (* b 2)]}
   yields: {y: [(+ r 1), (* s 0)]}
+",
+        "
+contract:
+  for_some: {d: {domain: int}, s: {domain: rat}, q: {domain: rat}, n: {domain: int, ge: 1}}
+  let: {t: (* s d)}
+  rules: {quot: (= (/ n q) (- d 1)), nr: (= n (+ d 1))}
+  accepts: {x: [d, (+ t 1), (- n d)]}
+  yields: {y: [(* q 2), (+ s 1)]}
 ",
     ];
 
@@ -1125,6 +1456,7 @@ contract:
         let i = match t.instantiate(params) {
             InstanceOutcome::Instantiated(i) => i,
             InstanceOutcome::Refused(r) => return Err(format!("instantiate {r}")),
+            other => return Err(format!("instantiate {other:?}")),
         };
         if stage == 3 {
             match i.invoke(&given(&[&[x]])) {
@@ -1171,6 +1503,180 @@ contract:
                     prop_assert!(ev.failures().is_empty());
                 }
                 InvocationOutcome::Rejected(fs) => prop_assert!(!fs.is_empty()),
+            }
+        }
+
+        /// A solve at L1 agrees with forward evaluation of the witness it
+        /// gives: every accepted dim gives back its given value, every rule
+        /// holds, every membership holds, every sym and requirement is
+        /// defined, and the yields are the solution's.
+        #[test]
+        fn an_l1_solve_agrees_with_forward_evaluation_of_its_witness(
+            text in crate::testing::case(),
+            chosen in prop::collection::vec(prop_oneof![3 => 1i64..7, 1 => -2i64..1], 4),
+        ) {
+            let Ok(case) = read_case(&text) else { return Ok(()) };
+            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
+            let t = ProcessTemplate::compile(
+                case.contract,
+                resolved.system.clone(),
+                &implemented_profile(),
+                TargetConfig::default(),
+            );
+            if !matches!(t.determination(), Determination::Solvable(_)) {
+                return Ok(());
+            }
+            let params: Vec<Rat> = resolved
+                .instances
+                .as_ref()
+                .map(|list| list[0].values.clone())
+                .unwrap_or_default();
+            let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
+                return Ok(());
+            };
+            let sys = t.system();
+            for inv in &resolved.invocations {
+                let outcome = i.invoke(&ProcessInvocation { shapes: inv.shapes.clone() }).unwrap();
+                let InvocationOutcome::Accepted(s) = outcome else { continue };
+                let w: Vec<Rat> = sys
+                    .vars
+                    .iter()
+                    .map(|v| s.witness.iter().find(|(n, _)| *n == v.name).unwrap().1.clone())
+                    .collect();
+                let mut ev = Evaluator::with_witness(sys, &params, &w);
+                for (k, dim) in sys.accepts[0].dims.iter().enumerate() {
+                    prop_assert_eq!(ev.term(dim.term).value, Some(inv.shapes[0][k].clone()), "{}", text);
+                }
+                for r in &sys.rules {
+                    prop_assert_eq!(ev.relation(&r.relation).0, Some(true), "{}", text);
+                }
+                for (v, value) in sys.vars.iter().zip(&w) {
+                    prop_assert!(v.membership.contains(value));
+                }
+                for (k, dim) in sys.yields[0].dims.iter().enumerate() {
+                    prop_assert_eq!(ev.term(dim.term).value, Some(s.shapes[1].1[k].clone()));
+                }
+                for r in sys.call.iter().chain(&sys.implied) {
+                    let _ = ev.operand(r.operand);
+                }
+                prop_assert!(ev.failures().is_empty(), "{}: {:?}", text, ev.failures());
+            }
+            // From the given values that forward evaluation gives from a
+            // chosen witness of which the rules hold, the reference
+            // determination gives that witness back, whatever the dims'
+            // memberships, unless an inversion's requirement fails of it.
+            // When every check holds of it, the solve accepts the given
+            // values, with that witness.
+            let w: Vec<Rat> = sys.vars.iter().zip(&chosen).map(|(_, v)| Rat::from(*v)).collect();
+            let mut ev = Evaluator::with_witness(sys, &params, &w);
+            let Some(dims) = sys.accepts[0]
+                .dims
+                .iter()
+                .map(|d| ev.term(d.term).value)
+                .collect::<Option<Vec<Rat>>>()
+            else {
+                return Ok(());
+            };
+            let mut holds = true;
+            for r in &sys.rules {
+                holds &= ev.relation(&r.relation).0 == Some(true);
+            }
+            if !holds || !ev.failures().is_empty() {
+                return Ok(());
+            }
+            let Determination::Solvable(reference) = t.determination() else { unreachable!() };
+            let givens = vec![dims.clone()];
+            let mut solve = Evaluator::with_call(sys, &params, CallInputs { givens: &givens, defs: &reference.defs });
+            for (k, x) in w.iter().enumerate() {
+                match solve.var(VarId(k)).value {
+                    Some(got) => prop_assert_eq!(&got, x, "{}", text),
+                    None => prop_assert!(
+                        solve.failures().iter().any(|f| f.value.as_ref().is_some_and(Rat::is_zero) || f.check == Check::Bound),
+                        "{}", text
+                    ),
+                }
+            }
+            holds &= dims.iter().all(|d| Membership::int_ge_1().contains(d))
+                && sys.vars.iter().zip(&w).all(|(v, x)| v.membership.contains(x));
+            for d in &sys.yields[0].dims {
+                holds &= ev.term(d.term).value.is_some_and(|y| Membership::int_ge_1().contains(&y));
+            }
+            for k in 0..sys.syms.len() {
+                holds &= ev.sym(SymId(k)).value.is_some();
+            }
+            for r in &sys.call {
+                holds &= ev.operand(r.operand).value.is_some_and(|q| r.membership.contains(&q));
+            }
+            if !holds || !ev.failures().is_empty() {
+                return Ok(());
+            }
+            match i.invoke(&ProcessInvocation { shapes: givens }).unwrap() {
+                InvocationOutcome::Accepted(s) => {
+                    let mut expected: Vec<(String, Rat)> =
+                        sys.vars.iter().map(|v| v.name.clone()).zip(w).collect();
+                    expected.sort_by(|a, b| a.0.cmp(&b.0));
+                    prop_assert_eq!(s.witness, expected, "{}", text);
+                }
+                InvocationOutcome::Rejected(fs) => prop_assert!(false, "{}: {:?}", text, fs),
+            }
+        }
+
+        /// Inversion gives back a witness: L1 solves every triangular
+        /// contract, and from the given values forward evaluation gives from
+        /// a witness of which the rules hold, its solve gives that witness,
+        /// unless a requirement of an inversion fails of it at the call.
+        #[test]
+        fn inversion_gives_back_the_witness(
+            text in crate::testing::triangular(),
+            chosen in prop::collection::vec(prop_oneof![-6i64..0, 1i64..7], 4),
+            denominators in prop::collection::vec(1i64..4, 4),
+        ) {
+            let case = read_case(&text).unwrap();
+            let resolved = resolve_case(&case).unwrap();
+            let t = ProcessTemplate::compile(
+                case.contract,
+                resolved.system.clone(),
+                &implemented_profile(),
+                TargetConfig::default(),
+            );
+            let Determination::Solvable(reference) = t.determination() else {
+                return Err(TestCaseError::fail(format!("not solvable: {text}")));
+            };
+            let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+            let InstanceOutcome::Instantiated(_) = t.instantiate(params.clone()) else {
+                prop_assert!(params[0].is_zero(), "{}", text);
+                return Ok(());
+            };
+            let sys = t.system();
+            let w: Vec<Rat> = chosen
+                .iter()
+                .zip(&denominators)
+                .map(|(n, d)| Rat::from(*n).checked_div(&Rat::from(*d)).unwrap())
+                .collect();
+            let mut ev = Evaluator::with_witness(sys, &params, &w);
+            let Some(dims) = sys.accepts[0]
+                .dims
+                .iter()
+                .map(|d| ev.term(d.term).value)
+                .collect::<Option<Vec<Rat>>>()
+            else {
+                return Ok(());
+            };
+            for r in &sys.rules {
+                if ev.relation(&r.relation).0 != Some(true) {
+                    return Ok(());
+                }
+            }
+            let givens = vec![dims];
+            let mut solve = Evaluator::with_call(sys, &params, CallInputs { givens: &givens, defs: &reference.defs });
+            for (k, x) in w.iter().enumerate() {
+                match solve.var(VarId(k)).value {
+                    Some(got) => prop_assert_eq!(&got, x, "{}", text),
+                    None => prop_assert!(
+                        solve.failures().iter().any(|f| f.value.as_ref().is_some_and(Rat::is_zero)),
+                        "{}", text
+                    ),
+                }
             }
         }
 
