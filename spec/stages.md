@@ -165,7 +165,8 @@ A requirement is checked only when its operand and its guards have values. When 
 it fails, or a node inside it is past the bound (below), and that is the one reported.
 
 **Values past the bound.** Every value a node takes is bounded ([`format.md`](format.md), Numbers): a term, a sym,
-a variable, a quotient or a remainder, the terms that an inversion gives values on its way down among them. The
+a variable, a quotient or a remainder, the terms that an inversion gives values on its way down among them, and the
+terms of a block's equations, which take their values forward once the block is solved. The
 partial results of an operator with more than two arguments are not values, and neither are the steps of an
 operation on the way to its reduced result. Wherever forward evaluation evaluates a node, a value past the bound is
 a `bound` failure at the node, checked at the latest binding time of the node and its guards, as a requirement is:
