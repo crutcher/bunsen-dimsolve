@@ -92,7 +92,9 @@ generic schedule ──instantiate(values)──▶ concrete schedule ──invo
 | 7 | **invoke** | a concrete schedule, the accepted shapes' values | a witness and shapes, or a rejection | the caller |
 
 Each stage's output is plain data that can be inspected and serialized. Each stage is also a conformance operation
-of its own, so a disagreement between implementations points to one stage. Read, resolve and determine involve no
+of its own, so a disagreement between implementations points to one stage: read's tree and resolve's system each
+have a file per case, which the next stage loads, and determine's reference determination is in each result
+([`format.md`](format.md), Stage files). Read, resolve and determine involve no
 strategy: they and the complete template are the same in every implementation. Prune and plan are where
 implementations may differ, within the laws below.
 
@@ -379,6 +381,9 @@ reference's.
 
 - **`diagnostics`:** its reports are the reference reports.
 - **`pruning`:** its pruned template is the one the cover rule gives (prune).
+- **`stages`:** its tree, its system and its reference determination are the reference's, in the forms
+  [`format.md`](format.md) gives (Stage files), and its resolve and determine run from those forms, loaded. With
+  it, each stage is checked on its own.
 
 Conformance compares a part only where the implementation guarantees it ([`format.md`](format.md), Comparing
 results). An implementation can firm up a guarantee without changing its solver: for `diagnostics`, by running each

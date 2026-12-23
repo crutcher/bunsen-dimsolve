@@ -419,7 +419,15 @@ signature:
   params: {tile: {domain: int, ge: 1}}
   rules: []
   requires: []
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: c, at: "contract.accepts.a[3]", round: 0}
+        - {unknown: h_win, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: w_win, at: "contract.accepts.a[2]", round: 1}
+      checks: []
 template:
   implied: []
   determinacy:
@@ -552,12 +560,42 @@ Pruning leaves out no block condition.
 
 | Outcome | Holds |
 |----|----|
-| `solvable` | Nothing more. Its determinacy conditions are in `template`. |
+| `solvable` | `cases`: the reference determination ([`levels.md`](levels.md)), one entry for each case, in case order, below. Its determinacy conditions are in `template`. |
 | `undetermined` | `free`: the determined variables that the parameters and the accepted shapes never determine, sorted. |
 | `beyond_profile` | `needs?` (`{level, extensions}`) and `at?` (a path). Both are for information only, and are not compared. |
 
 An L0 implementation can't tell an undetermined contract from one that needs inversion, so it reports both as
 `beyond_profile` ([`levels.md`](levels.md), L0).
+
+**The reference determination.** Each entry of `cases` is a map. It names each unknown as a [system
+file](#the-system) does: a variable by its name, and a quotient or a remainder as `{quotient: P}` or
+`{remainder: P}`, with `P` its division's path.
+
+| Key | Holds |
+|----|----|
+| `when` | Present only when the determination is split (L4): the case's guards, each a relation, printed, in split order, as a determinacy condition's. |
+| `bindings` | Each unknown that an equation binds alone, as `{unknown, at, round}`: the equation's path, and the round that binds it, round 0 being the direct reads. Ordered by round, then by `at`. |
+| `blocks` | Present only when some are (L2): each block, as `{block, unknowns, round}`: its equations' paths in path order, and its unknowns, variables sorted by name, then quotients and remainders by path, a quotient before the remainder of its division. Ordered by round, then by first equation. |
+| `sealed` | Present only with `latent` when some are: each sealed node, as `{node, at, round}`: the node as an operand, a sym's name or `{term: P}`; the path of the equation that sealed it; and the round. Ordered by round, then by `at`. |
+| `checks` | The paths of the equations that define nothing, sorted. |
+
+For example, `l0/rounds` gives this. `half` and `same` read only `b` and `c`, so round 1 binds `n` and `w`; `wide`
+reads `twice_n`, which reads `n`, so it is a check:
+
+```yaml
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: c, at: "contract.accepts.x[1]", round: 0}
+        - {unknown: n, at: contract.rules.half, round: 1}
+        - {unknown: w, at: contract.rules.same, round: 1}
+      checks: ["contract.accepts.x[2]", contract.rules.wide]
+```
+
+Its unknowns are those determine binds; a latent variable left unbound is in none of the lists. The `cases` are
+compared only under `stages` ([Comparing results](#comparing-results)).
 
 ### An instance's outcome
 
@@ -588,6 +626,119 @@ A failure that reads a value tainted by another failure is not reported. `at` is
 as for problems. Which equation defines each variable is the level's reference determination
 ([`levels.md`](levels.md)).
 
+## Stage files
+
+Read and resolve are each a conformance operation of their own, run from the previous stage's expected output
+([`stages.md`](stages.md)). They are the same at every level, so each case has one file for each:
+
+| File | Holds |
+|----|----|
+| `<case>.read.yaml` | Read's output: [the tree](#the-tree), or `{outcome: invalid, problems}` with read's problems. |
+| `<case>.resolve.yaml` | Resolve's output: `{outcome: valid, system}`, with [the system](#the-system), or `{outcome: invalid, problems}` with resolve's problems. Absent when read has problems. |
+
+Each starts with a comment naming its case. A result's `problems` are read's, or else resolve's, as these give them.
+
+**Running a case by stages.** Under the `stages` guarantee, a runner, for each case:
+
+1. reads the case, and compares the tree, or read's problems, with `<case>.read.yaml`;
+2. loads the tree from `<case>.read.yaml`, resolves it, and compares the system, or resolve's problems, with
+   `<case>.resolve.yaml`;
+3. for each result, loads the system from `<case>.resolve.yaml`, runs determine and every stage after it at the
+   result's profile, and compares the result.
+
+So each stage is checked on the expected output of the one before it, and a disagreement points to one stage, even
+where an earlier stage disagrees too. **Loading** takes a file as written: determine and the stages after it run on
+the system the file holds, not on one its own resolve gives from the case. A loader that builds the system some
+other way, such as by resolving again what the file holds, must give that same system, or report the file as one it
+can't load. Without `stages`, a result is run from the case alone.
+
+### The tree
+
+A tree is written as its case, in **normal form**: the case document that reading gives this tree from, and that
+printing the tree gives back. So reading a printed tree gives the same tree, and printing it again gives the same
+text. In normal form:
+
+- the keys are in this page's order: `contract`, `instances`, `invocations`; in `contract`, `params`, `for_some`,
+  `let`, `rules`, `requires`, `accepts`, `yields`; in a membership, `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`,
+  `rem`, `latent`; in a declared requirement, `term`, the membership's keys, `when`; in a `let` map, `be`, then the
+  membership's keys; in an invocation, `instance`, `shapes`. A section with no entries is left out, apart from
+  `params` and `instances`, which are written whenever the case writes them, since `params: {}` is a case with
+  parameters, and `for_some`, which is required;
+- the entries of each named map are in the order written;
+- each expression is [printed](#syntax), and each number is written reduced, as a result writes it ([Writing
+  YAML](#results));
+- a membership is as written: a named class stays named, and `rem: 0` stays when written. Read expands nothing;
+- an `if` keeps the short form it is written in.
+
+A tree file is itself a case, so any runner can read it. It holds no comments.
+
+### The system
+
+A system is a map. It names each node by its name or its written path, never by a `$n` sym, whose numbering is each
+implementation's own. An **operand** is:
+
+- a number;
+- a parameter, a variable or a sym: its name;
+- a written term: `{term: P}`, with `P` its term path;
+- an accepted dim's given value: `{given: P}`, with `P` the dim's path;
+- an opened division's quotient or remainder: `{quotient: P}` or `{remainder: P}`, with `P` the division's path.
+
+A **binding time** is `constant`, `parameter` or `call` ([`stages.md`](stages.md), Binding times). A relation is
+`[rel, a, b]`, with `rel` written as in an expression, and `a` and `b` operands.
+
+| Key | Holds |
+|----|----|
+| `params` | A map from each parameter to its membership, expanded. |
+| `variables` | A map from each variable to its membership, expanded, with `latent: true` when it is latent. |
+| `syms` | Each sym, in `let` order, as `{name, be, membership, time}`: its definition, an operand; its declared membership, expanded, present only when it has one; and its binding time. A declared membership is among the `requirements` too, unless resolve decides it. |
+| `terms` | A map from the path of each compound term, an operator applied, to the term: `{apply, args, time}`, with `apply` the operator as written and `args` its operands in order. An `if` is `{apply: if, relation, args, time}`, with its branches written out ([Operators](#operators)). A term of an opened division takes the value of its quotient or remainder ([`levels.md`](levels.md), L3), given as `value`, after `args`. Written in path order. |
+| `yields` | A map from each yielded shape to the operands of its dims, in order. |
+| `equations` | Each equation, as `{at, left, right}`: an accepted dim, at its path, with `{given: at}` on the left and its expression's operand on the right; an equality rule, at its path, with its two sides. Ordered by `at`. |
+| `divisions` | Each opened division, once, as `{at, dividend, divisor}`, at the path of its first term in path order ([`levels.md`](levels.md), L3): the first term's argument, as written, and its divisor, 1 for `floor` and `ceil`. A `ceil`'s division is of the argument's negation. Its defining equation, its range checks and the terms they need follow from it, and are not written. Ordered by `at`. |
+| `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of `{given: at}`, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards printed, present only when it has some. |
+| `requirements` | Every requirement that resolve doesn't decide itself, as `{at, of, membership, when, time}`: its operand, its membership expanded, its guards printed, outermost first, as a template writes them, present only when it has some, and the binding time it is checked at, `parameter` (an implied rule) or `call`. These are the operators' requirements, a sym's declared membership and a yielded dim's ([`stages.md`](stages.md), resolve). Ordered by `at`. |
+| `instances`, `invocations` | The given values, as resolved: each instance's parameter values, and each invocation's instance and shapes, with numbers reduced. Present only when the case has them. |
+
+For example, the case
+
+```yaml
+contract:
+  params: {tile: {domain: int_ge_1}}
+  for_some: {h: {domain: int, ge: 1}}
+  accepts: {x: [(+ (* h tile) 2)]}
+  yields: {y: [(div 64 tile)]}
+instances:
+  t32: {tile: 32}
+```
+
+resolves to
+
+```yaml
+outcome: valid
+system:
+  params: {tile: {domain: int, ge: 1}}
+  variables: {h: {domain: int, ge: 1}}
+  syms: []
+  terms:
+    "contract.accepts.x[0]": {apply: +, args: [{term: "contract.accepts.x[0]/0"}, 2], time: call}
+    "contract.accepts.x[0]/0": {apply: "*", args: [h, tile], time: call}
+    "contract.yields.y[0]": {apply: div, args: [64, tile], time: parameter}
+  yields: {y: [{term: "contract.yields.y[0]"}]}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "contract.yields.y[0]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+  instances:
+    t32: {tile: 32}
+```
+
+`(div 64 tile)` reads no variable, so its division is not opened.
+
 ## Comparing results
 
 Two results are compared by structure:
@@ -607,6 +758,7 @@ implementation guarantees ([`stages.md`](stages.md), Outcomes and reports), and 
 |----|----|
 | `diagnostics` | The reports: `problems`; an `undetermined` determination's or instance's `free`; a `refused` instance's `check`, `at` and `value`; a `rejected` invocation's `failures`, `forced` and `inadmissible`. |
 | `pruning` | Every `pruned` mark in `template`. |
+| `stages` | The determination's `cases`, and the stage files: without `stages`, a runner neither reads nor compares them, and runs each result from its case alone ([Stage files](#stage-files)). |
 
 Everything else is an outcome, and is compared whatever the guarantees. A runner reports which guarantees it ran
 with, so that a result compared without one is never mistaken for one compared in full.
