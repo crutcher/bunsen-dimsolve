@@ -47,7 +47,7 @@ settle on one implementation for bunsen. So:
 |----|----|----|
 | `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the conformance case and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
 | `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
-| `rust/` | Rust trial implementation: a cargo workspace | planned |
+| `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/dimsolve` (the core: pure Rust, builds for wasm) and `crates/dimsolve-cli` (the `dimsolve` binary and the conformance runner) | started: `L0`, guarantees `diagnostics`, `pruning` |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
 | `typescript/` | TypeScript trial implementation: a pnpm workspace | planned |
 
@@ -119,9 +119,13 @@ bindings). Add a dependency only when it is clearly worth more than the code it 
 These are defaults until the first PR for each tree settles them. That PR updates this section.
 
 - **Rust.** Follow [bunsen-fdl-dev's STYLE.md](https://github.com/zspacelabs/bunsen-fdl-dev/blob/main/STYLE.md),
-  adopted from bunsen's, so that a crate drafted here can move into bunsen unchanged. Its main rules: rustdoc on
-  every public item, `try_x` / `x` error pairs, and `use super::*;` at the top of test modules. Stable toolchain,
-  with nightly `rustfmt`.
+  adopted from bunsen's, so that a crate drafted here can move into bunsen unchanged: rustdoc on every public item,
+  `try_x` / `x` error pairs, `use super::*;` in test modules, and its `rustfmt.toml` (nightly `rustfmt`). Stable
+  toolchain, edition 2024; workspace lints deny warnings and warn on missing docs. Values are `Rat`, a reduced
+  `num-rational` bignum, never floats. YAML is read from `saphyr-parser`'s events, with the YAML 1.2 core schema,
+  the tags, the integer limit and duplicate keys applied by our own code; never a serde-based YAML reader. Laws are
+  `proptest` properties; every public item with behaviour has a doctest; `crates/dimsolve-cli/tests/corpus.rs` runs
+  the corpus.
 - **TypeScript.** Follow bunsen-fdl-dev's TypeScript setup: a pnpm workspace, strict `tsc`, Biome for lint and
   format, and vitest. Node ≥ 22.12.
 - **Haskell** (the reference implementation, [#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)):
@@ -152,13 +156,15 @@ cabal haddock --haddock-all
 fourmolu --mode check app src test
 ```
 
-**Rust**, when it exists, uses the same commands as bunsen-fdl-dev:
+**Rust**, from `rust/` (CI: `.github/workflows/rust.yml`):
 
 ```sh
 cargo +nightly fmt --check
 cargo clippy --workspace --all-targets --all-features
 cargo test --workspace
+cargo run --bin dimsolve -- conformance ../conformance
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
+cargo build -p dimsolve --target wasm32-unknown-unknown
 ```
 
 ## Workflow
