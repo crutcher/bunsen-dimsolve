@@ -22,6 +22,7 @@
 //! - [`eval`]: forward evaluation, with taint.
 //! - [`resolve`]: stage 2, from the tree to the system.
 //! - [`determine`]: stage 3, the reference determination at L0.
+//! - [`template`]: the signature, the complete template, and prune's marks.
 
 pub mod case;
 pub mod determine;
@@ -35,4 +36,5 @@ pub mod read;
 pub mod resolve;
 pub mod sexp;
 pub mod system;
+pub mod template;
 pub mod yaml;

@@ -240,6 +240,76 @@ impl Membership {
         true
     }
 
+    /// Whether this membership lies within `b`'s, key by key: the cover rule's
+    /// table (`spec/stages.md`, prune). It is not complete: `{domain: int, gt:
+    /// 0}` does not lie within `{domain: int, ge: 1}` by it.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     membership::{
+    ///         Domain,
+    ///         Membership,
+    ///     },
+    ///     rational::Rat,
+    /// };
+    ///
+    /// let int_ge_1 = Membership::int_ge_1();
+    /// assert!(int_ge_1.lies_within(&Membership::rat_ne_0()));
+    /// assert!(int_ge_1.lies_within(&Membership::of(Domain::Int)));
+    /// let int_gt_0 = Membership::of(Domain::Int).with_lower(Rat::zero(), true);
+    /// assert!(!int_gt_0.lies_within(&int_ge_1));
+    /// assert!(int_ge_1.lies_within(&int_gt_0));
+    /// ```
+    pub fn lies_within(
+        &self,
+        b: &Membership,
+    ) -> bool {
+        if b.domain == Domain::Int && self.domain != Domain::Int {
+            return false;
+        }
+        if let Some(q) = &b.lower {
+            let ok = match &self.lower {
+                None => false,
+                // `ge: q` needs `ge: p` or `gt: p` with p ≥ q; `gt: q` needs
+                // `gt: p` with p ≥ q, or `ge: p` with p > q.
+                Some(p) if q.strict && !p.strict => p.value > q.value,
+                Some(p) => p.value >= q.value,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        if let Some(q) = &b.upper {
+            let ok = match &self.upper {
+                None => false,
+                Some(p) if q.strict && !p.strict => p.value < q.value,
+                Some(p) => p.value <= q.value,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        if let Some(q) = &b.ne
+            && self.contains(q)
+        {
+            return false;
+        }
+        if let Some(r) = &b.residue {
+            let ok = match &self.residue {
+                None => false,
+                Some(a) => {
+                    use num_integer::Integer;
+                    a.modulus.is_multiple_of(&r.modulus)
+                        && (&a.rem - &r.rem).mod_floor(&r.modulus).is_zero()
+                }
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The membership's keys and values, in the order a result writes them:
     /// `domain`, `ge` or `gt`, `le` or `lt`, `ne`, `mod`, `rem`. `rem` is left
     /// out when it is 0, its default.
@@ -529,6 +599,82 @@ mod tests {
                 vec!["contract.params.x.gt"],
             ]
         );
+    }
+
+    #[test]
+    fn the_cover_table() {
+        let int = || Membership::of(Domain::Int);
+        let r = |s: &str| s.parse::<Rat>().unwrap();
+        let even = Residue::new(2.into(), 0.into()).unwrap();
+        let mod4rem2 = Residue::new(4.into(), 2.into()).unwrap();
+        let mod4rem0 = Residue::new(4.into(), 0.into()).unwrap();
+        let cases = [
+            (
+                int().with_lower(r("1"), false),
+                int().with_lower(r("0"), true),
+                true,
+            ),
+            (
+                int().with_lower(r("0"), true),
+                int().with_lower(r("1"), false),
+                false,
+            ),
+            (
+                int().with_lower(r("2"), false),
+                int().with_lower(r("1"), false),
+                true,
+            ),
+            (
+                int().with_lower(r("1"), true),
+                int().with_lower(r("1"), true),
+                true,
+            ),
+            (
+                int().with_upper(r("4"), true),
+                int().with_upper(r("4"), false),
+                true,
+            ),
+            (
+                int().with_upper(r("4"), false),
+                int().with_upper(r("4"), true),
+                false,
+            ),
+            (
+                int().with_upper(r("3"), false),
+                int().with_upper(r("4"), true),
+                true,
+            ),
+            (Membership::of(Domain::Rat), int(), false),
+            (
+                int().with_lower(r("1"), false),
+                Membership::rat_ne_0(),
+                true,
+            ),
+            (int(), Membership::of(Domain::Rat).with_ne(r("1/2")), true),
+            (
+                int().with_residue(mod4rem2.clone()),
+                int().with_residue(even.clone()),
+                true,
+            ),
+            (
+                int().with_residue(mod4rem0),
+                int().with_residue(even.clone()),
+                true,
+            ),
+            (
+                int().with_residue(even),
+                int().with_residue(mod4rem2),
+                false,
+            ),
+            (
+                int(),
+                int().with_residue(Residue::new(1.into(), 0.into()).unwrap()),
+                false,
+            ),
+        ];
+        for (a, b, expected) in cases {
+            assert_eq!(a.lies_within(&b), expected, "{a} within {b}");
+        }
     }
 
     #[test]
