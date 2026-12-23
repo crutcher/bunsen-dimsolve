@@ -162,7 +162,23 @@ is not checked: its value is tainted, and the sym's `operand_domain` is the prob
 only the failures on the boundary (invoke, below).
 
 A requirement is checked only when its operand and its guards have values. When one has none, a requirement inside
-it fails, and that is the one reported.
+it fails, or a node inside it is past the bound (below), and that is the one reported.
+
+**Values past the bound.** Every value a node takes is bounded ([`format.md`](format.md), Numbers): a term, a sym,
+a variable, a quotient or a remainder, the terms that an inversion gives values on its way down among them. The
+partial results of an operator with more than two arguments are not values, and neither are the steps of an
+operation on the way to its reduced result. Wherever forward evaluation evaluates a node, a value past the bound is
+a `bound` failure at the node, checked at the latest binding time of the node and its guards, as a requirement is:
+
+- **constant:** here, a problem, `bound`, at its term path, where its guards hold;
+- **parameter-time:** at instantiate, a refusal;
+- **call-time:** at invoke, a failure.
+
+A sym is never past the bound by itself: its value is its definition's, so the failure is at the definition's term,
+`contract.let.s.be` in the long form. A node past the bound has no value, as an operator whose requirement fails has none: what reads it is not checked
+(resolve), passed over (instantiate) or tainted (invoke). A term that reads a sym outside its own membership is
+still checked for its bound, as for an operator's requirement. An implementation need not compute a value to know that it
+is past the bound: `(^ 9 (^ 9 9))` is.
 
 Requirements are written over the terms as written, so a guard may name syms. The parameters an implied rule
 **reads** are those its operand and its guards read, through the syms they name.
@@ -286,10 +302,10 @@ beyond profile (The caller's operations).
 
 1. Check the parameter values against the parameter domain: the memberships, in the parameters' name order; the
    written rules in the signature, in name order; the declared requirements in the signature, in name
-   order. Name order is sorted by code point, not the order written; then every implied rule, none left out by pruning, in the
-   order of their term paths ([`format.md`](format.md), An instance's outcome). The first check that fails is
+   order. Name order is sorted by code point, not the order written; then every implied rule, none left out by pruning, and the bound
+   of every term whose latest binding time, with its guards', is parameter, in the order of their term paths ([`format.md`](format.md), An instance's outcome). The first check that fails is
    reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
-   implied rule inside them fails, and is reported.
+   implied rule or a bound inside them fails, and is reported.
 2. Substitute the values and fold constants. From L4, drop each case with a guard over parameters that is false
    ([`levels.md`](levels.md), L4).
 3. Check the determinacy conditions, none left out by pruning: the requirements of inversions, and the blocks over
@@ -307,8 +323,8 @@ factor a block here, or at each call.
 **What can go wrong.** Each outcome points where whoever instantiates can act on it:
 
 - **Refused:** the values are outside the parameter domain: they break a membership, a written rule or an implied
-  rule. The refusal is reported at `$values.<name>`, as fdl does, at the written rule, or at the implied rule's
-  operand, with its value.
+  rule, or a value they give a node is past the bound. The refusal is reported at `$values.<name>`, as fdl does, at the written rule, at the implied rule's
+  operand, with its value, or at the term past the bound.
 - **Undetermined:** a determinacy condition fails, or a block that is structurally full rank is numerically
   singular. The values are inside the parameter domain, but with them the accepted shapes don't determine every
   variable. The outcome names the variables left free.
@@ -343,7 +359,8 @@ to it. A term of an opened division takes its value from the division's quotient
   an operand of its operator fails a requirement (a `membership` failure at the operand's term path), when it is
   a variable whose inversion fails a requirement checked at the call (a `membership` failure at the operand, or
   at the quotient), when it is a quotient or a remainder outside its range (a `membership` failure at its term:
-  [`levels.md`](levels.md), L3), or when it reads a tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
+  [`levels.md`](levels.md), L3), when it is past the bound (a `bound` failure at its node), or when it reads a
+  tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
   operand's. An `equality` check, a rule or a declared requirement taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
   boundary, and no other: a failure that reads a tainted value follows from one already reported.

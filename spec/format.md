@@ -50,13 +50,23 @@ For example: `0`, `12`, `-3`, `3/2`, `-129/32`.
 - A leading zero is refused, so `007` is not a number.
 - There are no decimal fractions and no exponents.
 
+**Values are bounded.** A value is **bounded** when, reduced, its numerator and its denominator are each at most
+2⁵³ − 1 (9007199254740991) in magnitude: the YAML integer limit, and JavaScript's limit for exact integers. Every
+number written in a case is bounded, and so is every value a node takes ([`stages.md`](stages.md), Values past the
+bound). A value that isn't is **past the bound**.
+
+- A number atom written past the bound is `bound`, at read. It is checked once reduced, so `18014398509481982/2` is
+  bounded, and `1/9007199254740992` is not. A YAML integer past it breaks a rule of reading YAML: `yaml`.
+- A computed value past the bound is a `bound` failure at its node, at the stage that computes it: a problem at
+  resolve, a refusal at instantiate, or a rejection at invoke.
+
 In a YAML position that takes a number, write either:
 
 - a YAML integer, `10`, or
-- a YAML string holding a number atom, `3/2` or `"123456789012345678901"`.
+- a YAML string holding a number atom, `3/2` or `"-129/32"`.
 
-A YAML float (`1.5`) is refused. YAML 1.2 reads an unquoted `3/2` as a string, so it needs no quotes. A number
-beyond ±(2⁵³ − 1) is quoted.
+A YAML float (`1.5`) is refused. YAML 1.2 reads an unquoted `3/2` as a string, so it needs no quotes. A whole number
+within the bound is a YAML integer, so it never needs quotes either.
 
 ## Expressions
 
@@ -359,7 +369,7 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 | Position | Where | Holds | Otherwise |
 |----|----|----|----|
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
-| **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
+| **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number`; a number atom past the bound: `bound` |
 | **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
 | **word** | `domain`; `latent` | for `domain`, a YAML string: `int`, `rat` or a named class; for `latent`, a YAML bool | the wrong YAML kind, a string for `latent` among them: `wrong_kind`; another word for `domain`: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
@@ -371,6 +381,7 @@ Every name, not only the names that expressions refer to, follows the `name` gra
 
 - Text that is not one S-expression is `syntax`, at the expression's path.
 - A token that is neither a number atom nor a name is `syntax`, at its term path.
+- A number atom past the bound is `bound`, at its term path.
 - A list whose first item is not an operator or a relation is `syntax`, at the list's term path.
 - An operator or a relation with the wrong number of arguments is `arity`, at the list's term path.
 - A reserved word as an argument is `reserved_name`, at its term path.
@@ -381,7 +392,7 @@ Every name, not only the names that expressions refer to, follows the `name` gra
 **Which problems are reported.**
 
 - Read reports `yaml`, `wrong_kind`, `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name` and
-  `arity`. Resolve reports the other codes.
+  `arity`, and `bound` for a written number. Resolve reports the other codes, and `bound` for a constant's value.
 - A problem is reported by the first stage that has any: when read reports problems, resolve does not run.
 - Read checks every position. It looks no further into a position that has a problem: there is no `unknown_key`
   inside a list given in place of a map, and no `arity` inside text that is not an S-expression. Within an
@@ -420,6 +431,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | an invocation's given shape that is a shape of `yields`; a given shape with a number of dims other than its declaration's | the given shape |
 | `operand_domain` | a requirement whose operand and guards are all constant, whose guards hold, and whose operand is outside its membership ([`stages.md`](stages.md), resolve) | the operand's term path |
 | `never_holds` | a rule over constants alone that doesn't hold; a declared requirement over constants alone whose guards hold and whose term is outside its membership | the rule, or the declared requirement |
+| `bound` | a constant term whose value is past the bound, where its guards hold ([Numbers](#numbers)) | its term path |
 
 - A name that is defined twice refers to its first definition.
 - A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A
@@ -587,6 +599,7 @@ Pruning leaves out no block condition.
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
 | `never_holds` | A written rule or a declared requirement over constants alone that doesn't hold ([`stages.md`](stages.md), rule 1). |
+| `bound` | A number past the bound: one written in a case, at read, or a constant's value, at resolve ([Numbers](#numbers)). |
 
 ### The determination's outcome
 
@@ -634,7 +647,7 @@ compared only under `stages` ([Comparing results](#comparing-results)).
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`. |
+| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`; or `bound`, a term past the bound that instantiate checks: one whose latest binding time, with its guards', is parameter ([`stages.md`](stages.md), Values past the bound), at its term path, with no `value`. |
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only: at L1, the quotient whose value must be nonzero. |
 
@@ -650,9 +663,9 @@ A failure is a map:
 
 | Key | Holds |
 |----|----|
-| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), `rule` (a rule or a guard is false), `determinacy` (a block is singular at the call: [`levels.md`](levels.md), L2; or more than one case holds: L4), `cases` (no case holds, and no failure is shared by every taken case: L4), or `inverse` (a power must take a value that no value of its operand gives it: [`levels.md`](levels.md), L5). |
-| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, the first equation of a singular block, in path order, the term of a quotient or a remainder out of its range, or a defining equation ([`levels.md`](levels.md), L3), or a piecewise term: of a false guard, where two cases that hold part, or, for `cases`, the first whose split gave the cases different pieces (L4); or, for `inverse`, the power (L5). |
-| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side; at a defining equation, the value of its dividend. For `inverse`, the value the power had to take. It is absent for `rule`, `determinacy` and `cases`. |
+| `check` | `membership` (a variable's or a sym's declared membership, a dim's implicit one, a declared requirement's, or an operator's requirement's), `equality` (two values of one node disagree), `rule` (a rule or a guard is false), `determinacy` (a block is singular at the call: [`levels.md`](levels.md), L2; or more than one case holds: L4), `cases` (no case holds, and no failure is shared by every taken case: L4), `inverse` (a power must take a value that no value of its operand gives it: [`levels.md`](levels.md), L5), or `bound` (a value past the bound: [Numbers](#numbers)). |
+| `at` | The path of the constraint that failed: the variable's `for_some` entry, the sym's `let` entry, the dim, the declared requirement, the operator's requirement's operand, an inversion's requirement's operand or quotient ([`levels.md`](levels.md), L1), the rule, the first equation of a singular block, in path order, the term of a quotient or a remainder out of its range, or a defining equation ([`levels.md`](levels.md), L3), or a piecewise term: of a false guard, where two cases that hold part, or, for `cases`, the first whose split gave the cases different pieces (L4); or, for `inverse`, the power (L5); or, for `bound`, the node past it: a variable's `for_some` entry, a term's path, or, for a quotient or a remainder, its division's path. |
+| `value` | The value that failed it. For `membership`, the value checked. For `equality` at an accepted dim, the value its expression evaluates to, which the given value differs from; at an equality rule, the value of its right side; at a defining equation, the value of its dividend. For `inverse`, the value the power had to take. It is absent for `rule`, `determinacy`, `cases` and `bound`. |
 
 A failure that reads a value tainted by another failure is not reported. `at` is compared as text by code point,
 as for problems. Which equation defines each variable is the level's reference determination
