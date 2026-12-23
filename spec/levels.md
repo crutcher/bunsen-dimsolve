@@ -5,8 +5,10 @@
 > [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1) into levels that can be implemented one at a time. Each
 > open question it depends on is marked, with its issue.
 
-A **level** is a set of operators an implementation reads, plus the inversion rules it applies to them. Levels are
-cumulative: L*n* includes everything in L*n−1*. An **extension** is a named capability, outside the series, that
+A **level** is how much an implementation solves: which terms its determination may invert, open or split, and how
+([What a level cuts](#what-a-level-cuts)). It never limits what the implementation reads: every implementation
+reads, resolves and evaluates forward the whole language, at every level. Levels are cumulative: L*n* includes
+everything in L*n−1*. An **extension** is a named capability, outside the series, that
 an implementation may add on top of a level it requires.
 
 An implementation's **profile** is its level plus its extensions. For example: `L2 + latent`.
@@ -15,12 +17,12 @@ An implementation's **profile** is its level plus its extensions. For example: `
 
 - **One meaning.** Forward evaluation is total, apart from an operand outside the membership its operator puts on
   it, such as a divisor of 0 ([`format.md`](format.md), Operand memberships), and the same at every level. An
-  expression has the same value in every implementation whose profile admits it. A higher level adds operators
-  and solving power. It never changes an answer that a lower level gives.
+  expression has the same value in every implementation, whatever its profile. A higher level adds solving power:
+  terms it may invert, open or split. It never changes an answer that a lower level gives.
 - **Solvability depends on what is bound, not only on the syntax.** Within a profile, whether an expression can be
   solved depends on what is bound when it is reached (#3). For example, `h * w * c` with `w` and `c` bound is
-  solvable at L1. So a level does not classify expressions. It sets which operators may appear, and which
-  inversions the solver must perform.
+  solvable at L1. So a level does not classify expressions. It sets which inversions the solver performs, and any
+  operator may appear wherever forward evaluation reaches it from values already bound.
 - **Three outcomes, never mixed up.** For a contract and an input, an implementation returns one of:
   - **accepted**: the witness and the evaluated shapes;
   - **rejected**: the input fails a check, and the diagnostic names the origin term;
@@ -33,6 +35,34 @@ An implementation's **profile** is its level plus its extensions. For example: `
 - **Forward only.** A contract is solved from its parameters and its accepted shapes to its yields, never the
   reverse ([`stages.md`](stages.md), rule 3). Solving means finding the variables from the accepted dims; the
   yields are then evaluated.
+
+## What a level cuts
+
+- **The whole language at every level.** Reading, resolving, forward evaluation and the operators' requirements are
+  the same at every level ([`format.md`](format.md), [`stages.md`](stages.md)): every operator and every relation,
+  with its requirements. So is everything that follows from them alone: the problems, the signature, the implied
+  rules, and the requirements of the complete template. A level cuts only the determination, and so the solves
+  that invoke runs.
+- **An operator's level.** Each operator and relation has the level that introduces it ([`format.md`](format.md),
+  Operators): the level from which the determination may invert, open or split a term that applies it. The
+  operators of L0 are inverted from L1.
+- **Above the level, forward only.** The determination at a level never inverts, opens or splits a term whose
+  operator is above the level, and never binds an unknown through one. Such a term is evaluated forward, where
+  every unknown it reads is bound. An equation that reads one only through values bound is a check, as at L0.
+  A division's quotient and remainder are bound with its dividend, at every level (L3).
+- **Stuck above the level.** When the determination ends with unknowns unbound, after every round, block and split
+  its level performs, and an equation that defines none reads one of them through a term whose operator or relation
+  is above the level, the contract is beyond profile. Its `needs` is the highest such level, and its `at` the first
+  such equation in path order, both for information only ([`format.md`](format.md)). The equations are the accepted
+  dims, the `let` definitions and the equality rules. A comparison rule is a check, never an equation, since no
+  level solves from it (L4), so the rounds are never stuck on one; nor on a declared requirement or a yielded dim.
+  This is decided before the under-determined part (L1): the contract is not `undetermined` at a level that could
+  not solve through all it reads. With `x: [(abs (- w 4)), (^ w 2)]`, L4 splits the `abs`, which binds `w` in each
+  case, and `x₁` is a check: L4 solves it, though it writes `^`.
+
+For example, `x: [h, w, (max h w)]` with `yields: {y: [(abs (- h w))]}` is solved at L0: `h` and `w` are read
+directly, `x₂` is a check, and `y₀` is evaluated forward. `x: [(abs (- w 4))]` is beyond profile below L4, which
+splits the `abs` into its two cases.
 
 ## The running example
 
@@ -57,8 +87,9 @@ inversion.
 
 - **Values and memberships:** exact rationals (#2). Memberships are ℤ, ℚ and intervals of either, with open
   bounds allowed (`[1, ..)`). Dim positions are implicitly ℤ ∩ [1, ∞).
-- **Operators:** integer and rational literals; variable and sym names; `+`, binary and unary `−`, `*`, and exact
-  `/`, between any expressions; parentheses.
+- **Operators:** the whole language, evaluated forward only ([What a level cuts](#what-a-level-cuts)). The operators
+  L0 introduces are integer and rational literals; variable and sym names; `+`, binary and unary `−`, `*`, and
+  exact `/`, between any expressions; parentheses; and the relation `=`.
 - **Binding:** a variable is bound only by a **direct read** (an accepted dim whose expression is that variable
   alone, so `b := a₀`), or by an **equality rule** with the variable alone on one side, `(= x e)` or `(= e x)`, whose
   other side reads, directly or through syms, only constants, parameters and variables already bound.
@@ -79,14 +110,13 @@ inversion.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, including one an operator puts on an operand, or a failed equality. Each
   carries the origin term and the values that reached it.
-- **Beyond profile:** an unknown that L0 cannot bind; an operator or a relation of a later level; a latent
-  variable, which needs the `latent` extension.
+- **Beyond profile:** an unknown that L0 cannot bind; a latent variable, which needs the `latent` extension.
 
 ### L1: Triangular inversion
 
 The committed *triangular* family: each variable is defined by one equation, from values already bound.
 
-- **Operators:** as L0.
+- **Operators:** none new: it inverts L0's.
 - **Inversion:** an equation **defines** an unknown when the unknown occurs in it once, counting through syms;
   every other variable it reads is bound; and each operator on the way down from the equation's side to the
   unknown can be inverted for it. By the conditions in #3:
@@ -124,7 +154,8 @@ The committed *triangular* family: each variable is defined by one equation, fro
 - **Scheduling** (#4): the rounds give a block-lower-triangular order, in which each block is a single equation.
   The equations that define no variable are `equality` checks. Each assignment is followed by its variable's
   membership check, which checks its exactness too: `h_win` must be an integer.
-- **Undetermined:** when the rounds leave variables unbound, determine takes the Dulmage–Mendelsohn decomposition
+- **Undetermined:** when the rounds leave variables unbound, and are not stuck above the level
+  ([What a level cuts](#what-a-level-cuts)), determine takes the Dulmage–Mendelsohn decomposition
   of the equations that define none, and the unbound variables, with an edge wherever an equation reads a
   variable. The variables of its under-determined part outnumber the equations they occur in, so the accepted
   shapes don't determine them: the determination is `undetermined`, with these variables as `free`.
@@ -135,7 +166,7 @@ The committed *triangular* family: each variable is defined by one equation, fro
 
 The committed *linear* family: blocks of equations solved together, by exact rational elimination.
 
-- **Operators:** as L0.
+- **Operators:** none new: it inverts L0's.
 - **Affine equations:** an equation is **affine** in the unbound variables when each occurs in it only under `+`,
   `-`, `neg`, `*` with at most one factor that holds an unbound variable, and `/` with none in its divisor, counting
   through syms. It is then `Σ cᵥ·v + d = 0`, its left side less its right. Each **coefficient** `cᵥ` and the rest

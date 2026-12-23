@@ -99,8 +99,9 @@ before `)`, and each number reduced, as `(< (* 2 pad) 3/2)`. Printed expressions
 ### Operators
 
 Each operator's meaning, and the conditions under which it can be inverted, are set by
-[#3](https://github.com/crutcher/bunsen-dimsolve/issues/3). The level that admits each one is set by
-[`levels.md`](levels.md). The format fixes only their spelling and their arity:
+[#3](https://github.com/crutcher/bunsen-dimsolve/issues/3). The level that introduces each one, the level from
+which the determination may invert, open or split it, is set by [`levels.md`](levels.md). The format fixes only
+their spelling and their arity:
 
 | Operator | Arity | Meaning | Level |
 |----|----|----|----|
@@ -146,8 +147,9 @@ declared requirement's guard (`requires`), or as the first argument of `if`:
 | `=` | L0 |
 | `<`, `<=`, `>`, `>=`, `!=` | L4 |
 
-A case that uses an operator or a relation above an implementation's level is *beyond profile*. It is not an
-invalid case.
+Every implementation reads, resolves and evaluates every operator and relation, whatever its level. A contract
+is *beyond profile* at a level below one it writes only when its determination is stuck on a term that applies it
+([`levels.md`](levels.md), What a level cuts). It is never an invalid case.
 
 ## Cases
 

@@ -114,8 +114,8 @@ This stage corresponds to fdl's `parse_template`.
   no result names one, and conformance never compares them. Every problem, refusal and rejection is reported at a
   written term's path, or at a given value.
 - The binding time of each node.
-- The syntactic part of the profile check: an operator above the implementation's level is found here, before
-  determine.
+- Resolve is the same at every level, as read is: it resolves every operator and relation, whatever the
+  implementation's level ([`levels.md`](levels.md), What a level cuts).
 
 Resolve also finds the operators' **requirements**. Some operators put a membership on an operand, such as
 `rat_ne_0` on the divisor of `/` ([`format.md`](format.md), Operand memberships). Each such operand, wherever it is
@@ -183,7 +183,8 @@ Determine decides everything that depends only on structure ([#4](https://github
   ([`levels.md`](levels.md)), and so the block order. From L3, it solves for the quotients and remainders of the
   opened divisions too, with their defining equations ([`levels.md`](levels.md), L3). From L4, it splits
   piecewise terms into cases, each with its own determination and its guards ([`levels.md`](levels.md), L4);
-- whether the contract is within the implementation's profile;
+- whether the contract is within the implementation's profile: a latent variable needs `latent`, and the rounds
+  may be stuck on a term above the level ([`levels.md`](levels.md), What a level cuts);
 - whether the parameters and the accepted shapes determine every determined variable;
 - with `latent`, the nodes sealed over latent variables, the non-escape rule, and the existence conditions of the
   latent variables left unbound ([`levels.md`](levels.md), `latent`).
