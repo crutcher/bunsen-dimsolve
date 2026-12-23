@@ -1,0 +1,8 @@
+# Read's output for cancelled.yaml.
+contract:
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [n, "(- (+ h w) w)"]

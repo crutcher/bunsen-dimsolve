@@ -1,0 +1,32 @@
+# The result of rests.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    p: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[1]", round: 1}
+      blocks:
+        - {block: ["contract.accepts.x[0]", "contract.accepts.x[2]"], unknowns: [c, w], round: 2}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {block: ["contract.accepts.x[0]", "contract.accepts.x[2]"], variables: [c, w]}
+  call: []
+instances:
+  singular:
+    outcome: undetermined
+    free: [c, w]
+  base: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {c: 0, h: 1, w: 3}
+    shapes:
+      x: [3, 2, 7]

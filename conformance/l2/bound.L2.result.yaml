@@ -1,0 +1,24 @@
+# The result of bound.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["contract.accepts.b[0]", "contract.accepts.b[1]"], unknowns: [p, q], round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  big:
+    outcome: rejected
+    failures:
+      - {check: bound, at: contract.for_some.h}
+      - {check: bound, at: contract.for_some.w}
+  node:
+    outcome: rejected
+    failures:
+      - {check: bound, at: "contract.accepts.b[0]/0/0"}
+      - {check: bound, at: "contract.accepts.b[0]/0/1"}

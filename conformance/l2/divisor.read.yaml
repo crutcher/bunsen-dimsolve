@@ -1,0 +1,13 @@
+# Read's output for divisor.yaml.
+contract:
+  params:
+    d: {domain: int}
+    k: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: ["(+ h (* k w))", "(- (/ h d) w)"]
+instances:
+  zero: {d: 0, k: 1}
+  two: {d: 2, k: 1}

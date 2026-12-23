@@ -1,0 +1,22 @@
+# A block's determinacy is decided at its determinant's stage, as a rational
+# function. The coefficient (+ k (- n n)) reads n, bound at the call, but it
+# is k, so the determinant, -1 - k, is decided at instantiate: a block
+# condition, and the instance with k = -1 is undetermined.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    m: [n]
+    a: [(+ h (* (+ k (- n n)) w)), (- h w)]
+
+instances:
+  flat: {k: -1}
+  one: {k: 1}
+
+invocations:
+  flat: {instance: flat, shapes: {m: [3], a: [5, 1]}}
+  fits: {instance: one, shapes: {m: [3], a: [5, 1]}}

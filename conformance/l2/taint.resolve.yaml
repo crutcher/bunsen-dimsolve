@@ -1,0 +1,54 @@
+# Resolve's output for taint.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    n: {domain: int, le: 4}
+    s: {domain: int}
+    t: {domain: int}
+  accepts: {m: 1, p: 2}
+  syms: []
+  terms:
+    "contract.accepts.p[0]":
+      apply: +
+      args:
+        - s
+        - {term: "contract.accepts.p[0]/1"}
+      time: call
+    "contract.accepts.p[0]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.p[0]/1/0"}
+        - t
+      time: call
+    "contract.accepts.p[0]/1/0":
+      apply: "-"
+      args: [n, 4]
+      time: call
+    "contract.accepts.p[1]":
+      apply: +
+      args: [s, t]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.m[0]", left: {given: "contract.accepts.m[0]"}, right: n}
+    - {at: "contract.accepts.p[0]", left: {given: "contract.accepts.p[0]"}, right: {term: "contract.accepts.p[0]"}}
+    - {at: "contract.accepts.p[1]", left: {given: "contract.accepts.p[1]"}, right: {term: "contract.accepts.p[1]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.m[0]", of: {given: "contract.accepts.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.p[0]", of: {given: "contract.accepts.p[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.p[1]", of: {given: "contract.accepts.p[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int, le: 4}}
+    - {at: contract.for_some.s, of: s, membership: {domain: int}}
+    - {at: contract.for_some.t, of: t, membership: {domain: int}}
+  requirements: []
+  invocations:
+    tainted:
+      shapes:
+        m: [5]
+        p: [3, 3]
+    fits:
+      shapes:
+        m: [4]
+        p: [3, 5]

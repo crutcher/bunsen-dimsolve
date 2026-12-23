@@ -1,0 +1,14 @@
+# An equation reads a variable where it occurs, whatever its coefficient. a₂
+# has a coefficient of 0 for h, but reads it, so it can bind w only once h is
+# bound; and a₁ binds h only once w is. No round binds either: beyond profile.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [(+ h (* k w)), (+ w (* 0 h) 1)]
+
+instances:
+  two: {k: 2}

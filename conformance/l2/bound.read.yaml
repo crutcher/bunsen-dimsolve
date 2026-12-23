@@ -1,0 +1,19 @@
+# Read's output for bound.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    p: {domain: int}
+    q: {domain: int}
+  accepts:
+    a: ["(- (* 3 h) (* 2 w))", "(- (* 2 h) w)"]
+    b: ["(- (- (* 3 p) (* 2 p)) q)", "(+ p q)"]
+invocations:
+  big:
+    shapes:
+      a: [1, 9007199254740991]
+      b: [1, 1]
+  node:
+    shapes:
+      a: [1, 1]
+      b: [1, 9007199254740991]

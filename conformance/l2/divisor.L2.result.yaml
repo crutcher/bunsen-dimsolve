@@ -1,0 +1,25 @@
+# The result of divisor.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    d: {domain: int}
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+      checks: []
+template:
+  implied:
+    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}
+  determinacy:
+    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
+  call: []
+instances:
+  zero: {outcome: refused, check: membership, at: "contract.accepts.a[1]/0/1", value: 0}
+  two: {outcome: instantiated}

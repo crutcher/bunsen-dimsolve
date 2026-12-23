@@ -1270,8 +1270,8 @@ equationForm s xs leaf e = sub <$> affineOf s xs leaf (equationLeft e) <*> affin
 unknowns and accepted dims, each a symbol, and each term of an operator that
 is not a field operation, a symbol too. A power whose exponent is a constant
 integer is a product, or the reciprocal of one; any other is one symbol, the
-same for powers written the same way (@spec/levels.md@, L5). None when it
-divides by 0 as a function.
+same for powers written the same way (@spec/levels.md@, L5). A term that
+reads only constants is its value. None when it divides by 0 as a function.
 -}
 symbolic :: System -> Operand -> Maybe (RatFun Node)
 symbolic s = go
@@ -1290,6 +1290,7 @@ symbolic s = go
     written = fmap (renderSExpr . exprSExpr) . operandExpr s
     go = \case
         Const q -> Just (ratConst q)
+        Of n | Just q <- constantOf s (Of n) -> Just (ratConst q)
         Of n -> case Map.lookup n table of
             Nothing -> Just (ratVar n)
             Just d -> case definedBy d of
@@ -1386,9 +1387,9 @@ blockDeterminant s b =
         | Right f <- map (equationForm s (Set.fromList (blockUnknowns b)) (symbolic s)) (blockEquations b)
         ]
 
-{- | The binding time at which a block's nonsingularity is decided: constant
-when its determinant is a constant, else the latest time of what the
-determinant's numerator reads.
+{- | The binding time at which a block's nonsingularity is decided: that of
+its determinant's numerator in lowest terms ('reduced'). Constant when it is
+a constant, else the latest time of what it reads.
 
 >>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
@@ -1396,13 +1397,14 @@ determinant's numerator reads.
 [(["contract.for_some.h","contract.for_some.w"],ParameterTime)]
 -}
 blockTime :: System -> Block -> Time
-blockTime s b = case isConstant det of
-    Just _ -> ConstantTime
-    Nothing ->
-        maximum
-            (ConstantTime : [nodeTime s n | (mono, _) <- polyTerms (ratNumerator det), n <- Map.keys mono])
-  where
-    det = blockDeterminant s b
+blockTime s b =
+    maximum
+        ( ConstantTime
+            : [ nodeTime s n
+              | (mono, _) <- polyTerms (ratNumerator (reduced (blockDeterminant s b)))
+              , n <- Map.keys mono
+              ]
+        )
 
 -- | How solving a block at a call ends.
 data BlockSolution

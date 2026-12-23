@@ -1,0 +1,17 @@
+# The result of reads.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: beyond_profile
+  needs:
+    level: L2
+    extensions: [monomial]
+  at: contract.for_some.h
+template: {implied: [], call: []}
+instances:
+  two: {outcome: instantiated}

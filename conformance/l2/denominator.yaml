@@ -1,0 +1,21 @@
+# A block's stage is its determinant's numerator's. The block {a₀, a₁} has
+# determinant k/n: its numerator, k, is known at instantiate, so it is a block
+# condition, and the instance with k = 0 is undetermined, though n is bound
+# only at the call. n's divisor requirement is a call requirement.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    m: [n]
+    a: [(+ (/ h n) w), (+ h (* (+ n k) w))]
+
+instances:
+  zero: {k: 0}
+  one: {k: 1}
+
+invocations:
+  fits: {instance: one, shapes: {m: [2], a: [3, 6]}}

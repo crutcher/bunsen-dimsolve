@@ -1,0 +1,20 @@
+# Read's output for denominator.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    m: [n]
+    a: ["(+ (/ h n) w)", "(+ h (* (+ n k) w))"]
+instances:
+  zero: {k: 0}
+  one: {k: 1}
+invocations:
+  fits:
+    instance: one
+    shapes:
+      m: [2]
+      a: [3, 6]

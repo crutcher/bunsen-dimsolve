@@ -1,0 +1,45 @@
+# Resolve's output for reads.yaml.
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+  variables:
+    h: {domain: int}
+    w: {domain: int}
+  accepts: {a: 2}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: +
+      args:
+        - h
+        - {term: "contract.accepts.a[0]/1"}
+      time: call
+    "contract.accepts.a[0]/1":
+      apply: "*"
+      args: [k, w]
+      time: call
+    "contract.accepts.a[1]":
+      apply: +
+      args:
+        - w
+        - {term: "contract.accepts.a[1]/1"}
+        - 1
+      time: call
+    "contract.accepts.a[1]/1":
+      apply: "*"
+      args: [0, h]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+  requirements: []
+  instances:
+    two: {k: 2}

@@ -1,0 +1,8 @@
+# The result of free.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: undetermined
+  free: [u, v]
+template: {implied: [], call: []}

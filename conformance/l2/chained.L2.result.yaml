@@ -1,0 +1,24 @@
+# The result of chained.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["contract.accepts.a[2]", "contract.accepts.a[3]"], unknowns: [v, z], round: 2}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 3, v: 2, w: 2, z: 4}
+    shapes:
+      a: [5, 1, 9, 2]
+  halves:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.v, value: "5/2"}
+      - {check: membership, at: contract.for_some.z, value: "9/2"}

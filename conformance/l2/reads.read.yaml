@@ -1,0 +1,11 @@
+# Read's output for reads.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: ["(+ h (* k w))", "(+ w (* 0 h) 1)"]
+instances:
+  two: {k: 2}
