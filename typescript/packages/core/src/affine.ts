@@ -23,9 +23,18 @@ import type { Block, Equation } from "./determine.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
 import { RatFunc } from "./poly.js";
 import { Rat } from "./rational.js";
-import { type BindingTime, laterTime, printTerm, readsVariables, type System, type Term } from "./system.js";
+import {
+  type BindingTime,
+  laterTime,
+  partKey,
+  partSign,
+  printTerm,
+  readsVariables,
+  type System,
+  type Term,
+} from "./system.js";
 
-/** Whether a term reads, through syms, a variable among `unknowns`. */
+/** Whether a term reads, through syms, an unknown among `unknowns`: a variable, or a part's quotient or remainder. */
 export function holdsUnknown(system: Pick<System, "syms">, t: Term, unknowns: ReadonlySet<string>): boolean {
   for (const v of readsVariables(system, t)) if (unknowns.has(v)) return true;
   return false;
@@ -54,6 +63,7 @@ export function isAffine(system: Pick<System, "syms">, t: Term, unknowns: Readon
   if (!holdsUnknown(system, t, unknowns)) return true;
   switch (t.kind) {
     case "var":
+    case "part":
       return true;
     case "sym": {
       const def = definition(system, t.name);
@@ -147,6 +157,8 @@ export function linearize<C>(
   switch (t.kind) {
     case "var":
       return { coefs: new Map([[t.name, ops.constant(Rat.ONE)]]), rest: zero };
+    case "part":
+      return { coefs: new Map([[partKey(t.part, t.division), ops.constant(Rat.of(BigInt(partSign(t))))]]), rest: zero };
     case "sym": {
       const def = definition(system, t.name);
       return def === undefined ? undefined : linearize(system, def, unknowns, ops);
@@ -281,6 +293,7 @@ export function linearRest<C>(
   const rest = (a: Term) => linearRest(system, a, unknowns, ops);
   switch (t.kind) {
     case "var":
+    case "part":
       return zero;
     case "sym": {
       const def = definition(system, t.name);
@@ -496,6 +509,7 @@ export class Symbolic {
         return def === undefined ? opaque() : this.term(def);
       }
       case "if":
+      case "part":
         return opaque();
       case "op": {
         const args = t.args.map((a) => this.term(a));

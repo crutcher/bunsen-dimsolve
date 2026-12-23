@@ -209,21 +209,18 @@ export function factorable(system: Pick<System, "syms">, block: Block): boolean 
 /**
  * The strategy sections a compile keeps: none when the determination is not `solvable`; otherwise, of the
  * strategies the target lists, each once, in order, those sufficient for the contract, the first alone under
- * `select: first`. Every strategy here is sufficient for every solvable contract.
+ * `select: first`. Every strategy here is sufficient for every solvable contract. A block is planned over the
+ * determination's opened system.
  *
  * @example
  * ```ts
- * planSections(system, determination, DEFAULT_TARGET); // [{ strategy: "reference" }]
+ * planSections(determination, DEFAULT_TARGET); // [{ strategy: "reference" }]
  * ```
  */
-export function planSections(
-  system: Pick<System, "syms">,
-  determination: Determination,
-  target: TargetConfig,
-): TemplateSection[] {
+export function planSections(determination: Determination, target: TargetConfig): TemplateSection[] {
   if (determination.outcome !== "solvable") return [];
   const plan = (): FactoredPlan => ({
-    blocks: determination.reference.blocks.filter((k) => factorable(system, k)),
+    blocks: determination.reference.blocks.filter((k) => factorable(determination.reference.opened, k)),
   });
   const sections: TemplateSection[] = [];
   const seen = new Set<StrategyName>();
@@ -277,8 +274,8 @@ export function factor(system: Pick<System, "syms">, block: Block, ev: Evaluator
 }
 
 /**
- * The sections of an instantiated instance, one for each of its template's sections, in order. `ev` evaluates
- * terms over the instance's parameter values.
+ * The sections of an instantiated instance, one for each of its template's sections, in order. `system` is the
+ * determination's opened system, and `ev` evaluates its terms over the instance's parameter values.
  *
  * @example
  * ```ts

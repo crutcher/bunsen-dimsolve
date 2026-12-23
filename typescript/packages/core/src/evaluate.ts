@@ -249,6 +249,9 @@ export class Evaluator {
         if (c === undefined) return undefined;
         return this.term(c ? t.then : t.else);
       }
+      case "part":
+        // Forward, a division's term is its written term's value; a part written nowhere has none here.
+        return t.written === undefined ? undefined : this.term(t.written);
     }
   }
 
@@ -308,6 +311,9 @@ export class BindingTimes {
         return t.args.reduce<BindingTime>((acc, a) => laterTime(acc, this.term(a)), "constant");
       case "if":
         return laterTime(this.rel(t.cond), laterTime(this.term(t.then), this.term(t.else)));
+      case "part":
+        // An opened division's dividend reads a variable.
+        return "call";
     }
   }
 

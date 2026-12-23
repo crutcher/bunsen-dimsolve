@@ -12,9 +12,10 @@ import {
   timeOps,
 } from "./affine.js";
 import { equations } from "./determine.js";
+import { openSystem } from "./divisions.js";
 import { Evaluator } from "./evaluate.js";
 import { Rat } from "./rational.js";
-import type { System, Term } from "./system.js";
+import { partKey, type System, type Term } from "./system.js";
 import { resolvedCase } from "./testing/cases.js";
 
 /** A system whose accepted dims are `dims`, over parameters k and d, variables h, w and n, and syms. */
@@ -208,5 +209,25 @@ describe("linearRest", () => {
       { numRuns: 1000 },
     );
     expect(compared).toBeGreaterThan(100);
+  });
+});
+
+describe("a division's term in an opened system", () => {
+  it("is affine in its quotient or its remainder, a ceil's with coefficient -1", () => {
+    const r = resolvedCase(
+      "contract: {for_some: {g: {domain: rat}}, accepts: {a: [(+ (* 2 (ceil g)) (mod (neg g) 1))]}}",
+    );
+    const o = openSystem(r.system);
+    const dim = o.accepts[0]?.dims[0] as Term;
+    const q = partKey("quotient", "contract.accepts.a[0]/0/1");
+    const m = partKey("remainder", "contract.accepts.a[0]/0/1");
+    expect(isAffine(o, dim, new Set([q, m]))).toBe(true);
+    const f = linearize(
+      o,
+      dim,
+      new Set([q, m]),
+      numeric((t) => (t.kind === "const" ? t.value : undefined)),
+    );
+    expect([f?.coefs.get(q)?.toString(), f?.coefs.get(m)?.toString(), f?.rest.toString()]).toEqual(["-2", "1", "0"]);
   });
 });

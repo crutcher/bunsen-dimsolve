@@ -61,6 +61,9 @@ function operand(t: Term): ResultData {
     case "op":
     case "if":
       return { term: t.at };
+    case "part":
+      // Resolve gives no part; an opened system's part written nowhere is its quotient or remainder.
+      return t.written === undefined ? { [t.part]: t.division } : { term: t.at };
   }
 }
 

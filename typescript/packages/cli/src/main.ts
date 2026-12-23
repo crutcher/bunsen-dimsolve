@@ -2,7 +2,7 @@
 /**
  * The dimsolve command line.
  *
- * - `dimsolve run CASE [LABEL]`: runs a case at a profile (by its label, default this implementation's, `L2`),
+ * - `dimsolve run CASE [LABEL]`: runs a case at a profile (by its label, default this implementation's, `L3`),
  *   and prints its result as YAML.
  * - `dimsolve read CASE`: prints the case's tree file, read's output (spec/format.md, Stage files).
  * - `dimsolve resolve CASE`: prints the case's system file, resolve's output. A case that read has problems with

@@ -1,5 +1,5 @@
 /**
- * Stage 3, determine (spec/stages.md): the reference determination at L0, L1 or L2, or why there is none.
+ * Stage 3, determine (spec/stages.md): the reference determination at L0 to L3, or why there is none.
  *
  * **L0** binds a variable only by a direct read or by an equality rule (spec/levels.md, L0), in rounds: round 0
  * reads each variable from the first accepted dim, in path order, that is the variable alone; each later round binds
@@ -23,8 +23,18 @@
  * constant, gives a **block condition**, which instantiate checks; one whose coefficients read a bound variable is
  * checked at the call.
  *
- * Every accepted dim and equality rule that binds nothing is a check, and so is every opened division's defining
- * equation (divisions.ts): a division's quotient and remainder are bound with its dividend, so the equation holds.
+ * Determine works on the opened system (divisions.ts), in which each term of an opened division reads its quotient
+ * or its remainder, keyed among the unknowns beside the variables. At every level, an opened division whose dividend
+ * is bound, and whose quotient and remainder are not, is **bound with its dividend**, in the same round: they are
+ * computed forward, and its defining equation holds. An equation that reads a quotient or a remainder not yet bound
+ * defines nothing.
+ *
+ * **L3** solves for the quotients and remainders too (spec/levels.md, L3). When a round of blocks over the variables
+ * binds nothing, they join the unknowns, and the defining equations, `e = c·k + m`, join the equations; the rounds go
+ * on, L0's, inversion and blocks, until a round of blocks binds nothing again. L0's rounds bind only a variable alone
+ * on one side, so a quotient or a remainder is bound by inversion or in a block.
+ *
+ * Every accepted dim, equality rule and defining equation that binds nothing is a check.
  *
  * A level cuts only the determination (spec/levels.md, What a level cuts): every operator and relation is evaluated
  * forward wherever what it reads is bound. When the rounds leave variables unbound, and an equation that defines
@@ -33,13 +43,22 @@
  * variables free; with none, the contract is beyond profile. At L1 its rows are the equations that define none, with
  * an edge wherever one reads an unbound variable; at L2 they are the first basis, with an edge wherever a coefficient
  * is not zero, and the equations that define none and are not affine, with an edge wherever one reads an unbound
- * variable. L0 can't tell the two apart: it is beyond profile, needing L1.
+ * variable. At L3 its columns hold the quotients and remainders not bound, and its rows the defining equations: an
+ * under-determined part that holds one leaves a stride family, beyond profile, needing `propagate`. Below L3 a
+ * defining equation is never a row. L0 can't tell the two apart: it is beyond profile, needing L1.
  *
  * @module
  */
 
 import { affineForm, Symbolic } from "./affine.js";
-import { openDivisions, systemTerms } from "./divisions.js";
+import {
+  compareUnknowns,
+  isVariableKey,
+  type OpenedDivision,
+  type OpenedSystem,
+  openSystem,
+  unknownOf,
+} from "./divisions.js";
 import { basis, determinant } from "./elimination.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
 import { findWay, occurrences, requirementAt, stepRequirements, valuesDown, type Way } from "./invert.js";
@@ -59,7 +78,10 @@ import {
   type Term,
 } from "./system.js";
 
-/** An equation of the system: an accepted dim, whose given value equals its expression, or an equality rule. */
+/**
+ * An equation of the system: an accepted dim, whose given value equals its expression; an equality rule; or an
+ * opened division's defining equation, `e = c·k + m` (spec/levels.md, L3).
+ */
 export type Equation =
   | {
       readonly kind: "dim";
@@ -82,6 +104,17 @@ export type Equation =
       readonly lhs: Term;
       /** Its right side. */
       readonly rhs: Term;
+    }
+  | {
+      readonly kind: "division";
+      /** The defining equation's path: its division's first term's first argument. */
+      readonly at: Path;
+      /** The division. */
+      readonly division: OpenedDivision;
+      /** Its left side: the dividend. */
+      readonly lhs: Term;
+      /** Its right side: `c·k + m`. */
+      readonly rhs: Term;
     };
 
 /** What gives the value a binding's side must take: an accepted dim's given value, or a rule's other side. */
@@ -102,21 +135,21 @@ export type Source =
     };
 
 /**
- * How a variable is bound: from an equation, by the way down from the side that holds it (invert.ts). A direct read,
+ * How an unknown is bound: from an equation, by the way down from the side that holds it (invert.ts). A direct read,
  * or an equality rule with the variable alone on one side, has a way with no steps.
  */
 export interface Binding {
-  /** The variable bound. */
-  readonly variable: string;
+  /** The unknown bound: a variable's name, or a quotient's or a remainder's key (divisions.ts, {@link unknownKey}). */
+  readonly unknown: string;
   /** The round that binds it: round 0 is the direct reads. */
   readonly round: number;
   /** The defining equation's path. */
   readonly at: Path;
   /** The defining equation. */
   readonly equation: Equation;
-  /** The value the side holding the variable must take. */
+  /** The value the side holding the unknown must take. */
   readonly source: Source;
-  /** The way down from that side to the variable. */
+  /** The way down from that side to the unknown. */
   readonly way: Way;
   /** The determinacy conditions the inversion needs: the requirements over parameters, ordered by `at`. */
   readonly conditions: readonly Requirement[];
@@ -129,12 +162,15 @@ export interface Binding {
 export interface Block {
   /** Its equations, in path order. */
   readonly equations: readonly Equation[];
-  /** The variables it binds, sorted. */
+  /**
+   * The unknowns it binds, by key: variables by name, then quotients and remainders by their division's path
+   * ({@link compareUnknowns}).
+   */
   readonly unknowns: readonly string[];
   /** The round that binds it. */
   readonly round: number;
   /**
-   * The variables unbound when its round began, sorted: its equations are affine in them, and read, among them, only
+   * The unknowns unbound when its round began, by key: its equations are affine in them, and read, among them, only
    * its unknowns.
    */
   readonly scope: readonly string[];
@@ -152,14 +188,22 @@ export interface Block {
 }
 
 /**
- * The reference determination of a solvable contract (spec/format.md, The determination's outcome): at L0 to L2,
- * one case, with each variable's binding and each block in round order, and the equations that define nothing.
+ * The reference determination of a solvable contract (spec/format.md, The determination's outcome): at L0 to L3,
+ * one case, with each unknown's binding and each block in round order, the divisions bound with their dividends, and
+ * the equations that define nothing. Its equations and ways are over its opened system (divisions.ts).
  */
 export interface ReferenceDetermination {
-  /** Each variable's binding, by round, then by path. */
+  /** The opened system its equations, bindings and blocks are over. */
+  readonly opened: OpenedSystem;
+  /** Each unknown's binding, by round, then by path. */
   readonly bindings: readonly Binding[];
   /** Each block, by round, then by its first equation's path. */
   readonly blocks: readonly Block[];
+  /**
+   * The paths of the opened divisions bound with their dividends, sorted: their quotients and remainders are computed
+   * forward, and their defining equations hold.
+   */
+  readonly forward: readonly Path[];
   /**
    * The paths of the equations that define nothing, sorted: accepted dims, equality rules, and the defining equations
    * of opened divisions.
@@ -222,6 +266,13 @@ function stuckTerms(
       note(operatorLevel(t.cond.rel), t.cond.at, readsRelVariables(system, t.cond));
       for (const u of [t.cond.lhs, t.cond.rhs, t.then, t.else]) stuckTerms(system, u, level, unbound, out);
       break;
+    case "part":
+      // A term of an opened division reads its quotient or remainder, and, as written, what its dividend reads.
+      if (t.written !== undefined) {
+        note(operatorLevel(t.written.op), t.at, readsVariables(system, t));
+        for (const a of t.written.args) stuckTerms(system, a, level, unbound, out);
+      }
+      break;
     case "const":
     case "param":
     case "var":
@@ -247,6 +298,21 @@ export function equations(system: System): Equation[] {
   return [...dims, ...rules].sort((a, b) => compareText(a.at, b.at));
 }
 
+/**
+ * The opened divisions' defining equations, in path order (spec/levels.md, L3): `e = c·k + m`, each at its first
+ * term's first argument.
+ *
+ * @example
+ * ```ts
+ * definingEquations(openSystem(system)).map((e) => e.at); // ["contract.accepts.a[0]/0"], for a: [(div h 4), (mod h 4)]
+ * ```
+ */
+export function definingEquations(opened: OpenedSystem): Equation[] {
+  return opened.divisions
+    .map((d) => ({ kind: "division", at: d.equation, division: d, lhs: d.dividend, rhs: d.rest }) as const)
+    .sort((a, b) => compareText(a.at, b.at));
+}
+
 /** An equation's sides that may hold an unknown, each with what gives the value it must take. */
 function sides(e: Equation): { side: Term; source: Source }[] {
   if (e.kind === "dim") {
@@ -259,7 +325,7 @@ function sides(e: Equation): { side: Term; source: Source }[] {
 }
 
 /**
- * The variables an equation reads, through syms.
+ * The unknowns an equation reads, through syms: variables, and, in an opened system, quotients and remainders.
  *
  * @example
  * ```ts
@@ -322,7 +388,7 @@ class Inverter {
       }
     }
     conditions.sort((a, b) => compareText(a.at, b.at));
-    return { variable: x, round, at: e.at, equation: e, source: held.source, way, conditions };
+    return { unknown: x, round, at: e.at, equation: e, source: held.source, way, conditions };
   }
 }
 
@@ -356,35 +422,58 @@ function affineBasis(
 }
 
 /**
- * Determines a contract at a profile within L2: the reference determination, `undetermined` with the variables
+ * Determines a contract at a profile within L3: the reference determination, `undetermined` with the variables
  * the accepted shapes never determine, or `beyond_profile` with what the contract needs, for information.
  *
  * @example
  * ```ts
  * determine(system, { level: "L1", extensions: [] });
- * // { outcome: "solvable", reference: { bindings: [{ variable: "b", round: 0, … }, …], blocks: [], checks: […], conditions: […] } }
+ * // { outcome: "solvable", reference: { bindings: [{ unknown: "b", round: 0, … }, …], blocks: [], checks: […], … } }
  * ```
  */
 export function determine(system: System, profile: Profile): Determination {
   const latent = system.variables.filter((v) => v.latent);
   if (latent.length > 0) {
-    const needs: Profile = { level: maxLevel(profile.level, "L2"), extensions: ["latent"] };
+    const needs: Profile = { level: "L2", extensions: ["latent"] };
     if (!withinProfile(needs, profile)) return { outcome: "beyond_profile", needs, at: latent[0]?.at };
   }
   const inverts = levelRank(profile.level) >= levelRank("L1");
   const solvesBlocks = levelRank(profile.level) >= levelRank("L2");
-  const inverter = new Inverter(system);
-  const symbolic = new Symbolic(system);
-  const eqs = equations(system);
+  const opens = levelRank(profile.level) >= levelRank("L3");
+  const opened = openSystem(system);
+  const inverter = new Inverter(opened);
+  const symbolic = new Symbolic(opened);
+  const eqs = equations(opened);
+  const defining = definingEquations(opened);
   const bound = new Map<string, Binding>();
   const blocks: Block[] = [];
   const boundNames = new Set<string>();
-  const defining = new Set<Path>();
+  const definers = new Set<Path>();
+  const forward = new Set<Path>();
   const variables = system.variables.map((v) => v.name);
+  const parts = opened.divisions.flatMap((d) => [d.quotient, d.remainder]);
+  // The unknowns the rounds bind, and the equations they bind from: the variables and the accepted dims and the
+  // equality rules, until the quotients and remainders join, with the defining equations (spec/levels.md, L3).
+  let unknowns = variables;
+  let active = eqs;
   const bind = (b: Binding) => {
-    bound.set(b.variable, b);
-    boundNames.add(b.variable);
-    defining.add(b.at);
+    bound.set(b.unknown, b);
+    boundNames.add(b.unknown);
+    definers.add(b.at);
+  };
+  // An opened division whose dividend is bound, and whose quotient and remainder are not, is bound with it.
+  const withDividends = () => {
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const d of opened.divisions) {
+        if (forward.has(d.at) || boundNames.has(d.quotient) || boundNames.has(d.remainder)) continue;
+        if (![...readsVariables(opened, d.dividend)].every((k) => boundNames.has(k))) continue;
+        forward.add(d.at);
+        boundNames.add(d.quotient);
+        boundNames.add(d.remainder);
+        grew = true;
+      }
+    }
   };
 
   // Round 0: direct reads, from the first accepted dim in path order.
@@ -393,16 +482,18 @@ export function determine(system: System, profile: Profile): Determination {
     const b = inverter.defines(e, e.expr.name, new Set(), 0, true);
     if (b !== undefined) bind(b);
   }
+  withDividends();
 
-  // A round binds each variable still unbound from the first equation in path order that defines it from the
-  // variables bound before the round; L0's rounds take only equality rules with the variable alone on one side.
+  // A round binds each unknown still unbound from the first equation in path order that defines it from the
+  // unknowns bound before the round; L0's rounds take only equality rules and defining equations with the unknown, a
+  // variable, alone on one side.
   const round = (n: number, alone: boolean): boolean => {
     const before = new Set(boundNames);
     let any = false;
-    for (const x of variables) {
+    for (const x of unknowns) {
       if (boundNames.has(x)) continue;
-      for (const e of eqs) {
-        if (defining.has(e.at) || (alone && e.kind !== "rule")) continue;
+      for (const e of active) {
+        if (definers.has(e.at) || (alone && e.kind === "dim")) continue;
         const b = inverter.defines(e, x, before, n, alone);
         if (b === undefined) continue;
         bind(b);
@@ -410,18 +501,22 @@ export function determine(system: System, profile: Profile): Determination {
         break;
       }
     }
+    withDividends();
     return any;
   };
 
-  // A round of blocks: the first basis, its decomposition, and each block of the well-determined part that reads,
-  // among the unbound variables, only its own.
+  // A round of blocks: the first basis of the affine equations that define nothing and read, among the unknowns
+  // not bound, only those of the round, its decomposition, and each block of the well-determined part that reads,
+  // among them, only its own.
   const blockRound = (n: number): boolean => {
-    const scope = variables.filter((v) => !boundNames.has(v)).sort(compareText);
-    const open = eqs.filter((e) => !defining.has(e.at));
-    const { basis: rows } = affineBasis(symbolic, system, open, new Set(scope));
-    const edges = rows.map((r) => [...r.coefs.keys()]);
+    const scope = unknowns.filter((v) => !boundNames.has(v)).sort(compareUnknowns);
     const inScope = new Set(scope);
-    const reads = rows.map((r) => [...equationReads(system, r.equation)].filter((v) => inScope.has(v)));
+    const open = active.filter(
+      (e) => !definers.has(e.at) && [...equationReads(opened, e)].every((k) => boundNames.has(k) || inScope.has(k)),
+    );
+    const { basis: rows } = affineBasis(symbolic, opened, open, inScope);
+    const edges = rows.map((r) => [...r.coefs.keys()]);
+    const reads = rows.map((r) => [...equationReads(opened, r.equation)].filter((v) => inScope.has(v)));
     const found: Block[] = [];
     for (const blk of decompose(edges, scope).blocks) {
       const own = new Set(blk.columns);
@@ -429,12 +524,13 @@ export function determine(system: System, profile: Profile): Determination {
       const members = blk.rows
         .map((r) => rows[r] as AffineRow)
         .sort((a, b) => compareText(a.equation.at, b.equation.at));
-      const det = determinant(members.map((m) => blk.columns.map((v) => m.coefs.get(v) ?? RatFunc.ZERO)));
+      const columns = [...blk.columns].sort(compareUnknowns);
+      const det = determinant(members.map((m) => columns.map((v) => m.coefs.get(v) ?? RatFunc.ZERO)));
       const time = symbolic.stage(det);
       const numerator = det.reduced().num;
       found.push({
         equations: members.map((m) => m.equation),
-        unknowns: blk.columns,
+        unknowns: columns,
         round: n,
         scope,
         time,
@@ -446,59 +542,76 @@ export function determine(system: System, profile: Profile): Determination {
     for (const b of found) {
       blocks.push(b);
       for (const v of b.unknowns) boundNames.add(v);
-      for (const e of b.equations) defining.add(e.at);
+      for (const e of b.equations) definers.add(e.at);
     }
+    withDividends();
     return found.length > 0;
   };
 
   let next = 1;
-  for (;;) {
-    while (round(next, true)) next++;
-    if (!inverts) break;
-    if (round(next, false) || (solvesBlocks && blockRound(next))) {
-      next++;
-      continue;
+  const rounds = () => {
+    for (;;) {
+      while (round(next, true)) next++;
+      if (!inverts) break;
+      if (round(next, false) || (solvesBlocks && blockRound(next))) {
+        next++;
+        continue;
+      }
+      break;
     }
-    break;
+  };
+  rounds();
+  // When a round of blocks binds nothing, the quotients and remainders join the unknowns, with the defining equations.
+  if (opens && parts.some((k) => !boundNames.has(k))) {
+    unknowns = [...variables, ...parts];
+    active = [...eqs, ...defining].sort((a, b) => compareText(a.at, b.at));
+    rounds();
   }
 
-  const unbound = system.variables.filter((v) => !boundNames.has(v.name)).sort((a, b) => compareText(a.at, b.at));
-  const first = unbound[0];
-  if (first !== undefined) {
-    const names = new Set(unbound.map((v) => v.name));
-    const open = eqs.filter((e) => !defining.has(e.at));
-    const stuck = stuckOn(system, profile, names, open);
+  const unboundVars = system.variables.filter((v) => !boundNames.has(v.name)).sort((a, b) => compareText(a.at, b.at));
+  const unboundParts = parts.filter((k) => !boundNames.has(k));
+  if (unboundVars.length > 0 || unboundParts.length > 0) {
+    const open = active.filter((e) => !definers.has(e.at));
+    // Below L3, a quotient or a remainder is never an unknown: one not bound is read only through a term above the
+    // level, which leaves the rounds stuck on it.
+    const stuck = stuckOn(opened, profile, new Set([...unboundVars.map((v) => v.name), ...unboundParts]), open);
     if (stuck !== undefined) return stuck;
+    const names = new Set([...unboundVars.map((v) => v.name), ...(opens ? unboundParts : [])]);
+    const part = unboundParts[0] === undefined ? undefined : unknownOf(unboundParts[0]);
+    const first = unboundVars[0]?.at ?? (part?.kind === "part" ? part.division : undefined);
     if (solvesBlocks) {
-      const { basis: rows, nonAffine } = affineBasis(symbolic, system, open, names);
+      const { basis: rows, nonAffine } = affineBasis(symbolic, opened, open, names);
       const edges = [
         ...rows.map((r) => [...r.coefs.keys()]),
-        ...nonAffine.map((e) => [...equationReads(system, e)].filter((v) => names.has(v))),
+        ...nonAffine.map((e) => [...equationReads(opened, e)].filter((v) => names.has(v))),
       ];
       const free = underDetermined(edges, [...names]);
-      if (free.length > 0) return { outcome: "undetermined", free };
-      return { outcome: "beyond_profile", needs: { level: "L2", extensions: ["monomial"] }, at: first.at };
+      // An under-determined part that holds a quotient or a remainder leaves a stride family, which L3 doesn't decide.
+      if (free.some((k) => !isVariableKey(k))) {
+        return { outcome: "beyond_profile", needs: { level: profile.level, extensions: ["propagate"] }, at: first };
+      }
+      if (free.length > 0) return { outcome: "undetermined", free: [...free].sort(compareText) };
+      return { outcome: "beyond_profile", needs: { level: "L2", extensions: ["monomial"] }, at: first };
     }
     if (inverts) {
-      const rows = open.map((e) => [...equationReads(system, e)].filter((v) => names.has(v)));
+      const rows = open.map((e) => [...equationReads(opened, e)].filter((v) => names.has(v)));
       const free = underDetermined(rows, [...names]);
       if (free.length > 0) return { outcome: "undetermined", free };
     }
-    return { outcome: "beyond_profile", needs: { level: nextLevel(profile.level), extensions: [] }, at: first.at };
+    return { outcome: "beyond_profile", needs: { level: nextLevel(profile.level), extensions: [] }, at: first };
   }
 
   const bindings = [...bound.values()].sort((a, b) => a.round - b.round || compareText(a.at, b.at));
-  const checks = [
-    ...eqs.map((e) => e.at).filter((at) => !defining.has(at)),
-    ...openDivisions(system, systemTerms(system)).divisions.map((d) => d.equation),
-  ];
+  const checks = [...eqs, ...defining].map((e) => e.at).filter((at) => !definers.has(at));
   const conditions = new Map<string, Requirement>();
   for (const b of bindings) for (const c of b.conditions) conditions.set(`${c.at} ${printTerm(c.operand)}`, c);
   return {
     outcome: "solvable",
     reference: {
+      opened,
       bindings,
       blocks: blocks.sort((a, b) => a.round - b.round || compareText(firstPath(a), firstPath(b))),
+      forward: [...forward].sort(compareText),
       checks: checks.sort(compareText),
       conditions: [...conditions.values()].sort((a, b) => compareText(a.at, b.at)),
     },
@@ -511,9 +624,9 @@ export function firstPath(b: Pick<Block, "equations">): Path {
 }
 
 /**
- * Whether the rounds are stuck above the level: an equation that defines nothing reads a variable of `unbound`
- * through a term whose operator or relation is above the profile's level. Then the contract is beyond profile,
- * needing the highest such level, at the first such term in path order.
+ * Whether the rounds are stuck above the level: an equation that defines nothing reads an unknown of `unbound`,
+ * through syms, through a term whose operator or relation is above the profile's level. Then the contract is beyond profile,
+ * needing the highest such level, at the first such equation in path order.
  */
 function stuckOn(
   system: System,
@@ -521,13 +634,14 @@ function stuckOn(
   unbound: ReadonlySet<string>,
   open: readonly Equation[],
 ): Determination | undefined {
-  const stuck = new Map<Path, Stuck>();
-  for (const e of open) for (const s of sides(e)) stuckTerms(system, s.side, profile.level, unbound, stuck);
-  if (stuck.size === 0) return undefined;
-  const level = [...stuck.values()].reduce<Level>((l, t) => maxLevel(l, t.level), profile.level);
-  const at = [...stuck.values()]
-    .filter((t) => t.level === level)
-    .map((t) => t.at)
-    .sort(compareText)[0];
-  return { outcome: "beyond_profile", needs: { level, extensions: [] }, at };
+  let level: Level | undefined;
+  let at: Path | undefined;
+  for (const e of [...open].sort((a, b) => compareText(a.at, b.at))) {
+    const stuck = new Map<Path, Stuck>();
+    for (const s of sides(e)) stuckTerms(system, s.side, profile.level, unbound, stuck);
+    if (stuck.size === 0) continue;
+    at ??= e.at;
+    level = [...stuck.values()].reduce<Level>((l, t) => maxLevel(l, t.level), level ?? profile.level);
+  }
+  return level === undefined ? undefined : { outcome: "beyond_profile", needs: { level, extensions: [] }, at };
 }

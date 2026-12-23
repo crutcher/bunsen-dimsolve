@@ -2,7 +2,7 @@
  * Stage 7, invoke (spec/stages.md): a {@link ProcessInstance} and the accepted shapes' values to a
  * {@link ProcessSolution}, or a rejection with the reference report.
  *
- * Invoke runs an instance's strategy section (strategy.ts) on the reference determination: each variable from its
+ * Invoke runs an instance's strategy section (strategy.ts) on the reference determination: each unknown from its
  * defining equation, by the way down from the side that holds it (invert.ts), or from its block, by exact
  * elimination (elimination.ts), or, for a block the section factored at instantiate, by its rests and the factor's
  * inverse, each sym from its definition,
@@ -12,7 +12,16 @@
  * when it fails its own membership, when an operand of its operator fails a requirement, when it is past the bound, or
  * when it reads a tainted value; a variable is tainted too when its inversion fails a requirement checked at the call,
  * a `membership` failure at the operand, or at the quotient. A rejection reports every failure on the boundary, the failures that read only clean
- * values, and no other. That set doesn't depend on the order of evaluation, so this implementation guarantees
+ * values, and no other.
+ *
+ * It runs on the determination's opened system (divisions.ts): a term of an opened division takes its value from
+ * the division's quotient or remainder, once its divisor meets the operator's requirement. A division bound with its
+ * dividend computes them forward, and a quotient past the bound fails as `bound` at the division's path. A quotient or
+ * a remainder an equation or a block binds is checked against its range when it is bound (spec/levels.md, L3): a
+ * quotient must be an integer, a remainder lie in `[0, c)`; a failure is `membership` at the first term that writes
+ * it, with that term's value, or at the division's first term, with its own. A defining equation that defines nothing
+ * is an `equality` check, with the value of its dividend. A node written nowhere, such as `c·k + m`, fails the bound at
+ * its division's path. That set doesn't depend on the order of evaluation, so this implementation guarantees
  * `diagnostics`: its reports are the reference's.
  *
  * A `fast-reject` section stops at the first check that fails, whatever the taint of what it reads, and gives a
@@ -24,6 +33,7 @@
  */
 import { blockLinear, equationRest, type LinearOps } from "./affine.js";
 import { type Binding, type Block, type Equation, firstPath } from "./determine.js";
+import { type OpenedDivision, type OpenedSystem, openSystem, syntheticOwner } from "./divisions.js";
 import { multiply, solve } from "./elimination.js";
 import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
@@ -32,13 +42,14 @@ import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import { Rat } from "./rational.js";
 import { type Factor, type InstanceSection, REFERENCE_SECTION } from "./strategy.js";
-import type { Rel, Term } from "./system.js";
+import { partKey, partSign, type Rel, type Term } from "./system.js";
 
 /** A check that failed at a call (spec/format.md, An invocation's outcome). */
 export interface Failure {
   /**
    * What failed. L0 and L1 give `membership`, an inversion's requirement among them, `equality`, and `bound`, a value
-   * past the bound, with no value; L2 gives `determinacy`, a block singular at the call, with no value; `rule` is a
+   * past the bound, with no value; L2 gives `determinacy`, a block singular at the call, with no value; L3's are
+   * `membership`, a quotient or a remainder out of its range, and `equality`, a defining equation; `rule` is a
    * comparison rule's, from L4.
    */
   readonly check: "membership" | "equality" | "rule" | "determinacy" | "bound";
@@ -138,21 +149,42 @@ class Run {
   private readonly shapes: ReadonlyMap<string, readonly Rat[]>;
   private readonly bindingOf = new Map<string, Binding>();
   private readonly blockOf = new Map<string, Block>();
+  private readonly divisionOf = new Map<string, OpenedDivision>();
+  private readonly forward = new Map<Path, { quotient: Val; remainder: Val }>();
+  private readonly forwardDivisions: ReadonlySet<Path>;
   private readonly mode: RunMode;
+  private readonly system: OpenedSystem;
 
   constructor(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>, mode: RunMode) {
     this.instance = instance;
     this.shapes = shapes;
     this.mode = mode;
     const d = instance.template.determination;
+    this.system = d.outcome === "solvable" ? d.reference.opened : openSystem(instance.template.system);
+    this.forwardDivisions = new Set(
+      d.outcome === "solvable" ? d.reference.forward : this.system.divisions.map((k) => k.at),
+    );
     if (d.outcome === "solvable") {
-      for (const b of d.reference.bindings) this.bindingOf.set(b.variable, b);
+      for (const b of d.reference.bindings) this.bindingOf.set(b.unknown, b);
       for (const k of d.reference.blocks) for (const v of k.unknowns) this.blockOf.set(v, k);
+    }
+    for (const k of this.system.divisions) {
+      this.divisionOf.set(k.quotient, k);
+      this.divisionOf.set(k.remainder, k);
     }
   }
 
-  private get system() {
-    return this.instance.template.system;
+  /**
+   * The path a node past the bound fails at: its own, or, for a node of a division written nowhere, the division's
+   * (divisions.ts, {@link syntheticPath}).
+   */
+  private boundAt(at: Path): Path {
+    return syntheticOwner(at) ?? at;
+  }
+
+  /** The path an unknown past the bound fails at: a variable's `for_some` entry, or a part's division's path. */
+  private unknownAt(key: string): Path | undefined {
+    return this.system.variables.find((v) => v.name === key)?.at ?? this.divisionOf.get(key)?.at;
   }
 
   /**
@@ -181,21 +213,78 @@ class Run {
     return v;
   }
 
-  variable(name: string): Val {
-    const known = this.vars.get(name);
+  /**
+   * An unknown's value, by its key: a variable from its binding or its block, checked against its membership; a
+   * quotient or a remainder from its binding or its block, checked against its range, or, for a division bound with
+   * its dividend, computed forward.
+   */
+  unknown(key: string): Val {
+    const known = this.vars.get(key);
     if (known !== undefined) return known;
-    const binding = this.bindingOf.get(name);
-    const block = this.blockOf.get(name);
-    const decl = this.system.variables.find((v) => v.name === name);
+    const binding = this.bindingOf.get(key);
+    const block = this.blockOf.get(key);
+    const decl = this.system.variables.find((v) => v.name === key);
+    const division = this.divisionOf.get(key);
     let v: Val =
       binding !== undefined
         ? this.inverted(binding)
         : block !== undefined
-          ? (this.block(block).get(name) ?? TAINTED)
-          : TAINTED;
+          ? (this.block(block).get(key) ?? TAINTED)
+          : division !== undefined
+            ? this.forwardParts(division)[key === division.quotient ? "quotient" : "remainder"]
+            : TAINTED;
     if (decl !== undefined) v = this.member(v, decl.membership, decl.at);
-    this.vars.set(name, v);
+    else if (division !== undefined && (binding !== undefined || block !== undefined)) v = this.range(division, key, v);
+    this.vars.set(key, v);
     return v;
+  }
+
+  /**
+   * A division's quotient and remainder, computed forward from its dividend and its divisor: bound with its dividend
+   * (spec/levels.md, L3). Each reads the dividend and the divisor, not the other. One past the bound, a quotient
+   * such as `(div 10¹³ 1/1000)`'s, or a remainder such as `(mod -16/3 2⁵¹)`'s, fails as `bound` at the division's
+   * path, once, and has no value; the other keeps its own.
+   */
+  private forwardParts(d: OpenedDivision): { quotient: Val; remainder: Val } {
+    const known = this.forward.get(d.at);
+    if (known !== undefined) return known;
+    const none = { quotient: TAINTED, remainder: TAINTED };
+    this.forward.set(d.at, none);
+    const e = this.term(d.dividend);
+    const c = this.term(d.divisor);
+    if (e.value === undefined || c.value === undefined || c.value.sign() <= 0) return none;
+    const tainted = e.tainted || c.tainted;
+    const q = Rat.of((e.value.div(c.value) as Rat).floor());
+    const r = e.value.sub(c.value.mul(q));
+    // Each is a node of its own: one past the bound fails, once, and leaves the other its value.
+    if (!q.isBounded() || !r.isBounded()) this.fail(!tainted, "bound", d.at, undefined);
+    const out = {
+      quotient: q.isBounded() ? { value: q, tainted } : TAINTED,
+      remainder: r.isBounded() ? { value: r, tainted } : TAINTED,
+    };
+    this.forward.set(d.at, out);
+    return out;
+  }
+
+  /**
+   * Checks a quotient or a remainder that an equation or a block binds against its range (spec/levels.md, L3): a
+   * quotient must be an integer, and a remainder lie in `[0, c)`. A failure is `membership` at the first term that
+   * writes it, with that term's value, or, where none does, at the division's first term, with its own value; and
+   * taints it.
+   */
+  private range(d: OpenedDivision, key: string, v: Val): Val {
+    if (v.value === undefined) return v;
+    if (key === d.quotient) {
+      if (v.value.isInteger()) return v;
+      const writer = d.terms.find((t) => t.op !== "mod");
+      this.fail(!v.tainted, "membership", writer?.at ?? d.at, writer?.op === "ceil" ? v.value.neg() : v.value);
+      return { value: v.value, tainted: true };
+    }
+    const c = this.term(d.divisor);
+    if (c.value === undefined || (v.value.sign() >= 0 && v.value.compare(c.value) < 0)) return v;
+    const writer = d.terms.find((t) => t.op === "mod");
+    this.fail(!v.tainted && !c.tainted, "membership", writer?.at ?? d.at, v.value);
+    return { value: v.value, tainted: true };
   }
 
   /**
@@ -225,7 +314,8 @@ class Run {
       if (value === undefined) return TAINTED;
       const tainted = others.some((o) => o.tainted);
       if (!value.isBounded()) {
-        const child = steps[k + 1]?.node.at ?? this.system.variables.find((v) => v.name === b.variable)?.at;
+        const next = steps[k + 1]?.node.at;
+        const child = next === undefined ? this.unknownAt(b.unknown) : this.boundAt(next);
         if (child !== undefined) this.fail(!tainted, "bound", child, undefined);
         return TAINTED;
       }
@@ -317,7 +407,7 @@ class Run {
       if (value.isBounded()) out.set(name, { value, tainted });
       else {
         past = true;
-        const at = this.system.variables.find((v) => v.name === name)?.at;
+        const at = this.unknownAt(name);
         if (at !== undefined) this.fail(!tainted, "bound", at, undefined);
         out.set(name, TAINTED);
       }
@@ -354,9 +444,26 @@ class Run {
         return value === undefined ? TAINTED : { value, tainted: false };
       }
       case "var":
-        return this.variable(t.name);
+        return this.unknown(t.name);
       case "sym":
         return this.sym(t.name);
+      case "part": {
+        // A term of an opened division takes its value from the division's quotient or remainder (spec/stages.md,
+        // invoke), once its divisor meets the operator's own requirement, where the term is evaluated.
+        if (t.written !== undefined) {
+          for (const r of OPERAND_REQUIREMENTS[t.written.op]) {
+            const operand = t.written.args[r.index] as Term;
+            const c = this.term(operand);
+            if (c.value === undefined) return TAINTED;
+            if (!r.membership.contains(c.value)) {
+              this.fail(!c.tainted, "membership", operand.at, c.value);
+              return TAINTED;
+            }
+          }
+        }
+        const v = this.unknown(partKey(t.part, t.division));
+        return partSign(t) < 0 && v.value !== undefined ? { value: v.value.neg(), tainted: v.tainted } : v;
+      }
       case "op": {
         const args = t.args.map((a) => this.term(a));
         const values = args.map((a) => a.value);
@@ -380,7 +487,7 @@ class Run {
         if (applied.kind === "operand") return TAINTED;
         if (applied.kind === "bound") {
           // A value past the bound is no value: on the boundary when the operands it is computed from are clean.
-          this.fail(!tainted, "bound", t.at, undefined);
+          this.fail(!tainted, "bound", this.boundAt(t.at), undefined);
           return TAINTED;
         }
         return { value: applied.value, tainted };
@@ -411,10 +518,26 @@ class Run {
       ...d.reference.bindings.map((b) => b.at),
       ...d.reference.blocks.flatMap((k) => k.equations.map((e) => e.at)),
     ]);
-    for (const v of s.variables) this.variable(v.name);
+    for (const v of s.variables) this.unknown(v.name);
+    // A quotient or a remainder an equation or a block binds is checked against its range, whatever reads it.
+    for (const k of s.divisions) {
+      if (this.forwardDivisions.has(k.at)) continue;
+      this.unknown(k.quotient);
+      this.unknown(k.remainder);
+    }
     // A block's equations hold, and are no checks; every node in them takes its value forward, and meets the bound.
     for (const k of d.reference.blocks) {
       for (const e of k.equations) for (const side of e.kind === "dim" ? [e.expr] : [e.lhs, e.rhs]) this.term(side);
+    }
+    // A defining equation that defines nothing is checked, with the value of its dividend; one of a division bound
+    // with its dividend holds.
+    for (const k of s.divisions) {
+      if (this.forwardDivisions.has(k.at) || defining.has(k.equation)) continue;
+      const e = this.term(k.dividend);
+      const rest = this.term(k.rest);
+      if (e.value !== undefined && rest.value !== undefined && !e.value.equals(rest.value)) {
+        this.fail(!e.tainted && !rest.tainted, "equality", k.equation, e.value);
+      }
     }
     for (const sym of s.syms) this.sym(sym.name);
     for (const shape of s.accepts) {
@@ -462,7 +585,7 @@ class Run {
     const s = this.system;
     const witness = new Map<string, Rat>();
     for (const v of s.variables) {
-      const value = this.variable(v.name).value;
+      const value = this.unknown(v.name).value;
       if (!v.latent && value !== undefined) witness.set(v.name, value);
     }
     const shapes = new Map<string, readonly Rat[]>();

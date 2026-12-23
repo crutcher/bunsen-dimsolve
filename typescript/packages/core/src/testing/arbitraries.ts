@@ -542,3 +542,119 @@ export function withSingularBlocks(arb: fc.Arbitrary<string>): fc.Arbitrary<stri
       });
     });
 }
+
+/**
+ * The text of a case that L3 is likely to solve, or to find beyond it: each variable, in a random order, read
+ * directly; or opened by a division of an expression over it, its divisor a constant, a fraction or a parameter, whose
+ * quotient and remainder the dims give, as a `div` and a `mod`, a `floor` and a `mod` by 1, or a `ceil` and a `mod` of
+ * the negation by 1, each remainder written as `(+ (mod …) 1)` so that a dim can hold it; or its quotient given by an
+ * equality rule; or in a block with its own quotient, `(+ (div v 4) (* 2 v))`; or inverted from a dim, with a division
+ * of it as a check; or by its quotient alone, which leaves a stride family. Sometimes a surplus dim and a yielded dim
+ * over divisions bound with their dividends; an instance, and invocations with dims from 1 to 9. Its rules are
+ * written one to a line, under `  rules:`.
+ */
+export const arbL3CaseText: fc.Arbitrary<string> = fc
+  .record({
+    params: fc.subarray(["p"]),
+    vars: fc.shuffledSubarray(["h", "w", "c"], { minLength: 1 }),
+  })
+  .chain(({ params, vars }) => {
+    const style = fc.constantFrom(
+      "direct",
+      "pair",
+      "pair",
+      "floor",
+      "ceil",
+      "rule",
+      "block",
+      "inverted",
+      "inverted",
+      "stride",
+    );
+    const def = (i: number) =>
+      fc.record({
+        style: i === 0 ? style.filter((s) => s !== "stride") : style,
+        divisor: fc.constantFrom("2", "3", "4", "1/2", ...params),
+        coef: fc.constantFrom("1", "1", "2", "3"),
+        other: fc.constantFrom("0", "1", "5", ...vars.slice(0, i), ...params),
+        flip: fc.boolean(),
+      });
+    return fc
+      .record({
+        params: fc.tuple(...params.map(() => fc.constantFrom("{domain: int, ge: 1}", "{domain: int}"))),
+        vars: fc.tuple(
+          ...vars.map(() =>
+            fc.oneof({ arbitrary: fc.constant("{domain: int}"), weight: 4 }, fc.constant("{domain: rat}")),
+          ),
+        ),
+        defs: fc.tuple(...vars.map((_, i) => def(i))),
+        surplus: rarely(fc.constantFrom("2", "3")),
+        yields: rarely(fc.constantFrom("3", "1/3")),
+        instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
+        invocations: fc.array(fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 8, maxLength: 8 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+      })
+      .map((g) => {
+        const dims: string[] = [];
+        const rules: string[] = [];
+        g.defs.forEach((d, i) => {
+          const v = vars[i] as string;
+          const scaled = d.coef === "1" ? v : `(* ${d.coef} ${v})`;
+          const e = d.other === "0" ? scaled : `(+ ${scaled} ${d.other})`;
+          const pair = (q: string, r: string) => dims.push(...(d.flip ? [r, q] : [q, r]));
+          switch (d.style) {
+            case "direct":
+              dims.push(v);
+              break;
+            case "pair":
+              pair(`(div ${e} ${d.divisor})`, `(+ (mod ${e} ${d.divisor}) 1)`);
+              break;
+            case "floor":
+              pair(`(floor (/ ${e} 2))`, `(+ (mod (/ ${e} 2) 1) 1)`);
+              break;
+            case "ceil":
+              pair(`(ceil (/ ${e} 2))`, `(+ (mod (neg (/ ${e} 2)) 1) 1)`);
+              break;
+            case "rule":
+              rules.push(`    r${i}: ${quote(`(= (div ${e} ${d.divisor}) ${d.other === "0" ? "2" : d.other})`)}`);
+              dims.push(`(+ (mod ${e} ${d.divisor}) 1)`);
+              break;
+            case "block":
+              pair(`(+ (div ${v} 4) (* 2 ${v}))`, `(+ (mod ${v} 4) 1)`);
+              break;
+            case "inverted":
+              dims.push(e, `(+ (div ${e} ${d.divisor}) 1)`);
+              break;
+            case "stride":
+              dims.push(`(div ${e} ${d.divisor})`);
+              break;
+          }
+        });
+        const sum = vars.length > 1 ? `(+ ${vars.join(" ")})` : (vars[0] as string);
+        if (g.surplus !== null) dims.push(`(+ (div ${sum} ${g.surplus}) 1)`);
+        if (dims.length === 0) dims.push("1");
+        const lines = ["contract:"];
+        if (params.length > 0) {
+          lines.push("  params:");
+          for (const [i, p] of params.entries()) lines.push(`    ${p}: ${g.params[i]}`);
+        }
+        lines.push("  for_some:");
+        for (const [i, v] of vars.entries()) lines.push(`    ${v}: ${g.vars[i]}`);
+        if (rules.length > 0) lines.push("  rules:", ...rules);
+        lines.push(`  accepts: {x: [${dims.map(quote).join(", ")}]}`);
+        if (g.yields !== null) {
+          lines.push(`  yields: {y: [${quote(`(+ (mod ${vars[0]} ${g.yields}) (ceil (/ ${sum} 2)) 1)`)}]}`);
+        }
+        if (params.length > 0) {
+          lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
+        }
+        lines.push("invocations:");
+        g.invocations.forEach((given, i) => {
+          const instance = params.length > 0 ? "instance: i, " : "";
+          lines.push(`  c${i}: {${instance}shapes: {x: [${given.slice(0, dims.length).join(", ")}]}}`);
+        });
+        return `${lines.join("\n")}\n`;
+      });
+  });

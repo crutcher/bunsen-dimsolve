@@ -11,8 +11,10 @@
  *
  * Then the determination's inversions and blocks (determine.ts) are settled on the values: when a determinacy
  * condition fails, or a block condition's block is singular, the instance is undetermined, with the variables whose
- * defining equation or block needs it free, and those defined from them, directly or not; else, when a quotient whose divisor is solved for must take the value 0 under these values,
- * no input can be accepted, and the instance is vacuous, at the first such quotient in path order.
+ * defining equation or block needs it free, and those defined from them, directly or not, through a division's
+ * quotient and remainder too, which are never named free; else, when a quotient whose divisor is solved for must take
+ * the value 0 under these values, no input can be accepted, and the instance is vacuous, at the first such quotient in
+ * path order. These are settled over the determination's opened system (divisions.ts).
  *
  * These checks are shared by every strategy. An instantiated instance then gets a section for each of its template's
  * (strategy.ts): a factored strategy factors its blocks here.
@@ -21,11 +23,13 @@
  */
 import { boundChecks, boundTime } from "./bound.js";
 import { equationReads } from "./determine.js";
+import { isVariableKey, openSystem } from "./divisions.js";
 import { BindingTimes, Evaluator } from "./evaluate.js";
 import { valuesDown } from "./invert.js";
 import { compareText, type Path } from "./path.js";
 import type { Rat } from "./rational.js";
 import { type InstanceSection, instantiateSections } from "./strategy.js";
+import { readsVariables } from "./system.js";
 import type { ProcessTemplate } from "./template.js";
 
 /** A template with its parameter values, checked: what invoke runs. */
@@ -119,10 +123,14 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
     if (refused !== undefined) return refused;
   }
 
+  // The determination's equations are over its opened system (divisions.ts), which the rest reads.
+  const d = template.determination;
+  const opened = d.outcome === "solvable" ? d.reference.opened : openSystem(system);
+  const oev = new Evaluator(opened, { param: (n) => params.get(n), variable: () => undefined });
   return (
-    settle(template, ev) ?? {
+    settle(template, oev) ?? {
       outcome: "instantiated",
-      instance: { template, params, sections: instantiateSections(system, template.sections, ev) },
+      instance: { template, params, sections: instantiateSections(opened, template.sections, oev) },
     }
   );
 }
@@ -135,7 +143,7 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
 function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | undefined {
   const d = template.determination;
   if (d.outcome !== "solvable") return undefined;
-  const system = template.system;
+  const system = d.reference.opened;
   const bindings = d.reference.bindings;
 
   // Every determinacy condition, none left out by pruning: the requirements of inversions, and the block conditions.
@@ -147,7 +155,7 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
           return v !== undefined && !c.membership.contains(v);
         }),
       )
-      .map((b) => b.variable),
+      .map((b) => b.unknown),
   );
   for (const k of d.reference.blocks) {
     if (!k.condition) continue;
@@ -160,13 +168,17 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
     if (det?.isZero()) for (const v of k.unknowns) free.add(v);
   }
   if (free.size > 0) {
-    // And the variables defined from them, directly or not.
+    // And the unknowns defined from them, directly or not: a division bound with its dividend among them.
+    const forward = new Set(d.reference.forward);
     const definers = [
-      ...bindings.map((b) => ({ defines: [b.variable], reads: [...equationReads(system, b.equation)] })),
+      ...bindings.map((b) => ({ defines: [b.unknown], reads: [...equationReads(system, b.equation)] })),
       ...d.reference.blocks.map((k) => ({
         defines: k.unknowns,
         reads: k.equations.flatMap((e) => [...equationReads(system, e)]).filter((v) => !k.scope.includes(v)),
       })),
+      ...system.divisions
+        .filter((k) => forward.has(k.at))
+        .map((k) => ({ defines: [k.quotient, k.remainder], reads: [...readsVariables(system, k.dividend)] })),
     ];
     for (let grew = true; grew; ) {
       grew = false;
@@ -177,7 +189,8 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
         grew = true;
       }
     }
-    return { outcome: "undetermined", free: [...free].sort(compareText) };
+    // A quotient or a remainder is never free: `free` names variables (spec/levels.md, L3: Results).
+    return { outcome: "undetermined", free: [...free].filter(isVariableKey).sort(compareText) };
   }
 
   // The value a quotient must take, where its divisor is solved for and that value is known here.

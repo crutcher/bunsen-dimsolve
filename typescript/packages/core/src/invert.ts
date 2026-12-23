@@ -18,10 +18,15 @@
  */
 import type { Path } from "./path.js";
 import type { Rat } from "./rational.js";
-import { type ArithOperator, type BindingTime, laterTime, type System, type Term } from "./system.js";
-
-/** An operator term. */
-export type OpTerm = Extract<Term, { kind: "op" }>;
+import {
+  type ArithOperator,
+  type BindingTime,
+  laterTime,
+  type OpTerm,
+  partKey,
+  type System,
+  type Term,
+} from "./system.js";
 
 /** The operators L1 inverts. */
 export const INVERTIBLE: ReadonlySet<ArithOperator> = new Set(["+", "-", "neg", "*", "/"]);
@@ -76,6 +81,8 @@ export function occurrences(system: Pick<System, "syms">, t: Term, name: string)
       return t.args.reduce((n, a) => n + occurrences(system, a, name), 0);
     case "if":
       return [t.cond.lhs, t.cond.rhs, t.then, t.else].reduce((n, u) => n + occurrences(system, u, name), 0);
+    case "part":
+      return partKey(t.part, t.division) === name ? 1 : 0;
     case "const":
     case "param":
       return 0;
@@ -126,6 +133,12 @@ export function findWay(
   let t = throughSyms(system, side);
   for (;;) {
     if (t.kind === "var") return t.name === name ? { steps } : undefined;
+    if (t.kind === "part") {
+      if (partKey(t.part, t.division) !== name) return undefined;
+      // A ceil is its quotient negated: one more step, with no operand but the unknown.
+      if (t.written?.op === "ceil") steps.push({ node: t.written, index: 0, time: valueTime });
+      return { steps };
+    }
     if (t.kind !== "op" || !INVERTIBLE.has(t.op)) return undefined;
     const index = t.args.findIndex((a) => occurrences(system, a, name) > 0);
     if (index < 0) return undefined;
@@ -191,6 +204,7 @@ export function invertStep(op: ArithOperator, index: number, v: Rat, args: reado
     case "-":
       return index === 0 ? v.add(args[1] as Rat) : (args[0] as Rat).sub(v);
     case "neg":
+    case "ceil":
       return v.neg();
     case "*":
       return others.reduce<Rat | undefined>((x, y) => x?.div(y), v);

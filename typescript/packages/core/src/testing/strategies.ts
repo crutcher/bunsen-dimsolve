@@ -13,6 +13,7 @@
  *
  * @module
  */
+import { isVariableKey } from "../divisions.js";
 import type { ProcessInstance } from "../instantiate.js";
 import { instantiate } from "../instantiate.js";
 import { invoke, invokeSection, reportByReference, type SectionOutcome } from "../invoke.js";
@@ -59,6 +60,10 @@ export interface StrategyCounts {
   eliminated: number;
   /** Bare rejections, from fast-reject. */
   bare: number;
+  /** Calls whose determination has a block holding a quotient or a remainder (L3). */
+  partBlocks: number;
+  /** Calls whose determination binds a division with its dividend. */
+  forwardDivisions: number;
 }
 
 /** Counts, all zero. */
@@ -75,6 +80,8 @@ export function noCounts(): StrategyCounts {
     factoredNoValue: 0,
     eliminated: 0,
     bare: 0,
+    partBlocks: 0,
+    forwardDivisions: 0,
   };
 }
 
@@ -141,6 +148,9 @@ export function strategiesAgree(r: ResolvedCase, profile: Profile, counts: Strat
     const inst = instances.get(inv.instance);
     if (inst === undefined) continue;
     counts.calls++;
+    const reference = all.determination.reference;
+    if (reference.blocks.some((k) => k.unknowns.some((u) => !isVariableKey(u)))) counts.partBlocks++;
+    if (reference.forward.length > 0) counts.forwardDivisions++;
     const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
     const ref = invokeSection(inst.all, REFERENCE_SECTION, shapes);
     if (ref.outcome === "accepted") counts.accepted++;

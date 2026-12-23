@@ -5,7 +5,7 @@ import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
 import { runCase, runResolved, writeYaml } from "./result.js";
 import { LoadError, type LoadedStage, loadSystem, resolveStageData, systemData } from "./systemfile.js";
-import { arbCaseText } from "./testing/arbitraries.js";
+import { arbCaseText, arbL3CaseText } from "./testing/arbitraries.js";
 import { resolvedCase } from "./testing/cases.js";
 import { isYamlFailure, readYaml } from "./yaml.js";
 
@@ -269,7 +269,8 @@ describe("arbCaseText", () => {
       "an if's then branch",
       "two accepted shapes",
     ]);
-  });
+    // Generous: under a loaded machine, 400 samples, each read and resolved twice, take far longer than vitest's 5 s.
+  }, 120_000);
 });
 
 describe("loadSystem", () => {
@@ -409,5 +410,23 @@ invocations: {i: {shapes: {x: [2, 3]}}}
       }),
       { numRuns: 200 },
     );
-  });
+  }, 120_000);
+
+  it("loads a printed system with opened divisions, which runs at L3 as its case does", async () => {
+    const L3 = { level: "L3", extensions: [] } as const;
+    await fc.assert(
+      fc.property(arbL3CaseText, (text) => {
+        const read = readCase(text);
+        const r = read.ok ? resolveCase(read.tree) : undefined;
+        fc.pre(r?.ok === true);
+        const data = resolveStageData({ ok: true, resolved: r.resolved });
+        const loaded = load(writeYaml(data));
+        expect(loaded.ok).toBe(true);
+        if (!loaded.ok) return;
+        expect(compareStageData(data, resolveStageData({ ok: true, resolved: loaded.resolved }), FULL)).toEqual([]);
+        expect(compareResults(runResolved(r.resolved, L3), runResolved(loaded.resolved, L3), FULL)).toEqual([]);
+      }),
+      { numRuns: 200 },
+    );
+  }, 120_000);
 });
