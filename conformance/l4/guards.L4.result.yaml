@@ -5,7 +5,19 @@ signature:
   params: {}
   rules: []
   requires: []
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - when: ["(>= n 0)"]
+      bindings:
+        - {unknown: k, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: n, at: contract.rules.r, round: 2}
+      checks: []
+    - when: ["(< n 0)"]
+      bindings:
+        - {unknown: k, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: n, at: contract.rules.r, round: 2}
+      checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
   below:

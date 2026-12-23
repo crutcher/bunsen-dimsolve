@@ -1,0 +1,64 @@
+# Read's output for all-features.yaml.
+contract:
+  params:
+    tile: {domain: int, ge: 2, mod: 2}
+    pad: {domain: int, ge: 0, lt: 4}
+    stride: {domain: int, ge: 1, le: 4}
+    levels: {domain: int, ge: 0, le: 6}
+    scale: {domain: rat, gt: 0, lt: 4}
+    offset: {domain: int, ge: -2, le: 2}
+    r: {domain: rat, ge: 0, le: 1}
+  for_some:
+    b: {domain: int, ge: 1}
+    h_win: {domain: int, ge: 1}
+    w_win: {domain: int, ge: 1}
+    c: {domain: int, ge: 8, mod: 8}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  let:
+    side: "(+ (* h_win tile) (* 2 pad))"
+    width: {be: "(+ (* w_win tile) (* 2 pad))", domain: int, mod: 4, rem: 2}
+    area: {be: "(* h_win w_win)", domain: int, ge: 1, le: "9007199254740993"}
+    tokens: "(* gh gw)"
+    pooled: "(ceil (/ side stride))"
+    up_h: {be: "(* side scale)", domain: int}
+    pyramid: {be: "(^ 2 levels)", domain: int, ge: 1, le: 64}
+    kept: "(floor (* r c))"
+    shift: "(abs offset)"
+    margin: "(+ pad (if (< offset 0) (neg offset)))"
+    inner: "(max 1 (- side (* 2 pad)))"
+  rules: {square: "(= h_win w_win)", square_area: "(= area (^ h_win 2))", edge: "(= (mod side tile) (* 2 pad))", whole: "(>= (div side tile) 1)", budget: "(<= (* area c) 1048576)", centred: "(> (+ offset 3) 0)", pad_fits: "(< (* 2 pad) tile)"}
+  requires:
+    margin_fits:
+      term: margin
+      domain: int
+      le: 4
+      when: ["(< offset 0)"]
+  accepts:
+    x: [b, side, width, c]
+    t: [b, tokens, c]
+  yields:
+    y: [b, "(min pooled 64)", up_h, "(/ c 8)", pyramid, kept]
+    z: [b, tokens, "(+ c shift)", margin, inner]
+instances:
+  base: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
+  sparse: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/32"}
+  odd_tile: {tile: 31, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
+  tight: {tile: 2, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
+  far: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: 3, r: "1/4"}
+invocations:
+  fits:
+    instance: base
+    shapes:
+      x: [2, 130, 130, 16]
+      t: [2, 12, 16]
+  nothing_kept:
+    instance: sparse
+    shapes:
+      x: [2, 130, 130, 16]
+      t: [2, 12, 16]
+  under_odd_tile:
+    instance: odd_tile
+    shapes:
+      x: [2, 126, 126, 16]
+      t: [2, 12, 16]

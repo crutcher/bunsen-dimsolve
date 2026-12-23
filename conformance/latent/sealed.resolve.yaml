@@ -1,0 +1,47 @@
+# Resolve's output for sealed.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  syms:
+    - {name: tokens, be: {term: contract.let.tokens}, time: call}
+  terms:
+    contract.let.tokens:
+      apply: "*"
+      args: [gh, gw]
+      time: call
+    contract.rules.fit/1:
+      apply: "-"
+      args: [b, 3]
+      time: call
+    "contract.yields.z[0]":
+      apply: "*"
+      args: [2, tokens]
+      time: call
+  yields:
+    z:
+      - {term: "contract.yields.z[0]"}
+  equations:
+    - {at: "contract.accepts.t[0]", left: {given: "contract.accepts.t[0]"}, right: b}
+    - {at: contract.rules.fit, left: tokens, right: {term: contract.rules.fit/1}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.t[0]", of: {given: "contract.accepts.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.b, of: b, membership: {domain: int}}
+    - {at: contract.for_some.gh, of: gh, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "contract.yields.z[0]", of: {term: "contract.yields.z[0]"}, membership: {domain: int, ge: 1}, time: call}
+  invocations:
+    six:
+      shapes:
+        t: [9]
+    none:
+      shapes:
+        t: [3]
+    negative:
+      shapes:
+        t: [1]

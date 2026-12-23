@@ -2,7 +2,16 @@
 profile: {level: L3, extensions: []}
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: {quotient: "contract.accepts.a[0]"}, at: "contract.accepts.a[0]", round: 1}
+        - {unknown: {remainder: "contract.accepts.a[0]"}, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: {quotient: "contract.accepts.a[2]"}, at: "contract.accepts.a[2]", round: 1}
+        - {unknown: {remainder: "contract.accepts.a[2]"}, at: "contract.accepts.a[3]", round: 1}
+        - {unknown: h, at: "contract.accepts.a[0]/0", round: 2}
+      checks: ["contract.accepts.a[2]/0"]
 template: {implied: [], determinacy: [], call: []}
 invocations:
   fits:

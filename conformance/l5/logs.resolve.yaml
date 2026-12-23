@@ -1,0 +1,61 @@
+# Resolve's output for logs.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    n: {domain: int}
+    m: {domain: int}
+    k: {domain: int, ge: 0}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: ^
+      args: [2, n]
+      time: call
+    "contract.accepts.x[1]":
+      apply: ^
+      args:
+        - {term: "contract.accepts.x[1]/0"}
+        - m
+      time: call
+    "contract.accepts.x[1]/0":
+      apply: /
+      args: [1, 2]
+      time: constant
+    "contract.accepts.x[2]":
+      apply: ^
+      args:
+        - 3
+        - {term: "contract.accepts.x[2]/1"}
+      time: call
+    "contract.accepts.x[2]/1":
+      apply: +
+      args: [k, 1]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: {term: "contract.accepts.x[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.k, of: k, membership: {domain: int, ge: 0}}
+    - {at: contract.for_some.m, of: m, membership: {domain: int}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+  requirements:
+    - {at: "contract.accepts.x[0]/1", of: n, membership: {domain: int}, time: call}
+    - {at: "contract.accepts.x[1]/1", of: m, membership: {domain: int}, time: call}
+    - {at: "contract.accepts.x[2]/1", of: {term: "contract.accepts.x[2]/1"}, membership: {domain: int}, time: call}
+  invocations:
+    logs:
+      shapes:
+        x: [8, 4, 27]
+    none:
+      shapes:
+        x: [8, 4, 6]
+    ones:
+      shapes:
+        x: [1, 1, 3]

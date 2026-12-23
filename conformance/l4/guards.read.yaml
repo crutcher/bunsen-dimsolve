@@ -1,0 +1,18 @@
+# Read's output for guards.yaml.
+contract:
+  for_some:
+    k: {domain: int}
+    n: {domain: int}
+  rules: {r: "(= k (abs n))"}
+  accepts:
+    x: ["(+ k 5)"]
+invocations:
+  below:
+    shapes:
+      x: [3]
+  above:
+    shapes:
+      x: [7]
+  level:
+    shapes:
+      x: [5]

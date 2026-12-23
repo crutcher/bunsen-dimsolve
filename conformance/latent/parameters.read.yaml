@@ -1,0 +1,21 @@
+# Read's output for parameters.yaml.
+contract:
+  params:
+    n: {domain: rat}
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  let: {tokens: "(* gh gw)"}
+  rules: {fit: "(= tokens n)"}
+  accepts:
+    t: [b]
+instances:
+  six: {n: 6}
+  zero: {n: 0}
+  half: {n: "1/2"}
+invocations:
+  call:
+    instance: six
+    shapes:
+      t: [3]

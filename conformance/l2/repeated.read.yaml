@@ -1,0 +1,18 @@
+# Read's output for repeated.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    d: {domain: rat}
+    t: {domain: rat}
+  accepts:
+    a: ["(+ h h 1)", "(+ d 1)", "(+ t (/ t d))"]
+invocations:
+  fits:
+    shapes:
+      a: [7, 2, 4]
+  half:
+    shapes:
+      a: [8, 2, 4]
+  zero:
+    shapes:
+      a: [7, 1, 4]

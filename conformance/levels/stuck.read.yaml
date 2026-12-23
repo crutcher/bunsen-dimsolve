@@ -1,0 +1,11 @@
+# Read's output for stuck.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    x: ["(max h w)"]
+invocations:
+  one:
+    shapes:
+      x: [3]

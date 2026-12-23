@@ -1,0 +1,54 @@
+# Resolve's output for parameters.yaml.
+outcome: valid
+system:
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  variables:
+    h: {domain: int, ge: 1}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: if
+      relation: [">", pad, 0]
+      args:
+        - {term: "contract.accepts.x[0]/1"}
+        - {term: "contract.accepts.x[0]/2"}
+      time: call
+    "contract.accepts.x[0]/1":
+      apply: +
+      args: [h, pad]
+      time: call
+    "contract.accepts.x[0]/2":
+      apply: "*"
+      args: [s, h]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+  requirements: []
+  instances:
+    padded: {pad: 2, s: 0}
+    scaled: {pad: 0, s: 3}
+    flat: {pad: 0, s: 0}
+  invocations:
+    pads:
+      instance: padded
+      shapes:
+        x: [5]
+    scales:
+      instance: scaled
+      shapes:
+        x: [6]
+    uneven:
+      instance: scaled
+      shapes:
+        x: [7]
+    flattened:
+      instance: flat
+      shapes:
+        x: [5]

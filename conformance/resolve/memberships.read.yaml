@@ -1,0 +1,16 @@
+# Read's output for memberships.yaml.
+contract:
+  params:
+    p: {domain: real}
+    q: {domain: rat, mod: 2}
+    r: {domain: int, ge: 1, gt: 0}
+    s: {domain: int, rem: 1}
+    t: {domain: int, mod: 4, rem: 4}
+    u: {domain: int_ge_1, ge: 2}
+    v: {domain: int, latent: true}
+  for_some:
+    h: {domain: int}
+  accepts:
+    a: ["(+ h p q r s t u v)"]
+instances:
+  i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}

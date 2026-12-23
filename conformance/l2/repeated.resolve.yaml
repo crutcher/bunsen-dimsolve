@@ -1,0 +1,53 @@
+# Resolve's output for repeated.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int}
+    d: {domain: rat}
+    t: {domain: rat}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: +
+      args: [h, h, 1]
+      time: call
+    "contract.accepts.a[1]":
+      apply: +
+      args: [d, 1]
+      time: call
+    "contract.accepts.a[2]":
+      apply: +
+      args:
+        - t
+        - {term: "contract.accepts.a[2]/1"}
+      time: call
+    "contract.accepts.a[2]/1":
+      apply: /
+      args: [t, d]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: {term: "contract.accepts.a[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.d, of: d, membership: {domain: rat}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - {at: contract.for_some.t, of: t, membership: {domain: rat}}
+  requirements:
+    - {at: "contract.accepts.a[2]/1/1", of: d, membership: {domain: rat, ne: 0}, time: call}
+  invocations:
+    fits:
+      shapes:
+        a: [7, 2, 4]
+    half:
+      shapes:
+        a: [8, 2, 4]
+    zero:
+      shapes:
+        a: [7, 1, 4]

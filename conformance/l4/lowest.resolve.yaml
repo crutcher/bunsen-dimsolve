@@ -1,0 +1,52 @@
+# Resolve's output for lowest.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: +
+      args: [h, 1]
+      time: call
+    "contract.accepts.x[1]":
+      apply: max
+      args:
+        - {term: "contract.accepts.x[1]/0"}
+        - {term: "contract.accepts.x[1]/1"}
+      time: call
+    "contract.accepts.x[1]/0":
+      apply: "*"
+      args: [2, w]
+      time: call
+    "contract.accepts.x[1]/1":
+      apply: +
+      args: [w, h]
+      time: call
+    "contract.yields.y[0]":
+      apply: min
+      args: [h, w]
+      time: call
+  yields:
+    y:
+      - {term: "contract.yields.y[0]"}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+  invocations:
+    wide:
+      shapes:
+        x: [4, 10]
+    narrow:
+      shapes:
+        x: [4, 5]

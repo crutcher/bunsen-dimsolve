@@ -1,0 +1,63 @@
+# Resolve's output for defining.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: div
+      args: [h, 4]
+      value: {quotient: "contract.accepts.a[0]"}
+      time: call
+    "contract.accepts.a[1]":
+      apply: mod
+      args: [h, 4]
+      value: {remainder: "contract.accepts.a[0]"}
+      time: call
+    "contract.accepts.a[2]":
+      apply: div
+      args:
+        - {term: "contract.accepts.a[2]/0"}
+        - 4
+      value: {quotient: "contract.accepts.a[2]"}
+      time: call
+    "contract.accepts.a[2]/0":
+      apply: +
+      args: [h, 1]
+      time: call
+    "contract.accepts.a[3]":
+      apply: mod
+      args:
+        - {term: "contract.accepts.a[3]/0"}
+        - 4
+      value: {remainder: "contract.accepts.a[2]"}
+      time: call
+    "contract.accepts.a[3]/0":
+      apply: +
+      args: [h, 1]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: {term: "contract.accepts.a[2]"}}
+    - {at: "contract.accepts.a[3]", left: {given: "contract.accepts.a[3]"}, right: {term: "contract.accepts.a[3]"}}
+  divisions:
+    - {at: "contract.accepts.a[0]", dividend: h, divisor: 4}
+    - {at: "contract.accepts.a[2]", dividend: {term: "contract.accepts.a[2]/0"}, divisor: 4}
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[3]", of: {given: "contract.accepts.a[3]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+  requirements: []
+  invocations:
+    fits:
+      shapes:
+        a: [2, 2, 2, 3]
+    apart:
+      shapes:
+        a: [2, 3, 2, 1]

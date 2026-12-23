@@ -2,7 +2,13 @@
 profile: {level: L3, extensions: []}
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 0}
+      checks: ["contract.accepts.x[2]", "contract.accepts.x[3]"]
 template:
   implied: []
   determinacy: []

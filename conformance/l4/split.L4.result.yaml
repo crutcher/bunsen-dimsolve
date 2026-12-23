@@ -5,7 +5,17 @@ signature:
   params: {}
   rules: []
   requires: []
-determination: {outcome: solvable}  # two cases
+determination:
+  outcome: solvable  # two cases
+  cases:
+    - when: ["(>= (- w 4) 0)"]
+      bindings:
+        - {unknown: w, at: "contract.accepts.x[0]", round: 1}
+      checks: []
+    - when: ["(< (- w 4) 0)"]
+      bindings:
+        - {unknown: w, at: "contract.accepts.x[0]", round: 1}
+      checks: []
 template:
   implied: []
   determinacy: []

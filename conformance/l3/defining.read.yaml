@@ -1,0 +1,13 @@
+# Read's output for defining.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+  accepts:
+    a: ["(div h 4)", "(mod h 4)", "(div (+ h 1) 4)", "(mod (+ h 1) 4)"]
+invocations:
+  fits:
+    shapes:
+      a: [2, 2, 2, 3]
+  apart:
+    shapes:
+      a: [2, 3, 2, 1]

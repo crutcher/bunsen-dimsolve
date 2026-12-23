@@ -8,6 +8,7 @@ import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareResults, renderDifference)
 import DimSolve.Number (parseNumber)
 import DimSolve.Plan (SolverLevel (..), atLevel)
+import DimSolve.Profile (Guarantee (..))
 import DimSolve.Result
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import Test.Tasty (TestTree, testGroup)
@@ -86,11 +87,17 @@ differences = differencesAt SolveL0
 
 -- | The differences between a case's result at a level and an expected one.
 differencesAt :: SolverLevel -> B.ByteString -> B.ByteString -> [Text]
-differencesAt l caseText expected =
+differencesAt = differencesUnder [minBound ..]
+
+{- | The differences between a case's result at a level and an expected one,
+under some guarantees.
+-}
+differencesUnder :: [Guarantee] -> SolverLevel -> B.ByteString -> B.ByteString -> [Text]
+differencesUnder guarantees l caseText expected =
     either (\e -> [T.pack (show e)]) (map renderDifference) $ do
         e <- readYaml expected
         a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase (atLevel l) caseText))))
-        pure (compareResults [minBound ..] e a)
+        pure (compareResults guarantees e a)
 
 -- | Checks an example of @conformance/examples@ against its expected result with a label.
 golden :: FilePath -> FilePath -> IO (Either Text Comparison)
@@ -141,8 +148,9 @@ tests =
         [ testProperty "a value written reads back as itself" readsBack
         , testCase "golden: all-features.yaml, under L5 and latent" $
             golden "all-features" "L5-latent" >>= (@?= Right (Compared []))
-        , testCase "format.md's running example, at L1: format.md's result" $
-            differencesAt
+        , testCase "format.md's running example, at L1: format.md's result, which leaves out the cases" $
+            differencesUnder
+                [DiagnosticsGuarantee, PruningGuarantee]
                 SolveL1
                 runningExample
                 ( B.intercalate
@@ -194,7 +202,15 @@ tests =
                     [ "profile: {level: L1, extensions: []}"
                     , "outcome: valid"
                     , "signature: {params: {tile: {domain: int}}, rules: [], requires: []}"
-                    , "determination: {outcome: solvable}"
+                    , "determination:"
+                    , "  outcome: solvable"
+                    , "  cases:"
+                    , "    - bindings:"
+                    , "        - {unknown: b, at: \"contract.accepts.a[0]\", round: 0}"
+                    , "        - {unknown: c, at: \"contract.accepts.a[3]\", round: 0}"
+                    , "        - {unknown: h_win, at: \"contract.accepts.a[1]\", round: 1}"
+                    , "        - {unknown: w_win, at: \"contract.accepts.a[2]\", round: 1}"
+                    , "      checks: []"
                     , "template:"
                     , "  implied: []"
                     , "  determinacy:"
@@ -295,7 +311,12 @@ tests =
                     , "    t: {domain: rat}"
                     , "  rules: []"
                     , "  requires: []"
-                    , "determination: {outcome: solvable}"
+                    , "determination:"
+                    , "  outcome: solvable"
+                    , "  cases:"
+                    , "    - bindings:"
+                    , "        - {unknown: b, at: \"contract.accepts.x[0]\", round: 0}"
+                    , "      checks: [\"contract.accepts.x[1]\"]"
                     , "template:"
                     , "  implied:"
                     , "    - {at: \"contract.yields.y[0]/1\", membership: {domain: rat, ne: 0}}"

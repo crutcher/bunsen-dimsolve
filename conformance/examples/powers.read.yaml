@@ -1,0 +1,17 @@
+# Read's output for powers.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    n: {domain: int}
+  accepts:
+    a: ["(^ h 2)", "(^ 2 n)"]
+invocations:
+  both:
+    shapes:
+      a: [9, 8]
+  root:
+    shapes:
+      a: [7, 8]
+  log:
+    shapes:
+      a: [9, 6]

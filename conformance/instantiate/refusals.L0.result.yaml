@@ -8,7 +8,12 @@ signature:
     k: {domain: int}
   rules: [fits]
   requires: [whole]
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.a[0]", round: 0}
+      checks: ["contract.accepts.a[1]", contract.rules.fits]
 template:
   implied:
     - {at: "contract.accepts.a[1]/1", membership: {domain: rat, ne: 0}}

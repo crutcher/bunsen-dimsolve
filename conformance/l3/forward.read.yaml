@@ -1,0 +1,18 @@
+# Read's output for forward.yaml.
+contract:
+  for_some:
+    n: {domain: int, ge: 1}
+  accepts:
+    x: ["(+ n 1)"]
+    y: ["(div n 2)"]
+  yields:
+    z: ["(+ (mod n 2) 1)"]
+invocations:
+  fits:
+    shapes:
+      x: [8]
+      y: [3]
+  apart:
+    shapes:
+      x: [10]
+      y: [3]

@@ -1,0 +1,42 @@
+# Resolve's output for rank.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: +
+      args: [h, w, z]
+      time: call
+    "contract.accepts.a[1]":
+      apply: "*"
+      args:
+        - 2
+        - {term: "contract.accepts.a[1]/1"}
+      time: call
+    "contract.accepts.a[1]/1":
+      apply: +
+      args: [h, w, z]
+      time: call
+    "contract.accepts.a[2]":
+      apply: "-"
+      args: [h, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: {term: "contract.accepts.a[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+    - {at: contract.for_some.z, of: z, membership: {domain: int}}
+  requirements: []

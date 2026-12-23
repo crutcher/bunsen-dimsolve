@@ -1,0 +1,52 @@
+# Read's output for inversion.yaml.
+contract:
+  params:
+    tile: {domain: int}
+    pad: {domain: int, ge: 0}
+  for_some:
+    b: {domain: int, ge: 1}
+    h: {domain: int, ge: 1}
+    d: {domain: int, ge: 0}
+    n: {domain: int}
+    s: {domain: rat}
+  rules: {after: "(= n (+ b 1))"}
+  accepts:
+    a: [b, "(+ (* h tile) (* 2 pad))", "(+ d 1)"]
+    x: ["(- n 1)"]
+    p: ["(* s d)"]
+  yields:
+    y: [h, n, "(* s 2)"]
+instances:
+  base: {tile: 4, pad: 1}
+  flat: {tile: 0, pad: 1}
+invocations:
+  fits:
+    instance: base
+    shapes:
+      a: [3, 14, 3]
+      x: [3]
+      p: [5]
+  untiled:
+    instance: base
+    shapes:
+      a: [3, 15, 3]
+      x: [3]
+      p: [5]
+  empty:
+    instance: base
+    shapes:
+      a: [3, 14, 1]
+      x: [3]
+      p: [5]
+  shifted:
+    instance: base
+    shapes:
+      a: [3, 14, 3]
+      x: [4]
+      p: [5]
+  unrun:
+    instance: flat
+    shapes:
+      a: [3, 14, 3]
+      x: [3]
+      p: [5]

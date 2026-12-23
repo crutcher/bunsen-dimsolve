@@ -1,0 +1,10 @@
+# Read's output for undetermined.yaml.
+contract:
+  for_some:
+    b: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+  rules: {same: "(= z h)"}
+  accepts:
+    a: [b, "(+ h w)"]

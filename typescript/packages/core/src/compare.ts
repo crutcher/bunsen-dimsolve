@@ -84,6 +84,8 @@ function skipped(path: readonly string[], e: ResultMap, a: ResultMap, g: Guarant
   if (path.length === 1 && top === "determination") {
     if (outcome === "beyond_profile") for (const k of ["needs", "at"]) out.add(k);
     if (outcome === "undetermined" && !g.diagnostics) out.add("free");
+    // Compared only under `stages`, which this implementation doesn't make.
+    out.add("cases");
   }
   if (path.length === 2 && top === "instances") {
     if (outcome === "vacuous") out.add("at");

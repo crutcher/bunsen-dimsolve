@@ -1,0 +1,16 @@
+# Read's output for integers.yaml.
+contract:
+  params:
+    pad: {domain: int}
+  for_some:
+    x: {domain: int}
+    y: {domain: int}
+  accepts:
+    a: [x, y, "(+ x pad)"]
+instances:
+  i: {pad: 16}
+invocations:
+  octal:
+    instance: i
+    shapes:
+      a: [17, 15, 33]

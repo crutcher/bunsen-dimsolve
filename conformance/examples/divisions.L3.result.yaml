@@ -9,6 +9,13 @@ signature:
   requires: []
 determination:
   outcome: solvable                             # w from x₂; then the quotient and the remainder, then h
+  cases:
+    - bindings:
+        - {unknown: w, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: {quotient: "contract.accepts.x[0]"}, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: {remainder: "contract.accepts.x[0]"}, at: "contract.accepts.x[1]", round: 1}
+        - {unknown: h, at: "contract.accepts.x[0]/0", round: 2}
+      checks: [contract.rules.even, contract.rules.even/1/0, "contract.yields.y[0]/0", "contract.yields.y[1]/0"]
 template:
   implied:                                       # tile > 0, twice, pruned by tile's membership
     - {at: "contract.accepts.x[0]/1", membership: {domain: rat, gt: 0}, pruned: true}

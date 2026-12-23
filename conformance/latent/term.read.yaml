@@ -1,0 +1,18 @@
+# Read's output for term.yaml.
+contract:
+  for_some:
+    b: {domain: int}
+    gh: {domain: rat, gt: 0, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+    gd: {domain: int, ge: 1, latent: true}
+    ge: {domain: int, ge: 1, latent: true}
+  rules: {half: "(= (* gd ge) (/ b 2))"}
+  accepts:
+    t: [b, "(* gh gw)"]
+invocations:
+  even:
+    shapes:
+      t: [8, 5]
+  odd:
+    shapes:
+      t: [7, 5]

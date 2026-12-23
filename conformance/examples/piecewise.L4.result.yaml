@@ -9,6 +9,31 @@ signature:
   requires: []
 determination:
   outcome: solvable                             # four cases: two pieces of the if, then two of the abs
+  cases:
+    - when: ["(> pad 0)", "(>= (- w 4) 0)"]
+      bindings:
+        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
+      checks: ["contract.accepts.x[3]"]
+    - when: ["(> pad 0)", "(< (- w 4) 0)"]
+      bindings:
+        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
+      checks: ["contract.accepts.x[3]"]
+    - when: ["(<= pad 0)", "(>= (- w 4) 0)"]
+      bindings:
+        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
+      checks: ["contract.accepts.x[3]"]
+    - when: ["(<= pad 0)", "(< (- w 4) 0)"]
+      bindings:
+        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
+        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
+      checks: ["contract.accepts.x[3]"]
 template:
   implied: []
   determinacy:

@@ -1,0 +1,22 @@
+# Read's output for sealed.yaml.
+contract:
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  let: {tokens: "(* gh gw)"}
+  rules: {fit: "(= tokens (- b 3))"}
+  accepts:
+    t: [b]
+  yields:
+    z: ["(* 2 tokens)"]
+invocations:
+  six:
+    shapes:
+      t: [9]
+  none:
+    shapes:
+      t: [3]
+  negative:
+    shapes:
+      t: [1]

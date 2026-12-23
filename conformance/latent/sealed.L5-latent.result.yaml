@@ -4,7 +4,14 @@ profile:
   extensions: [latent]
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.t[0]", round: 0}
+      sealed:
+        - {node: tokens, at: contract.rules.fit, round: 1}
+      checks: []
 template:
   implied: []
   determinacy: []

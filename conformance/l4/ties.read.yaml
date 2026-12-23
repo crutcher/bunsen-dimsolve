@@ -1,0 +1,17 @@
+# Read's output for ties.yaml.
+contract:
+  for_some:
+    v: {domain: int, ge: 1}
+    u: {domain: int, ge: 1}
+  accepts:
+    x: ["(max (* 2 v) (+ v 3))", "(min (* 3 u) (+ u 4))"]
+invocations:
+  tie:
+    shapes:
+      x: [6, 6]
+  apart:
+    shapes:
+      x: [10, 7]
+  odd:
+    shapes:
+      x: [7, 7]

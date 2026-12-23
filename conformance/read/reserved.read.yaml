@@ -1,0 +1,7 @@
+# Read's output for reserved.yaml.
+outcome: invalid
+problems:
+  - {at: "contract.accepts.a[0]", code: reserved_name}
+  - {at: "contract.accepts.y[0]/0", code: reserved_name}
+  - {at: contract.for_some.off, code: reserved_name}
+  - {at: contract.rules.On, code: reserved_name}

@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Syntax".
-module DimSolve.SyntaxSpec (tests) where
+module DimSolve.SyntaxSpec (tests, genCase) where
 
 import Data.ByteString qualified as B
 import Data.Function (on)

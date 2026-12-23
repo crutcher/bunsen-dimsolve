@@ -1,0 +1,29 @@
+# Read's output for divisions.yaml.
+contract:
+  params:
+    tile: {domain: int, ge: 1}
+    s: {domain: int}
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  rules: {even: "(= 0 (mod w 2))"}
+  accepts:
+    x: ["(div (* h s) tile)", "(mod (* h s) tile)", w]
+  yields:
+    y: ["(ceil (/ h 2))", "(floor (/ (* w 3) 4))"]
+instances:
+  base: {tile: 32, s: 1}
+  flat: {tile: 32, s: 0}
+invocations:
+  fits:
+    instance: base
+    shapes:
+      x: [3, 5, 4]
+  wide:
+    instance: base
+    shapes:
+      x: [3, 40, 4]
+  odd:
+    instance: base
+    shapes:
+      x: [3, 5, 5]

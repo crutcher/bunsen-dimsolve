@@ -1,0 +1,58 @@
+# Resolve's output for ties.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    v: {domain: int, ge: 1}
+    u: {domain: int, ge: 1}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: max
+      args:
+        - {term: "contract.accepts.x[0]/0"}
+        - {term: "contract.accepts.x[0]/1"}
+      time: call
+    "contract.accepts.x[0]/0":
+      apply: "*"
+      args: [2, v]
+      time: call
+    "contract.accepts.x[0]/1":
+      apply: +
+      args: [v, 3]
+      time: call
+    "contract.accepts.x[1]":
+      apply: min
+      args:
+        - {term: "contract.accepts.x[1]/0"}
+        - {term: "contract.accepts.x[1]/1"}
+      time: call
+    "contract.accepts.x[1]/0":
+      apply: "*"
+      args: [3, u]
+      time: call
+    "contract.accepts.x[1]/1":
+      apply: +
+      args: [u, 4]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.u, of: u, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.v, of: v, membership: {domain: int, ge: 1}}
+  requirements: []
+  invocations:
+    tie:
+      shapes:
+        x: [6, 6]
+    apart:
+      shapes:
+        x: [10, 7]
+    odd:
+      shapes:
+        x: [7, 7]

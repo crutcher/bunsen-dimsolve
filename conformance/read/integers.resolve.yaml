@@ -1,0 +1,34 @@
+# Resolve's output for integers.yaml.
+outcome: valid
+system:
+  params:
+    pad: {domain: int}
+  variables:
+    x: {domain: int}
+    y: {domain: int}
+  syms: []
+  terms:
+    "contract.accepts.a[2]":
+      apply: +
+      args: [x, pad]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: x}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: y}
+    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: {term: "contract.accepts.a[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.x, of: x, membership: {domain: int}}
+    - {at: contract.for_some.y, of: y, membership: {domain: int}}
+  requirements: []
+  instances:
+    i: {pad: 16}
+  invocations:
+    octal:
+      instance: i
+      shapes:
+        a: [17, 15, 33]

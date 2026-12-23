@@ -121,7 +121,7 @@ module DimSolve.Plan (
 ) where
 
 import Data.Graph (flattenSCC, stronglyConnComp)
-import Data.List (nub, sortOn)
+import Data.List (nub, nubBy, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -283,8 +283,21 @@ data Existence = Existence
     -- ^ The parameters that side reads, in name order.
     , existenceMembership :: Membership
     -- ^ The membership the node's value must be in.
+    , existenceEquation :: Path
+    -- ^ The equation that sealed it.
+    , existenceRound :: Int
+    -- ^ The round that sealed it.
     }
     deriving stock (Eq, Show)
+
+{- | Whether two existence conditions are the same condition: on the same
+node, from the same value, in the same membership, whatever sealed it.
+-}
+sameCondition :: Existence -> Existence -> Bool
+sameCondition a b = condition a == condition b && existenceMembership a == existenceMembership b
+  where
+    condition c =
+        (existenceNode c, existenceAt c, existenceFrom c, existenceTime c, existenceReads c)
 
 {- | The existence conditions of a solvable contract's cases, as requirements
 on their sealed nodes (@spec/stages.md@, The complete template): those whose
@@ -295,7 +308,10 @@ is given once.
 existenceRules :: NonEmpty SolveCase -> ([ImpliedRule], [ImpliedRule])
 existenceRules cases = (map rule overParameters, map rule atCall)
   where
-    found = sortOn (renderPath . existenceAt) (nub (concatMap caseExistence (foldr (:) [] cases)))
+    found =
+        sortOn
+            (renderPath . existenceAt)
+            (nubBy sameCondition (concatMap caseExistence (foldr (:) [] cases)))
     overParameters = [c | c <- found, existenceTime c <= ParameterTime]
     atCall = [c | c <- found, existenceTime c > ParameterTime]
     rule c = ImpliedRule (existenceAt c) (existenceOperand c) (existenceMembership c) [] (existenceReads c)
@@ -549,6 +565,8 @@ settle l s choices st = case [ v
                     , existenceTime = timeOf (sealedFrom x)
                     , existenceReads = sortOn nameText [p | ParamNode p <- Set.toList (inputsOf s (sealedFrom x))]
                     , existenceMembership = m
+                    , existenceEquation = sealedEquation x
+                    , existenceRound = sealedRound x
                     }
                 | (x, Just m) <- products
                 , Just e <- [sealedExpr x]
@@ -738,6 +756,10 @@ data Sealed = Sealed
     -- ^ The equation's other side, whose value it takes.
     , sealedReads :: Set Node
     -- ^ The latent variables it read, not bound, when it was sealed.
+    , sealedEquation :: Path
+    -- ^ The equation that sealed it.
+    , sealedRound :: Int
+    -- ^ The round that sealed it.
     }
 
 -- | Round 0: each variable read from an accepted dim that is the variable alone, from the first in path order.
@@ -829,7 +851,7 @@ continue l s st@(Rounds k joined bound bs ks sealed)
     -- Each equation, in path order, that seals a node: a sym or a term alone on one side, reading, among the
     -- unknowns not bound, only latent variables, with the other side reading none.
     sealable =
-        [ (Sealed n (nodePath s n) (definedBy d) (operandExpr s (Of n)) from latentReads, e)
+        [ (Sealed n (nodePath s n) (definedBy d) (operandExpr s (Of n)) from latentReads (equationAt e) k, e)
         | e <- ordered s
         , equationAt e `Set.notMember` used
         , (Of n, from) <- [(equationLeft e, equationRight e), (equationRight e, equationLeft e)]

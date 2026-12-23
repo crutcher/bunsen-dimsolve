@@ -1,0 +1,62 @@
+# Resolve's output for requirements.yaml.
+outcome: valid
+system:
+  params:
+    tile: {domain: int}
+    scale: {domain: int, ge: 1}
+    k: {domain: rat}
+  variables:
+    h: {domain: rat}
+    n: {domain: rat}
+    s: {domain: rat}
+    q: {domain: rat}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: "*"
+      args: [h, tile]
+      time: call
+    "contract.accepts.a[1]":
+      apply: "*"
+      args: [s, scale]
+      time: call
+    contract.rules.after/1:
+      apply: +
+      args: [h, 1]
+      time: call
+    contract.rules.ratio/0:
+      apply: /
+      args: [6, q]
+      time: call
+  yields:
+    y: [n, q]
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: contract.rules.after, left: n, right: {term: contract.rules.after/1}}
+    - {at: contract.rules.ratio, left: {term: contract.rules.ratio/0}, right: k}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.n, of: n, membership: {domain: rat}}
+    - {at: contract.for_some.q, of: q, membership: {domain: rat}}
+    - {at: contract.for_some.s, of: s, membership: {domain: rat}}
+  requirements:
+    - {at: contract.rules.ratio/0/1, of: q, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "contract.yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}
+    - {at: "contract.yields.y[1]", of: q, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    base: {tile: 4, scale: 2, k: 3}
+    flat: {tile: 4, scale: 2, k: 0}
+    free: {tile: 0, scale: 2, k: 3}
+  invocations:
+    fits:
+      instance: base
+      shapes:
+        a: [8, 6]
+    none:
+      instance: free
+      shapes:
+        a: [8, 6]

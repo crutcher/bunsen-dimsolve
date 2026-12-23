@@ -23,10 +23,19 @@ signature:
     t: {domain: int, ge: 1}
   rules: []
   requires: []
-determination: {outcome: solvable}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.a[0]", round: 0}
+      checks: []
 template: {implied: [], determinacy: [], call: []}
 instances:
   zero: {outcome: refused, check: membership, at: $values.t, value: 0}
+
+'solveResolved' solves a case from its resolve stage's output, and
+'stagedOut' writes what a result run by stages gives (@spec/format.md@,
+Stage files).
 -}
 module DimSolve.Result (
     -- * Results
@@ -35,15 +44,18 @@ module DimSolve.Result (
     InstanceOutcome (..),
     InvocationOutcome (..),
     solveCase,
+    solveResolved,
 
     -- * Writing
     Out (..),
     resultOut,
+    stagedOut,
     renderOut,
 
     -- * Checking
     Comparison (..),
     checkCase,
+    checkWith,
     expectedSettings,
 ) where
 
@@ -57,8 +69,7 @@ import DimSolve.Compare (Difference, compareResults)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.Instantiate
-import DimSolve.Membership (Membership, Written (..), toWritten)
-import DimSolve.Number (renderNumber)
+import DimSolve.Out
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
@@ -66,6 +77,7 @@ import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
+import DimSolve.Stages (Staged (..), casesOut)
 import DimSolve.Syntax (Named, readCase)
 import DimSolve.System (Equation (..), purify)
 import DimSolve.Template (Marked (..), Template (..), completeTemplate)
@@ -74,9 +86,7 @@ import DimSolve.Yaml (
     Node (..),
     Scalar (..),
     Value (..),
-    maxInteger,
     readYaml,
-    resolvePlain,
  )
 
 {- $setup
@@ -84,6 +94,9 @@ import DimSolve.Yaml (
 >>> import DimSolve.Plan (SolverLevel (..), atLevel)
 >>> import DimSolve.Profile (Extension (..), profileExtensions, profileLevel)
 >>> import Data.Foldable (toList)
+>>> import DimSolve.Resolve (resolve)
+>>> import DimSolve.Stages (Staged (..))
+>>> import DimSolve.Syntax (readCase)
 -}
 
 -- | What a case gives.
@@ -132,6 +145,15 @@ solveCase l text = Result l $ case resolve =<< readCase text of
     Left ds -> Left (sortDiagnostics ds)
     Right r -> Right (solved l r)
 
+{- | Solves a resolved case with a solver: determine, and every stage after it.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")
+>>> solveResolved (atLevel SolveL0) r == solveCase (atLevel SolveL0) "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}"
+True
+-}
+solveResolved :: Solver -> Resolved -> Result
+solveResolved l r = Result l (Right (solved l r))
+
 solved :: Solver -> Resolved -> Solved
 solved l r =
     Solved
@@ -155,19 +177,13 @@ solved l r =
                 Left _ -> NotRun
                 Right concrete -> Ran (run r concrete (invocationGivenShapes i))
 
--- | A YAML value to write.
-data Out
-    = -- | A mapping, its keys in the order to write them.
-      OMap [(Text, Out)]
-    | -- | A sequence.
-      OList [Out]
-    | -- | A string.
-      OText Text
-    | -- | A number, written as the format writes numbers.
-      ONumber Rational
-    | -- | A bool.
-      OBool Bool
-    deriving stock (Eq, Show)
+-- | A profile, as a result writes it: @{level, extensions}@.
+profileOut :: Profile -> Out
+profileOut p =
+    OMap
+        [ ("level", OText (T.pack (levelName (profileLevel p))))
+        , ("extensions", OList [OText (T.pack (extensionName e)) | e <- foldr (:) [] (profileExtensions p)])
+        ]
 
 -- | A result, as the format lays it out.
 resultOut :: Result -> Out
@@ -198,11 +214,6 @@ resultOut (Result l body) =
   where
     path = OText . renderPath
     named f xs = OMap [(nameText n, f x) | (n, x) <- xs]
-    profileOut p =
-        OMap
-            [ ("level", OText (T.pack (levelName (profileLevel p))))
-            , ("extensions", OList [OText (T.pack (extensionName e)) | e <- foldr (:) [] (profileExtensions p)])
-            ]
     signatureOut sig =
         OMap
             [ ("params", named membershipOut (signatureParams sig))
@@ -237,7 +248,7 @@ resultOut (Result l body) =
                 )
     whenOut w = [("when", OList [OText (renderSExpr (exprSExpr g)) | g <- w]) | not (null w)]
     determinationOut = \case
-        Solvable _ -> OMap [("outcome", OText "solvable")]
+        Solvable cases -> OMap [("outcome", OText "solvable"), ("cases", casesOut cases)]
         Undetermined vs -> OMap [("outcome", OText "undetermined"), ("free", names vs)]
         BeyondProfile p at -> OMap [("outcome", OText "beyond_profile"), ("needs", profileOut p), ("at", path at)]
     instanceOut = \case
@@ -284,88 +295,6 @@ resultOut (Result l body) =
             [("check", OText (checkKindName kind)), ("at", path at)]
                 <> [("value", ONumber q) | Just q <- [value]]
 
--- | A membership, written expanded: its domain, then each key it has, in the format's order.
-membershipOut :: Membership -> Out
-membershipOut m =
-    OMap $
-        ("domain", OText (writtenDomain w))
-            : [ (k, ONumber q)
-              | (k, Just q) <-
-                    [ ("ge", writtenGe w)
-                    , ("gt", writtenGt w)
-                    , ("le", writtenLe w)
-                    , ("lt", writtenLt w)
-                    , ("ne", writtenNe w)
-                    , ("mod", writtenMod w)
-                    , ("rem", writtenRem w)
-                    ]
-              ]
-  where
-    w = toWritten m
-
-{- | Writes a value as a YAML document. A value that is a scalar, or holds only
-scalars, is written in flow style; so is each item of a list whose items hold
-nothing deeper than that. Anything deeper is written in block style.
-
->>> T.putStr (renderOut (OMap [("a", OList [ONumber 1, ONumber (1 / 2)]), ("b", OMap [("c", OText "true")])]))
-a: [1, "1/2"]
-b: {c: "true"}
--}
-renderOut :: Out -> Text
-renderOut = T.unlines . block 0
-
--- | The lines of a value in block style, at an indent.
-block :: Int -> Out -> [Text]
-block i = \case
-    OMap kvs -> concatMap entry kvs
-    OList xs -> concatMap item xs
-    x -> [indent <> flow x]
-  where
-    indent = T.replicate i " "
-    entry (k, v)
-        | depth v <= 1 = [indent <> key k <> ": " <> flow v]
-        | otherwise = (indent <> key k <> ":") : block (i + 2) v
-    item x
-        | depth x <= 2 = [indent <> "- " <> flow x]
-        | otherwise = (indent <> "-") : block (i + 2) x
-    key = scalarText
-
--- | How deep a value nests: 0 for a scalar or an empty collection, and 1 for a collection of those.
-depth :: Out -> Int
-depth = \case
-    OMap kvs@(_ : _) -> 1 + maximum (map (depth . snd) kvs)
-    OList xs@(_ : _) -> 1 + maximum (map depth xs)
-    _ -> 0
-
--- | A value in flow style.
-flow :: Out -> Text
-flow = \case
-    OMap kvs -> "{" <> T.intercalate ", " [scalarText k <> ": " <> flow v | (k, v) <- kvs] <> "}"
-    OList xs -> "[" <> T.intercalate ", " (map flow xs) <> "]"
-    OText t -> scalarText t
-    OBool b -> if b then "true" else "false"
-    ONumber q
-        | toRational (round q :: Integer) == q, abs (round q :: Integer) <= maxInteger -> renderNumber q
-        | otherwise -> quoted (renderNumber q)
-
--- | A string, plain when the core schema reads it back as that string and it holds no indicator.
-scalarText :: Text -> Text
-scalarText t
-    | not (T.null t)
-    , T.all (\c -> c `notElem` (",[]{}#&*!|>'\"%@`:" :: String) && c > ' ') t
-    , T.head t `notElem` ("-?" :: String)
-    , resolvePlain t == YStr t =
-        t
-    | otherwise = quoted t
-
-quoted :: Text -> Text
-quoted t = "\"" <> T.concatMap escape t <> "\""
-  where
-    escape = \case
-        '"' -> "\\\""
-        '\\' -> "\\\\"
-        c -> T.singleton c
-
 -- | What checking a case against an expected result gives.
 data Comparison
     = -- | The case was solved at the expected result's profile: the differences.
@@ -381,14 +310,26 @@ the case is skipped, when no solver implements the profile ('solverFor'); or why
 the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
->>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"contract.accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase [minBound ..] text expected
 Right (Compared [])
 >>> fmap (toList . profileExtensions) . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase [] text "{profile: {level: L2, extensions: [monomial]}}"
 Just [Monomial]
 -}
 checkCase :: [Guarantee] -> ByteString -> ByteString -> Either Text Comparison
-checkCase guarantees text expectedText = do
+checkCase guarantees text = checkWith guarantees (\l -> resultOut (solveCase l text))
+
+{- | Compares what a solver gives, written, with an expected result given as
+YAML text, as 'checkCase' does: the solver is the one at the expected result's
+profile.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")
+>>> let expected = "{profile: {level: L1, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable}, template: {implied: [], determinacy: [], call: []}}"
+>>> checkWith [] (\l -> stagedOut l (Staged r)) expected
+Right (Compared [])
+-}
+checkWith :: [Guarantee] -> (Solver -> Out) -> ByteString -> Either Text Comparison
+checkWith guarantees given expectedText = do
     expected <-
         either
             (\e -> Left ("the expected result is not YAML: " <> T.pack (show e)))
@@ -397,9 +338,24 @@ checkCase guarantees text expectedText = do
     p <- settingsOf expected
     case solverFor p of
         Nothing -> Right (Skipped p)
-        Just l -> case readYaml (encodeUtf8 (renderOut (resultOut (solveCase l text)))) of
+        Just l -> case readYaml (encodeUtf8 (renderOut (given l))) of
             Left e -> Left ("the result written is not YAML: " <> T.pack (show e))
             Right actual -> Right (Compared (compareResults guarantees expected actual))
+
+{- | The result a solver gives from a resolve stage's output
+(@spec/format.md@, Stage files): read's or resolve's problems, as the stage
+file writes them, or what the resolved case gives.
+
+>>> T.putStr (renderOut (stagedOut (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "(root)"), ("code", OText "yaml")]]))))
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: (root), code: yaml}
+-}
+stagedOut :: Solver -> Staged Resolved -> Out
+stagedOut l = \case
+    StagedProblems ps -> OMap [("profile", profileOut (solverProfile l)), ("outcome", OText "invalid"), ("problems", ps)]
+    Staged r -> resultOut (solveResolved l r)
 
 {- | The profile an expected result was made at, from its YAML text.
 

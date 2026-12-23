@@ -1,0 +1,23 @@
+# Resolve's output for sum.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    gh: {domain: int, ge: 1, latent: true}
+    gw: {domain: int, ge: 1, latent: true}
+  syms:
+    - {name: s, be: {term: contract.let.s}, time: call}
+  terms:
+    contract.let.s:
+      apply: +
+      args: [gh, gw]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.t[0]", left: {given: "contract.accepts.t[0]"}, right: s}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.t[0]", of: {given: "contract.accepts.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.gh, of: gh, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+  requirements: []

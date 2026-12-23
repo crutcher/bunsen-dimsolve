@@ -10,7 +10,8 @@ What the format marks as for information only is skipped: the determination's
 @needs@ and @at@, and a @vacuous@ instance's @at@; so is every key that starts
 with @x_@. So is each part that the implementation doesn't guarantee
 (@spec/format.md@, Comparing results): without 'DiagnosticsGuarantee', the
-reports; without 'PruningGuarantee', the template's @pruned@ marks.
+reports; without 'PruningGuarantee', the template's @pruned@ marks; without
+'StagesGuarantee', the determination's @cases@.
 
 >>> let node = either (error . show) id . readYaml
 >>> map renderDifference (compareResults [minBound ..] (node "{a: 10, b: [1, x]}") (node "{b: [1, y], a: \"20/2\", x_note: hi}"))
@@ -108,7 +109,10 @@ skipped :: [Guarantee] -> [Step] -> Text -> Maybe Text -> Bool
 skipped guarantees at k outcome =
     "x_" `T.isPrefixOf` k
         || case at of
-            [Key "determination"] -> k `elem` ["needs", "at"] || report (k == "free")
+            [Key "determination"] ->
+                k `elem` ["needs", "at"]
+                    || report (k == "free")
+                    || (k == "cases" && StagesGuarantee `notElem` guarantees)
             [Key "instances", Key _] ->
                 (k == "at" && outcome == Just "vacuous")
                     || report
