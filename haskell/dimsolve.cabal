@@ -38,6 +38,7 @@ library
     DimSolve.Diagnostic
     DimSolve.Eval
     DimSolve.Expr
+    DimSolve.Factored
     DimSolve.Instantiate
     DimSolve.Membership
     DimSolve.Number
@@ -52,6 +53,7 @@ library
     DimSolve.SExpr
     DimSolve.Signature
     DimSolve.Stages
+    DimSolve.Strategy
     DimSolve.Syntax
     DimSolve.System
     DimSolve.Template
@@ -92,6 +94,7 @@ test-suite spec
     DimSolve.DiagnosticSpec
     DimSolve.EvalSpec
     DimSolve.ExprSpec
+    DimSolve.FactoredSpec
     DimSolve.InstantiateSpec
     DimSolve.MembershipSpec
     DimSolve.NumberSpec
@@ -105,6 +108,7 @@ test-suite spec
     DimSolve.SExprSpec
     DimSolve.SignatureSpec
     DimSolve.StagesSpec
+    DimSolve.StrategySpec
     DimSolve.SyntaxSpec
     DimSolve.SystemSpec
     DimSolve.TemplateSpec

@@ -30,6 +30,9 @@ own, and its own types:
   evaluation (@spec/levels.md@).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
   reading them from S-expressions (@spec/format.md@, Expressions).
+* "DimSolve.Factored": blocks whose coefficients read only constants and
+  parameters, factored once at instantiate and solved at each call by
+  substitution: the factored strategy's own (@spec/stages.md@, rule 5).
 * "DimSolve.Instantiate": the instantiate stage at L0 to L4: the parameter domain,
   and the schedule an instance runs (@spec/stages.md@, instantiate).
 * "DimSolve.Membership": memberships, a class and a range in it, and the rules
@@ -61,6 +64,10 @@ own, and its own types:
 * "DimSolve.Stages": the stage files: read's tree and resolve's system,
   printed and loaded, and the reference determination's cases
   (@spec/format.md@, Stage files).
+* "DimSolve.Strategy": the caller's operations, compile, instantiate and
+  invoke, over 'ProcessTemplate' and 'ProcessInstance'; the strategies, the
+  target config, and each strategy's sections (@spec/stages.md@, The caller's
+  operations).
 * "DimSolve.Syntax": the read stage: a conformance case, read into its parts,
   or its problems (@spec/stages.md@, read).
 * "DimSolve.System": purification: a resolved contract as nodes, definitions,
@@ -78,6 +85,7 @@ module DimSolve (
     module DimSolve.Diagnostic,
     module DimSolve.Eval,
     module DimSolve.Expr,
+    module DimSolve.Factored,
     module DimSolve.Instantiate,
     module DimSolve.Membership,
     module DimSolve.Number,
@@ -92,6 +100,7 @@ module DimSolve (
     module DimSolve.SExpr,
     module DimSolve.Signature,
     module DimSolve.Stages,
+    module DimSolve.Strategy,
     module DimSolve.Syntax,
     module DimSolve.System,
     module DimSolve.Template,
@@ -102,6 +111,7 @@ import DimSolve.Conformance
 import DimSolve.Diagnostic
 import DimSolve.Eval
 import DimSolve.Expr
+import DimSolve.Factored
 import DimSolve.Instantiate
 import DimSolve.Membership
 import DimSolve.Number
@@ -116,6 +126,7 @@ import DimSolve.Run
 import DimSolve.SExpr
 import DimSolve.Signature
 import DimSolve.Stages
+import DimSolve.Strategy
 import DimSolve.Syntax
 import DimSolve.System
 import DimSolve.Template

@@ -23,11 +23,19 @@ each stage file that differs from this implementation's, and writes each
 stage file that is missing; @dimsolve bless CASE LABEL@ writes a new result of
 a case, at the profile its label names, and the case's stage files when they
 are missing.
+
+@run@, @check@ and @conformance@ compile each case for a target config
+("DimSolve.Strategy"): the reference strategy alone, unless
+@--strategies@ lists others, in order, joined by commas, and @--select@ keeps
+the @first@ sufficient one's section, the default, or @all@. An instance or an
+invocation runs the first section kept. @bless@ always writes the reference's
+results.
 -}
 module Main (main) where
 
 import Control.Monad (forM, forM_, unless, when)
 import Data.ByteString qualified as B
+import Data.List.NonEmpty (nonEmpty)
 import Data.Text qualified as T
 import Data.Text.IO qualified as T
 import DimSolve.Compare (renderDifference)
@@ -42,8 +50,24 @@ import DimSolve.Profile (
     profileExtensions,
     profileLevel,
  )
-import DimSolve.Result (Comparison (..), checkCase, renderOut, resultOut, solveCase, stagedOut)
+import DimSolve.Result (
+    Comparison (..),
+    checkCaseWith,
+    renderOut,
+    resultOut,
+    solveCaseWith,
+    stagedOutWith,
+ )
 import DimSolve.Stages (loadSystem, problemsOut, readOut, resolveOut)
+import DimSolve.Strategy (
+    Restrictions (..),
+    TargetConfig (..),
+    defaultTarget,
+    parseSelect,
+    parseStrategy,
+    selectName,
+    strategyName,
+ )
 import DimSolve.Syntax (readCase)
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import System.Directory (doesFileExist)
@@ -54,45 +78,52 @@ import System.IO (stderr)
 
 -- | Runs the command.
 main :: IO ()
-main = getArgs >>= either (failWith 2) command . options (last solvers) [minBound ..] []
+main =
+    getArgs
+        >>= either (failWith 2) command . options (Options (last solvers) [minBound ..] defaultTarget [])
 
-{- | The solver, the guarantees to compare under, and the other arguments, in
-order. The reference makes every guarantee, so it compares under all of them
-unless told otherwise.
+-- | What the arguments give: the solver, the guarantees to compare under, the target config, and the other arguments.
+data Options = Options Solver [Guarantee] TargetConfig [String]
+
+{- | The options, from the arguments in order. The reference makes every
+guarantee, so it compares under all of them unless told otherwise.
 -}
-options
-    :: Solver
-    -> [Guarantee]
-    -> [String]
-    -> [String]
-    -> Either T.Text (Solver, [Guarantee], [String])
-options l guarantees args = \case
-    [] -> Right (l, guarantees, args)
+options :: Options -> [String] -> Either T.Text Options
+options o@(Options l guarantees target args) = \case
+    [] -> Right o
     "--profile" : p : rest -> case solverFor =<< parseLabel (T.pack p) of
-        Just l' -> options l' guarantees args rest
+        Just l' -> options (Options l' guarantees target args) rest
         Nothing -> Left ("this implementation solves at " <> labels <> ", not " <> T.pack p)
     "--guarantees" : gs : rest
-        | gs == "none" -> options l [] args rest
+        | gs == "none" -> options (Options l [] target args) rest
         | Just gs' <- traverse (parseGuarantee . T.unpack) (T.splitOn "," (T.pack gs)) ->
-            options l gs' args rest
+            options (Options l gs' target args) rest
         | otherwise ->
             Left
                 ("guarantees are diagnostics, pruning and stages, joined by commas, or none, not " <> T.pack gs)
-    a : rest -> options l guarantees (args <> [a]) rest
+    "--strategies" : xs : rest
+        | Just xs' <- nonEmpty =<< traverse parseStrategy (T.splitOn "," (T.pack xs)) ->
+            options (Options l guarantees target{targetStrategies = fmap (,NoRestrictions) xs'} args) rest
+        | otherwise -> Left ("strategies are " <> strategies <> ", joined by commas, not " <> T.pack xs)
+    "--select" : x : rest
+        | Just x' <- parseSelect (T.pack x) ->
+            options (Options l guarantees target{targetSelect = x'} args) rest
+        | otherwise -> Left ("select is first or all, not " <> T.pack x)
+    a : rest -> options (Options l guarantees target (args <> [a])) rest
 
-command :: (Solver, [Guarantee], [String]) -> IO ()
-command (l, guarantees, args) = case args of
+command :: Options -> IO ()
+command (Options l guarantees target args) = case args of
     ["run", file] -> do
         text <- B.readFile file
         if isSystemFile text
-            then either (failWith 2) (T.putStr . renderOut . stagedOut l) (loadSystem text)
-            else T.putStr (renderOut (resultOut (solveCase l text)))
+            then either (failWith 2) (T.putStr . renderOut . stagedOutWith target l) (loadSystem text)
+            else T.putStr (renderOut (resultOut (solveCaseWith target l text)))
     ["read", file] -> T.putStr . renderOut . readOut =<< B.readFile file
     ["resolve", file] -> T.putStr . renderOut . either problemsOut resolveOut . readCase =<< B.readFile file
     ["check", file, expected] -> do
         text <- B.readFile file
         expectedText <- B.readFile expected
-        case checkCase guarantees text expectedText of
+        case checkCaseWith target guarantees text expectedText of
             Left problem -> failWith 2 problem
             Right (Skipped p) ->
                 T.putStrLn
@@ -107,7 +138,7 @@ command (l, guarantees, args) = case args of
             Right (Compared ds) -> do
                 mapM_ (T.putStrLn . renderDifference) ds
                 exitWith (ExitFailure 1)
-    ["conformance", dir] -> runCorpus guarantees dir
+    ["conformance", dir] -> runCorpus target guarantees dir
     ["bless", dir] -> blessCorpus dir
     ["bless", file, label] -> case parseLabel (T.pack label) of
         Just p | Just l' <- solverFor p -> do
@@ -139,13 +170,20 @@ isSystemFile text = case readYaml text of
 {- | Checks every result of the corpus under a directory, under the
 guarantees, and every stage file under @stages@, and gives the counts.
 -}
-runCorpus :: [Guarantee] -> FilePath -> IO ()
-runCorpus guarantees dir = do
+runCorpus :: TargetConfig -> [Guarantee] -> FilePath -> IO ()
+runCorpus target guarantees dir = do
     T.putStrLn
         ( "guarantees: "
             <> if null guarantees then "none" else T.intercalate ", " (map (T.pack . guaranteeName) guarantees)
         )
-    (malformed, checks) <- checkCorpus guarantees dir
+    T.putStrLn
+        ( "strategies: "
+            <> T.intercalate ", " [strategyName x | (x, _) <- foldr (:) [] (targetStrategies target)]
+            <> " (select "
+            <> selectName (targetSelect target)
+            <> ")"
+        )
+    (malformed, checks) <- checkCorpusWith target guarantees dir
     mapM_ (T.putStrLn . ("malformed: " <>) . renderMalformed) malformed
     forM_ checks $ \(FileCheck _ f verdict) -> case verdict of
         Passed -> T.putStrLn ("ok: " <> T.pack f)
@@ -224,17 +262,23 @@ blessCorpus dir = do
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE|SYSTEM_FILE [--profile " <> labels <> "]"
+        [ "usage: dimsolve run CASE|SYSTEM_FILE [--profile " <> labels <> "] [TARGET]"
         , "       dimsolve read CASE"
         , "       dimsolve resolve CASE"
-        , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning,stages|none]"
-        , "       dimsolve conformance DIR [--guarantees diagnostics,pruning,stages|none]"
+        , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning,stages|none] [TARGET]"
+        , "       dimsolve conformance DIR [--guarantees diagnostics,pruning,stages|none] [TARGET]"
         , "       dimsolve bless DIR"
         , "       dimsolve bless CASE LABEL"
+        , ""
+        , "TARGET: [--strategies " <> strategies <> ", joined by commas] [--select first|all]"
         ]
 
 failWith :: Int -> T.Text -> IO a
 failWith code message = T.hPutStrLn stderr message >> exitWith (ExitFailure code)
+
+-- | The names of this implementation's strategies, joined by @|@.
+strategies :: T.Text
+strategies = T.intercalate "|" (map strategyName [minBound .. maxBound])
 
 -- | The labels of the profiles this implementation solves at, joined by @|@.
 labels :: T.Text

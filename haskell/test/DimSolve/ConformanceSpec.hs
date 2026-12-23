@@ -10,6 +10,7 @@ import DimSolve.Compare (Difference (..), renderDifference)
 import DimSolve.Conformance
 import DimSolve.Plan (SolverLevel (..), atLevel)
 import DimSolve.Profile
+import DimSolve.Strategy (Strategy (..), onlyStrategy)
 import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removePathForcibly)
 import System.FilePath (dropExtension, (</>))
 import Test.Tasty (TestTree, testGroup)
@@ -146,6 +147,11 @@ tests =
                 bad -> assertFailure (unlines [f <> ": " <> describe v | (f, v) <- bad])
             [length [() | FileCheck k _ Passed <- checks, k == kind] >= 5 | kind <- [minBound ..]]
                 @?= [True, True, True]
+        , testCase "the corpus under the factored strategy: every result passes, reports included" $ do
+            (malformed, checks) <-
+                checkCorpusWith (onlyStrategy FactoredStrategy) [minBound ..] "../conformance"
+            malformed @?= []
+            [f | FileCheck _ f v <- checks, not (accepted v)] @?= []
         , testCase "the corpus by its cases alone: every result passes, and no stage file is checked" $ do
             (malformed, checks) <- checkCorpus [DiagnosticsGuarantee, PruningGuarantee] "../conformance"
             malformed @?= []

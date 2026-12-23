@@ -54,6 +54,7 @@ module DimSolve.Instantiate (
     Unsettled (..),
     renderUnsettled,
     ConcreteSchedule,
+    concreteCase,
     concreteSystem,
     concreteChoices,
     concreteValues,
@@ -233,7 +234,9 @@ choices, the parameter values, and its generic schedule less what reads no
 call-time value. Only 'instantiate' makes one.
 -}
 data ConcreteSchedule = ConcreteSchedule
-    { concreteSystem :: System
+    { concreteCase :: Int
+    -- ^ The case's position among the determination's cases, from 0.
+    , concreteSystem :: System
     -- ^ The case's system.
     , concreteChoices :: [Choice]
     -- ^ The case's choices.
@@ -260,6 +263,8 @@ in case order.
 >>> let Right (i :| []) = instantiate r cases (Map.fromList [(unsafeName "k", 1)])
 >>> map (renderPath . equationAt) (concreteEquations i)
 ["contract.accepts.a[1]"]
+>>> concreteCase i
+0
 >>> length (concreteChecks i)
 3
 -}
@@ -275,7 +280,7 @@ instantiate r cases values
             at : _ -> Left (Vacuous at)
             [] -> error "DimSolve.Instantiate.instantiate: the guards of one case of each split hold"
   where
-    settled = [instantiateCase c values | c <- foldr (:) [] cases]
+    settled = [instantiateCase i c values | (i, c) <- zip [0 ..] (foldr (:) [] cases)]
     -- The existence conditions over parameters, with their sealed values as operands.
     existing =
         nub
@@ -292,8 +297,8 @@ data CaseUnsettled
     | CaseVacuous Path
 
 -- | Settles one case with an instance's values, which are inside the parameter domain.
-instantiateCase :: SolveCase -> Map Name Rational -> Either CaseUnsettled ConcreteSchedule
-instantiateCase (SolveCase s choices schedule _) values
+instantiateCase :: Int -> SolveCase -> Map Name Rational -> Either CaseUnsettled ConcreteSchedule
+instantiateCase i (SolveCase s choices schedule _) values
     | or
         [ Just False == (holds rel <$> known a <*> known b) | GuardCheck rel a b _ <- scheduleChecks schedule
         ] =
@@ -303,7 +308,8 @@ instantiateCase (SolveCase s choices schedule _) values
     | otherwise =
         Right
             ConcreteSchedule
-                { concreteSystem = s
+                { concreteCase = i
+                , concreteSystem = s
                 , concreteChoices = choices
                 , concreteValues = values
                 , concreteBindings = scheduleBindings schedule

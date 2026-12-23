@@ -6,7 +6,10 @@ A 'Result' is everything a case gives, stage by stage (@spec/format.md@,
 Results): the read and resolve problems, or the signature, the determination, each
 instance's outcome and, when the determination is solvable, each invocation's.
 'solveCase' makes one with a solver this implementation has
-("DimSolve.Plan".'solvers').
+("DimSolve.Plan".'solvers'), compiling for the default target config, the
+reference strategy alone; 'solveCaseWith' compiles for another
+("DimSolve.Strategy"). Every strategy gives the same outcomes, so only the
+reports may differ between target configs.
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
 YAML: block style above, flow style for the small maps and lists below, every
@@ -44,17 +47,21 @@ module DimSolve.Result (
     InstanceOutcome (..),
     InvocationOutcome (..),
     solveCase,
+    solveCaseWith,
     solveResolved,
+    solveResolvedWith,
 
     -- * Writing
     Out (..),
     resultOut,
     stagedOut,
+    stagedOutWith,
     renderOut,
 
     -- * Checking
     Comparison (..),
     checkCase,
+    checkCaseWith,
     checkWith,
     expectedSettings,
 ) where
@@ -78,9 +85,19 @@ import DimSolve.Run
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Stages (Staged (..), casesOut)
+import DimSolve.Strategy (
+    TargetConfig,
+    compile,
+    defaultTarget,
+    instantiateProcess,
+    invokeProcess,
+    processComplete,
+    processDetermination,
+    processSignature,
+ )
 import DimSolve.Syntax (Named, readCase)
-import DimSolve.System (Equation (..), purify)
-import DimSolve.Template (Marked (..), Template (..), completeTemplate)
+import DimSolve.System (Equation (..))
+import DimSolve.Template (Marked (..), Template (..))
 import DimSolve.Yaml (
     Entry (..),
     Node (..),
@@ -96,6 +113,7 @@ import DimSolve.Yaml (
 >>> import Data.Foldable (toList)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Stages (Staged (..))
+>>> import DimSolve.Strategy (Strategy (..), onlyStrategy)
 >>> import DimSolve.Syntax (readCase)
 -}
 
@@ -139,11 +157,22 @@ data InvocationOutcome
       NotRun
     deriving stock (Eq, Show)
 
--- | Solves a conformance case, given as YAML text, with a solver.
+-- | Solves a conformance case, given as YAML text, with a solver, for the default target config.
 solveCase :: Solver -> ByteString -> Result
-solveCase l text = Result l $ case resolve =<< readCase text of
+solveCase = solveCaseWith defaultTarget
+
+{- | Solves a conformance case, given as YAML text, with a solver, for a
+target config: its instances and invocations run by the first section the
+compile kept.
+
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}\ninvocations: {k: {shapes: {a: [6, 2]}}}"
+>>> solveCaseWith (onlyStrategy FactoredStrategy) (atLevel SolveL2) text == solveCase (atLevel SolveL2) text
+True
+-}
+solveCaseWith :: TargetConfig -> Solver -> ByteString -> Result
+solveCaseWith target l text = Result l $ case resolve =<< readCase text of
     Left ds -> Left (sortDiagnostics ds)
-    Right r -> Right (solved l r)
+    Right r -> Right (solved target l r)
 
 {- | Solves a resolved case with a solver: determine, and every stage after it.
 
@@ -152,30 +181,38 @@ solveCase l text = Result l $ case resolve =<< readCase text of
 True
 -}
 solveResolved :: Solver -> Resolved -> Result
-solveResolved l r = Result l (Right (solved l r))
+solveResolved = solveResolvedWith defaultTarget
 
-solved :: Solver -> Resolved -> Solved
-solved l r =
+{- | 'solveResolved', for a target config.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}")
+>>> solveResolvedWith (onlyStrategy FactoredStrategy) (atLevel SolveL0) r == solveResolved (atLevel SolveL0) r
+True
+-}
+solveResolvedWith :: TargetConfig -> Solver -> Resolved -> Result
+solveResolvedWith target l r = Result l (Right (solved target l r))
+
+solved :: TargetConfig -> Solver -> Resolved -> Solved
+solved target l r =
     Solved
-        { solvedSignature = signature r
-        , solvedDetermination = determination
-        , solvedTemplate = completeTemplate r determination
-        , solvedInstances = [(n, instanced (Map.fromList vs)) | (n, vs) <- concat (resolvedInstances r)]
-        , solvedInvocations = case determination of
-            Solvable cases -> Just [(k, invoked cases i) | (k, i) <- resolvedInvocations r]
+        { solvedSignature = processSignature template
+        , solvedDetermination = processDetermination template
+        , solvedTemplate = processComplete template
+        , solvedInstances =
+            [ (n, either NotInstantiated (const Instantiated) (instantiateProcess template (Map.fromList vs)))
+            | (n, vs) <- concat (resolvedInstances r)
+            ]
+        , solvedInvocations = case processDetermination template of
+            Solvable _ -> Just [(k, invoked i) | (k, i) <- resolvedInvocations r]
             _ -> Nothing
         }
   where
-    determination = determineWith l (purify r)
-    -- An instance is undetermined or vacuous only when the determination is solvable.
-    instanced values = case determination of
-        Solvable cases -> either NotInstantiated (const Instantiated) (instantiate r cases values)
-        _ -> maybe Instantiated (NotInstantiated . Refused) (refusal r values)
-    invoked cases i =
+    template = compile target l r
+    invoked i =
         let values = maybe [] (\n -> concat (lookup n (concat (resolvedInstances r)))) (invocationInstanceOf i)
-         in case instantiate r cases (Map.fromList values) of
+         in case instantiateProcess template (Map.fromList values) of
                 Left _ -> NotRun
-                Right concrete -> Ran (run r concrete (invocationGivenShapes i))
+                Right inst -> maybe NotRun Ran (invokeProcess inst (invocationGivenShapes i))
 
 -- | A profile, as a result writes it: @{level, extensions}@.
 profileOut :: Profile -> Out
@@ -317,7 +354,17 @@ Right (Compared [])
 Just [Monomial]
 -}
 checkCase :: [Guarantee] -> ByteString -> ByteString -> Either Text Comparison
-checkCase guarantees text = checkWith guarantees (\l -> resultOut (solveCase l text))
+checkCase = checkCaseWith defaultTarget
+
+{- | 'checkCase', with the case solved for a target config.
+
+>>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"contract.accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
+>>> checkCaseWith (onlyStrategy FactoredStrategy) [minBound ..] text expected
+Right (Compared [])
+-}
+checkCaseWith :: TargetConfig -> [Guarantee] -> ByteString -> ByteString -> Either Text Comparison
+checkCaseWith target guarantees text = checkWith guarantees (\l -> resultOut (solveCaseWith target l text))
 
 {- | Compares what a solver gives, written, with an expected result given as
 YAML text, as 'checkCase' does: the solver is the one at the expected result's
@@ -353,9 +400,20 @@ problems:
   - {at: (root), code: yaml}
 -}
 stagedOut :: Solver -> Staged Resolved -> Out
-stagedOut l = \case
+stagedOut = stagedOutWith defaultTarget
+
+{- | 'stagedOut', with a resolved case solved for a target config.
+
+>>> T.putStr (renderOut (stagedOutWith (onlyStrategy FactoredStrategy) (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "(root)"), ("code", OText "yaml")]]))))
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: (root), code: yaml}
+-}
+stagedOutWith :: TargetConfig -> Solver -> Staged Resolved -> Out
+stagedOutWith target l = \case
     StagedProblems ps -> OMap [("profile", profileOut (solverProfile l)), ("outcome", OText "invalid"), ("problems", ps)]
-    Staged r -> resultOut (solveResolved l r)
+    Staged r -> resultOut (solveResolvedWith target l r)
 
 {- | The profile an expected result was made at, from its YAML text.
 

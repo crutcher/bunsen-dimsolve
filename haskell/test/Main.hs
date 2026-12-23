@@ -7,6 +7,7 @@ import DimSolve.ConformanceSpec qualified
 import DimSolve.DiagnosticSpec qualified
 import DimSolve.EvalSpec qualified
 import DimSolve.ExprSpec qualified
+import DimSolve.FactoredSpec qualified
 import DimSolve.InstantiateSpec qualified
 import DimSolve.MembershipSpec qualified
 import DimSolve.NumberSpec qualified
@@ -20,6 +21,7 @@ import DimSolve.RunSpec qualified
 import DimSolve.SExprSpec qualified
 import DimSolve.SignatureSpec qualified
 import DimSolve.StagesSpec qualified
+import DimSolve.StrategySpec qualified
 import DimSolve.SyntaxSpec qualified
 import DimSolve.SystemSpec qualified
 import DimSolve.TemplateSpec qualified
@@ -38,6 +40,7 @@ main =
             , DimSolve.DiagnosticSpec.tests
             , DimSolve.EvalSpec.tests
             , DimSolve.ExprSpec.tests
+            , DimSolve.FactoredSpec.tests
             , DimSolve.InstantiateSpec.tests
             , DimSolve.MembershipSpec.tests
             , DimSolve.NumberSpec.tests
@@ -51,6 +54,7 @@ main =
             , DimSolve.SExprSpec.tests
             , DimSolve.SignatureSpec.tests
             , DimSolve.StagesSpec.tests
+            , DimSolve.StrategySpec.tests
             , DimSolve.SyntaxSpec.tests
             , DimSolve.SystemSpec.tests
             , DimSolve.TemplateSpec.tests
