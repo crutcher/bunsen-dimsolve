@@ -1,6 +1,7 @@
 # Piecewise terms over values already bound are evaluated forward, with no
 # split: x[2] and x[3] are equality checks, and tall, a comparison rule, is a
-# check. Under L3, min, max, if, abs and >= are beyond the profile.
+# check. Every level evaluates them forward, so L3 solves it too (levels.md,
+# What a level cuts).
 contract:
   for_some:
     h: {domain: int, ge: 1}

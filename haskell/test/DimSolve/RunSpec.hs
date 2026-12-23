@@ -40,6 +40,7 @@ import Test.Tasty.QuickCheck (
     elements,
     forAll,
     frequency,
+    oneof,
     testProperty,
     vectorOf,
     (===),
@@ -57,6 +58,35 @@ data Invoked = Invoked Planned Resolved (Named [Rational])
 
 genInvoked :: Gen Invoked
 genInvoked = invokedFrom (genPlannedWith genWitness)
+
+{- | A contract at L0 with one more accepted shape, @f@, whose dims apply
+operators above L0 to the contract's variables: evaluated forward wherever
+those are bound (@spec/levels.md@, What a level cuts).
+-}
+genForward :: Gen Planned
+genForward = do
+    Planned c values <- genPlannedWith genWitness
+    let contract = caseContract c
+        vs = map fst (contractForSome contract)
+        var = Ref <$> elements vs
+        higher = do
+            a <- var
+            b <- var
+            elements
+                [ Apply Max [a, b]
+                , Apply Min [a, b]
+                , Apply Abs [Apply Sub [a, b]]
+                , Apply If [Compare Lt a b, a, b]
+                , Apply Div [a, Number 2]
+                , Apply Mod [a, Number 3]
+                , Apply Floor [Apply Quot [a, Number 2]]
+                , Apply Pow [a, Number 2]
+                ]
+    k <- chooseInt (1, 3)
+    dims <- vectorOf k higher
+    let f = either (error . show) id (mkName "f")
+    pure
+        (Planned c{caseContract = contract{contractAccepts = contractAccepts contract <> [(f, dims)]}} values)
 
 -- | A contract from a generator, with its accepted shapes evaluated forward from the witness.
 invokedFrom :: Gen Planned -> Gen Invoked
@@ -92,6 +122,50 @@ outcomeWith l r values given =
     isParam k = k `elem` map fst (resolvedParams r)
 
 -- * Laws
+
+{- | A higher level never changes an answer a lower level gives: every level
+whose determination is not beyond profile gives the same outcomes as each
+other, the determination's and an invocation's, with the same solution when
+it is accepted (@spec/levels.md@, Principles). Among them, a level below an
+operator the contract writes, which it evaluates forward only (What a level
+cuts). Reports, such as @free@ and the failures, are not answers.
+-}
+levelsAgree :: Property
+levelsAgree = forAll
+    ( oneof
+        [ genInvoked
+        , invokedFrom genForward
+        , invokedFrom genForward
+        , invokedFrom genDivided
+        , invokedFrom genPiecewise
+        , invokedFrom genPowered
+        ]
+    )
+    $ \(Invoked (Planned _ values) r given) ->
+        let s = purify r
+            written = maximum (L0 : [formulaLevel (definedBy d) | d <- systemDefinitions s])
+            answers =
+                [ (solverLevel l, (answer d, fmap outcomeAnswer (outcomeAt l r values given)))
+                | l <- [minBound .. maxBound]
+                , let d = determine l s
+                , not (isBeyond d)
+                ]
+         in checkCoverage
+                . cover 5 (any ((< written) . fst) answers) "answered below an operator it writes"
+                . cover 20 (not (null answers)) "answered at some level"
+                . counterexample (show answers)
+                $ length (nub (map snd answers)) <= 1
+  where
+    isBeyond = \case
+        BeyondProfile{} -> True
+        _ -> False
+    answer = \case
+        Solvable _ -> "solvable"
+        Undetermined _ -> "undetermined"
+        BeyondProfile{} -> "beyond_profile" :: Text
+    outcomeAnswer = \case
+        Accepted solution -> Just solution
+        _ -> Nothing
 
 {- | With the accepted shapes evaluated forward from a witness, an invocation is
 accepted, with that witness, exactly when every dim is a member of the dims'
@@ -269,6 +343,7 @@ tests =
         [ testGroup
             "laws"
             [ testProperty "given a witness's shapes, run gives it back, or the dims outside" solveEval
+            , testProperty "a higher level never changes an answer a lower level gives" levelsAgree
             , testProperty "the order shapes and rules are written in doesn't matter" orderFree
             , testProperty
                 "at L3, given a witness's shapes through divisions, run gives it back, or the dims outside"

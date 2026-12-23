@@ -849,43 +849,61 @@ tests =
                     L1
                     []
                     "contract.for_some.h"
-            , testCase "operators and relations above L0, joined, at the first" $
-                beyond
+            , testCase "operators and relations above L0, over values bound, are checks at L0" $
+                analyzedAt
+                    SolveL0
                     [ "for_some: {c: {domain: int}}"
                     , "rules: {big: (> c 2)}"
-                    , "accepts: {x: [c, (div c 2)]}"
-                    , "yields: {y: [(^ c 2)]}"
+                    , "accepts: {x: [c, (max c 2)]}"
+                    , "yields: {y: [(^ c 2), (div c 2)]}"
                     ]
-                    L5
-                    []
-                    "contract.accepts.x[1]"
-            , testCase "an if needs L4, whatever its relation" $
+                    @?= Right ([("c", 0, "contract.accepts.x[0]")], ["contract.accepts.x[1]", "contract.yields.y[1]/0"])
+            , testCase "stuck on an operator above the level: beyond, needing its level, at the equation" $
                 beyond
-                    ["for_some: {c: {domain: int}}", "accepts: {x: [c, (if (= c 1) 2 3)]}"]
+                    ["for_some: {c: {domain: int}, w: {domain: int}}", "accepts: {x: [c, (+ c (max w 2))]}"]
                     L4
                     []
                     "contract.accepts.x[1]"
-            , testCase "a guarded declared requirement needs L4" $
+            , testCase "stuck on a division at L1: beyond, needing L3" $
+                beyondAt
+                    SolveL1
+                    ["for_some: {c: {domain: int}}", "accepts: {x: [(div c 2)]}"]
+                    L3
+                    []
+                    "contract.accepts.x[0]"
+            , testCase "stuck above the level comes before the under-determined part" $
+                beyondAt
+                    SolveL1
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [(max h w)]}"]
+                    L4
+                    []
+                    "contract.accepts.x[0]"
+            , testCase "an if over a value not bound needs L4, whatever its relation" $
                 beyond
+                    ["for_some: {c: {domain: int}}", "accepts: {x: [(if (= c 1) 2 3)]}"]
+                    L4
+                    []
+                    "contract.accepts.x[0]"
+            , testCase "a guarded declared requirement is a check at L0" $
+                analyzedAt
+                    SolveL0
                     [ "for_some: {c: {domain: int}}"
                     , "requires: {q: {term: c, domain: int, when: [(> c 0)]}}"
                     , "accepts: {x: [c]}"
                     ]
-                    L4
-                    []
-                    "contract.requires.q"
+                    @?= Right ([("c", 0, "contract.accepts.x[0]")], [])
             , testCase "a latent variable needs the latent extension" $
                 beyond
                     ["for_some: {c: {domain: int}, w: {domain: int, latent: true}}", "accepts: {x: [c]}"]
                     L2
                     [Latent]
                     "contract.for_some.w"
-            , testCase "the all-features example needs L5 and latent" $ do
+            , testCase "the all-features example needs latent, as written, whatever its operators" $ do
                 text <- B.readFile "../conformance/examples/all-features.yaml"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
                     Right r -> case determine SolveL1 (purify r) of
-                        BeyondProfile p _ -> p @?= either (error . show) id (mkProfile L5 [Latent])
+                        BeyondProfile p _ -> p @?= either (error . show) id (mkProfile L2 [Latent])
                         _ -> assertFailure "within L1"
             ]
         , testGroup
