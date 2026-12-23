@@ -7,6 +7,8 @@
 
 export * from "./determine.js";
 export * from "./evaluate.js";
+export * from "./instantiate.js";
+export * from "./invoke.js";
 export * from "./membership.js";
 export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
 export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
