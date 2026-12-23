@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Run one case through every implementation's CLI and show where the outcomes differ.
+
+Usage: scripts/probe CASE PROFILE [--strategies LIST] [--select first|all] [--build]
+
+The reference's result is printed in full; each other implementation's is printed
+only where it differs. Before comparing, each result drops what its
+implementation doesn't guarantee (spec/stages.md, Outcomes and reports): the
+determination's cases without `stages`, pruning's marks without `pruning`, and
+a rejection's failures without `diagnostics`. An implementation whose profile is below
+PROFILE is skipped, with the reason.
+
+Each CLI must be built: --build builds all three first. Needs Python 3 and PyYAML.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LEVELS = ["L0", "L1", "L2", "L3", "L4", "L5"]
+
+# What each implementation guarantees, and the highest level it implements, as
+# conformance/README.md's table of runners gives them. Keep the two in step.
+IMPLEMENTATIONS = {
+    "haskell": {"level": "L5", "latent": True, "guarantees": {"diagnostics", "pruning", "stages"}},
+    "rust": {"level": "L2", "latent": False, "guarantees": {"diagnostics", "pruning"}},
+    "typescript": {"level": "L2", "latent": False, "guarantees": {"diagnostics", "pruning", "stages"}},
+}
+
+
+def command(name, case, profile, target):
+    """The command line that runs one case through one implementation."""
+    if name == "haskell":
+        binary = subprocess.run(
+            ["cabal", "list-bin", "dimsolve"], cwd=os.path.join(ROOT, "haskell"),
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        return [binary, "run", case, "--profile", profile, *target]
+    if name == "rust":
+        return [os.path.join(ROOT, "rust", "target", "debug", "dimsolve"), "run", case, profile, *target]
+    return ["node", os.path.join(ROOT, "typescript", "packages", "cli", "dist", "main.js"), "run", case, profile, *target]
+
+
+def build():
+    """Build every CLI."""
+    subprocess.run(["cabal", "build", "-v0", "exe:dimsolve"], cwd=os.path.join(ROOT, "haskell"), check=True)
+    subprocess.run(["cargo", "build", "-q", "--bin", "dimsolve"], cwd=os.path.join(ROOT, "rust"), check=True)
+    subprocess.run(["pnpm", "-s", "build"], cwd=os.path.join(ROOT, "typescript"), check=True)
+
+
+def within(name, profile):
+    """Whether an implementation's profile covers PROFILE, and why not."""
+    impl = IMPLEMENTATIONS[name]
+    level, _, ext = profile.partition("-")
+    if LEVELS.index(level) > LEVELS.index(impl["level"]):
+        return f"profile {profile} is beyond its {impl['level']}"
+    if ext and not impl["latent"]:
+        return f"profile {profile} needs {ext}, which it doesn't implement"
+    return None
+
+
+def guaranteed(result, guarantees):
+    """A result without the parts an implementation doesn't guarantee."""
+
+    def strip(node, key=None):
+        if isinstance(node, dict):
+            out = {}
+            for k, v in node.items():
+                if k == "profile" and key is None:
+                    continue
+                if k == "cases" and key == "determination" and "stages" not in guarantees:
+                    continue
+                if k == "pruned" and "pruning" not in guarantees:
+                    continue
+                if k == "failures" and "diagnostics" not in guarantees:
+                    continue
+                out[k] = strip(v, k)
+            return out
+        if isinstance(node, list):
+            return [strip(v, key) for v in node]
+        return node
+
+    return strip(result)
+
+
+def run(name, case, profile, target):
+    """One implementation's result, or the error it printed."""
+    proc = subprocess.run(command(name, case, profile, target), capture_output=True, text=True)
+    if proc.returncode != 0 and not proc.stdout.strip():
+        return {"error": (proc.stderr or proc.stdout).strip()}
+    try:
+        return yaml.safe_load(proc.stdout)
+    except yaml.YAMLError as e:
+        return {"error": f"unreadable output: {e}"}
+
+
+def differences(a, b, path=""):
+    """The paths at which two results differ, each with both values."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for k in sorted(set(a) | set(b), key=str):
+            out += differences(a.get(k), b.get(k), f"{path}.{k}" if path else str(k))
+        return out
+    if a != b:
+        return [(path, a, b)]
+    return []
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("case")
+    parser.add_argument("profile")
+    parser.add_argument("--strategies")
+    parser.add_argument("--select")
+    parser.add_argument("--build", action="store_true")
+    args = parser.parse_args()
+    if args.build:
+        build()
+    case = os.path.abspath(args.case)
+    target = []
+    if args.strategies:
+        target += ["--strategies", args.strategies]
+    if args.select:
+        target += ["--select", args.select]
+
+    reference = run("haskell", case, args.profile, target)
+    print(yaml.safe_dump(reference, sort_keys=False, allow_unicode=True).rstrip())
+    agree = True
+    for name in ("rust", "typescript"):
+        reason = within(name, args.profile)
+        if reason:
+            print(f"\n{name}: skipped: {reason}")
+            continue
+        guarantees = IMPLEMENTATIONS[name]["guarantees"]
+        ours = guaranteed(run(name, case, args.profile, target), guarantees)
+        theirs = guaranteed(reference, guarantees)
+        diffs = differences(theirs, ours)
+        if not diffs:
+            print(f"\n{name}: agrees")
+            continue
+        agree = False
+        print(f"\n{name}: differs")
+        for path, want, got in diffs:
+            print(f"  {path}:\n    reference: {json.dumps(want, default=str)}\n    {name}: {json.dumps(got, default=str)}")
+    sys.exit(0 if agree else 1)
+
+
+if __name__ == "__main__":
+    main()
