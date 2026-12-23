@@ -9,7 +9,7 @@
 //! The binary's commands:
 //!
 //! - `dimsolve run CASE [PROFILE]`: print the case's result, at `PROFILE`
-//!   (default the implementation's, `L1`).
+//!   (default the implementation's, `L2`).
 //! - `dimsolve conformance DIR`: run the corpus under `DIR`; exits 1 when a
 //!   result fails or the corpus is malformed.
 

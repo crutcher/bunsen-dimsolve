@@ -404,8 +404,8 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            dir.join("c.L2.result.yaml"),
-            "profile: {level: L2, extensions: []}",
+            dir.join("c.L3.result.yaml"),
+            "profile: {level: L3, extensions: []}",
         )
         .unwrap();
         fs::write(

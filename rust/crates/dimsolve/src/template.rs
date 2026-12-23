@@ -2,13 +2,15 @@
 //!
 //! The **complete template** (`spec/stages.md`) is what the contract requires,
 //! written out in full: the implied rules, checked at instantiate; the
-//! determinacy conditions of the reference's inversions, when the determination
-//! is solvable (none at L0), checked at instantiate too; and the call
-//! requirements, checked at invoke. [`prune`] marks the items the
-//! cover rule leaves out: what is left is the pruned template. The marks never
-//! change which checks run, or what they report.
+//! determinacy conditions, when the determination is solvable (none at L0),
+//! checked at instantiate too: the requirements of the reference's inversions,
+//! and its block conditions; and the call requirements, checked at invoke.
+//! [`prune`] marks the items the cover rule leaves out: what is left is the
+//! pruned template. It leaves out no block condition. The marks never change
+//! which checks run, or what they report.
 
 use crate::{
+    affine::Block,
     determine::Determination,
     membership::Membership,
     path::Path,
@@ -73,14 +75,64 @@ pub struct Item {
     pub pruned: bool,
 }
 
+/// A block condition, as a result publishes it (`spec/format.md`, The
+/// document): a block whose coefficients are known at instantiate, and which
+/// must be nonsingular there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BlockItem {
+    /// The paths of its equations, in path order.
+    pub block: Vec<Path>,
+    /// The variables it binds, by name, sorted.
+    pub variables: Vec<String>,
+}
+
+impl BlockItem {
+    /// A block's item.
+    pub fn of(
+        sys: &System,
+        block: &Block,
+    ) -> BlockItem {
+        let mut variables: Vec<String> = block
+            .unknowns
+            .iter()
+            .map(|v| sys.vars[v.0].name.clone())
+            .collect();
+        variables.sort();
+        BlockItem {
+            block: block.paths(sys),
+            variables,
+        }
+    }
+}
+
+/// A determinacy condition: a requirement, or a block condition.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Determinacy {
+    /// A requirement of an inversion.
+    Requirement(Box<Item>),
+    /// A block condition.
+    Block(BlockItem),
+}
+
+impl Determinacy {
+    /// The path it is ordered by: a requirement's, or a block's first
+    /// equation's.
+    pub fn at(&self) -> &Path {
+        match self {
+            Determinacy::Requirement(i) => &i.at,
+            Determinacy::Block(b) => &b.block[0],
+        }
+    }
+}
+
 /// The complete template, with prune's marks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompleteTemplate {
     /// The implied rules, in path order.
     pub implied: Vec<Item>,
-    /// The determinacy conditions, in path order; `None` when the determination
-    /// is not solvable.
-    pub determinacy: Option<Vec<Item>>,
+    /// The determinacy conditions, in path order, a block by its first
+    /// equation's; `None` when the determination is not solvable.
+    pub determinacy: Option<Vec<Determinacy>>,
     /// The call requirements, in path order.
     pub call: Vec<Item>,
 }
@@ -133,7 +185,16 @@ impl CompleteTemplate {
             }
             _ => None,
         };
-        prune(sys, &sys.implied, determinacy.as_deref(), &sys.call)
+        let mut t = prune(sys, &sys.implied, determinacy.as_deref(), &sys.call);
+        if let (Determination::Solvable(r), Some(list)) = (determination, &mut t.determinacy) {
+            list.extend(
+                r.block_conditions(sys)
+                    .into_iter()
+                    .map(|b| Determinacy::Block(BlockItem::of(sys, b))),
+            );
+            list.sort_by(|a, b| a.at().cmp(b.at()));
+        }
+        t
     }
 }
 
@@ -173,7 +234,8 @@ impl Cover {
 /// membership, on its name, and each declared requirement, cover; then the
 /// implied rules, the determinacy conditions and the call requirements are
 /// taken in turn, and each is left out when one of those, or a requirement
-/// already kept, covers it.
+/// already kept, covers it. The determinacy conditions here are requirements:
+/// a block condition is never left out, and covers nothing.
 pub fn prune(
     sys: &System,
     implied: &[Requirement],
@@ -221,7 +283,12 @@ pub fn prune(
             .collect()
     };
     let implied = mark(implied);
-    let determinacy = determinacy.map(&mut mark);
+    let determinacy = determinacy.map(|d| {
+        mark(d)
+            .into_iter()
+            .map(|i| Determinacy::Requirement(Box::new(i)))
+            .collect()
+    });
     let call = mark(call);
     CompleteTemplate {
         implied,
@@ -246,6 +313,17 @@ mod tests {
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         let d = determine(&sys, &implemented_profile());
         (Signature::of(&sys), CompleteTemplate::of(&sys, &d))
+    }
+
+    fn requirements(t: &CompleteTemplate) -> Vec<Item> {
+        t.determinacy
+            .iter()
+            .flatten()
+            .map(|d| match d {
+                Determinacy::Requirement(i) => (**i).clone(),
+                Determinacy::Block(b) => panic!("a block: {b:?}"),
+            })
+            .collect()
     }
 
     fn lines(items: &[Item]) -> Vec<String> {
@@ -344,8 +422,47 @@ instances: {}
 
     #[test]
     fn no_determinacy_list_beyond_profile() {
-        let (_, t) = template("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h h)]}}");
+        let (_, t) = template(
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* h w), (+ h w)]}}",
+        );
         assert_eq!(t.determinacy, None);
+    }
+
+    #[test]
+    fn block_conditions_are_published_in_path_order_and_never_pruned() {
+        // blocks.yaml's: the block of a[0] and a[1] is singular where k is
+        // -1; that of p[0] and p[1] is decided at the call. b[0]'s inversion
+        // needs k too, and k's membership doesn't cover it.
+        let (_, t) = template(
+            "
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}, u: {domain: rat}}
+  rules: {sum: (= n (+ h w))}
+  accepts: {a: [(+ h (* k w)), (- h w), (+ h w)], p: [(+ s (* (- n 5) t)), (- s t)], b: [(* u k)]}
+instances: {}
+",
+        );
+        let items: Vec<String> = t
+            .determinacy
+            .unwrap()
+            .iter()
+            .map(|d| match d {
+                Determinacy::Requirement(i) => format!("{} pruned: {}", i.at, i.pruned),
+                Determinacy::Block(b) => format!(
+                    "{:?} {:?}",
+                    b.block.iter().map(|p| p.to_string()).collect::<Vec<_>>(),
+                    b.variables
+                ),
+            })
+            .collect();
+        assert_eq!(
+            items,
+            [
+                "[\"contract.accepts.a[0]\", \"contract.accepts.a[1]\"] [\"h\", \"w\"]",
+                "contract.accepts.b[0]/1 pruned: false",
+            ]
+        );
     }
 
     #[test]
@@ -365,7 +482,7 @@ instances: {{}}
         };
         let (_, t) = template(&text("int_ge_1"));
         assert_eq!(
-            lines(t.determinacy.as_deref().unwrap()),
+            lines(&requirements(&t)),
             [
                 "contract.accepts.a[1]/0/1 {domain: rat, ne: 0} [] pruned",
                 "contract.accepts.a[2]/0/1 {domain: rat, ne: 0} [] pruned",
@@ -375,7 +492,7 @@ instances: {{}}
         // second.
         let (_, t) = template(&text("int"));
         assert_eq!(
-            lines(t.determinacy.as_deref().unwrap()),
+            lines(&requirements(&t)),
             [
                 "contract.accepts.a[1]/0/1 {domain: rat, ne: 0} []",
                 "contract.accepts.a[2]/0/1 {domain: rat, ne: 0} [] pruned",

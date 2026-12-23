@@ -30,6 +30,7 @@ use crate::{
     resolve::resolve_case,
     template::{
         CompleteTemplate,
+        Determinacy,
         Item,
         Signature,
     },
@@ -67,7 +68,7 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
 /// assert_eq!(
 ///     result.to_yaml(),
 ///     "\
-/// profile: {level: L1, extensions: []}
+/// profile: {level: L2, extensions: []}
 /// outcome: valid
 /// signature: {params: {}, rules: [], requires: []}
 /// determination: {outcome: solvable}
@@ -249,7 +250,20 @@ fn template_doc(t: &CompleteTemplate) -> Doc {
     let list = |items: &[Item]| Doc::List(items.iter().map(item_doc).collect());
     let mut entries = vec![("implied".to_string(), list(&t.implied))];
     if let Some(d) = &t.determinacy {
-        entries.push(("determinacy".into(), list(d)));
+        let items = d
+            .iter()
+            .map(|c| match c {
+                Determinacy::Requirement(i) => item_doc(i),
+                Determinacy::Block(b) => Doc::map([
+                    (
+                        "block",
+                        Doc::List(b.block.iter().map(|p| Doc::str(p.to_string())).collect()),
+                    ),
+                    ("variables", names_doc(&b.variables)),
+                ]),
+            })
+            .collect();
+        entries.push(("determinacy".into(), Doc::List(items)));
     }
     entries.push(("call".into(), list(&t.call)));
     Doc::Map(entries)
@@ -344,7 +358,7 @@ mod tests {
     fn an_invalid_case_gives_its_problems() {
         let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
         let want = expect(
-            "profile: {level: L1, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
+            "profile: {level: L2, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
     }
@@ -352,7 +366,7 @@ mod tests {
     #[test]
     fn a_case_with_no_invocations_has_no_invocations_in_its_result() {
         let want = expect(
-            "profile: {level: L1, extensions: []}\noutcome: valid\n\
+            "profile: {level: L2, extensions: []}\noutcome: valid\n\
              signature: {params: {}, rules: [], requires: []}\n\
              determination: {outcome: solvable}\n\
              template: {implied: [], determinacy: [], call: []}",
@@ -377,7 +391,7 @@ invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x
         );
         let want = expect(
             "
-profile: {level: L1, extensions: []}
+profile: {level: L2, extensions: []}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [r], requires: []}
 determination: {outcome: solvable}
@@ -407,6 +421,29 @@ invocations:
     }
 
     proptest::proptest! {
+        /// L2 gives every contract that L1 solves the same outcomes as L1,
+        /// and the same reports: the same result, but for its profile.
+        #[test]
+        fn l2_gives_every_l1_solvable_contract_the_outcomes_of_l1(
+            text in proptest::prop_oneof![crate::testing::case(), crate::testing::blocks(), crate::testing::triangular()],
+        ) {
+            let at_l1 = run_case(&text, &Profile::of_level(crate::profile::Level::L1));
+            let solvable = at_l1
+                .get("determination")
+                .and_then(|d| d.get("outcome"))
+                .and_then(Doc::as_str)
+                == Some("solvable");
+            if solvable {
+                let at_l2 = run_case(&text, &Profile::of_level(crate::profile::Level::L2));
+                proptest::prop_assert_eq!(
+                    crate::doc::compare(&without_profile(at_l1), &without_profile(at_l2)),
+                    Vec::<String>::new(),
+                    "{}",
+                    text
+                );
+            }
+        }
+
         /// L1 gives every contract that L0 solves the same outcomes as L0,
         /// and the same reports: the same result, but for its profile.
         #[test]
