@@ -265,3 +265,106 @@ export const arbCaseText: fc.Arbitrary<string> = fc
         return `${lines.join("\n")}\n`;
       });
   });
+
+/**
+ * An expression's text that holds `target` exactly once, under up to three operators L1 inverts, with `leaves` for
+ * the other operands: what L1 can invert for `target` once the leaves' variables are bound, when no other factor or
+ * numerator is 0.
+ */
+function arbInvertible(target: string, leaves: fc.Arbitrary<string>): fc.Arbitrary<string> {
+  const wrap = fc.tuple(fc.constantFrom("+", "-", "*", "/", "neg"), fc.boolean(), leaves);
+  return fc.array(wrap, { maxLength: 3 }).map((wraps) =>
+    wraps.reduce((inner, [op, first, other]) => {
+      if (op === "neg") return `(neg ${inner})`;
+      return first ? `(${op} ${inner} ${other})` : `(${op} ${other} ${inner})`;
+    }, target),
+  );
+}
+
+/** A value one time in four, else `null`. */
+function rarely<T>(arb: fc.Arbitrary<T>): fc.Arbitrary<T | null> {
+  return fc.oneof({ arbitrary: fc.constant(null), weight: 3 }, { arbitrary: arb, weight: 1 });
+}
+
+/**
+ * The text of a case that L1 is likely to solve: each variable, in a random order, defined by an accepted dim or
+ * an equality rule that holds it once, under operators L1 inverts, from parameters, constants and the variables
+ * before it, sometimes through a sym; sometimes a surplus dim over every variable, which is a check; sometimes a
+ * yielded dim; an instance, and invocations with dims from 1 to 9. Its variables are mostly rationals, so that
+ * many invocations are accepted. Its rules are written one to a line, under `  rules:`, so that a law may reorder
+ * them.
+ */
+export const arbL1CaseText: fc.Arbitrary<string> = fc
+  .record({
+    params: fc.subarray([...PARAMS]),
+    vars: fc.shuffledSubarray([...VARIABLES], { minLength: 1 }),
+  })
+  .chain(({ params, vars }) => {
+    const leavesOf = (i: number) =>
+      fc.oneof(
+        { arbitrary: fc.constantFrom(...params, ...vars.slice(0, i), "2"), weight: 3 },
+        { arbitrary: fc.integer({ min: -3, max: 5 }).map(String), weight: 2 },
+        { arbitrary: fc.constantFrom("1/2", "-3/2"), weight: 1 },
+      );
+    const place = fc.constantFrom("dim", "dim", "rule", "sym");
+    return fc
+      .record({
+        params: fc.tuple(
+          ...params.map(() => fc.constantFrom("{domain: int}", "{domain: int, ge: 1}", "{domain: rat}")),
+        ),
+        vars: fc.tuple(
+          ...vars.map(() =>
+            fc.oneof({ arbitrary: fc.constant("{domain: rat}"), weight: 4 }, fc.constant("{domain: int}")),
+          ),
+        ),
+        defs: fc.tuple(
+          ...vars.map((v, i) =>
+            fc.record({ expr: arbInvertible(v, leavesOf(i)), place, other: leavesOf(i), flip: fc.boolean() }),
+          ),
+        ),
+        surplus: rarely(fc.constant(`(+ ${vars.join(" ")} 1)`)),
+        yields: rarely(arbInvertible(vars[0] as string, leavesOf(vars.length))),
+        instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
+        invocations: fc.array(fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 5, maxLength: 5 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+      })
+      .map((g) => {
+        const dims: string[] = [];
+        const lets: string[] = [];
+        const rules: string[] = [];
+        g.defs.forEach((d, i) => {
+          if (d.place === "rule") {
+            const sides = d.flip ? [d.other, d.expr] : [d.expr, d.other];
+            rules.push(`    r${i}: ${quote(`(= ${sides.join(" ")})`)}`);
+          } else if (d.place === "sym") {
+            lets.push(`    s${i}: ${quote(d.expr)}`);
+            dims.push(`s${i}`);
+          } else dims.push(d.expr);
+        });
+        if (g.surplus !== null) dims.push(g.surplus);
+        // Every shape needs a dim: a surplus constant dim, a check, when every variable is defined by a rule.
+        if (dims.length === 0) dims.push("1");
+        const lines = ["contract:"];
+        if (params.length > 0) {
+          lines.push("  params:");
+          for (const [i, p] of params.entries()) lines.push(`    ${p}: ${g.params[i]}`);
+        }
+        lines.push("  for_some:");
+        for (const [i, v] of vars.entries()) lines.push(`    ${v}: ${g.vars[i]}`);
+        if (lets.length > 0) lines.push("  let:", ...lets);
+        if (rules.length > 0) lines.push("  rules:", ...rules);
+        lines.push(`  accepts: {x: [${dims.map(quote).join(", ")}]}`);
+        if (g.yields !== null) lines.push(`  yields: {y: [${quote(g.yields)}]}`);
+        if (params.length > 0) {
+          lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
+        }
+        lines.push("invocations:");
+        g.invocations.forEach((given, i) => {
+          const instance = params.length > 0 ? "instance: i, " : "";
+          lines.push(`  c${i}: {${instance}shapes: {x: [${given.slice(0, dims.length).join(", ")}]}}`);
+        });
+        return `${lines.join("\n")}\n`;
+      });
+  });

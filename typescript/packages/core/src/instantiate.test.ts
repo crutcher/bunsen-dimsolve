@@ -71,3 +71,47 @@ instances: {i: {t: 0, u: 1}}
     expect(outcome(u, { t: 300000n, u: 1n })).toBe("bound contract.accepts.a[1]/1");
   });
 });
+
+describe("instantiate at L1", () => {
+  // l1/requirements.yaml, with a second quotient over a parameter.
+  const text = `
+contract:
+  params: {tile: {domain: int}, scale: {domain: int, ge: 1}, k: {domain: rat}, j: {domain: rat}}
+  for_some: {h: {domain: rat}, n: {domain: rat}, s: {domain: rat}, q: {domain: rat}, p: {domain: rat}, m: {domain: rat}}
+  rules: {after: (= n (+ h 1)), ratio: (= (/ 6 q) k), more: (= m (* n 2)), other: (= (+ (/ 1 p) 1) j)}
+  accepts: {a: [(* h tile), (* s scale)]}
+instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
+`;
+  const t = compile(resolvedCase(text), { level: "L1", extensions: [] });
+  const values = { tile: 4n, scale: 2n, k: 3n, j: 3n };
+
+  it("publishes the determinacy conditions, and marks what the cover rule leaves out", () => {
+    expect(t.template.determinacy?.map((i) => `${i.requirement.at}${i.pruned ? " pruned" : ""}`)).toEqual([
+      "contract.accepts.a[0]/1",
+      "contract.accepts.a[1]/1 pruned",
+    ]);
+  });
+
+  it("is undetermined when a condition fails, with the variables defined from those it frees, directly or not", () => {
+    expect(instantiate(t, new Map(Object.entries({ ...values, tile: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
+      outcome: "undetermined",
+      free: ["h", "m", "n"],
+    });
+    expect(outcome(t, values)).toBe("instantiated");
+  });
+
+  it("is vacuous when a quotient whose divisor is solved for must be 0, at the first in path order", () => {
+    expect(instantiate(t, new Map(Object.entries({ ...values, k: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
+      outcome: "vacuous",
+      at: "contract.rules.ratio/0",
+    });
+    // (+ (/ 1 p) 1) = 1: the quotient must be 0.
+    const both = new Map(Object.entries({ ...values, k: 0n, j: 1n }).map(([k, v]) => [k, Rat.of(v)]));
+    expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "contract.rules.other/0/0" });
+  });
+
+  it("settles the determinacy conditions before vacuity", () => {
+    const both = new Map(Object.entries({ ...values, tile: 0n, k: 0n }).map(([k, v]) => [k, Rat.of(v)]));
+    expect(instantiate(t, both).outcome).toBe("undetermined");
+  });
+});

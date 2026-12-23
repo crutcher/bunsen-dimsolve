@@ -3,9 +3,10 @@
  * {@link ProcessTemplate}, whose shared part is the signature, the determination and the complete template, with
  * what pruning leaves out marked.
  *
- * Pruning applies exactly the cover rule (spec/stages.md, prune), so this implementation guarantees `pruning`. At
- * L0 there are no determinacy conditions: L0 inverts nothing. This implementation keeps no strategy section: the
- * reference determination is its plan, and invoke runs it.
+ * Pruning applies exactly the cover rule (spec/stages.md, prune), so this implementation guarantees `pruning`. The
+ * determinacy conditions are those of the reference determination's inversions (determine.ts): none at L0, which
+ * inverts nothing. This implementation keeps no strategy section: the reference determination is its plan, and
+ * invoke runs it.
  *
  * @module
  */
@@ -135,7 +136,7 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
 }
 
 /**
- * Compiles a resolved contract at a profile within L0: its signature, determination and complete template.
+ * Compiles a resolved contract at a profile within L1: its signature, determination and complete template.
  *
  * @example
  * ```ts
@@ -148,7 +149,7 @@ export function compile(resolved: ResolvedCase, profile: Profile): ProcessTempla
   const system = resolved.system;
   const determination = determine(system, profile);
   const solvable = determination.outcome === "solvable";
-  const determinacy: Requirement[] = [];
+  const determinacy = determination.outcome === "solvable" ? determination.reference.conditions : [];
   const [implied = [], det = [], call = []] = prune(system, [system.implied, determinacy, system.call]);
   return {
     profile,

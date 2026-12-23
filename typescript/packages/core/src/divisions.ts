@@ -6,7 +6,7 @@
  * are of one division, at its **first term**, the first in path order. A division is **opened** when its dividend
  * reads a variable and its divisor reads none. Its **defining equation**, `e = c·k + m`, is at the path of its first
  * term's first argument (`/0`). Opening changes no value: a division's quotient and remainder are bound with its
- * dividend at every level, so at L0 each defining equation holds, and defines nothing.
+ * dividend at every level, so below L3 each defining equation holds, and defines nothing.
  *
  * @module
  */
