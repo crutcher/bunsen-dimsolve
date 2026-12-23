@@ -1,0 +1,19 @@
+{
+  "name": "@dimsolve/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The dimsolve command line: run a case, or run the conformance corpus.",
+  "type": "module",
+  "bin": {
+    "dimsolve": "./dist/main.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "dependencies": {
+    "@dimsolve/core": "workspace:*"
+  }
+}

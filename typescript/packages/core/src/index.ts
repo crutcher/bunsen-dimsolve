@@ -1,0 +1,15 @@
+/**
+ * dimsolve's core, at L0: the stages of spec/stages.md, from a case's text to its result, and the comparison of
+ * results that the conformance corpus needs. Pure TypeScript: no Node APIs, so it runs in a browser too.
+ *
+ * @module
+ */
+
+export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
+export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
+export * from "./profile.js";
+export { Rat } from "./rational.js";
+export * from "./read.js";
+export { type Expr, parseExpr, printExpr } from "./sexpr.js";
+export * from "./syntax.js";
+export { isYamlFailure, MAX_INTEGER, readYaml, type YamlFailure, type YEntry, type YNode } from "./yaml.js";
