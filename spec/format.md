@@ -770,7 +770,8 @@ system:
     t32: {tile: 32}
 ```
 
-`(div 64 tile)` reads no variable, so its division is not opened.
+`(div 64 tile)` reads no variable, so its division is not opened. The example is written compactly, in flow style;
+an implementation's layout may differ, since a stage file is compared by structure, not as text.
 
 ## Comparing results
 
