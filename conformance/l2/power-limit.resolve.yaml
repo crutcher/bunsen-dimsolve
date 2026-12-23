@@ -1,0 +1,132 @@
+# Resolve's output for power-limit.yaml.
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+    t: {domain: int}
+  variables:
+    h: {domain: rat}
+    w: {domain: rat}
+    p: {domain: rat}
+    q: {domain: rat}
+    r: {domain: rat}
+    s: {domain: rat}
+  accepts: {a: 2, b: 2, c: 2}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: +
+      args:
+        - h
+        - {term: "contract.accepts.a[0]/1"}
+      time: call
+    "contract.accepts.a[0]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.a[0]/1/0"}
+        - w
+      time: call
+    "contract.accepts.a[0]/1/0":
+      apply: ^
+      args: [k, 70]
+      time: parameter
+    "contract.accepts.a[1]":
+      apply: +
+      args:
+        - h
+        - {term: "contract.accepts.a[1]/1"}
+      time: call
+    "contract.accepts.a[1]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.a[1]/1/0"}
+        - w
+      time: call
+    "contract.accepts.a[1]/1/0":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.a[1]/1/0/0"}
+        - {term: "contract.accepts.a[1]/1/0/1"}
+      time: parameter
+    "contract.accepts.a[1]/1/0/0":
+      apply: ^
+      args: [k, 35]
+      time: parameter
+    "contract.accepts.a[1]/1/0/1":
+      apply: ^
+      args: [k, 35]
+      time: parameter
+    "contract.accepts.b[0]":
+      apply: +
+      args:
+        - p
+        - {term: "contract.accepts.b[0]/1"}
+      time: call
+    "contract.accepts.b[0]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.b[0]/1/0"}
+        - q
+      time: call
+    "contract.accepts.b[0]/1/0":
+      apply: ^
+      args: [k, 71]
+      time: parameter
+    "contract.accepts.b[1]":
+      apply: "-"
+      args: [p, q]
+      time: call
+    "contract.accepts.c[0]":
+      apply: +
+      args:
+        - r
+        - {term: "contract.accepts.c[0]/1"}
+      time: call
+    "contract.accepts.c[0]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.c[0]/1/0"}
+        - s
+      time: call
+    "contract.accepts.c[0]/1/0":
+      apply: ^
+      args:
+        - t
+        - {term: "contract.accepts.c[0]/1/0/1"}
+      time: parameter
+    "contract.accepts.c[0]/1/0/1":
+      apply: ^
+      args: [9, 9]
+      time: constant
+    "contract.accepts.c[1]":
+      apply: "-"
+      args: [r, s]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.b[0]", left: {given: "contract.accepts.b[0]"}, right: {term: "contract.accepts.b[0]"}}
+    - {at: "contract.accepts.b[1]", left: {given: "contract.accepts.b[1]"}, right: {term: "contract.accepts.b[1]"}}
+    - {at: "contract.accepts.c[0]", left: {given: "contract.accepts.c[0]"}, right: {term: "contract.accepts.c[0]"}}
+    - {at: "contract.accepts.c[1]", left: {given: "contract.accepts.c[1]"}, right: {term: "contract.accepts.c[1]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.b[0]", of: {given: "contract.accepts.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.b[1]", of: {given: "contract.accepts.b[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.c[0]", of: {given: "contract.accepts.c[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.c[1]", of: {given: "contract.accepts.c[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.p, of: p, membership: {domain: rat}}
+    - {at: contract.for_some.q, of: q, membership: {domain: rat}}
+    - {at: contract.for_some.r, of: r, membership: {domain: rat}}
+    - {at: contract.for_some.s, of: s, membership: {domain: rat}}
+    - {at: contract.for_some.w, of: w, membership: {domain: rat}}
+  requirements: []
+  instances:
+    zero: {k: 0, t: 0}
+    one: {k: 1, t: 1}
+    minus_one: {k: -1, t: -1}
+    two: {k: 2, t: 1}

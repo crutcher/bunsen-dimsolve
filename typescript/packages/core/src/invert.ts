@@ -197,6 +197,61 @@ export function requirementAt(step: Pick<Step, "node">, r: StepRequirement): Pat
  * ```
  */
 export function invertStep(op: ArithOperator, index: number, v: Rat, args: readonly Rat[]): Rat | undefined {
+  const r = invertBounded(op, index, v, args);
+  return r.kind === "value" ? r.value : undefined;
+}
+
+/**
+ * What inverting one step gives ({@link invertStep}), telling apart a requirement that fails (`none`) and a partial
+ * result past the bound (`bound`, with the indices of the arguments it reads, `index` standing for `v`).
+ */
+export type Inverted =
+  | { readonly kind: "value"; readonly value: Rat }
+  | { readonly kind: "none" }
+  | { readonly kind: "bound"; readonly reads: readonly number[] };
+
+/**
+ * Inverts one step, through the partial results of a `+` or a `*` (spec/stages.md, Values past the bound). The way
+ * down goes through the partials between the top and the unknown: when `(+ x a b)` must be `v`, the partial `x + a`
+ * is `v − b`, and then `x` is `v − b − a`. The partials to the unknown's left are taken forward: in `(+ a b x)`,
+ * `a + b` is checked before `x` is `v − (a + b)`. Each partial is a value, and one past the bound leaves the unknown
+ * with none. The value the argument itself must take is not checked here: it is the next node's.
+ *
+ * @example
+ * ```ts
+ * const big = Rat.of(2n ** 53n - 1n);
+ * invertBounded("+", 0, Rat.of(5n), [Rat.ZERO, big, big.neg()]); // { kind: "bound", reads: [0, 2] }: x + big = 5 + big
+ * invertBounded("+", 1, Rat.of(5n), [big.neg(), Rat.ZERO, big]); // { kind: "value", value: 5 }
+ * ```
+ */
+export function invertBounded(op: ArithOperator, index: number, v: Rat, args: readonly Rat[]): Inverted {
+  if ((op === "+" || op === "*") && args.length > 2) return invertFold(op, index, v, args);
+  const value = invertBinary(op, index, v, args);
+  return value === undefined ? { kind: "none" } : { kind: "value", value };
+}
+
+function invertFold(op: "+" | "*", index: number, v: Rat, args: readonly Rat[]): Inverted {
+  const undo = (x: Rat, y: Rat) => (op === "+" ? x.sub(y) : x.div(y));
+  const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
+  // The partials to the unknown's left, forward: a₀ ∘ a₁, …, up to a₀ ∘ … ∘ a_{index−1}.
+  let left: Rat | undefined;
+  for (let k = 0; k < index; k++) {
+    const a = args[k] as Rat;
+    left = left === undefined ? a : op === "+" ? left.add(a) : left.mul(a);
+    if (!left.isBounded()) return { kind: "bound", reads: range(0, k + 1) };
+  }
+  // Down from the top: the partial through a_{k−1} is the one through a_k, undone by a_k.
+  let cur: Rat | undefined = v;
+  for (let k = args.length - 1; k > index; k--) {
+    cur = undo(cur, args[k] as Rat);
+    if (cur === undefined) return { kind: "none" };
+    if (k - 1 >= 1 && !cur.isBounded()) return { kind: "bound", reads: [index, ...range(k, args.length)] };
+  }
+  const value = left === undefined ? cur : undo(cur, left);
+  return value === undefined ? { kind: "none" } : { kind: "value", value };
+}
+
+function invertBinary(op: ArithOperator, index: number, v: Rat, args: readonly Rat[]): Rat | undefined {
   const others = args.filter((_, j) => j !== index);
   switch (op) {
     case "+":

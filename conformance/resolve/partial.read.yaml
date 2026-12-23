@@ -1,0 +1,8 @@
+# Read's output for partial.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+  accepts:
+    x: [h]
+  yields:
+    y: ["(+ 9007199254740991 1 -1)", "(+ 9007199254740991 -1 1)", "(* 4503599627370496 2 1/2)"]

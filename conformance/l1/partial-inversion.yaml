@@ -1,0 +1,21 @@
+# An inversion's way down goes through the partial results between the top and
+# the unknown. a[1] must be 5: its partial h + w is 5 - (-w) = 5 + w, so with
+# w = 2⁵³ - 1 it is past the bound, `bound` at a[1], and h has no value. b[1]
+# writes the same sum with g second: its partial (-v) + g is 5 - v, within
+# the bound, and g is 5. The rule `seen` reads h: in past it is not checked,
+# since h has no value, which pins that the partial is checked on the way down
+# and not only when a[1] is evaluated forward.
+contract:
+  for_some:
+    h: {domain: int}
+    g: {domain: int}
+    w: {domain: int}
+    v: {domain: int}
+  rules:
+    seen: (!= h 5)
+  accepts:
+    a: [w, (+ h w (- 0 w))]
+    b: [v, (+ (- 0 v) g v)]
+invocations:
+  past: {shapes: {a: [9007199254740991, 5], b: [9007199254740991, 5]}}
+  fits: {shapes: {a: [1, 4], b: [9007199254740991, 5]}}

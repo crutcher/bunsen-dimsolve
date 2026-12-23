@@ -1,0 +1,22 @@
+# A + or a * of more than two arguments takes its value from the left, and each
+# partial result is a value of its node, bounded as its result is. With
+# n = 2³⁰, y[0] = (* n n (/ 1 n)) is past the bound at its term, at the call,
+# since n·n = 2⁶⁰ is, though its result is 2³⁰; y[1] = (* (/ 1 n) n n) is 2³⁰,
+# every partial within. At instantiate, z[0] = (+ m m (- 0 m)) is refused
+# where m + m is past the bound, though its result is m.
+contract:
+  params:
+    m: {domain: int}
+  for_some:
+    n: {domain: int}
+  accepts:
+    x: [n]
+  yields:
+    y: [(* n n (/ 1 n)), (* (/ 1 n) n n)]
+    z: [(+ m m (- 0 m))]
+instances:
+  fits: {m: 3}
+  past: {m: 4503599627370496}
+invocations:
+  small: {instance: fits, shapes: {x: [2]}}
+  large: {instance: fits, shapes: {x: [1073741824]}}

@@ -500,11 +500,19 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "accepts: {a: [c, (+ c (* 4503599627370496 2 1/2)), (+ 9007199254740991 1 -1)]}"
+                        , "accepts: {a: [c, (+ c (* 1/2 4503599627370496 2)), (+ 9007199254740991 -1 1)]}"
                         , "yields: {y: [(^ 2 52), (+ 18014398509481982/2 0)]}"
                         ]
                     )
                     []
+            , testCase "bound: a constant partial result past the bound, though its result is within, at its term" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {c: {domain: int}}"
+                        , "accepts: {a: [c, (+ c (* 4503599627370496 2 1/2)), (+ 9007199254740991 1 -1)]}"
+                        ]
+                    )
+                    ["contract.accepts.a[1]/1: bound", "contract.accepts.a[2]: bound"]
             , testCase "bound: only where the guards hold, and constant" $
                 hasProblems
                     ( contractOf

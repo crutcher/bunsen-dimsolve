@@ -1,0 +1,25 @@
+# The result of partial-inversion.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: w, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: v, at: "contract.accepts.b[0]", round: 0}
+        - {unknown: h, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: g, at: "contract.accepts.b[1]", round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  past:
+    outcome: rejected
+    failures:
+      - {check: bound, at: "contract.accepts.a[1]"}
+  fits:
+    outcome: accepted
+    witness: {g: 5, h: 4, v: 9007199254740991, w: 1}
+    shapes:
+      a: [1, 4]
+      b: [9007199254740991, 5]

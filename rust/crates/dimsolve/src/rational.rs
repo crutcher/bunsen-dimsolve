@@ -38,10 +38,71 @@ pub const YAML_INT_LIMIT: i64 = (1 << 53) - 1;
 /// and denominator, 2⁵³ − 1, the same as [`YAML_INT_LIMIT`].
 pub const BOUND: i64 = YAML_INT_LIMIT;
 
-/// The largest exponent magnitude whose power of a base other than 0 or ±1 can
-/// be bounded: 2⁵⁴ is past the bound, so any power of 2 or more to a larger
-/// exponent is too.
-const MAX_BOUNDED_EXPONENT: u32 = 53;
+/// The bound's exponent limit (`spec/format.md`, Numbers): the largest `n` with
+/// 2ⁿ bounded, 52, derived from [`BOUND`] so that it moves with it. A rational
+/// other than 0, 1 and −1 has, reduced, a numerator or a denominator of
+/// magnitude at least 2, so its power with an exponent past the limit in
+/// magnitude is past the bound.
+///
+/// ```
+/// use dimsolve::rational::{
+///     EXPONENT_LIMIT,
+///     Rat,
+/// };
+///
+/// assert_eq!(EXPONENT_LIMIT, 52);
+/// let two = Rat::from(2);
+/// assert!(
+///     two.bounded_pow(&Rat::from(i64::from(EXPONENT_LIMIT)))
+///         .unwrap()
+///         .is_ok()
+/// );
+/// assert!(
+///     two.bounded_pow(&Rat::from(i64::from(EXPONENT_LIMIT) + 1))
+///         .unwrap()
+///         .is_err()
+/// );
+/// ```
+pub const EXPONENT_LIMIT: u32 = BOUND.ilog2();
+
+/// A fold from the left whose every partial result is bounded
+/// (`spec/format.md`, Operators): the value of a `+` or a `*` of the values
+/// given, in order.
+///
+/// # Errors
+///
+/// [`PastBound`] when a partial result, or the result, is past the bound.
+///
+/// ```
+/// use dimsolve::rational::{
+///     PastBound,
+///     Rat,
+///     bounded_fold,
+/// };
+///
+/// let n = Rat::from(1 << 30);
+/// let inv = Rat::one().checked_div(&n).unwrap();
+/// let mul = |a: &Rat, b: &Rat| a.clone() * b.clone();
+/// // n·n = 2⁶⁰ is past the bound, though n·n·(1/n) = 2³⁰ is not.
+/// assert_eq!(
+///     bounded_fold(&[n.clone(), n.clone(), inv.clone()], mul),
+///     Err(PastBound)
+/// );
+/// assert_eq!(bounded_fold(&[inv, n.clone(), n.clone()], mul), Ok(n));
+/// ```
+pub fn bounded_fold(
+    xs: &[Rat],
+    op: impl Fn(&Rat, &Rat) -> Rat,
+) -> Result<Rat, PastBound> {
+    let Some((first, rest)) = xs.split_first() else {
+        unreachable!("a + or a * has an argument")
+    };
+    let mut acc = first.clone();
+    for x in rest {
+        acc = op(&acc, x).bounded()?;
+    }
+    Ok(acc)
+}
 
 /// A value past the bound (`spec/format.md`, Numbers).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,9 +339,9 @@ impl Rat {
             return Some(Ok(value));
         }
         // The numerator or the denominator is at least 2 in magnitude, so its
-        // power to a larger exponent is at least 2⁵⁴.
+        // power past the exponent limit is past the bound.
         let magnitude = match e.abs().to_u32() {
-            Some(m) if m <= MAX_BOUNDED_EXPONENT => m,
+            Some(m) if m <= EXPONENT_LIMIT => m,
             _ => return Some(Err(PastBound)),
         };
         let (n, d) = (self.numer().pow(magnitude), self.denom().pow(magnitude));
@@ -425,6 +486,24 @@ mod tests {
         })
     }
 
+    /// A bounded value: small, near 2³⁰, or near the bound, of either sign,
+    /// now and then a reciprocal.
+    fn bounded_value() -> impl Strategy<Value = Rat> {
+        (
+            prop_oneof![-20i64..20, (1i64 << 29)..(1i64 << 31), (BOUND - 4)..=BOUND],
+            any::<bool>(),
+            prop::bool::weighted(0.2),
+        )
+            .prop_map(|(n, neg, recip)| {
+                let x = Rat::from(if neg { -n } else { n });
+                if recip && !x.is_zero() {
+                    Rat::one().checked_div(&x).unwrap()
+                } else {
+                    x
+                }
+            })
+    }
+
     #[test]
     fn number_atoms() {
         for (text, printed) in [
@@ -534,6 +613,29 @@ mod tests {
     }
 
     proptest! {
+        /// A bounded fold is the binary fold from the left, and is past the
+        /// bound exactly when one of its partial results, or its result, is.
+        #[test]
+        fn a_bounded_fold_is_the_binary_fold_unless_a_partial_is_past(
+            xs in prop::collection::vec(bounded_value(), 2..6),
+            product in any::<bool>(),
+        ) {
+            let op = |a: &Rat, b: &Rat| if product { a.clone() * b.clone() } else { a.clone() + b.clone() };
+            let mut partials = vec![xs[0].clone()];
+            for x in &xs[1..] {
+                let next = op(partials.last().unwrap(), x);
+                partials.push(next);
+            }
+            let past = partials[1..].iter().any(|p| !p.is_bounded());
+            match bounded_fold(&xs, op) {
+                Ok(v) => {
+                    prop_assert!(!past);
+                    prop_assert_eq!(&v, partials.last().unwrap());
+                }
+                Err(PastBound) => prop_assert!(past),
+            }
+        }
+
         #[test]
         fn printing_then_parsing_gives_the_value_back(r in rat()) {
             prop_assert_eq!(r.to_string().parse::<Rat>().unwrap(), r);

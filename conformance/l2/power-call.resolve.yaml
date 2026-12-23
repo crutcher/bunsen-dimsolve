@@ -1,0 +1,68 @@
+# Resolve's output for power-call.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    m: {domain: int}
+    p: {domain: rat}
+    q: {domain: rat}
+  accepts: {d: 1, b: 2}
+  syms: []
+  terms:
+    "contract.accepts.b[0]":
+      apply: +
+      args:
+        - p
+        - {term: "contract.accepts.b[0]/1"}
+      time: call
+    "contract.accepts.b[0]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.b[0]/1/0"}
+        - q
+      time: call
+    "contract.accepts.b[0]/1/0":
+      apply: ^
+      args:
+        - {term: "contract.accepts.b[0]/1/0/0"}
+        - 71
+      time: call
+    "contract.accepts.b[0]/1/0/0":
+      apply: "-"
+      args: [m, 2]
+      time: call
+    "contract.accepts.b[1]":
+      apply: "-"
+      args: [p, q]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.b[0]", left: {given: "contract.accepts.b[0]"}, right: {term: "contract.accepts.b[0]"}}
+    - {at: "contract.accepts.b[1]", left: {given: "contract.accepts.b[1]"}, right: {term: "contract.accepts.b[1]"}}
+    - {at: "contract.accepts.d[0]", left: {given: "contract.accepts.d[0]"}, right: m}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.b[0]", of: {given: "contract.accepts.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.b[1]", of: {given: "contract.accepts.b[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.d[0]", of: {given: "contract.accepts.d[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.m, of: m, membership: {domain: int}}
+    - {at: contract.for_some.p, of: p, membership: {domain: rat}}
+    - {at: contract.for_some.q, of: q, membership: {domain: rat}}
+  requirements: []
+  invocations:
+    zero:
+      shapes:
+        d: [2]
+        b: [5, 1]
+    one:
+      shapes:
+        d: [3]
+        b: [5, 1]
+    minus_one:
+      shapes:
+        d: [1]
+        b: [5, 1]
+    two:
+      shapes:
+        d: [4]
+        b: [5, 1]

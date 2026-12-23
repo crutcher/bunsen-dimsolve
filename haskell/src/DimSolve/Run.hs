@@ -494,6 +494,7 @@ runCase r concrete solver given =
                         ]
                     NoInverse k at v -> [(Failure InverseKind at (Just v), cleanTo k b)]
                     StepPastBound k n -> [(Failure BoundKind (unknownAt s n) Nothing, cleanTo k b)]
+                    PartialPastBound k at -> [(Failure BoundKind at Nothing, cleanTo k b)]
                     _ -> []
                 | b <- concreteBindings concrete
                 ]

@@ -1,0 +1,34 @@
+# The result of power-call.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: m, at: "contract.accepts.d[0]", round: 0}
+      blocks:
+        - {block: ["contract.accepts.b[0]", "contract.accepts.b[1]"], unknowns: [p, q], round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  zero:
+    outcome: accepted
+    witness: {m: 2, p: 5, q: 4}
+    shapes:
+      d: [2]
+      b: [5, 1]
+  one:
+    outcome: accepted
+    witness: {m: 3, p: 3, q: 2}
+    shapes:
+      d: [3]
+      b: [5, 1]
+  minus_one:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: "contract.accepts.b[0]"}
+  two:
+    outcome: rejected
+    failures:
+      - {check: bound, at: "contract.accepts.b[0]/1/0"}

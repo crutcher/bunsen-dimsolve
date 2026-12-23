@@ -1009,27 +1009,29 @@ fn reads_among(
         .collect()
 }
 
-/// The first equation in path order, of the accepted dims, the equality
-/// rules and the defining equations that define no unknown, on which the
-/// rounds are stuck above `level`; with the level it needs, and its path. A
-/// comparison rule is not an equation: no level solves from it, so it is
-/// never stuck.
+/// Whether the rounds are stuck above `level` (`spec/levels.md`, What a level
+/// cuts): whether an equation that defines no unknown, of the accepted dims,
+/// the equality rules and the defining equations, reads an unbound unknown
+/// through a term above the level. Gives the first such equation in path
+/// order: the level it needs, and its path. A `let` definition always defines
+/// its sym, so it is never such an equation: it counts through the equations
+/// that read its sym. A comparison rule is not an equation: no level solves
+/// from it, so it is never stuck.
 fn stuck_above(
     sys: &System,
     level: Level,
     unbound: &dyn Fn(Unknown) -> bool,
     left: &[Equation],
 ) -> Option<(Level, Path)> {
-    left.iter()
-        .filter_map(|eq| {
-            let relation = match eq {
-                Equation::Rule(r) => Some(sys.rules[r.0].relation.rel),
-                _ => None,
-            };
-            let stuck = stuck_level(sys, level, relation, &sys.equation_terms(*eq), unbound)?;
-            Some((stuck, sys.equation_at(*eq).clone()))
-        })
-        .min_by(|a, b| a.1.cmp(&b.1))
+    let equations = left.iter().filter_map(|eq| {
+        let relation = match eq {
+            Equation::Rule(r) => Some(sys.rules[r.0].relation.rel),
+            _ => None,
+        };
+        let stuck = stuck_level(sys, level, relation, &sys.equation_terms(*eq), unbound)?;
+        Some((stuck, sys.equation_at(*eq).clone()))
+    });
+    equations.min_by(|a, b| a.1.cmp(&b.1))
 }
 
 #[cfg(test)]

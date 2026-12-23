@@ -53,6 +53,7 @@ use crate::{
     rational::{
         PastBound,
         Rat,
+        bounded_fold,
     },
     sexp::Op,
     strategy::Factorization,
@@ -972,8 +973,60 @@ impl<'a> Evaluator<'a> {
         }
     }
 
+    /// A value of a division's defining equation, `c·k` or `c·k + m`, from
+    /// the values it reads: a value of its own, bounded, at the division's
+    /// path (`spec/stages.md`, Values past the bound).
+    fn division_value(
+        &mut self,
+        d: DivId,
+        value: Option<Rat>,
+        tainted: bool,
+    ) -> Val {
+        let Some(value) = value else {
+            return Val::none();
+        };
+        let at = self.sys.divisions[d.0].at.clone();
+        self.bounded(
+            Computed::Val(Val {
+                value: Some(value),
+                tainted,
+            }),
+            &at,
+        )
+        .0
+    }
+
+    /// A division's `c·k`, from its divisor and its quotient.
+    fn c_k(
+        &mut self,
+        d: DivId,
+        c: &Val,
+        k: &Val,
+    ) -> Val {
+        let value = match (&c.value, &k.value) {
+            (Some(c), Some(k)) => Some(c.clone() * k.clone()),
+            _ => None,
+        };
+        self.division_value(d, value, c.tainted || k.tainted)
+    }
+
+    /// A division's `c·k + m`, from its `c·k` and its remainder.
+    fn c_k_m(
+        &mut self,
+        d: DivId,
+        ck: &Val,
+        m: &Val,
+    ) -> Val {
+        let value = match (&ck.value, &m.value) {
+            (Some(ck), Some(m)) => Some(ck.clone() + m.clone()),
+            _ => None,
+        };
+        self.division_value(d, value, ck.tainted || m.tainted)
+    }
+
     /// A part from its division's defining equation, given the dividend and
-    /// the other part: `k = (e − m)/c`, or `m = e − c·k`.
+    /// the other part: `k = (e − m)/c`, with `c·k = e − m` a value on the way
+    /// down; or `m = e − c·k`, with `c·k` taken forward.
     fn by_defining(
         &mut self,
         d: DivId,
@@ -981,51 +1034,56 @@ impl<'a> Evaluator<'a> {
     ) -> Val {
         let e = self.dividend(d);
         let c = self.divisor(d);
-        let other = match part {
-            Part::Quotient => self.part(d, Part::Remainder),
-            Part::Remainder => self.part(d, Part::Quotient),
-        };
-        let tainted = e.tainted || c.tainted || other.tainted;
-        let value = match (e.value, c.value, other.value) {
-            (Some(e), Some(c), Some(o)) => match part {
-                Part::Quotient => (e - o).checked_div(&c),
-                Part::Remainder => Some(e - c * o),
-            },
-            _ => None,
-        };
-        match value {
-            Some(v) => Val {
-                value: Some(v),
-                tainted,
-            },
-            None => Val::none(),
+        match part {
+            Part::Quotient => {
+                let m = self.part(d, Part::Remainder);
+                let value = match (&e.value, &m.value) {
+                    (Some(e), Some(m)) => Some(e.clone() - m.clone()),
+                    _ => None,
+                };
+                let ck = self.division_value(d, value, e.tainted || m.tainted);
+                let tainted = ck.tainted || c.tainted;
+                match (ck.value, c.value) {
+                    (Some(ck), Some(c)) => match ck.checked_div(&c) {
+                        Some(k) => Val {
+                            value: Some(k),
+                            tainted,
+                        },
+                        None => Val::none(),
+                    },
+                    _ => Val::none(),
+                }
+            }
+            Part::Remainder => {
+                let k = self.part(d, Part::Quotient);
+                let ck = self.c_k(d, &c, &k);
+                let tainted = e.tainted || ck.tainted;
+                match (e.value, ck.value) {
+                    (Some(e), Some(ck)) => Val {
+                        value: Some(e - ck),
+                        tainted,
+                    },
+                    _ => Val::none(),
+                }
+            }
         }
     }
 
     /// The value of a division's `c·k + m`, negated when its first term is a
     /// `ceil`: what its defining equation gives the dividend's written
-    /// argument.
+    /// argument. `c·k` and `c·k + m` are each bounded, at the division's path.
     fn division_target(
         &mut self,
         d: DivId,
     ) -> Val {
-        let c = self.divisor(d);
-        let k = self.part(d, Part::Quotient);
-        let m = self.part(d, Part::Remainder);
-        let tainted = c.tainted || k.tainted || m.tainted;
-        match (c.value, k.value, m.value) {
-            (Some(c), Some(k), Some(m)) => {
-                let x = c * k + m;
-                Val {
-                    value: Some(if self.sys.divisions[d.0].negated {
-                        -x
-                    } else {
-                        x
-                    }),
-                    tainted,
-                }
+        let (_, ckm) = self.defining_values(d);
+        if self.sys.divisions[d.0].negated {
+            Val {
+                value: ckm.value.map(|x| -x),
+                tainted: ckm.tainted,
             }
-            _ => Val::none(),
+        } else {
+            ckm
         }
     }
 
@@ -1069,12 +1127,10 @@ impl<'a> Evaluator<'a> {
         d: DivId,
     ) {
         let e = self.dividend(d);
-        let c = self.divisor(d);
-        let k = self.part(d, Part::Quotient);
-        let m = self.part(d, Part::Remainder);
-        let clean = !(e.tainted || c.tainted || k.tainted || m.tainted);
-        if let (Some(e), Some(c), Some(k), Some(m)) = (e.value, c.value, k.value, m.value)
-            && e != c * k + m
+        let (_, ckm) = self.defining_values(d);
+        let clean = !(e.tainted || ckm.tainted);
+        if let (Some(e), Some(ckm)) = (e.value, ckm.value)
+            && e != ckm
         {
             let at = self.sys.divisions[d.0].defining_at.clone();
             self.fail(Check::Equality, at, Some(e), clean);
@@ -1102,7 +1158,24 @@ impl<'a> Evaluator<'a> {
             for t in self.sys.equation_terms(*eq) {
                 self.term(t);
             }
+            if let Equation::Defining(d) = eq {
+                let _ = self.defining_values(*d);
+            }
         }
+    }
+
+    /// A division's `c·k` and `c·k + m`, from its divisor and its parts, each
+    /// bounded at the division's path.
+    fn defining_values(
+        &mut self,
+        d: DivId,
+    ) -> (Val, Val) {
+        let c = self.divisor(d);
+        let k = self.part(d, Part::Quotient);
+        let m = self.part(d, Part::Remainder);
+        let ck = self.c_k(d, &c, &k);
+        let ckm = self.c_k_m(d, &ck, &m);
+        (ck, ckm)
     }
 
     /// The value an inversion's target takes: the given dim's, or the rule's
@@ -1114,18 +1187,7 @@ impl<'a> Evaluator<'a> {
         match target {
             Target::Given(d) => self.given(d),
             Target::Term(t) => self.term(t),
-            Target::Division(d) => {
-                let v = self.division_target(d);
-                let side = self.sys.through_syms(self.sys.divisions[d.0].dividend);
-                if v.value.as_ref().is_some_and(|x| !x.is_bounded())
-                    && !matches!(self.sys.term(side).kind, TermKind::Ref(NameRef::Var(_)))
-                {
-                    let at = self.sys.term(side).at.clone();
-                    self.fail(Check::Bound, at, None, !v.tainted);
-                    return Val::none();
-                }
-                v
-            }
+            Target::Division(d) => self.division_target(d),
         }
     }
 
@@ -1158,8 +1220,14 @@ impl<'a> Evaluator<'a> {
     /// term, with the value 0; the way stops at the first step where some
     /// fail, and the unknown is tainted. Each term on the way down takes the
     /// value the step gives it, which must be bounded: one past the bound is a
-    /// `bound` failure at the term. The unknown reads the target and every
-    /// other operand on the way down.
+    /// `bound` failure at the term. A step through a `+` or a `*` of more than
+    /// two arguments goes through its partial results
+    /// ([`invert::step_partials`]): those between the top and the unknown,
+    /// and those to its left, taken forward; one past the bound is a `bound`
+    /// failure at the step's term, and the unknown has no value. The unknown
+    /// reads the target and every other operand on the way down, each
+    /// evaluated whether or not the way reaches its step; a step with an
+    /// operand that has no value checks no requirement, and gives none.
     ///
     /// ```
     /// use dimsolve::{
@@ -1197,8 +1265,16 @@ impl<'a> Evaluator<'a> {
     ) -> Val {
         let sys = self.sys;
         let mut target = self.target(inv.target);
-        for step in &inv.steps {
-            let (op, others) = self.others(*step);
+        // The unknown reads every other operand on the way down, whether or
+        // not the way reaches its step.
+        let steps: Vec<(Op, Vec<(TermId, Val)>)> =
+            inv.steps.iter().map(|step| self.others(*step)).collect();
+        for (step, (op, others)) in inv.steps.iter().zip(steps) {
+            // A step with an operand that has no value has none to give, and
+            // checks no requirement: what left the operand none is reported.
+            if others.iter().any(|(_, v)| v.value.is_none()) {
+                return Val::none();
+            }
             let tainted = target.tainted || others.iter().any(|(_, v)| v.tainted);
             let zero = |v: &Val| v.value.as_ref().is_some_and(Rat::is_zero);
             let mut failed = false;
@@ -1220,17 +1296,26 @@ impl<'a> Evaluator<'a> {
                 return Val::none();
             }
             let Some(xs) = others
-                .into_iter()
-                .map(|(_, v)| v.value)
+                .iter()
+                .map(|(_, v)| v.value.clone())
                 .collect::<Option<Vec<Rat>>>()
             else {
                 return Val::none();
             };
-            let Some(value) = target
-                .value
-                .as_ref()
-                .and_then(|t| invert::step_value(op, step.arg, t, &xs))
-            else {
+            let Some(t) = target.value.as_ref() else {
+                return Val::none();
+            };
+            // The partial results between the top and the unknown, and those
+            // to its left, are values of the step's node, bounded.
+            let Some((down, left)) = invert::step_partials(op, step.arg, t, &xs) else {
+                return Val::none();
+            };
+            if down.iter().chain(&left).any(|p| !p.is_bounded()) {
+                let at = sys.term(step.term).at.clone();
+                self.fail(Check::Bound, at, None, !tainted);
+                return Val::none();
+            }
+            let Some(value) = invert::step_value(op, step.arg, t, &xs) else {
                 return Val::none();
             };
             let TermKind::Op(_, args) = &sys.term(step.term).kind else {
@@ -1342,6 +1427,20 @@ impl<'a> Evaluator<'a> {
                 Some(matrix)
             }
         };
+        // A defining equation's `c·k` and `c·k + m` are values: where its
+        // quotient and remainder are bound before the block, they are taken
+        // before it is solved, and past the bound, the block has no values.
+        for eq in &block.equations {
+            if let Equation::Defining(d) = eq
+                && !block
+                    .unknowns
+                    .iter()
+                    .any(|u| matches!(u, Unknown::Part(e, _) if e == d))
+            {
+                let (ck, ckm) = self.defining_values(*d);
+                defined &= ck.value.is_some() && ckm.value.is_some();
+            }
+        }
         let mut rhs = Vec::new();
         for f in &block.forms {
             let rest = self.sum(&f.rest);
@@ -1653,22 +1752,29 @@ impl<'a> Evaluator<'a> {
                     tainted: branch.tainted || tainted,
                 })
             }
-            TermKind::Op(op, args) => {
-                let computed = self.apply(*op, args);
-                // A term of an opened division is its quotient or its
-                // remainder, and both are bound with its dividend: each meets
-                // the bound, at its division's path, whichever the term reads.
-                if let Some(w) = sys.writes(id) {
-                    let _ = self.part(w.division, Part::Quotient);
-                    let _ = self.part(w.division, Part::Remainder);
-                    if let Computed::Val(v) = &computed
-                        && v.value.as_ref().is_some_and(|x| !x.is_bounded())
-                    {
-                        return Computed::Val(Val::none());
+            TermKind::Op(op, args) => match sys.writes(id) {
+                // A term of an opened division reads its quotient or its
+                // remainder, not its dividend: both are bound with the
+                // dividend, each meeting the bound at the division's path,
+                // and its defining equation's `c·k` and `c·k + m` are values,
+                // which neither part reads. The term checks its own divisor's
+                // requirement.
+                Some(w) => {
+                    if matches!(op, Op::Quot | Op::Rem) {
+                        let c = self.term(args[1]);
+                        if !self.operand_ok(args[1], &c, &Membership::rat_gt_0()) {
+                            return Computed::Val(Val::none());
+                        }
                     }
+                    let _ = self.defining_values(w.division);
+                    let v = self.part(w.division, w.part);
+                    Computed::Val(Val {
+                        value: v.value.map(|x| if w.negated { -x } else { x }),
+                        tainted: v.tainted,
+                    })
                 }
-                computed
-            }
+                None => self.apply(*op, args),
+            },
         }
     }
 
@@ -1739,9 +1845,25 @@ impl<'a> Evaluator<'a> {
                 None => Computed::Val(Val::none()),
             };
         }
+        // A `+` or a `*` folds from the left, and each partial result is a
+        // value of its node, bounded as its result is.
+        let folded = match op {
+            Op::Add => Some(bounded_fold(&xs, |a, b| a.clone() + b.clone())),
+            Op::Mul => Some(bounded_fold(&xs, |a, b| a.clone() * b.clone())),
+            _ => None,
+        };
+        match folded {
+            Some(Ok(v)) => {
+                return Computed::Val(Val {
+                    value: Some(v),
+                    tainted,
+                });
+            }
+            Some(Err(PastBound)) => return Computed::PastBound { tainted },
+            None => {}
+        }
         let value = match op {
-            Op::Add => Some(xs.into_iter().fold(Rat::zero(), |a, b| a + b)),
-            Op::Mul => Some(xs.into_iter().fold(Rat::one(), |a, b| a * b)),
+            Op::Add | Op::Mul => None,
             Op::Sub => Some(xs[0].clone() - xs[1].clone()),
             Op::Neg => Some(-xs[0].clone()),
             Op::Div => xs[0].checked_div(&xs[1]),
@@ -1979,6 +2101,26 @@ instances: {i: {t: 1}}",
     }
 
     #[test]
+    fn a_defining_equation_s_values_meet_the_bound_at_the_division() {
+        // 3·k + m = 2⁵³: past the bound at the division's path, and c, which
+        // the defining equation would give, has no value.
+        let text = "contract: {for_some: {c: {domain: int}}, accepts: {a: [(div c 3), (mod c 3)]}}";
+        assert_eq!(
+            l3_failures(text, &[3_002_399_751_580_330, 2]),
+            ["bound contract.accepts.a[0]"]
+        );
+        // 3·k alone is past the bound, from a clean quotient, though the
+        // remainder fails its range (in the order the failures occur).
+        assert_eq!(
+            l3_failures(text, &[9_007_199_254_740_991, 9]),
+            [
+                "membership contract.accepts.a[1] 9",
+                "bound contract.accepts.a[0]"
+            ]
+        );
+    }
+
+    #[test]
     fn a_quotient_no_term_reads_meets_the_bound() {
         // The remainder is 0, but the quotient, bound with it, is past the
         // bound.
@@ -2166,7 +2308,71 @@ instances: {i: {t: 1}}",
         );
     }
 
+    /// An operand of a fold in a law: small, near 2³⁰, or near the bound, of
+    /// either sign, never zero.
+    fn fold_operand() -> impl proptest::strategy::Strategy<Value = i64> {
+        use proptest::prelude::*;
+        let b = crate::rational::BOUND;
+        (
+            prop_oneof![1i64..20, (1i64 << 29)..(1i64 << 31), (b - 4)..=b],
+            any::<bool>(),
+        )
+            .prop_map(|(n, neg)| if neg { -n } else { n })
+    }
+
     proptest::proptest! {
+        /// Inversion through a fold agrees with forward evaluation, the bound
+        /// included: from the given value a `+` or a `*` takes forward with
+        /// `h`'s value, the solve gives `h` that value exactly when forward
+        /// evaluation of the fold has a value, every partial result bounded;
+        /// otherwise `h` has none, with a `bound` failure at the fold's term.
+        #[test]
+        fn a_solve_through_a_fold_agrees_with_forward_evaluation(
+            values in proptest::collection::vec(fold_operand(), 3),
+            h in fold_operand(),
+            at in 0usize..4,
+            product in proptest::bool::ANY,
+        ) {
+            let mut names = vec!["a", "b", "c"];
+            names.insert(at, "h");
+            let op = if product { "*" } else { "+" };
+            let text = format!(
+                "contract: {{for_some: {{h: {{domain: rat}}, a: {{domain: rat}}, b: {{domain: rat}}, c: {{domain: rat}}}},
+                  accepts: {{x: [a, b, c, ({op} {})]}}}}",
+                names.join(" ")
+            );
+            let sys = system(&text);
+            let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2()) else {
+                return Err(proptest::test_runner::TestCaseError::fail(text));
+            };
+            // The witness, in the order of for_some: h, a, b, c.
+            let witness: Vec<Rat> = std::iter::once(h).chain(values.iter().copied()).map(Rat::from).collect();
+            let fold = sys.accepts[0].dims[3].term;
+            let mut forward = Evaluator::with_witness(&sys, &[], &witness);
+            let forward_value = forward.term(fold).value;
+            // The exact value, which must be given.
+            let exact = names
+                .iter()
+                .map(|n| Rat::from(match *n { "h" => h, "a" => values[0], "b" => values[1], _ => values[2] }))
+                .reduce(|x, y| if product { x * y } else { x + y })
+                .unwrap();
+            if !exact.is_bounded() {
+                return Ok(());
+            }
+            let givens = [witness[1..].iter().cloned().chain(std::iter::once(exact)).collect::<Vec<_>>()];
+            let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+            let got = ev.var(VarId(0)).value;
+            match forward_value {
+                Some(_) => proptest::prop_assert_eq!(got, Some(Rat::from(h)), "{}", text),
+                None => {
+                    proptest::prop_assert_eq!(got, None, "{}", text);
+                    proptest::prop_assert!(
+                        ev.failures().iter().any(|f| f.check == Check::Bound && f.at.to_string() == "contract.accepts.x[3]"),
+                        "{}: {:?}", text, ev.failures()
+                    );
+                }
+            }
+        }
         /// Elimination agrees with substitution: the values a block gives
         /// satisfy each of its equations, evaluated forward, whatever the
         /// given values; unless a value on the way is past the bound.

@@ -138,6 +138,78 @@ pub fn step_value(
     }
 }
 
+/// The partial results a step through a `+` or a `*` of more than two
+/// arguments goes through (`spec/stages.md`, Values past the bound), with the
+/// unknown in argument `arg`, from the value the step's term must take and the
+/// other arguments' values, in order. The partials are taken from the left:
+/// the first, from the top down to the unknown's, each from the one above by
+/// undoing the argument to its right; the second, those to the unknown's
+/// left, taken forward. Empty for any other step; `None` where a division by
+/// zero leaves a partial none.
+///
+/// ```
+/// use dimsolve::{
+///     invert::step_partials,
+///     rational::Rat,
+///     sexp::Op,
+/// };
+///
+/// let r = Rat::from;
+/// // (+ x a b) = 10, with a = 3 and b = 4: the partial x + a is 10 − 4.
+/// assert_eq!(
+///     step_partials(Op::Add, 0, &r(10), &[r(3), r(4)]),
+///     Some((vec![r(6)], vec![]))
+/// );
+/// // (+ a b x c) = 10: a + b + x is 10 − c, and a + b is taken forward.
+/// assert_eq!(
+///     step_partials(Op::Add, 2, &r(10), &[r(1), r(2), r(3)]),
+///     Some((vec![r(7)], vec![r(3)]))
+/// );
+/// // Two arguments have no partial results.
+/// assert_eq!(
+///     step_partials(Op::Mul, 1, &r(12), &[r(3)]),
+///     Some((vec![], vec![]))
+/// );
+/// ```
+pub fn step_partials(
+    op: Op,
+    arg: usize,
+    target: &Rat,
+    others: &[Rat],
+) -> Option<(Vec<Rat>, Vec<Rat>)> {
+    if !matches!(op, Op::Add | Op::Mul) {
+        return Some((vec![], vec![]));
+    }
+    let (left, right) = others.split_at(arg);
+    // Down from the top: the partial of the arguments up to index j − 1 is the
+    // partial up to j with argument j undone. Index 0 is an argument, not a
+    // partial.
+    let mut down = Vec::new();
+    let mut v = target.clone();
+    for (idx, a) in right.iter().enumerate().rev() {
+        let j = arg + 1 + idx;
+        v = match op {
+            Op::Add => v - a.clone(),
+            _ => v.checked_div(a)?,
+        };
+        if j > 1 {
+            down.push(v.clone());
+        }
+    }
+    let mut forward = Vec::new();
+    if let Some((first, rest)) = left.split_first() {
+        let mut acc = first.clone();
+        for a in rest {
+            acc = match op {
+                Op::Add => acc + a.clone(),
+                _ => acc * a.clone(),
+            };
+            forward.push(acc.clone());
+        }
+    }
+    Some((down, forward))
+}
+
 /// Whether an operator can be inverted at L1: those L0 introduces.
 fn invertible(op: Op) -> bool {
     matches!(op, Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Div)
@@ -441,6 +513,51 @@ mod tests {
 
     fn system(text: &str) -> System {
         resolve_case(&read_case(text).unwrap()).unwrap().system
+    }
+
+    proptest::proptest! {
+        /// Inversion through a fold agrees with forward evaluation: from the
+        /// value a `+` or a `*` takes forward, with the unknown's value in its
+        /// argument `arg`, a step gives that value back, and the partial
+        /// results it goes through are the fold's own: those between the top
+        /// and the unknown, from the top down, and those to its left.
+        #[test]
+        fn inversion_through_a_fold_agrees_with_forward_evaluation(
+            args in proptest::collection::vec((-40i64..40, 1i64..4), 2..6),
+            pick in 0usize..6,
+            product in proptest::bool::ANY,
+        ) {
+            let op = if product { Op::Mul } else { Op::Add };
+            let xs: Vec<Rat> = args
+                .iter()
+                .map(|(n, d)| Rat::from(*n).checked_div(&Rat::from(*d)).unwrap())
+                .collect();
+            let arg = pick % xs.len();
+            // Nonzero factors: the step requires them.
+            if product && xs.iter().enumerate().any(|(i, x)| i != arg && x.is_zero()) {
+                return Ok(());
+            }
+            let apply = |a: &Rat, b: &Rat| if product { a.clone() * b.clone() } else { a.clone() + b.clone() };
+            let mut partials = vec![xs[0].clone()];
+            for x in &xs[1..] {
+                let next = apply(partials.last().unwrap(), x);
+                partials.push(next);
+            }
+            let target = partials.last().unwrap().clone();
+            let others: Vec<Rat> = xs
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != arg)
+                .map(|(_, x)| x.clone())
+                .collect();
+            let n = xs.len();
+            proptest::prop_assert_eq!(step_value(op, arg, &target, &others), Some(xs[arg].clone()));
+            let (down, left) = step_partials(op, arg, &target, &others).unwrap();
+            let expected_down: Vec<Rat> = (arg.max(1)..n - 1).rev().map(|j| partials[j].clone()).collect();
+            let expected_left: Vec<Rat> = (1..arg).map(|j| partials[j].clone()).collect();
+            proptest::prop_assert_eq!(down, expected_down);
+            proptest::prop_assert_eq!(left, expected_left);
+        }
     }
 
     /// Whether the first equation defines the first variable, with every

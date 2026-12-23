@@ -1,6 +1,7 @@
 -- | Tests of "DimSolve.Eval".
 module DimSolve.EvalSpec (tests) where
 
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Ratio (denominator, numerator, (%))
 import DimSolve.Eval
 import DimSolve.Expr
@@ -16,6 +17,7 @@ import Test.Tasty.QuickCheck (
     checkCoverage,
     chooseInt,
     chooseInteger,
+    counterexample,
     cover,
     elements,
     forAll,
@@ -25,6 +27,7 @@ import Test.Tasty.QuickCheck (
     property,
     resize,
     sized,
+    suchThat,
     testProperty,
     vectorOf,
     (.&&.),
@@ -117,10 +120,12 @@ tests =
         "DimSolve.Eval"
         [ testGroup
             "operators"
-            [ testProperty "+ and * are the sum and the product of all their arguments" $
-                forAll (listOf1 genRational) $ \xs -> forAll genRational $ \x ->
-                    applyOperator Add (x : xs) === within (x + sum xs)
-                        .&&. applyOperator Mul (x : xs) === within (x * product xs)
+            [ testProperty
+                "+ and * take their value from the left: the binary fold's, past the bound exactly when a partial is"
+                foldFromLeft
+            , testProperty
+                "inverting a + or a * through its partial results agrees with evaluating it forward"
+                invertForward
             , testProperty "an operator's value is its exact value when that is bounded, and none past the bound" $
                 forAll genApplied $ \(op, args) ->
                     let q = exact op args
@@ -133,7 +138,17 @@ tests =
                 applyOperator Add [fromInteger maxMagnitude, 1] @?= Left ResultPastBound
                 applyOperator Quot [1, fromInteger maxMagnitude + 1] @?= Left ResultPastBound
                 applyOperator Mul [18014398509481982, 1 / 2] @?= Right (fromInteger maxMagnitude)
-                applyOperator Add [fromInteger maxMagnitude, 1, -1] @?= Right (fromInteger maxMagnitude)
+                applyOperator Add [fromInteger maxMagnitude, 1, -1] @?= Left ResultPastBound
+                applyOperator Add [fromInteger maxMagnitude, -1, 1] @?= Right (fromInteger maxMagnitude)
+            , testCase "the spec's example: with n = 2³⁰, n·n is a partial result past the bound" $ do
+                let n = 2 ^ (30 :: Int)
+                applyOperator Mul [n, n, 1 / n] @?= Left ResultPastBound
+                applyOperator Mul [1 / n, n, n] @?= Right n
+            , testCase "the spec's example: an inversion's way down goes through the partial results" $ do
+                let m = fromInteger maxMagnitude
+                invertFold Add 0 5 [m, -m] @?= Nothing
+                invertFold Add 1 5 [-m, m] @?= Just 5
+                invertFold Add 0 7 [1, 2] @?= Just 4
                 map (applyOperator Pow) [[9, 387420489], [-2, 53], [2, 52], [1 / 2, -52], [-1, 2 ^ (60 :: Int)]]
                     @?= [ Left ResultPastBound
                         , Left ResultPastBound
@@ -281,7 +296,8 @@ genWideExpr = sized go
                 Apply op <$> vectorOf k (go (n `div` (k + 1)))
 
 {- | Each term's value by exact arithmetic, with no bound, in the order forward
-evaluation computes them: each term's arguments, first to last, then the term.
+evaluation computes them: each term's arguments, first to last, then its
+partial results from the left, then the term.
 -}
 exactTerms :: Expr -> [([Int], Rational)]
 exactTerms = snd . go []
@@ -291,6 +307,7 @@ exactTerms = snd . go []
         Apply op args ->
             let evaluated = [go (path <> [i]) a | (i, a) <- zip [0 ..] args]
                 xs = map fst evaluated
+                partials = [(path, p) | op `elem` [Add, Mul], p <- exactPartials op xs]
                 v = case (op, xs) of
                     (Add, _) -> sum xs
                     (Mul, _) -> product xs
@@ -300,7 +317,7 @@ exactTerms = snd . go []
                     (Floor, [a]) -> fromInteger (floor a)
                     (Max, _) -> maximum xs
                     _ -> error "exactTerms: an operator genWideExpr doesn't write"
-             in (v, concatMap snd evaluated <> [(path, v)])
+             in (v, concatMap snd evaluated <> partials <> [(path, v)])
         _ -> error "exactTerms: genWideExpr writes numbers and operators"
 
 {- | Forward evaluation agrees with exact arithmetic wherever every term's
@@ -318,6 +335,70 @@ exactUntilBound = forAll (resize 12 genWideExpr) $ \e ->
                 (p : _, _) -> Left (EvalError p ValuePastBound)
                 ([], _ : _) -> Right (snd (last terms))
                 ([], []) -> Right (case e of Number q -> q; _ -> 0)
+
+{- | Arguments of a @+@ or a @*@, two to four, anywhere within the bound,
+often with a later one undoing an earlier one, so that a partial result can
+be past the bound while the result is within it. For @*@, none is 0.
+-}
+genFolded :: Gen (Operator, [Rational])
+genFolded = do
+    op <- elements [Add, Mul]
+    let arg = if op == Mul then genWide `suchThat` (/= 0) else genWide
+    n <- chooseInt (2, 4)
+    xs <- vectorOf n arg
+    undo <- frequency [(1, pure False), (3, pure True)]
+    j <- chooseInt (0, n - 2)
+    k <- chooseInt (j + 1, n - 1)
+    let inverse x = if op == Add then negate x else 1 / x
+        undone = if undo then [if i == k then inverse (xs !! j) else x | (i, x) <- zip [0 ..] xs] else xs
+    pure (op, undone)
+
+-- | The operator's binary form, applied from the left, as 'foldFromLeft' compares.
+binaryFold :: Operator -> [Rational] -> Either OperatorError Rational
+binaryFold op = \case
+    x : xs -> foldl (\acc y -> acc >>= \a -> applyOperator op [a, y]) (within x) xs
+    [] -> Left WrongArgumentCount
+
+-- | The partial results of an operator taken from the left, by exact arithmetic: none for two arguments.
+exactPartials :: Operator -> [Rational] -> [Rational]
+exactPartials op xs = drop 1 (init (scanl1 (if op == Add then (+) else (*)) xs))
+
+foldFromLeft :: Property
+foldFromLeft = forAll genFolded $ \(op, xs) ->
+    let exactValue = if op == Add then sum xs else product xs
+        partialPast = any (not . isBounded) (exactPartials op xs)
+     in checkCoverage
+            . cover 10 (partialPast && isBounded exactValue) "a partial past the bound, the result within"
+            . cover 20 (not partialPast && isBounded exactValue) "every partial and the result within"
+            . cover
+                2
+                (length xs > 2 && not partialPast && not (isBounded exactValue))
+                "only the result past the bound"
+            $ applyOperator op xs === binaryFold op xs
+                .&&. (applyOperator op xs == Left ResultPastBound) === (partialPast || not (isBounded exactValue))
+
+{- | 'invertFold' gives an argument's value exactly when evaluating the operator
+forward, with that value, gives the operator's value back: its partial
+results and its result within the bound.
+-}
+invertForward :: Property
+invertForward = forAll genFolded $ \(op, xs) -> forAll (chooseInt (0, length xs - 1)) $ \i ->
+    forAll (frequency [(3, pure Nothing), (1, Just <$> genWide)]) $ \other ->
+        let exactValue = if op == Add then sum xs else product xs
+            v = fromMaybe exactValue (if isBounded exactValue then other else Just (fromMaybe 1 other))
+            others = [y | (j, y) <- zip [0 ..] xs, j /= i]
+            -- The argument's value by exact arithmetic, with no bound.
+            x = if op == Add then v - sum others else v / product others
+            withX = take i others <> [x] <> drop i others
+            inverted = invertFold op i v others
+         in checkCoverage
+                . cover 20 (isJust inverted) "inverted"
+                . cover 10 (isNothing inverted) "a partial past the bound on the way"
+                . cover 5 (i >= 2 && isNothing inverted) "past the bound, with a partial to the argument's left"
+                $ counterexample (show (v, others, x))
+                $ if isBounded x
+                    then (inverted == Just x) === (applyOperator op withX == Right v)
+                    else property True
 
 zeroAtLeaf :: Property
 zeroAtLeaf = forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p -> forAll genSafe $ \x ->

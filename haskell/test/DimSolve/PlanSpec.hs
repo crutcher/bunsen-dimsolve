@@ -24,7 +24,7 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import DimSolve.Algebra (RatFun, rank, ratConst, ratVar)
+import DimSolve.Algebra (RatFun, evalRatFun, rank, ratConst, ratVar)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
@@ -36,7 +36,7 @@ import DimSolve.Membership (
     member,
     mkResidue,
  )
-import DimSolve.Number (renderNumber)
+import DimSolve.Number (boundedPower, exponentLimit, isBounded, maxMagnitude, renderNumber)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
@@ -465,6 +465,7 @@ solveEvalL1 = forAll genTriangular $ \(Planned c values) ->
                                 Blocked -> property True
                                 NoInverse{} -> counterexample "an inverse at L1, which has no power" False
                                 StepPastBound{} -> counterexample "a value past the bound, from values well within it" False
+                                PartialPastBound{} -> counterexample "a partial past the bound, from values well within it" False
                           | (v, descended) <- Lazy.toList (solve s schedule (givenBy r values))
                           ]
                 _ -> property True
@@ -674,6 +675,124 @@ solveEvalL2 = forAll genAffine $ \(AffineCase (Planned c values) coefficients) -
                               ]
                 Undetermined _ -> property (not full)
                 BeyondProfile{} -> counterexample "beyond profile" (property False)
+
+{- | A power with a constant exponent, in a coefficient ('symbolic'), takes
+the power's value wherever the power is bounded: within the exponent limit,
+as its exact expansion; past it, as its base or its base squared, which is
+exact at the bases 0, 1 and -1, the only ones bounded there.
+-}
+powerLimitExact :: Property
+powerLimitExact = forAll exponents $ \e -> forAll bases $ \b ->
+    let text =
+            "contract: {params: {k: {domain: rat}}, for_some: {h: {domain: rat}}, accepts: {a: [(* (^ k "
+                <> renderNumber (fromInteger e)
+                <> ") h)]}}\ninstances: {}"
+        s =
+            purify
+                ( resolved
+                    ( either
+                        (error . show . map renderDiagnostic)
+                        id
+                        (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
+                    )
+                )
+        powers = [Of (definedNode d) | d <- systemDefinitions s, Applied Pow _ <- [definedBy d]]
+        past = abs e > exponentLimit
+     in checkCoverage
+            . cover 20 (not past) "within the exponent limit"
+            . cover 10 (past && odd e) "past it, odd"
+            . cover 10 (past && even e) "past it, even"
+            . cover 10 (past && e < 0 && isJust (boundedPower b e)) "past it, negative, and bounded"
+            $ case (boundedPower b e, powers) of
+                (Just v, [p]) -> (evalRatFun (const b) =<< symbolic s p) === Just v
+                (Nothing, [_]) -> property (b `notElem` [0, 1, -1] || (b == 0 && e < 0))
+                _ -> counterexample (show powers) (property False)
+  where
+    exponents =
+        frequency
+            [ (2, chooseInteger (-exponentLimit, exponentLimit))
+            , (2, (*) <$> elements [1, -1] <*> chooseInteger (exponentLimit + 1, exponentLimit + 40))
+            , (1, (*) <$> elements [1, -1] <*> chooseInteger (exponentLimit + 1, maxMagnitude))
+            ]
+    bases = frequency [(3, elements [0, 1, -1]), (2, elements [2, -3, 1 / 2, -2 / 3, 5])]
+
+{- | A variable bound by inverting a @+@ or a @*@ of several operands, the
+others' values near the bound and often undoing one another, takes a value
+exactly where evaluating the term forward with it gives the dim's value: each
+partial result, on the way down and to its left, within the bound. Where it
+takes none, the failure is at the term.
+-}
+foldedDescent :: Property
+foldedDescent = forAll gen $ \(op, others, i, v) ->
+    let n = length others
+        ps = ["p" <> T.pack (show j) | j <- [0 .. n - 1]]
+        args = take i ps <> ["h"] <> drop i ps
+        term = "(" <> (if op == Add then "+" else "*") <> " " <> T.unwords args <> ")"
+        text =
+            "contract: {for_some: {h: {domain: rat}, "
+                <> T.intercalate ", " [p <> ": {domain: rat}" | p <- ps]
+                <> "}, accepts: {x: ["
+                <> T.intercalate ", " (ps <> [term])
+                <> "]}}"
+        r =
+            resolved
+                ( either
+                    (error . show . map renderDiagnostic)
+                    id
+                    (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
+                )
+        s = purify r
+        given = \case
+            GivenDim _ j -> Just ((others <> [v]) !! j)
+            _ -> Nothing
+        x = if op == Add then v - sum others else v / product others
+        values = Map.fromList ((unsafeName "h", x) : zip (map unsafeName ps) others)
+        forward = evalExpr (`Map.lookup` values) (last (concatMap snd (resolvedAccepts r)))
+        unsafeName = either (error . show) id . mkName
+     in case determine SolveL1 s of
+            Solvable (SolveCase{caseSchedule = schedule} :| _) ->
+                let descended = Lazy.lookup (unsafeName "h") (solve s schedule given)
+                 in checkCoverage
+                        . cover 20 (descended == Just (Reached x)) "inverted"
+                        . cover 10 (isPartial descended) "a partial past the bound"
+                        . cover 3 (i >= 2 && isPartial descended) "a partial past the bound, with one to the left"
+                        $ counterexample (show (term, others, v, descended))
+                        $ case descended of
+                            Just (Reached y) -> (y, forward) === (x, Right v)
+                            Just (PartialPastBound _ at) ->
+                                (renderPath at, forward == Right v) === ("contract.accepts.x[" <> T.pack (show n) <> "]", False)
+                            Just (StepPastBound _ _) -> property (not (isBounded x))
+                            other -> counterexample (show other) (property False)
+            other -> counterexample (show (summary other)) (property False)
+  where
+    isPartial = \case
+        Just PartialPastBound{} -> True
+        _ -> False
+    -- The other operands, the last often undoing an earlier one; where h goes among them; and the dim's value.
+    gen = do
+        op <- elements [Add, Mul]
+        n <- chooseInt (2, 3)
+        let arg = if op == Mul then wide `suchThat` (/= 0) else wide
+            inverse y = if op == Add then negate y else 1 / y
+        xs <- vectorOf n arg
+        undo <- elements [False, True, True]
+        j <- chooseInt (0, n - 2)
+        let others = if undo then take (n - 1) xs <> [inverse (xs !! j)] else xs
+        i <- chooseInt (0, n)
+        h <- arg
+        let withH = take i others <> [h] <> drop i others
+            exact = if op == Add then sum withH else product withH
+        v <- if isBounded exact then pure exact else wide
+        pure (op, others, i, v)
+    wide =
+        frequency
+            [ (2, fromInteger <$> chooseInteger (-60, 60))
+            , (2, fromInteger <$> chooseInteger (-maxMagnitude, maxMagnitude))
+            ,
+                ( 1
+                , elements [fromInteger maxMagnitude, fromInteger (negate maxMagnitude), 1 / fromInteger maxMagnitude]
+                )
+            ]
 
 -- | Every equation either binds one variable or is checked, never both.
 partition :: SolverLevel -> Property
@@ -1101,6 +1220,12 @@ tests =
             , testProperty
                 "the order dims are written in doesn't matter, at L5, with powers"
                 (orderFreeOf genPowered SolveL5)
+            , testProperty
+                "a power in a coefficient is its value wherever that is bounded, past the exponent limit too"
+                powerLimitExact
+            , testProperty
+                "inversion through a + or a * of several operands agrees with evaluating the witness forward"
+                foldedDescent
             , testProperty
                 "a sealed affine node's condition is exactly the values its definition reaches"
                 affineReaches

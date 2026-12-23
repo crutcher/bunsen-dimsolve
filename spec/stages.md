@@ -169,10 +169,21 @@ A requirement is checked only when its operand and its guards have values. When 
 it fails, or a node inside it is past the bound (below), and that is the one reported.
 
 **Values past the bound.** Every value a node takes is bounded ([`format.md`](format.md), Numbers): a term, a sym,
-a variable, a quotient or a remainder, the terms that an inversion gives values on its way down among them, and the
-terms of a block's equations, which take their values forward once the block is solved. The
-partial results of an operator with more than two arguments are not values, and neither are the steps of an
-operation on the way to its reduced result. Wherever forward evaluation evaluates a node, a value past the bound is
+a variable, a quotient or a remainder, the terms that an inversion gives values on its way down among them, a
+division's `c·k` and `c·k + m` in its defining equation, at the division's path ([`levels.md`](levels.md), L3), and
+the terms of a block's equations, which take their values forward once the block is solved. So is each partial result
+of a `+` or a `*` with more than two arguments, taken from the left ([`format.md`](format.md), Operators): with
+`n = 2³⁰`, `(* n n (/ 1 n))` is past the bound, since `n·n` is, though its result is `2³⁰`, while
+`(* (/ 1 n) n n)` is not. An inversion's way down goes through the partial results between the top and the
+unknown: when `(+ x a b)` must be `v`, the partial `x + a` is `v − b`, and then `x` is `v − b − a`. The partials
+to the unknown's left are values too, taken forward: in `(+ a b x)`, `a + b` is checked before `x` is
+`v − (a + b)`. Where any partial is past the bound, the unknown has no value. A partial
+result past the bound is a `bound` failure at its operator's node. Nothing else on the way to a value is one: a
+value is a number, bounded once reduced, so an operation's own arithmetic is not a value (`(* 2/3 3/2)` is 1), and
+neither is a block's solve, whose determinant, elimination and factorization are each implementation's own; its
+terms are values. A power's partial powers are bounded when it is, so a power has no partial results to check. A division's quotient
+and remainder don't read each other: when one is past the bound, the other keeps its value.
+Wherever forward evaluation evaluates a node, a value past the bound is
 a `bound` failure at the node, checked at the latest binding time of the node and its guards, as a requirement is:
 
 - **constant:** here, a problem, `bound`, at its term path, where its guards hold;

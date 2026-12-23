@@ -13,8 +13,8 @@ import {
 } from "./affine.js";
 import { equations } from "./determine.js";
 import { openSystem } from "./divisions.js";
-import { Evaluator } from "./evaluate.js";
-import { Rat } from "./rational.js";
+import { apply, Evaluator } from "./evaluate.js";
+import { EXPONENT_LIMIT, Rat } from "./rational.js";
 import { partKey, type System, type Term } from "./system.js";
 import { resolvedCase } from "./testing/cases.js";
 
@@ -229,5 +229,45 @@ describe("a division's term in an opened system", () => {
       numeric((t) => (t.kind === "const" ? t.value : undefined)),
     );
     expect([f?.coefs.get(q)?.toString(), f?.coefs.get(m)?.toString(), f?.rest.toString()]).toEqual(["-2", "1", "0"]);
+  });
+});
+
+describe("a power in a coefficient", () => {
+  /** The symbolic value of `(^ k e)`, and of `(^ d e)` for a rational base, evaluated at a base. */
+  function power(e: bigint, base: Rat): Rat | undefined {
+    const s = systemOf([`(* (^ ${base.isInteger() ? "k" : "d"} ${e}) h)`]);
+    const t = (dim(s) as Extract<Term, { kind: "op" }>).args[0] as Term;
+    const f = new Symbolic(s).term(t);
+    const at = () => base;
+    const num = f.num.evaluate(at);
+    const den = f.den.evaluate(at);
+    return num === undefined || den === undefined ? undefined : num.div(den);
+  }
+
+  it("is its base past the exponent limit when the exponent is odd, and its base squared when it is even", () => {
+    // spec/levels.md, L5: Coefficients. (^ k 70) is k², (^ k -71) is k, and within the limit it is multiplied out.
+    const s = systemOf(["(* (^ k 70) h)", "(* (^ k -71) h)", "(* (^ k 52) h)", "(* (^ k -53) h)"]);
+    const sym = new Symbolic(s);
+    const base = (i: number) => sym.term((dim(s, i) as Extract<Term, { kind: "op" }>).args[0] as Term).toString();
+    expect([base(0), base(1), base(3)]).toEqual(["1*k^2", "1*k", "1*k"]);
+    expect(base(2)).toBe("1*k^52");
+  });
+
+  it("is exact wherever the power is bounded, within the exponent limit and past it", async () => {
+    const exponent = fc.oneof(
+      fc.bigInt({ min: -EXPONENT_LIMIT, max: EXPONENT_LIMIT }),
+      fc.bigInt({ min: EXPONENT_LIMIT + 1n, max: 200n }),
+      fc.bigInt({ min: -200n, max: -EXPONENT_LIMIT - 1n }),
+    );
+    const base = fc.constantFrom(-2n, -1n, 0n, 1n, 2n, 3n).map((n) => Rat.of(n));
+    const fraction = fc.constantFrom(Rat.of(1n, 2n), Rat.of(-3n, 2n));
+    await fc.assert(
+      fc.property(exponent, fc.oneof(base, fraction), (e, b) => {
+        const forward = apply("^", [b, Rat.of(e)]);
+        fc.pre(forward.kind === "value");
+        if (forward.kind === "value") expect(power(e, b)?.toString()).toBe(forward.value.toString());
+      }),
+      { numRuns: 300 },
+    );
   });
 });

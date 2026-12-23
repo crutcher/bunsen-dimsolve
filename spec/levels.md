@@ -387,6 +387,13 @@ Class F of #3, and constant powers: `^`, inverted by exact roots and exact discr
   its step, and the way stops there.
 - **Coefficients** (L2): a power whose exponent is a constant integer is a product of its base with itself, or the
   reciprocal of one, and `(^ b 0)` is 1. Any other power is one symbol, the same for powers written the same way.
+
+  A power whose constant exponent `e` is past the bound's exponent limit in magnitude
+  ([`format.md`](format.md), Numbers) is its base when `e` is odd, and its base squared when `e` is even, whatever `e`'s sign, so `(^ k -71)` is `k`: it is
+  bounded only where its base is 0, 1 or −1, and there that is its value. Its node still takes its value and meets
+  the bound wherever forward evaluation reaches it. So `(^ k 70)` is `k²` in a coefficient, and with `k = 2` the
+  node `(^ k 70)` is past the bound, at instantiate. The rule is exact where the power is bounded, not an identity:
+  `(* (^ k 35) (^ k 35))` is `k⁷⁰`, since each factor is within the limit.
 - **Reference determination:** as at L4, with L1's rounds of inversion going through `^`.
 
   For example, with `for_some: {h: {domain: int, ge: 1}, n: {domain: int}}` and

@@ -106,6 +106,8 @@ module DimSolve.Plan (
     solveBlock,
     blockForms,
     blockCoefficientReads,
+    symbolic,
+    powerFactors,
 
     -- * Inversion
     Sign (..),
@@ -138,10 +140,10 @@ import Data.Semigroup (sconcat)
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DimSolve.Algebra
-import DimSolve.Eval (holds)
+import DimSolve.Eval (holds, invertFold)
 import DimSolve.Expr
 import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member, mkResidue)
-import DimSolve.Number (bounded, exactLog, exactRoot, isBounded)
+import DimSolve.Number (bounded, exactLog, exactRoot, exponentLimit, isBounded)
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path
 import DimSolve.Profile
@@ -1272,8 +1274,22 @@ equationForm s xs leaf e = sub <$> affineOf s xs leaf (equationLeft e) <*> affin
 unknowns and accepted dims, each a symbol, and each term of an operator that
 is not a field operation, a symbol too. A power whose exponent is a constant
 integer is a product, or the reciprocal of one; any other is one symbol, the
-same for powers written the same way (@spec/levels.md@, L5). A term that
-reads only constants is its value. None when it divides by 0 as a function.
+same for powers written the same way (@spec/levels.md@, L5). A constant
+exponent past the bound's exponent limit in magnitude
+("DimSolve.Number".'exponentLimit') makes the power its base when it is odd,
+and its base squared when it is even: exact wherever the power is bounded,
+which is only where its base is 0, 1 or -1. A term that reads only constants
+is its value. None when it divides by 0 as a function.
+
+So @(^ k 70)@ is @k²@, @(^ k -71)@ is @k@, and @(^ k 3)@ is @k³@; at @k = 2@:
+
+>>> import DimSolve.System (Formula (..))
+>>> import DimSolve.Expr (Operator (..))
+>>> import DimSolve.Algebra (evalRatFun)
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}}, accepts: {a: [(* (^ k 70) h), (* (^ k -71) h), (* (^ k 3) h)]}}\ninstances: {}"
+>>> let powers = [Of (definedNode d) | d <- systemDefinitions system, Applied Pow _ <- [definedBy d]]
+>>> [evalRatFun (const 2) =<< symbolic system p | p <- powers]
+[Just (4 % 1),Just (2 % 1),Just (8 % 1)]
 -}
 symbolic :: System -> Operand -> Maybe (RatFun Node)
 symbolic s = go
@@ -1308,12 +1324,27 @@ symbolic s = go
                     Just k
                         | denominator k == 1 -> do
                             q <- go b
-                            let p = productOf (replicate (fromInteger (abs (numerator k))) q)
-                            if k >= 0 then Just p else if isZero q then Nothing else Just (one `over` p)
+                            let p = productOf (replicate (fromInteger (powerFactors (numerator k))) q)
+                            if k >= 0 || abs (numerator k) > exponentLimit
+                                then if k < 0 && isZero q then Nothing else Just p
+                                else if isZero q then Nothing else Just (one `over` p)
                     _ -> Just (ratVar (power n))
                 Opened Ceil _ part -> Just (minus zero (ratVar part))
                 Opened _ _ part -> Just (ratVar part)
                 _ -> Just (ratVar n)
+
+{- | How many factors of its base a power with a constant integer exponent is
+in a coefficient: the exponent's magnitude, within the bound's exponent
+limit; past it, 1 for an odd exponent and 2 for an even one ('symbolic').
+
+>>> map powerFactors [0, 3, -52, 53, -70, 387420489]
+[0,3,52,1,2,1]
+-}
+powerFactors :: Integer -> Integer
+powerFactors k
+    | abs k <= exponentLimit = abs k
+    | odd k = 1
+    | otherwise = 2
 
 {- | The first basis of the affine equations among some, in some unknowns, in
 path order, each with the unknowns its coefficient is not 0 for; and the
@@ -1585,6 +1616,11 @@ data Descent
       the top, and the operand, which has no value.
       -}
       StepPastBound Int Node
+    | {- | At a @+@ or a @*@ with a partial result past the bound
+      ("DimSolve.Eval".'invertFold'): the step, counted from 0 at the top,
+      and the operator's term path.
+      -}
+      PartialPastBound Int Path
     deriving stock (Eq, Show)
 
 {- | Computes a binding's variable, from the values of what it reads: the
@@ -1592,7 +1628,9 @@ value of the equation's other side, taken down step by step, each operator
 inverted for its operand that holds the variable. At each step its needs are
 checked first ('bindingNeeds'); where some fail, the way stops. Then a power
 whose value has no root or log stops it too, and so does a value past the
-bound: each value on the way down is a term's, a sym's or the variable's.
+bound: each value on the way down is a term's, a sym's or the variable's,
+and each partial result of a @+@ or a @*@ with more than two operands is its
+operator's ('invertFold').
 
 >>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, (+ (* h b) 2)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
@@ -1626,7 +1664,10 @@ descend value b = maybe Blocked (go 0 (bindingSteps b)) (value (bindingFrom b))
                             , Just x <- [valueOf v n]
                             , not (member (needMembership n) x)
                             ] of
-                [] -> maybe (NoInverse k (definedAt d) v) (down k (drop i os) rest) (inverse op step v xs)
+                []
+                    | op `elem` [Add, Mul] ->
+                        maybe (PartialPastBound k (definedAt d)) (down k (drop i os) rest) (invertFold op i v xs)
+                    | otherwise -> maybe (NoInverse k (definedAt d) v) (down k (drop i os) rest) (inverse op step v xs)
                 fs -> Failed fs
         Opened op _ part -> down k [Of part] rest (if op == Ceil then negate v else v)
         Chosen{} -> Blocked
@@ -1641,12 +1682,11 @@ descend value b = maybe Blocked (go 0 (bindingSteps b)) (value (bindingFrom b))
 
 {- | The value of an operator's operand, the step's, given the operator's
 value and the other operands' values, in order: for an operator L1 inverts,
-or L5, where its needs hold. None for a power whose value has no root or log.
+or L5, but @+@ and @*@, which 'invertFold' inverts, where its needs hold. None
+for a power whose value has no root or log.
 -}
 inverse :: Operator -> Step -> Rational -> [Rational] -> Maybe Rational
 inverse op (Step _ i sign) v xs = case (op, i, xs) of
-    (Add, _, _) -> Just (v - sum xs)
-    (Mul, _, _) -> Just (v / product xs)
     (Sub, 0, [b]) -> Just (v + b)
     (Sub, _, [a]) -> Just (a - v)
     (Neg, _, _) -> Just (negate v)

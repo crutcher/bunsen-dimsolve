@@ -1,0 +1,38 @@
+# The result of partial.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    m: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: n, at: "contract.accepts.x[0]", round: 0}
+      checks: []
+template:
+  implied:
+    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
+  determinacy: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[0]/2/1", membership: {domain: rat, ne: 0}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
+instances:
+  fits: {outcome: instantiated}
+  past: {outcome: refused, check: bound, at: "contract.yields.z[0]"}
+invocations:
+  small:
+    outcome: accepted
+    witness: {n: 2}
+    shapes:
+      x: [2]
+      y: [2, 2]
+      z: [3]
+  large:
+    outcome: rejected
+    failures:
+      - {check: bound, at: "contract.yields.y[0]"}
