@@ -2,7 +2,11 @@
  * Comparing results by structure (spec/format.md, Comparing results): numbers by value, maps by keys whatever
  * their order, lists in order, everything else exactly. Fields for information only and `x_` keys are skipped, and
  * so are the parts an implementation doesn't guarantee: the reports without `diagnostics`, the `pruned` marks
- * without `pruning`.
+ * without `pruning`, the determination's `cases` without `stages`.
+ *
+ * The stage files (spec/format.md, Stage files) are compared by {@link compareStageData}: by the same rules, and
+ * by the order of each map's keys too, since a tree's normal form and a system's lists and maps are in orders the
+ * format fixes. Their keys are names and paths, so none is skipped as an `x_` key.
  *
  * @module
  */
@@ -17,6 +21,8 @@ export interface Guarantees {
   readonly diagnostics: boolean;
   /** Whether the pruned template is the cover rule's. */
   readonly pruning: boolean;
+  /** Whether the tree, the system and the reference determination are the reference's, and run loaded. */
+  readonly stages: boolean;
 }
 
 /** One place where two results differ, at a dotted path into the result. */
@@ -84,8 +90,7 @@ function skipped(path: readonly string[], e: ResultMap, a: ResultMap, g: Guarant
   if (path.length === 1 && top === "determination") {
     if (outcome === "beyond_profile") for (const k of ["needs", "at"]) out.add(k);
     if (outcome === "undetermined" && !g.diagnostics) out.add("free");
-    // Compared only under `stages`, which this implementation doesn't make.
-    out.add("cases");
+    if (!g.stages) out.add("cases");
   }
   if (path.length === 2 && top === "instances") {
     if (outcome === "vacuous") out.add("at");
@@ -98,11 +103,21 @@ function skipped(path: readonly string[], e: ResultMap, a: ResultMap, g: Guarant
   return out;
 }
 
+/** How a comparison treats maps: which keys it skips, and whether their order counts. */
+interface Mode {
+  /** The keys skipped in the map at `path`. */
+  readonly skip: (path: readonly string[], e: ResultMap, a: ResultMap) => Set<string>;
+  /** Whether keys starting with `x_` are skipped. */
+  readonly extensions: boolean;
+  /** Whether the order of a map's keys counts. */
+  readonly ordered: boolean;
+}
+
 function compareAt(
   e: ResultData | undefined,
   a: ResultData | undefined,
   path: string[],
-  g: Guarantees,
+  m: Mode,
   out: Difference[],
 ): void {
   const at = path.join(".") || "(root)";
@@ -124,7 +139,7 @@ function compareAt(
       differ();
       return;
     }
-    for (const [i, x] of e.entries()) compareAt(x, a[i], [...path, `[${i}]`], g, out);
+    for (const [i, x] of e.entries()) compareAt(x, a[i], [...path, `[${i}]`], m, out);
     return;
   }
   if (isMap(e) || isMap(a)) {
@@ -132,11 +147,16 @@ function compareAt(
       differ();
       return;
     }
-    const skip = skipped(path, e, a, g);
-    const keys = [...new Set([...Object.keys(e), ...Object.keys(a)])].sort(compareText);
-    for (const k of keys) {
-      if (k.startsWith("x_") || skip.has(k)) continue;
-      compareAt(e[k], a[k], [...path, k], g, out);
+    const skip = m.skip(path, e, a);
+    const kept = (k: string) => !skip.has(k) && !(m.extensions && k.startsWith("x_"));
+    const keys = [...new Set([...Object.keys(e), ...Object.keys(a)])].filter(kept).sort(compareText);
+    for (const k of keys) compareAt(e[k], a[k], [...path, k], m, out);
+    if (m.ordered) {
+      const ek = Object.keys(e).filter(kept);
+      const ak = Object.keys(a).filter(kept);
+      if (ek.length === ak.length && ek.every((k) => k in a) && ek.some((k, i) => ak[i] !== k)) {
+        out.push({ at: `${path.join(".") || "(root)"} (key order)`, expected: ek.join(", "), actual: ak.join(", ") });
+      }
     }
     return;
   }
@@ -148,11 +168,30 @@ function compareAt(
  *
  * @example
  * ```ts
- * compareResults({ value: "20/2", x_note: "a" }, { value: Rat.of(10n) }, { diagnostics: true, pruning: true }); // []
+ * compareResults({ value: "20/2", x_note: "a" }, { value: Rat.of(10n) }, { diagnostics: true, pruning: true, stages: true }); // []
  * ```
  */
 export function compareResults(expected: ResultData, actual: ResultData, g: Guarantees): Difference[] {
   const out: Difference[] = [];
-  compareAt(expected, actual, [], g, out);
+  const mode: Mode = { skip: (path, e, a) => skipped(path, e, a, g), extensions: true, ordered: false };
+  compareAt(expected, actual, [], mode, out);
+  return out;
+}
+
+/**
+ * Compares an expected stage file with an actual one (spec/format.md, Stage files): as results are compared, and
+ * by the order of each map's keys too. Without `diagnostics`, an invalid stage's `problems` are skipped, as a
+ * result's are; nothing else is.
+ *
+ * @example
+ * ```ts
+ * compareStageData({ contract: { for_some: { b: {}, a: {} } } }, { contract: { for_some: { a: {}, b: {} } } }, g);
+ * // [{ at: "contract.for_some (key order)", expected: "b, a", actual: "a, b" }]
+ * ```
+ */
+export function compareStageData(expected: ResultData, actual: ResultData, g: Guarantees): Difference[] {
+  const out: Difference[] = [];
+  const skip = (path: readonly string[]) => new Set(path.length === 0 && !g.diagnostics ? ["problems"] : []);
+  compareAt(expected, actual, [], { skip, extensions: false, ordered: true }, out);
   return out;
 }

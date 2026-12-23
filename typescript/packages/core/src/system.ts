@@ -203,3 +203,43 @@ export function eachTerm(t: Term, f: (t: Term) => void): void {
     eachTerm(t.else, f);
   }
 }
+
+/**
+ * The variables a term reads, directly or through syms.
+ *
+ * @example
+ * ```ts
+ * readsVariables(system, rule.rel.rhs); // Set { "n" }, for `(= w twice_n)` with `twice_n: (* 2 n)`
+ * ```
+ */
+export function readsVariables(system: Pick<System, "syms">, t: Term, out = new Set<string>()): Set<string> {
+  switch (t.kind) {
+    case "var":
+      out.add(t.name);
+      break;
+    case "sym": {
+      const decl = system.syms.find((s) => s.name === t.name);
+      if (decl !== undefined) readsVariables(system, decl.def, out);
+      break;
+    }
+    case "op":
+      for (const a of t.args) readsVariables(system, a, out);
+      break;
+    case "if":
+      readsRelVariables(system, t.cond, out);
+      readsVariables(system, t.then, out);
+      readsVariables(system, t.else, out);
+      break;
+    case "const":
+    case "param":
+      break;
+  }
+  return out;
+}
+
+/** The variables a relation reads, directly or through syms. */
+export function readsRelVariables(system: Pick<System, "syms">, r: Rel, out = new Set<string>()): Set<string> {
+  readsVariables(system, r.lhs, out);
+  readsVariables(system, r.rhs, out);
+  return out;
+}

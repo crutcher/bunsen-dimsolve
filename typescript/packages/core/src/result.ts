@@ -3,7 +3,9 @@
  * written as data and as YAML.
  *
  * {@link runCase} is the whole pipeline: read, resolve, compile, instantiate each instance, invoke each
- * invocation. {@link ResultData} is the document as plain data, which {@link writeYaml} writes in the result's YAML
+ * invocation. {@link runResolved} is the part from determine on, which runs on a resolved case however it was
+ * made: resolved from the case, or loaded from its system file (systemfile.ts). {@link ResultData} is the document
+ * as plain data, which {@link writeYaml} writes in the result's YAML
  * form and the runner compares with an expected result (compare.ts).
  *
  * @module
@@ -12,11 +14,10 @@ import type { Determination } from "./determine.js";
 import { type InstanceOutcome, instantiate } from "./instantiate.js";
 import { type InvocationOutcome, invoke } from "./invoke.js";
 import type { Membership } from "./membership.js";
-import type { Problem } from "./problems.js";
 import type { Profile } from "./profile.js";
 import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
-import { resolveCase } from "./resolve.js";
+import { type ResolvedCase, resolveCase } from "./resolve.js";
 import { printRel } from "./system.js";
 import { compile, type TemplateItem } from "./template.js";
 import { MAX_INTEGER } from "./yaml.js";
@@ -33,7 +34,15 @@ function membershipData(m: Membership): ResultMap {
   return { ...m.data() };
 }
 
-function problemsData(problems: readonly Problem[]): ResultData[] {
+/** A problem as a stage file or a result writes it: its path and its code, no message. */
+export interface StageProblem {
+  /** The path of the position at fault. */
+  readonly at: string;
+  /** The rule it breaks. */
+  readonly code: string;
+}
+
+function problemsData(problems: readonly StageProblem[]): ResultData[] {
   return problems.map((p) => ({ at: p.at, code: p.code }));
 }
 
@@ -50,7 +59,19 @@ function itemData(i: TemplateItem): ResultMap {
 function determinationData(d: Determination): ResultMap {
   switch (d.outcome) {
     case "solvable":
-      return { outcome: "solvable" };
+      return {
+        outcome: "solvable",
+        cases: [
+          {
+            bindings: d.reference.bindings.map((b) => ({
+              unknown: b.variable,
+              at: b.at,
+              round: Rat.of(BigInt(b.round)),
+            })),
+            checks: [...d.reference.checks],
+          },
+        ],
+      };
     case "undetermined":
       return { outcome: "undetermined", free: [...d.free] };
     case "beyond_profile":
@@ -107,12 +128,42 @@ function invocationData(o: InvocationOutcome | undefined): ResultMap {
  * ```
  */
 export function runCase(text: string, profile: Profile): ResultMap {
-  const head = { profile: { level: profile.level, extensions: [...profile.extensions] } };
   const read = readCase(text);
-  if (!read.ok) return { ...head, outcome: "invalid", problems: problemsData(read.problems) };
+  if (!read.ok) return invalidResult(read.problems, profile);
   const resolved = resolveCase(read.tree);
-  if (!resolved.ok) return { ...head, outcome: "invalid", problems: problemsData(resolved.problems) };
-  const r = resolved.resolved;
+  if (!resolved.ok) return invalidResult(resolved.problems, profile);
+  return runResolved(resolved.resolved, profile);
+}
+
+function profileData(profile: Profile): ResultMap {
+  return { level: profile.level, extensions: [...profile.extensions] };
+}
+
+/**
+ * The result of an invalid case at a profile: its problems, read's or else resolve's.
+ *
+ * @example
+ * ```ts
+ * invalidResult([{ at: "(root)", code: "yaml" }], { level: "L0", extensions: [] });
+ * // { profile: { level: "L0", extensions: [] }, outcome: "invalid", problems: [{ at: "(root)", code: "yaml" }] }
+ * ```
+ */
+export function invalidResult(problems: readonly StageProblem[], profile: Profile): ResultMap {
+  return { profile: profileData(profile), outcome: "invalid", problems: problemsData(problems) };
+}
+
+/**
+ * Runs determine and every stage after it on a resolved case, at a profile within this implementation's, and gives
+ * its result document.
+ *
+ * @example
+ * ```ts
+ * runResolved(resolvedCase(text), { level: "L0", extensions: [] }).determination;
+ * // { outcome: "solvable", cases: [{ bindings: [{ unknown: "b", at: "contract.accepts.x[0]", round: 0 }], checks: [] }] }
+ * ```
+ */
+export function runResolved(r: ResolvedCase, profile: Profile): ResultMap {
+  const head = { profile: profileData(profile) };
   const t = compile(r, profile);
 
   const params: Record<string, ResultData> = {};

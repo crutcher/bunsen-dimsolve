@@ -70,7 +70,10 @@ export type ResolveOutcome =
   | { readonly ok: true; readonly resolved: ResolvedCase }
   | { readonly ok: false; readonly problems: Problem[] };
 
-type NameRef = { readonly kind: "param" | "var" | "sym"; readonly index: number };
+/** What a name in an expression refers to: a parameter, a variable or a sym. */
+export type NameKind = "param" | "var" | "sym";
+
+type NameRef = { readonly kind: NameKind; readonly index: number };
 
 /** A requirement as found, before its constant guards are decided. */
 interface Found {
@@ -84,7 +87,7 @@ const ZERO: Term = { kind: "const", value: Rat.ZERO, at: "" };
 
 class Resolver {
   readonly problems: Problem[] = [];
-  private readonly names = new Map<string, NameRef>();
+  readonly names = new Map<string, NameRef>();
 
   problem(at: Path, code: Problem["code"], message: string): void {
     this.problems.push({ at, code, message });
@@ -201,6 +204,25 @@ class Resolver {
       residue: m.mod === undefined ? undefined : { mod: m.mod.value.num, rem: m.rem?.value.num ?? 0n },
     });
   }
+}
+
+/**
+ * Resolves a relation written as an expression against names already defined, as resolve resolves a guard: its
+ * terms at their term paths under the expression's own, `if`'s short forms written out. Gives `undefined` when the
+ * expression is not a relation over those names.
+ *
+ * @example
+ * ```ts
+ * const r = parseExpr("(< (* 2 pad) 3)", "g");
+ * if ("expr" in r) resolveRelation(r.expr, new Map([["pad", "param"]]));
+ * // { rel: "<", lhs: { kind: "op", op: "*", … , at: "g/0" }, rhs: { kind: "const", … }, at: "g" }
+ * ```
+ */
+export function resolveRelation(e: Expr, names: ReadonlyMap<string, NameKind>): Rel | undefined {
+  const r = new Resolver();
+  for (const [name, kind] of names) r.names.set(name, { kind, index: 0 });
+  const rel = r.rel(e);
+  return r.problems.length > 0 ? undefined : rel;
 }
 
 /** Finds the operators' requirements under `t`, each with the guards under which forward evaluation reaches it. */

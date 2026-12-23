@@ -1,12 +1,12 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { compareResults, yamlToData } from "./compare.js";
+import { compareResults, compareStageData, yamlToData } from "./compare.js";
 import { Rat } from "./rational.js";
 import { type ResultData, type ResultMap, runCase, writeYaml } from "./result.js";
 import { arbRat } from "./testing/arbitraries.js";
 import { isYamlFailure, readYaml } from "./yaml.js";
 
-const FULL = { diagnostics: true, pruning: true };
+const FULL = { diagnostics: true, pruning: true, stages: false };
 
 function roundTrip(d: ResultMap): ResultData {
   const y = readYaml(writeYaml(d));
@@ -54,7 +54,40 @@ describe("compareResults", () => {
     const expected = { problems: [{ at: "x", code: "syntax" }], template: { call: [{ at: "y", pruned: true }] } };
     const actual = { problems: [], template: { call: [{ at: "y" }] } };
     expect(compareResults(expected, actual, FULL).map((d) => d.at)).toEqual(["problems", "template.call.[0].pruned"]);
-    expect(compareResults(expected, actual, { diagnostics: false, pruning: false })).toEqual([]);
+    expect(compareResults(expected, actual, { diagnostics: false, pruning: false, stages: false })).toEqual([]);
+  });
+
+  it("compares the determination's cases only under stages", () => {
+    const expected = { determination: { outcome: "solvable", cases: [{ bindings: [], checks: ["x[0]"] }] } };
+    const actual = { determination: { outcome: "solvable", cases: [{ bindings: [], checks: [] }] } };
+    expect(compareResults(expected, actual, { ...FULL, stages: true }).map((d) => d.at)).toEqual([
+      "determination.cases.[0].checks",
+    ]);
+    expect(compareResults(expected, actual, FULL)).toEqual([]);
+  });
+});
+
+describe("compareStageData", () => {
+  const g = { diagnostics: true, pruning: true, stages: true };
+
+  it("compares the order of a map's keys, and skips no x_ key", () => {
+    const expected = { contract: { for_some: { b: {}, x_win: { domain: "int" } } } };
+    expect(compareStageData(expected, { contract: { for_some: { x_win: { domain: "int" }, b: {} } } }, g)).toEqual([
+      { at: "contract.for_some (key order)", expected: "b, x_win", actual: "x_win, b" },
+    ]);
+    expect(
+      compareStageData(expected, { contract: { for_some: { b: {}, x_win: { domain: "rat" } } } }, g).map((d) => d.at),
+    ).toEqual(["contract.for_some.x_win.domain"]);
+  });
+
+  it("compares numbers by value, and skips an invalid stage's problems only without diagnostics", () => {
+    expect(
+      compareStageData({ le: "9007199254740993", n: "6/4" }, { le: Rat.of(2n ** 53n + 1n), n: Rat.of(3n, 2n) }, g),
+    ).toEqual([]);
+    const expected = { outcome: "invalid", problems: [{ at: "x", code: "syntax" }] };
+    const actual = { outcome: "invalid", problems: [] };
+    expect(compareStageData(expected, actual, g)).toHaveLength(1);
+    expect(compareStageData(expected, actual, { ...g, diagnostics: false })).toEqual([]);
   });
 });
 
@@ -86,7 +119,9 @@ describe("runCase", () => {
         "profile: {level: L0, extensions: []}",
         "outcome: valid",
         "signature: {params: {}, rules: [], requires: []}",
-        "determination: {outcome: solvable}",
+        "determination:",
+        "  outcome: solvable",
+        '  cases: [{bindings: [{unknown: b, at: "contract.accepts.x[0]", round: 0}], checks: []}]',
         "template: {implied: [], determinacy: [], call: []}",
         "invocations:",
         "  i: {outcome: rejected, failures: [{check: membership, at: contract.for_some.b, value: 1}]}",
