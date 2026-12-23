@@ -23,7 +23,10 @@
 //! reference's.
 
 use std::{
-    collections::BTreeMap,
+    collections::{
+        BTreeMap,
+        BTreeSet,
+    },
     fmt,
     sync::Arc,
 };
@@ -50,9 +53,9 @@ use crate::{
     eval::{
         CallInputs,
         Check,
+        Def,
         Evaluator,
         Failure,
-        VarDef,
     },
     path::Path,
     profile::Profile,
@@ -65,11 +68,13 @@ use crate::{
     },
     system::{
         DimRef,
+        DivId,
         Equation,
         RuleId,
         ShapeId,
         SymId,
         System,
+        Unknown,
         VarId,
     },
     template::{
@@ -83,14 +88,17 @@ use crate::{
 pub enum Step {
     /// Check a given dim against the implicit membership of dims.
     Given(DimRef),
-    /// Assign a variable from its definition, and check its membership.
-    Assign(VarId),
+    /// Assign an unknown from its definition, and check it: a variable's
+    /// membership, or a quotient's or a remainder's range.
+    Assign(Unknown),
     /// Evaluate a sym, and check its declared membership.
     Sym(SymId),
     /// Check an accepted dim that defines no variable: `equality`.
     DimCheck(DimRef),
     /// Check a rule that defines no variable.
     RuleCheck(RuleId),
+    /// Check a defining equation that defines nothing: `equality`.
+    DefiningCheck(DivId),
     /// Check a declared requirement over call-time values.
     Requires(usize),
     /// Evaluate a yielded dim, and check its implicit membership.
@@ -109,7 +117,9 @@ pub struct Schedule {
 
 impl Schedule {
     /// Plans a solvable contract: given dims, then assignments round by round,
-    /// syms, checks and yields.
+    /// syms, checks and yields. A quotient or a remainder bound with its
+    /// dividend is not assigned: the terms of its division are evaluated
+    /// forward, and its defining equation holds.
     fn plan(
         sys: &System,
         reference: &Reference,
@@ -124,10 +134,21 @@ impl Schedule {
             }
         }
         for round in &reference.rounds {
-            steps.extend(round.iter().map(|v| Step::Assign(*v)));
+            steps.extend(
+                round
+                    .iter()
+                    .filter(|u| !matches!(reference.defs.get(**u), Def::WithDividend(_)))
+                    .map(|u| Step::Assign(*u)),
+            );
         }
         steps.extend((0..sys.syms.len()).map(|s| Step::Sym(SymId(s))));
         steps.extend(reference.dim_checks.iter().map(|d| Step::DimCheck(*d)));
+        steps.extend(
+            reference
+                .defining_checks
+                .iter()
+                .map(|d| Step::DefiningCheck(*d)),
+        );
         steps.extend(
             reference
                 .rule_checks
@@ -611,21 +632,22 @@ pub enum InstanceOutcome<'t> {
 /// The variables a reference leaves free under parameter values: those whose
 /// defining equation needs a determinacy condition that fails, the unknowns of
 /// each block condition that is singular under them, and those defined from
-/// them, directly or not; by name, sorted.
+/// them, directly or not, through quotients and remainders too; by name,
+/// sorted.
 fn undetermined_under(
     sys: &System,
     reference: &Reference,
     values: &[Rat],
 ) -> Vec<String> {
     let mut ev = Evaluator::with_params(sys, values);
-    let mut free = vec![false; sys.vars.len()];
+    let mut free: BTreeSet<Unknown> = BTreeSet::new();
     for c in reference.conditions(sys) {
         if ev
             .operand(c.requirement.operand)
             .value
             .is_some_and(|q| !c.requirement.membership.contains(&q))
         {
-            free[c.unknown.0] = true;
+            free.insert(c.unknown);
         }
     }
     for b in reference.block_conditions(sys) {
@@ -633,28 +655,32 @@ fn undetermined_under(
         if let Some(rows) = c.rows(&b.forms.iter().collect::<Vec<_>>(), &b.unknowns)
             && crate::poly::rank(&rows) < b.unknowns.len()
         {
-            for v in &b.unknowns {
-                free[v.0] = true;
-            }
+            free.extend(b.unknowns.iter().copied());
         }
     }
-    if !free.iter().any(|f| *f) {
+    if free.is_empty() {
         return vec![];
     }
-    // A definition reads only variables of earlier rounds.
+    // A definition reads only unknowns of earlier rounds, or of its own.
     for round in &reference.rounds {
-        for v in round {
-            if reference.defs[v.0].reads(sys).iter().any(|w| free[w.0]) {
-                free[v.0] = true;
+        for u in round {
+            if reference
+                .defs
+                .get(*u)
+                .reads(sys)
+                .iter()
+                .any(|w| free.contains(w))
+            {
+                free.insert(*u);
             }
         }
     }
-    let mut names: Vec<String> = sys
-        .vars
+    let mut names: Vec<String> = free
         .iter()
-        .zip(&free)
-        .filter(|(_, f)| **f)
-        .map(|(v, _)| v.name.clone())
+        .filter_map(|u| match u {
+            Unknown::Var(v) => Some(sys.vars[v.0].name.clone()),
+            Unknown::Part(..) => None,
+        })
         .collect();
     names.sort();
     names
@@ -670,9 +696,11 @@ fn vacuous_under(
     let mut ev = Evaluator::with_params(sys, values);
     reference
         .defs
+        .vars
         .iter()
+        .chain(reference.defs.parts.iter().flatten())
         .filter_map(|d| match d {
-            VarDef::Inverse(inv) => Some(inv),
+            Def::Inverse(inv) => Some(inv),
             _ => None,
         })
         .flat_map(|inv| ev.quotient_targets(inv))
@@ -1090,9 +1118,10 @@ fn run_step(
         Step::Given(d) => {
             ev.given(d);
         }
-        Step::Assign(v) => {
-            ev.var(v);
+        Step::Assign(u) => {
+            ev.unknown(u);
         }
+        Step::DefiningCheck(d) => ev.check_defining(d),
         Step::Sym(s) => {
             ev.sym(s);
         }
@@ -1171,6 +1200,10 @@ mod tests {
         profile::Level,
         read::read_case,
         resolve::resolve_case,
+        system::{
+            DivId,
+            Part,
+        },
     };
 
     fn template(text: &str) -> (ProcessTemplate, crate::resolve::ResolvedCase) {
@@ -2098,6 +2131,93 @@ contract:
         Ok(())
     }
 
+    /// At every call that a case's instance accepts, its own invocations and
+    /// the one forward evaluation gives from a chosen witness, each division's
+    /// parts, as the solve gives them, recompose its dividend, and are in
+    /// range.
+    fn divisions_recompose(
+        text: &str,
+        chosen: &[i64],
+    ) -> Result<(), TestCaseError> {
+        let Ok(case) = read_case(text) else {
+            return Ok(());
+        };
+        let Ok(resolved) = resolve_case(&case) else {
+            return Ok(());
+        };
+        let t = ProcessTemplate::compile(
+            case.contract,
+            resolved.system.clone(),
+            &Profile::of_level(Level::L3),
+            TargetConfig::default(),
+        );
+        let Determination::Solvable(reference) = t.determination() else {
+            return Ok(());
+        };
+        let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+        let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
+            return Ok(());
+        };
+        let sys = t.system();
+        let mut calls: Vec<Vec<Vec<Rat>>> = resolved
+            .invocations
+            .iter()
+            .map(|inv| inv.shapes.clone())
+            .collect();
+        let w: Vec<Rat> = chosen.iter().map(|v| Rat::from(*v)).collect();
+        let mut ev = Evaluator::with_witness(sys, &params, &w);
+        if let Some(dims) = sys.accepts[0]
+            .dims
+            .iter()
+            .map(|d| ev.term(d.term).value)
+            .collect::<Option<Vec<Rat>>>()
+        {
+            calls.push(vec![dims]);
+        }
+        for givens in calls {
+            let call = ProcessInvocation {
+                shapes: givens.clone(),
+            };
+            if !matches!(i.invoke(&call), Some(InvocationOutcome::Accepted(_))) {
+                continue;
+            }
+            let mut solve = Evaluator::with_call(
+                sys,
+                &params,
+                CallInputs {
+                    givens: &givens,
+                    defs: &reference.defs,
+                },
+            );
+            for k in 0..sys.vars.len() {
+                let _ = solve.var(VarId(k));
+            }
+            for d in 0..sys.divisions.len() {
+                let d = DivId(d);
+                let e = solve.dividend(d).value;
+                let k = solve.part(d, Part::Quotient).value;
+                let m = solve.part(d, Part::Remainder).value;
+                let c = match sys.divisions[d.0].divisor {
+                    Some(c) => solve.term(c).value,
+                    None => Some(Rat::one()),
+                };
+                let (Some(e), Some(c), Some(k), Some(m)) = (e, c, k, m) else {
+                    continue;
+                };
+                prop_assert!(k.is_integer(), "{}: {}", text, k);
+                prop_assert!(!m.is_negative() && m < c, "{}: {} by {}", text, m, c);
+                prop_assert_eq!(c * k + m, e, "{}", text);
+            }
+            prop_assert!(
+                solve.failures().is_empty(),
+                "{}: {:?}",
+                text,
+                solve.failures()
+            );
+        }
+        Ok(())
+    }
+
     proptest! {
         /// A solve agrees with forward evaluation of its witness: every accepted dim gives back its given value,
         /// every rule holds, every membership holds, and the yields are the solution's.
@@ -2155,6 +2275,29 @@ contract:
             chosen in prop::collection::vec(prop_oneof![3 => 1i64..7, 1 => -2i64..1], 4),
         ) {
             agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L2))?;
+        }
+
+        /// A solve at L3 agrees with forward evaluation of the witness it
+        /// gives, and gives back a chosen witness, over contracts with
+        /// divisions, and the contracts of L2's laws.
+        #[test]
+        fn an_l3_solve_agrees_with_forward_evaluation_of_its_witness(
+            text in prop_oneof![crate::testing::case(), crate::testing::blocks(), crate::testing::quasi()],
+            chosen in prop::collection::vec(prop_oneof![3 => 1i64..40, 1 => -2i64..1], 4),
+        ) {
+            agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L3))?;
+        }
+
+        /// A division's quotient and remainder recompose its dividend, with
+        /// the quotient an integer and the remainder in `[0, c)`, however the
+        /// solve bound them: with the dividend, by inversion, by the defining
+        /// equation, or in a block; at every call it accepts.
+        #[test]
+        fn a_division_s_parts_recompose_its_dividend(
+            text in crate::testing::quasi(),
+            chosen in prop::collection::vec(prop_oneof![3 => 0i64..40, 1 => -3i64..0], 3),
+        ) {
+            divisions_recompose(&text, &chosen)?;
         }
 
         /// Inversion gives back a witness: L1 solves every triangular

@@ -24,9 +24,10 @@
 //! - [`invert`]: how an equation defines an unknown by inversion, at L1.
 //! - [`poly`]: polynomials and rational functions over symbols, and exact rank,
 //!   for L2.
-//! - [`affine`]: affine equations, their coefficients, and blocks, at L2.
+//! - [`affine`]: affine equations, their coefficients, and blocks, from L2,
+//!   over the quotients and remainders of divisions from L3.
 //! - [`dm`]: the Dulmage–Mendelsohn decomposition of equations and unknowns.
-//! - [`determine`]: stage 3, the reference determination, at L0, L1 and L2.
+//! - [`determine`]: stage 3, the reference determination, at L0 to L3.
 //! - [`template`]: the signature, the complete template, and prune's marks.
 //! - [`strategy`]: target configs, this implementation's strategies, and blocks
 //!   factored at instantiate.

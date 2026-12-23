@@ -15,7 +15,7 @@
 //! failure at the node, and the node has no value. A sym's value is its
 //! definition's, so it is checked at the definition's term, never at the sym.
 //!
-//! A variable takes its value from its definition ([`VarDef`]): a given dim,
+//! A variable takes its value from its definition ([`Def`]): a given dim,
 //! the other side of an equality rule, at L1 an inversion
 //! ([`Evaluator::invert`]), which checks the inversion's requirements on
 //! call-time values on its way down, or at L2 a block
@@ -58,18 +58,21 @@ use crate::{
     strategy::Factorization,
     system::{
         DimRef,
+        DivId,
         Equation,
         Guard,
         GuardSide,
         NameRef,
         Operand,
         ParamId,
+        Part,
         Relation,
         RuleId,
         SymId,
         System,
         TermId,
         TermKind,
+        Unknown,
         VarId,
     },
 };
@@ -166,9 +169,10 @@ enum Computed {
     },
 }
 
-/// Which equation defines a variable, in the reference determination.
+/// How an unknown is defined, in the reference determination: which equation
+/// binds it, or that it is bound with its division's dividend.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum VarDef {
+pub enum Def {
     /// A direct read: an accepted dim that is the variable alone.
     Dim(DimRef),
     /// An equality rule with the variable alone on one side: the variable is
@@ -179,25 +183,39 @@ pub enum VarDef {
         /// The side the variable is alone on.
         alone: Side,
     },
-    /// An equation that defines the variable by inversion, at L1.
+    /// A defining equation whose dividend is the variable alone: the variable
+    /// is the divisor times the quotient, plus the remainder, at L3.
+    Dividend(DivId),
+    /// An equation that defines the unknown by inversion, from L1.
     Inverse(Inversion),
-    /// A block of equations that binds the variable with its other unknowns,
-    /// at L2.
+    /// A block of equations that binds the unknown with its other unknowns,
+    /// from L2.
     Block(Arc<Block>),
+    /// A quotient or a remainder bound with its division's dividend: computed
+    /// forward, as the division's terms are, at every level.
+    WithDividend(DivId),
+    /// A quotient or a remainder from its division's defining equation, given
+    /// the dividend and the other part: `k = (e − m)/c`, or `m = e − c·k`, at
+    /// L3.
+    Defining(DivId, Part),
 }
 
-impl VarDef {
+impl Def {
     /// The equation the definition is from: a block's first, in path order.
-    pub fn equation(&self) -> Equation {
+    /// `None` for a quotient or a remainder bound with its dividend, which no
+    /// equation binds.
+    pub fn equation(&self) -> Option<Equation> {
         match self {
-            VarDef::Dim(d) => Equation::Dim(*d),
-            VarDef::Rule { rule, .. } => Equation::Rule(*rule),
-            VarDef::Inverse(inv) => inv.equation,
-            VarDef::Block(b) => b.equations[0],
+            Def::Dim(d) => Some(Equation::Dim(*d)),
+            Def::Rule { rule, .. } => Some(Equation::Rule(*rule)),
+            Def::Inverse(inv) => Some(inv.equation),
+            Def::Block(b) => Some(b.equations[0]),
+            Def::Dividend(d) | Def::Defining(d, _) => Some(Equation::Defining(*d)),
+            Def::WithDividend(_) => None,
         }
     }
 
-    /// The variables the definition reads, besides the one it defines.
+    /// The unknowns the definition reads, besides the one it defines.
     ///
     /// ```
     /// use dimsolve::{
@@ -208,7 +226,10 @@ impl VarDef {
     ///     },
     ///     read::read_case,
     ///     resolve::resolve_case,
-    ///     system::VarId,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
     /// };
     ///
     /// let case = read_case(
@@ -217,37 +238,99 @@ impl VarDef {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
-    /// assert!(r.defs[0].reads(&sys).is_empty());
-    /// assert_eq!(r.defs[1].reads(&sys), [VarId(0)]);
-    /// assert_eq!(sys.equation_at(r.defs[1].equation()).to_string(), "contract.rules.r");
+    /// assert!(r.defs.vars[0].reads(&sys).is_empty());
+    /// assert_eq!(r.defs.vars[1].reads(&sys), [Unknown::Var(VarId(0))]);
+    /// assert_eq!(sys.equation_at(r.defs.vars[1].equation().unwrap()).to_string(), "contract.rules.r");
     /// ```
     pub fn reads(
         &self,
         sys: &System,
-    ) -> Vec<VarId> {
+    ) -> Vec<Unknown> {
         match self {
-            VarDef::Dim(_) => vec![],
-            VarDef::Rule { rule, alone } => {
+            Def::Dim(_) => vec![],
+            Def::Rule { rule, alone } => {
                 let r = &sys.rules[rule.0].relation;
-                sys.vars_read(match alone {
+                sys.unknowns_read(match alone {
                     Side::Lhs => r.rhs,
                     Side::Rhs => r.lhs,
                 })
             }
-            VarDef::Inverse(inv) => inv.reads(sys),
-            VarDef::Block(b) => b.reads(sys),
+            Def::Dividend(d) => vec![
+                Unknown::Part(*d, Part::Quotient),
+                Unknown::Part(*d, Part::Remainder),
+            ],
+            Def::Inverse(inv) => inv.reads(sys),
+            Def::Block(b) => b.reads(sys),
+            Def::WithDividend(d) => sys.unknowns_read(sys.divisions[d.0].dividend),
+            Def::Defining(d, part) => {
+                let other = match part {
+                    Part::Quotient => Part::Remainder,
+                    Part::Remainder => Part::Quotient,
+                };
+                let mut out = sys.unknowns_read(sys.divisions[d.0].dividend);
+                out.push(Unknown::Part(*d, other));
+                out.sort();
+                out
+            }
         }
     }
 }
 
-/// What a call gives an evaluator: the given dims, and each variable's
+/// Each unknown's definition, in the reference determination.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Defs {
+    /// Each variable's, by variable.
+    pub vars: Vec<Def>,
+    /// Each opened division's quotient's and remainder's, in that order, by
+    /// division. Below L3 every one is [`Def::WithDividend`].
+    pub parts: Vec<[Def; 2]>,
+}
+
+impl Defs {
+    /// An unknown's definition.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     eval::Def,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         DivId,
+    ///         Part,
+    ///         Unknown,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, (div h 4)]}}").unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+    /// assert_eq!(r.defs.get(Unknown::Part(DivId(0), Part::Quotient)), &Def::WithDividend(DivId(0)));
+    /// ```
+    pub fn get(
+        &self,
+        u: Unknown,
+    ) -> &Def {
+        match u {
+            Unknown::Var(v) => &self.vars[v.0],
+            Unknown::Part(d, Part::Quotient) => &self.parts[d.0][0],
+            Unknown::Part(d, Part::Remainder) => &self.parts[d.0][1],
+        }
+    }
+}
+
+/// What a call gives an evaluator: the given dims, and each unknown's
 /// definition.
 #[derive(Clone, Copy, Debug)]
 pub struct CallInputs<'a> {
     /// The given values of each accepted shape, by shape.
     pub givens: &'a [Vec<Rat>],
-    /// Each variable's definition, by variable.
-    pub defs: &'a [VarDef],
+    /// Each unknown's definition.
+    pub defs: &'a Defs,
 }
 
 /// Evaluates terms forward, memoized, with taint.
@@ -278,6 +361,7 @@ pub struct Evaluator<'a> {
     past: Vec<bool>,
     syms: Vec<Option<Val>>,
     vars: Vec<Option<Val>>,
+    parts: Vec<[Option<Val>; 2]>,
     givens: Vec<Vec<Option<Val>>>,
     blocks: BTreeMap<Equation, Vec<Val>>,
     /// The blocks whose equations' terms have taken their values forward, by
@@ -307,6 +391,7 @@ impl<'a> Evaluator<'a> {
             past: vec![false; sys.terms.len()],
             syms: vec![None; sys.syms.len()],
             vars: vec![None; sys.vars.len()],
+            parts: vec![[None, None]; sys.divisions.len()],
             givens: sys
                 .accepts
                 .iter()
@@ -599,18 +684,10 @@ impl<'a> Evaluator<'a> {
         let Some(call) = self.call else {
             return Val::none();
         };
-        let val = match &call.defs[v.0] {
-            VarDef::Dim(dim) => self.given(*dim),
-            VarDef::Inverse(inv) => self.invert(inv),
-            VarDef::Block(b) => {
-                let at = b
-                    .unknowns
-                    .iter()
-                    .position(|u| *u == v)
-                    .expect("a block binds its unknowns");
-                self.solve_block(b).swap_remove(at)
-            }
-            VarDef::Rule { rule, alone } => {
+        let def = &call.defs.vars[v.0];
+        let val = match def {
+            Def::Dim(dim) => self.given(*dim),
+            Def::Rule { rule, alone } => {
                 let r = &self.sys.rules[rule.0].relation;
                 let other = match alone {
                     Side::Lhs => r.rhs,
@@ -618,15 +695,390 @@ impl<'a> Evaluator<'a> {
                 };
                 self.term(other)
             }
+            Def::Dividend(d) => self.division_target(*d),
+            _ => self.defined(Unknown::Var(v), def),
         };
         let var = &self.sys.vars[v.0];
         let (val, _) = self.bounded(Computed::Val(val), &var.at);
         let val = self.check_membership(val, &var.membership, &var.at);
         self.vars[v.0] = Some(val.clone());
-        if let VarDef::Block(b) = &call.defs[v.0] {
+        if let Def::Block(b) = def {
             self.forward(b);
         }
         val
+    }
+
+    /// The value an inversion or a block gives an unknown, before its own
+    /// checks.
+    fn defined(
+        &mut self,
+        u: Unknown,
+        def: &Def,
+    ) -> Val {
+        match def {
+            Def::Inverse(inv) => self.invert(inv),
+            Def::Block(b) => {
+                let at = b
+                    .unknowns
+                    .iter()
+                    .position(|x| *x == u)
+                    .expect("a block binds its unknowns");
+                self.solve_block(b).swap_remove(at)
+            }
+            _ => unreachable!("only an inversion or a block defines any unknown"),
+        }
+    }
+
+    /// An unknown's value: a variable's, or a quotient's or a remainder's.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{Determination, determine},
+    ///     eval::{CallInputs, Evaluator},
+    ///     profile::{Level, Profile},
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{DivId, Part, Unknown, VarId},
+    /// };
+    ///
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (mod h 4)]}}").unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
+    /// let givens = [vec![Rat::from(3), Rat::from(1)]];
+    /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+    /// assert_eq!(ev.unknown(Unknown::Part(DivId(0), Part::Quotient)).value, Some(Rat::from(3)));
+    /// // h by the defining equation: 4·3 + 1.
+    /// assert_eq!(ev.unknown(Unknown::Var(VarId(0))).value, Some(Rat::from(13)));
+    /// ```
+    pub fn unknown(
+        &mut self,
+        u: Unknown,
+    ) -> Val {
+        match u {
+            Unknown::Var(v) => self.var(v),
+            Unknown::Part(d, part) => self.part(d, part),
+        }
+    }
+
+    /// A quotient's or a remainder's value (`spec/levels.md`, L3).
+    ///
+    /// Bound with its dividend, or with no definition (outside a call), it is
+    /// computed forward from the dividend and the divisor, as the division's
+    /// terms are, and checked nowhere: the terms carry their own checks.
+    /// Otherwise it is bound by an equation or a block, and checked when it
+    /// is bound: past the bound, it is a `bound` failure at its division's
+    /// path, and has no value; then the quotient must be an integer, and the
+    /// remainder lie in `[0, c)`. A failure is `membership`, at the first term
+    /// that writes the part, with that term's value (a `ceil` gives the
+    /// quotient negated), or, when none writes it, at the division's first
+    /// term, with the part's value. A failure taints it.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///     },
+    ///     eval::{
+    ///         CallInputs,
+    ///         Evaluator,
+    ///     },
+    ///     profile::{
+    ///         Level,
+    ///         Profile,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         DivId,
+    ///         Part,
+    ///         VarId,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (mod h 4)]}}").unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
+    /// let givens = [vec![Rat::from(3), Rat::from(5)]];
+    /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+    /// // The remainder, 5, is out of [0, 4): it fails at the mod term, and h reads it.
+    /// assert!(ev.part(DivId(0), Part::Remainder).tainted);
+    /// assert_eq!(ev.failures()[0].at.to_string(), "contract.accepts.a[1]");
+    /// assert!(ev.var(VarId(0)).tainted);
+    /// ```
+    pub fn part(
+        &mut self,
+        d: DivId,
+        part: Part,
+    ) -> Val {
+        if self.stopped {
+            return Val::none();
+        }
+        let slot = usize::from(part == Part::Remainder);
+        if let Some(val) = &self.parts[d.0][slot] {
+            return val.clone();
+        }
+        let def = match (self.witness, self.call) {
+            (None, Some(call)) => call.defs.get(Unknown::Part(d, part)),
+            _ => &Def::WithDividend(d),
+        };
+        let val = match def {
+            Def::WithDividend(_) => {
+                let val = self.forward_part(d, part);
+                self.parts[d.0][slot] = Some(val.clone());
+                return val;
+            }
+            Def::Defining(_, _) => self.by_defining(d, part),
+            _ => self.defined(Unknown::Part(d, part), def),
+        };
+        let division = &self.sys.divisions[d.0];
+        let (val, _) = self.bounded(Computed::Val(val), &division.at);
+        let val = self.check_range(d, part, val);
+        self.parts[d.0][slot] = Some(val.clone());
+        if let Def::Block(b) = def {
+            self.forward(b);
+        }
+        val
+    }
+
+    /// A part's range check, when it is bound by an equation or a block.
+    fn check_range(
+        &mut self,
+        d: DivId,
+        part: Part,
+        val: Val,
+    ) -> Val {
+        let sys = self.sys;
+        let division = &sys.divisions[d.0];
+        let Some(x) = val.value.clone() else {
+            return val;
+        };
+        let holds = match part {
+            Part::Quotient => x.is_integer(),
+            Part::Remainder => {
+                let c = match division.divisor {
+                    Some(c) => self.term(c).value,
+                    None => Some(Rat::one()),
+                };
+                match c {
+                    Some(c) => !x.is_negative() && x < c,
+                    None => true,
+                }
+            }
+        };
+        if holds {
+            return val;
+        }
+        let writer = division.terms.iter().find_map(|t| {
+            sys.writes(*t)
+                .filter(|w| w.part == part)
+                .map(|w| (*t, w.negated))
+        });
+        let (at, value) = match writer {
+            Some((t, negated)) => (
+                sys.term(t).at.clone(),
+                if negated { -x.clone() } else { x.clone() },
+            ),
+            None => (division.at.clone(), x.clone()),
+        };
+        self.fail(Check::Membership, at, Some(value), !val.tainted);
+        Val {
+            value: Some(x),
+            tainted: true,
+        }
+    }
+
+    /// A division's dividend's value: its first term's first argument, negated
+    /// when that term is a `ceil`.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     eval::Evaluator,
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{DivId, Part},
+    /// };
+    ///
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [(ceil (/ h 2))]}}").unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let witness = [Rat::from(7)];
+    /// let mut ev = Evaluator::with_witness(&sys, &[], &witness);
+    /// // (ceil (/ 7 2)) is 4: the negation of (floor (neg 7/2)), whose dividend is −7/2.
+    /// assert_eq!(ev.dividend(DivId(0)).value, Some(Rat::from(-7).checked_div(&Rat::from(2)).unwrap()));
+    /// assert_eq!(ev.part(DivId(0), Part::Quotient).value, Some(Rat::from(-4)));
+    /// assert_eq!(ev.term(sys.accepts[0].dims[0].term).value, Some(Rat::from(4)));
+    /// ```
+    pub fn dividend(
+        &mut self,
+        d: DivId,
+    ) -> Val {
+        let division = &self.sys.divisions[d.0];
+        let v = self.term(division.dividend);
+        if division.negated {
+            Val {
+                value: v.value.map(|x| -x),
+                tainted: v.tainted,
+            }
+        } else {
+            v
+        }
+    }
+
+    /// A division's divisor's value: 1 for `floor` and `ceil`.
+    fn divisor(
+        &mut self,
+        d: DivId,
+    ) -> Val {
+        match self.sys.divisions[d.0].divisor {
+            Some(c) => self.term(c),
+            None => Val::clean(Rat::one()),
+        }
+    }
+
+    /// A part computed forward from the dividend and the divisor: none when
+    /// the divisor is not positive, whose requirement each term checks. A
+    /// part past the bound is a `bound` failure at its division's path.
+    fn forward_part(
+        &mut self,
+        d: DivId,
+        part: Part,
+    ) -> Val {
+        let e = self.dividend(d);
+        let c = self.divisor(d);
+        let tainted = e.tainted || c.tainted;
+        let value = match (e.value, c.value) {
+            (Some(e), Some(c)) if !c.is_negative() && !c.is_zero() => match part {
+                Part::Quotient => e.div_floor(&c),
+                Part::Remainder => e.mod_floor(&c),
+            },
+            _ => None,
+        };
+        match value {
+            Some(v) => {
+                let at = self.sys.divisions[d.0].at.clone();
+                self.bounded(
+                    Computed::Val(Val {
+                        value: Some(v),
+                        tainted,
+                    }),
+                    &at,
+                )
+                .0
+            }
+            None => Val::none(),
+        }
+    }
+
+    /// A part from its division's defining equation, given the dividend and
+    /// the other part: `k = (e − m)/c`, or `m = e − c·k`.
+    fn by_defining(
+        &mut self,
+        d: DivId,
+        part: Part,
+    ) -> Val {
+        let e = self.dividend(d);
+        let c = self.divisor(d);
+        let other = match part {
+            Part::Quotient => self.part(d, Part::Remainder),
+            Part::Remainder => self.part(d, Part::Quotient),
+        };
+        let tainted = e.tainted || c.tainted || other.tainted;
+        let value = match (e.value, c.value, other.value) {
+            (Some(e), Some(c), Some(o)) => match part {
+                Part::Quotient => (e - o).checked_div(&c),
+                Part::Remainder => Some(e - c * o),
+            },
+            _ => None,
+        };
+        match value {
+            Some(v) => Val {
+                value: Some(v),
+                tainted,
+            },
+            None => Val::none(),
+        }
+    }
+
+    /// The value of a division's `c·k + m`, negated when its first term is a
+    /// `ceil`: what its defining equation gives the dividend's written
+    /// argument.
+    fn division_target(
+        &mut self,
+        d: DivId,
+    ) -> Val {
+        let c = self.divisor(d);
+        let k = self.part(d, Part::Quotient);
+        let m = self.part(d, Part::Remainder);
+        let tainted = c.tainted || k.tainted || m.tainted;
+        match (c.value, k.value, m.value) {
+            (Some(c), Some(k), Some(m)) => {
+                let x = c * k + m;
+                Val {
+                    value: Some(if self.sys.divisions[d.0].negated {
+                        -x
+                    } else {
+                        x
+                    }),
+                    tainted,
+                }
+            }
+            _ => Val::none(),
+        }
+    }
+
+    /// A defining equation, checked where it defines nothing: its dividend
+    /// must be its divisor times its quotient, plus its remainder. A failure
+    /// is `equality` at its path, with the dividend's value, reported when
+    /// every value it reads is clean.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{Determination, determine},
+    ///     eval::{CallInputs, Check, Evaluator},
+    ///     profile::{Level, Profile},
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::DivId,
+    /// };
+    ///
+    /// // The quotient and the remainder are bound by a[0] and a[1], then h by
+    /// // the rule, from the quotient: the defining equation, 2h = 4k + m,
+    /// // defines nothing, and is a check.
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, rules: {r: (= h (+ (div (* 2 h) 4) 1))},
+    ///                 accepts: {a: [(div (* 2 h) 4), (mod (* 2 h) 4)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
+    /// // k = 3 and m = 1, so h = 4, and 2h = 8 is not 4·3 + 1.
+    /// let givens = [vec![Rat::from(3), Rat::from(1)]];
+    /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+    /// ev.check_defining(DivId(0));
+    /// assert_eq!(ev.failures().len(), 1);
+    /// assert_eq!(ev.failures()[0].check, Check::Equality);
+    /// assert_eq!(ev.failures()[0].at.to_string(), "contract.accepts.a[0]/0");
+    /// assert_eq!(ev.failures()[0].value, Some(Rat::from(8)));
+    /// ```
+    pub fn check_defining(
+        &mut self,
+        d: DivId,
+    ) {
+        let e = self.dividend(d);
+        let c = self.divisor(d);
+        let k = self.part(d, Part::Quotient);
+        let m = self.part(d, Part::Remainder);
+        let clean = !(e.tainted || c.tainted || k.tainted || m.tainted);
+        if let (Some(e), Some(c), Some(k), Some(m)) = (e.value, c.value, k.value, m.value)
+            && e != c * k + m
+        {
+            let at = self.sys.divisions[d.0].defining_at.clone();
+            self.fail(Check::Equality, at, Some(e), clean);
+        }
     }
 
     /// Once a block is solved, the terms of its equations take their values
@@ -644,7 +1096,7 @@ impl<'a> Evaluator<'a> {
             return;
         }
         for u in &block.unknowns {
-            self.var(*u);
+            self.unknown(*u);
         }
         for eq in &block.equations {
             for t in self.sys.equation_terms(*eq) {
@@ -662,6 +1114,18 @@ impl<'a> Evaluator<'a> {
         match target {
             Target::Given(d) => self.given(d),
             Target::Term(t) => self.term(t),
+            Target::Division(d) => {
+                let v = self.division_target(d);
+                let side = self.sys.through_syms(self.sys.divisions[d.0].dividend);
+                if v.value.as_ref().is_some_and(|x| !x.is_bounded())
+                    && !matches!(self.sys.term(side).kind, TermKind::Ref(NameRef::Var(_)))
+                {
+                    let at = self.sys.term(side).at.clone();
+                    self.fail(Check::Bound, at, None, !v.tainted);
+                    return Val::none();
+                }
+                v
+            }
         }
     }
 
@@ -707,7 +1171,7 @@ impl<'a> Evaluator<'a> {
     ///     eval::{
     ///         CallInputs,
     ///         Evaluator,
-    ///         VarDef,
+    ///         Def,
     ///     },
     ///     rational::Rat,
     ///     read::read_case,
@@ -722,7 +1186,7 @@ impl<'a> Evaluator<'a> {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
-    /// let VarDef::Inverse(inv) = &r.defs[1] else { panic!() };
+    /// let Def::Inverse(inv) = &r.defs.vars[1] else { panic!() };
     /// let givens = [vec![Rat::from(2), Rat::from(5)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
     /// assert_eq!(ev.invert(inv).value, Some("5/2".parse().unwrap()));
@@ -784,6 +1248,9 @@ impl<'a> Evaluator<'a> {
                 tainted,
             };
         }
+        if inv.negated {
+            target.value = target.value.map(|x| -x);
+        }
         target
     }
 
@@ -817,7 +1284,7 @@ impl<'a> Evaluator<'a> {
     ///     eval::{
     ///         CallInputs,
     ///         Evaluator,
-    ///         VarDef,
+    ///         Def,
     ///     },
     ///     rational::Rat,
     ///     read::read_case,
@@ -832,7 +1299,7 @@ impl<'a> Evaluator<'a> {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
-    /// let VarDef::Block(b) = &r.defs[0] else { panic!() };
+    /// let Def::Block(b) = &r.defs.vars[0] else { panic!() };
     /// let givens = [vec![Rat::from(6), Rat::from(3)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
     /// let values: Vec<Option<Rat>> = ev.solve_block(b).into_iter().map(|v| v.value).collect();
@@ -859,7 +1326,7 @@ impl<'a> Evaluator<'a> {
         let mut defined = true;
         // Every value its equations read, whatever its coefficient.
         for v in block.reads(sys) {
-            let val = self.var(v);
+            let val = self.unknown(v);
             tainted |= val.tainted;
             defined &= val.value.is_some();
         }
@@ -1018,6 +1485,11 @@ impl<'a> Evaluator<'a> {
                 tainted |= v.tainted;
                 value = value.zip(v.value).map(|(a, b)| a * b);
             }
+            for (d, part) in &p.parts {
+                let v = self.part(*d, *part);
+                tainted |= v.tainted;
+                value = value.zip(v.value).map(|(a, b)| a * b);
+            }
             for d in &p.divisors {
                 let v = self.term(*d);
                 tainted |= v.tainted;
@@ -1045,7 +1517,7 @@ impl<'a> Evaluator<'a> {
     ///     },
     ///     eval::{
     ///         Evaluator,
-    ///         VarDef,
+    ///         Def,
     ///     },
     ///     rational::Rat,
     ///     read::read_case,
@@ -1059,7 +1531,7 @@ impl<'a> Evaluator<'a> {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
-    /// let VarDef::Inverse(inv) = &r.defs[0] else { panic!() };
+    /// let Def::Inverse(inv) = &r.defs.vars[0] else { panic!() };
     /// let params = [Rat::from(1)];
     /// let mut ev = Evaluator::with_params(&sys, &params);
     /// let targets = ev.quotient_targets(inv);
@@ -1152,6 +1624,18 @@ impl<'a> Evaluator<'a> {
         id: TermId,
     ) -> Computed {
         let sys = self.sys;
+        if let (Some(w), None, Some(call)) = (sys.writes(id), self.witness, self.call)
+            && !matches!(
+                call.defs.get(Unknown::Part(w.division, w.part)),
+                Def::WithDividend(_)
+            )
+        {
+            let v = self.part(w.division, w.part);
+            return Computed::Val(Val {
+                value: v.value.map(|x| if w.negated { -x } else { x }),
+                tainted: v.tainted,
+            });
+        }
         match &sys.term(id).kind {
             TermKind::Num(n) => Computed::Val(Val::clean(n.clone())),
             TermKind::Ref(NameRef::Param(p)) => Computed::Val(self.param(*p)),
@@ -1169,7 +1653,22 @@ impl<'a> Evaluator<'a> {
                     tainted: branch.tainted || tainted,
                 })
             }
-            TermKind::Op(op, args) => self.apply(*op, args),
+            TermKind::Op(op, args) => {
+                let computed = self.apply(*op, args);
+                // A term of an opened division is its quotient or its
+                // remainder, and both are bound with its dividend: each meets
+                // the bound, at its division's path, whichever the term reads.
+                if let Some(w) = sys.writes(id) {
+                    let _ = self.part(w.division, Part::Quotient);
+                    let _ = self.part(w.division, Part::Remainder);
+                    if let Computed::Val(v) = &computed
+                        && v.value.as_ref().is_some_and(|x| !x.is_bounded())
+                    {
+                        return Computed::Val(Val::none());
+                    }
+                }
+                computed
+            }
         }
     }
 
@@ -1390,10 +1889,13 @@ instances: {i: {t: 1}}",
             "contract: {for_some: {b: {domain: int, ge: 2}}, let: {s: {be: (+ b 1), domain: int, ge: 9}}, accepts: {x: [b]}}",
         );
         let givens = [vec![Rat::one()]];
-        let defs = [VarDef::Dim(DimRef {
-            shape: crate::system::ShapeId(0),
-            index: 0,
-        })];
+        let defs = Defs {
+            vars: vec![Def::Dim(DimRef {
+                shape: crate::system::ShapeId(0),
+                index: 0,
+            })],
+            parts: vec![],
+        };
         let mut ev = Evaluator::with_call(
             &sys,
             &[],
@@ -1416,6 +1918,100 @@ instances: {i: {t: 1}}",
                 ("contract.for_some.b".to_string(), true),
                 ("contract.let.s".to_string(), false)
             ]
+        );
+    }
+
+    /// The failures of a call at L3, as `check at value`.
+    fn l3_failures(
+        text: &str,
+        givens: &[i64],
+    ) -> Vec<String> {
+        let sys = system(text);
+        let crate::determine::Determination::Solvable(r) = crate::determine::determine(
+            &sys,
+            &crate::profile::Profile::of_level(crate::profile::Level::L3),
+        ) else {
+            panic!()
+        };
+        let givens = [givens.iter().map(|v| Rat::from(*v)).collect::<Vec<_>>()];
+        let mut ev = Evaluator::with_call(
+            &sys,
+            &[],
+            CallInputs {
+                givens: &givens,
+                defs: &r.defs,
+            },
+        );
+        for k in 0..sys.vars.len() {
+            let _ = ev.var(VarId(k));
+        }
+        for d in 0..sys.divisions.len() {
+            let _ = ev.part(DivId(d), Part::Quotient);
+            let _ = ev.part(DivId(d), Part::Remainder);
+        }
+        for d in &sys.accepts[0].dims {
+            let _ = ev.term(d.term);
+        }
+        ev.failures()
+            .iter()
+            .map(|f| {
+                let v = f
+                    .value
+                    .as_ref()
+                    .map(|v| format!(" {v}"))
+                    .unwrap_or_default();
+                format!("{} {}{v}", f.check.name(), f.at)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_quotient_past_the_bound_fails_at_its_division() {
+        // h is bound by a[0]; its quotient by 1/1000 is past the bound, at
+        // the division's path, a[1], and the `div` term has no value.
+        assert_eq!(
+            l3_failures(
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (mod h 1/1000), (div h 1/1000)]}}",
+                &[10_000_000_000_000, 1, 1],
+            ),
+            ["bound contract.accepts.a[1]"]
+        );
+    }
+
+    #[test]
+    fn a_quotient_no_term_reads_meets_the_bound() {
+        // The remainder is 0, but the quotient, bound with it, is past the
+        // bound.
+        assert_eq!(
+            l3_failures(
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (mod h 1/1000)]}}",
+                &[10_000_000_000_000, 1],
+            ),
+            ["bound contract.accepts.a[1]"]
+        );
+    }
+
+    #[test]
+    fn a_part_out_of_range_fails_at_the_first_term_that_writes_it() {
+        let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (mod h 4)]}}";
+        assert_eq!(
+            l3_failures(text, &[3, 40]),
+            ["membership contract.accepts.a[1] 40"]
+        );
+        // No term writes the remainder: it fails at the division's first
+        // term, with its own value.
+        let text =
+            "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (+ h (div h 4))]}}";
+        assert_eq!(
+            l3_failures(text, &[2, 15]),
+            ["membership contract.accepts.a[0] 5"]
+        );
+        // A `ceil` writes the negation of its quotient.
+        let text =
+            "contract: {for_some: {h: {domain: rat}}, accepts: {a: [(ceil h), (mod (neg h) 1)]}}";
+        assert_eq!(
+            l3_failures(text, &[3, 1]),
+            ["membership contract.accepts.a[1] 1"]
         );
     }
 
@@ -1576,12 +2172,13 @@ instances: {i: {t: 1}}",
         /// given values; unless a value on the way is past the bound.
         #[test]
         fn elimination_agrees_with_substitution(
-            text in proptest::prop_oneof![crate::testing::blocks(), crate::testing::case()],
+            text in proptest::prop_oneof![crate::testing::blocks(), crate::testing::case(), crate::testing::quasi()],
         ) {
             let Ok(case) = read_case(&text) else { return Ok(()) };
             let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
             let sys = resolved.system;
-            let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2()) else {
+            let l3 = crate::profile::Profile::of_level(crate::profile::Level::L3);
+            let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l3) else {
                 return Ok(());
             };
             let params: Vec<Rat> = resolved
@@ -1596,7 +2193,7 @@ instances: {i: {t: 1}}",
                     if values.iter().any(|v| v.value.is_none()) {
                         continue;
                     }
-                    if b.unknowns.iter().any(|v| ev.var(*v).value.is_none()) {
+                    if b.unknowns.iter().any(|v| ev.unknown(*v).value.is_none()) {
                         // Past the bound.
                         proptest::prop_assert!(ev.failures().iter().any(|f| f.check == Check::Bound));
                         continue;
@@ -1610,6 +2207,16 @@ instances: {i: {t: 1}}",
                             Equation::Rule(rule) => {
                                 let rel = &sys.rules[rule.0].relation;
                                 (ev.term(rel.lhs).value, ev.term(rel.rhs).value)
+                            }
+                            Equation::Defining(d) => {
+                                let c = ev.divisor(*d).value;
+                                let k = ev.part(*d, Part::Quotient).value;
+                                let m = ev.part(*d, Part::Remainder).value;
+                                let rhs = match (c, k, m) {
+                                    (Some(c), Some(k), Some(m)) => Some(c * k + m),
+                                    _ => None,
+                                };
+                                (ev.dividend(*d).value, rhs)
                             }
                         };
                         match (lhs, rhs) {

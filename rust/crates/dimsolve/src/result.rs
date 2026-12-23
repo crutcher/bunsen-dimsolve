@@ -70,7 +70,7 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
 /// assert_eq!(
 ///     result.to_yaml(),
 ///     "\
-/// profile: {level: L2, extensions: []}
+/// profile: {level: L3, extensions: []}
 /// outcome: valid
 /// signature: {params: {}, rules: [], requires: []}
 /// determination: {outcome: solvable}
@@ -404,7 +404,7 @@ mod tests {
     fn an_invalid_case_gives_its_problems() {
         let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
         let want = expect(
-            "profile: {level: L2, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
+            "profile: {level: L3, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
     }
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn a_case_with_no_invocations_has_no_invocations_in_its_result() {
         let want = expect(
-            "profile: {level: L2, extensions: []}\noutcome: valid\n\
+            "profile: {level: L3, extensions: []}\noutcome: valid\n\
              signature: {params: {}, rules: [], requires: []}\n\
              determination: {outcome: solvable}\n\
              template: {implied: [], determinacy: [], call: []}",
@@ -437,7 +437,7 @@ invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x
         );
         let want = expect(
             "
-profile: {level: L2, extensions: []}
+profile: {level: L3, extensions: []}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [r], requires: []}
 determination: {outcome: solvable}
@@ -467,6 +467,34 @@ invocations:
     }
 
     proptest::proptest! {
+        /// L3 gives every contract that L2 solves the same outcomes as L2,
+        /// and the same reports: the same result, but for its profile.
+        #[test]
+        fn l3_gives_every_l2_solvable_contract_the_outcomes_of_l2(
+            text in proptest::prop_oneof![
+                crate::testing::case(),
+                crate::testing::wide_blocks(),
+                crate::testing::triangular(),
+                crate::testing::wide_quasi(),
+            ],
+        ) {
+            let at_l2 = run_case(&text, &Profile::of_level(crate::profile::Level::L2));
+            let solvable = at_l2
+                .get("determination")
+                .and_then(|d| d.get("outcome"))
+                .and_then(Doc::as_str)
+                == Some("solvable");
+            if solvable {
+                let at_l3 = run_case(&text, &Profile::of_level(crate::profile::Level::L3));
+                proptest::prop_assert_eq!(
+                    crate::doc::compare(&without_profile(at_l2), &without_profile(at_l3)),
+                    Vec::<String>::new(),
+                    "{}",
+                    text
+                );
+            }
+        }
+
         /// L2 gives every contract that L1 solves the same outcomes as L1,
         /// and the same reports: the same result, but for its profile.
         #[test]

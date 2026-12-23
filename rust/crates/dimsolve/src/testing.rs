@@ -15,6 +15,14 @@
 //! variable read directly, so that some blocks' coefficients are constant,
 //! some are known at instantiate, and some at the call. [`wide_blocks`] gives
 //! such cases with given values near the bound now and then.
+//!
+//! [`quasi`] generates a case over L3's divisions: `div`, `mod`, `floor` and
+//! `ceil` of affine dividends, by constant or parameter divisors, written in
+//! pairs that share a division, alone, or beside the dividend's variable, so
+//! that some divisions are bound with their dividends, some by inversion, some
+//! by their defining equations, some in blocks, and some leave strides.
+//! [`wide_quasi`] gives such cases with given values near the bound now and
+//! then.
 
 use proptest::prelude::*;
 
@@ -309,6 +317,141 @@ fn blocks_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
         })
 }
 
+/// A dividend over the variable `v`: `v` itself most of the time, or an
+/// affine expression of it, now and then with another variable.
+fn dividend(v: &'static str) -> impl Strategy<Value = String> {
+    (0usize..8, prop::sample::select(VARS[..3].to_vec())).prop_map(move |(form, w)| match form {
+        0..=2 => v.to_string(),
+        3 => format!("(+ {v} 1)"),
+        4 => format!("(* 2 {v})"),
+        5 => format!("(/ {v} 2)"),
+        6 => format!("(- {v} {w})"),
+        _ => format!("(+ {v} {w})"),
+    })
+}
+
+/// A divisor: a positive constant, the parameter `k`, or a sum over it.
+fn divisor() -> impl Strategy<Value = String> {
+    prop::sample::select(vec!["2", "3", "4", "1/2", "k", "(+ k 1)"]).prop_map(String::from)
+}
+
+/// The dims that one pattern writes over the variable `v`: `v` alone, a
+/// division's terms (a pair sharing it, or one alone), a division beside
+/// `v`, or an affine expression.
+fn division_dims(v: &'static str) -> impl Strategy<Value = Vec<String>> {
+    (
+        0usize..10,
+        dividend(v),
+        divisor(),
+        affine_expr(),
+        prop::sample::select(VARS[..3].to_vec()),
+    )
+        .prop_map(move |(form, e, c, affine, w)| match form {
+            0 => vec![v.to_string()],
+            1 => vec![format!("(div {e} {c})"), format!("(mod {e} {c})")],
+            2 => vec![format!("(mod {e} {c})"), format!("(div {e} {c})")],
+            3 => vec![
+                format!("(floor (/ {e} {c}))"),
+                format!("(mod (/ {e} {c}) 1)"),
+            ],
+            4 => vec![
+                format!("(ceil (/ {e} {c}))"),
+                format!("(mod (neg (/ {e} {c})) 1)"),
+            ],
+            5 => vec![format!("(div {e} {c})")],
+            6 => vec![format!("(+ (div {v} 4) (* 2 {v}))"), format!("(mod {v} 4)")],
+            7 => vec![format!("(+ {v} (div {w} {c}))")],
+            8 => vec![affine],
+            _ => vec![
+                format!("(+ (div {e} {c}) (mod {e} {c}))"),
+                format!("(div {e} {c})"),
+            ],
+        })
+}
+
+/// A case of divisions over `a`, `b` and `c`, with given values that are small.
+pub(crate) fn quasi() -> impl Strategy<Value = String> {
+    quasi_with((-1i64..30).boxed())
+}
+
+/// A case as [`quasi`] gives, but with given values that are, now and then,
+/// near the bound, so that a quotient, or a dividend from its defining
+/// equation, may be past it.
+pub(crate) fn wide_quasi() -> impl Strategy<Value = String> {
+    let b = crate::rational::BOUND;
+    quasi_with(
+        prop_oneof![8 => -1i64..30, 1 => (b - 40)..=b, 1 => (b / 3 - 20)..(b / 3 + 20)].boxed(),
+    )
+}
+
+/// A case as [`quasi`] gives, with each given value drawn from `given`: one
+/// pattern of dims for each variable, shuffled, up to one rule over a
+/// division, a yield over divisions, and two invocations.
+fn quasi_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
+    (
+        prop::collection::vec(
+            prop::sample::select(vec![
+                "{domain: int}",
+                "{domain: int, ge: 0}",
+                "{domain: rat}",
+            ]),
+            3,
+        ),
+        (division_dims("a"), division_dims("b"), division_dims("c")),
+        any::<u64>(),
+        prop::option::weighted(
+            0.3,
+            (
+                prop::sample::select(VARS[..3].to_vec()),
+                dividend("a"),
+                divisor(),
+                any::<bool>(),
+            ),
+        ),
+        prop_oneof![3 => Just(3i64), 2 => Just(2i64), 1 => Just(1i64), 1 => Just(0i64), 1 => Just(-1i64)],
+    )
+        .prop_flat_map(move |(memberships, (da, db, dc), seed, rule, k)| {
+            let mut dims: Vec<String> = da.into_iter().chain(db).chain(dc).collect();
+            // A deterministic shuffle from the seed.
+            let mut state = seed | 1;
+            for i in (1..dims.len()).rev() {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                dims.swap(i, (state % (i as u64 + 1)) as usize);
+            }
+            let n = dims.len();
+            (
+                Just((memberships, dims, rule, k)),
+                prop::collection::vec(prop::collection::vec(given.clone(), n), 2),
+            )
+        })
+        .prop_map(|((memberships, dims, rule, k), givens)| {
+            let for_some: Vec<String> = VARS[..3]
+                .iter()
+                .zip(&memberships)
+                .map(|(v, m)| format!("{v}: {m}"))
+                .collect();
+            let mut text = String::from("contract:\n  params: {k: {domain: int}}\n");
+            text.push_str(&format!("  for_some: {{{}}}\n", for_some.join(", ")));
+            if let Some((v, e, c, quotient)) = rule {
+                let op = if quotient { "div" } else { "mod" };
+                text.push_str(&format!("  rules: {{r0: (= ({op} {e} {c}) {v})}}\n"));
+            }
+            text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
+            text.push_str("  yields: {y: [(+ (mod a 2) (div b 3) (ceil (/ c 2)) 10)]}\n");
+            text.push_str(&format!("instances: {{i: {{k: {k}}}}}\ninvocations:\n"));
+            for (j, g) in givens.iter().enumerate() {
+                let g: Vec<String> = g.iter().map(i64::to_string).collect();
+                text.push_str(&format!(
+                    "  g{j}: {{instance: i, shapes: {{x: [{}]}}}}\n",
+                    g.join(", ")
+                ));
+            }
+            text
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::{
@@ -377,6 +520,113 @@ mod tests {
         assert!(undetermined >= 20, "{counts:?}");
         assert!(accepted >= 10, "{counts:?}");
         eprintln!("coverage (valid, l0, l1_only, undetermined, accepted): {counts:?}");
+    }
+
+    /// The division generator's coverage: of a fixed sample, enough cases
+    /// are solved at L3 but not at L2, with parts bound with their dividends,
+    /// by inversion, and in blocks, and variables bound by defining
+    /// equations; enough are beyond L3, needing `propagate`; and enough calls
+    /// with the given values of a witness are accepted, for the laws over it
+    /// to say something.
+    #[test]
+    fn the_division_generator_covers_each_binding() {
+        use crate::{
+            eval::Def,
+            profile::Extension,
+            system::{
+                Equation,
+                Unknown,
+            },
+        };
+        #[derive(Debug, Default)]
+        struct Counts {
+            valid: usize,
+            l3_only: usize,
+            with_dividend: usize,
+            part_inverse: usize,
+            var_defining: usize,
+            block_parts: usize,
+            propagate: usize,
+            accepted: usize,
+        }
+        let mut n = Counts::default();
+        let mut runner = TestRunner::deterministic();
+        for _ in 0..1000 {
+            let text = quasi().new_tree(&mut runner).unwrap().current();
+            let Ok(c) = read_case(&text) else { continue };
+            let Ok(resolved) = resolve_case(&c) else {
+                continue;
+            };
+            n.valid += 1;
+            let sys = resolved.system;
+            let at_l2 = determine(&sys, &Profile::of_level(Level::L2));
+            match determine(&sys, &Profile::of_level(Level::L3)) {
+                Determination::Solvable(r) => {
+                    if !matches!(at_l2, Determination::Solvable(_)) {
+                        n.l3_only += 1;
+                    }
+                    let parts = r.defs.parts.iter().flatten();
+                    n.with_dividend += parts
+                        .clone()
+                        .filter(|d| matches!(d, Def::WithDividend(_)))
+                        .count();
+                    n.part_inverse += parts
+                        .clone()
+                        .filter(|d| matches!(d, Def::Inverse(_)))
+                        .count();
+                    n.var_defining += r
+                        .defs
+                        .vars
+                        .iter()
+                        .filter(|d| matches!(d.equation(), Some(Equation::Defining(_))))
+                        .count();
+                    n.block_parts += r
+                        .blocks
+                        .iter()
+                        .filter(|b| b.unknowns.iter().any(|u| matches!(u, Unknown::Part(..))))
+                        .count();
+                    // The given values of a witness, invoked.
+                    let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+                    let witness: Vec<Rat> = [7, 13, 29].into_iter().map(Rat::from).collect();
+                    let mut ev = Evaluator::with_witness(&sys, &params, &witness);
+                    let dims = sys.accepts[0]
+                        .dims
+                        .iter()
+                        .map(|d| ev.term(d.term).value)
+                        .collect::<Option<Vec<Rat>>>();
+                    let t = ProcessTemplate::compile(
+                        c.contract,
+                        sys.clone(),
+                        &Profile::of_level(Level::L3),
+                        TargetConfig::default(),
+                    );
+                    if let (Some(dims), InstanceOutcome::Instantiated(i)) =
+                        (dims, t.instantiate(params))
+                        && matches!(
+                            i.invoke(&ProcessInvocation { shapes: vec![dims] }),
+                            Some(InvocationOutcome::Accepted(_))
+                        )
+                    {
+                        n.accepted += 1;
+                    }
+                }
+                Determination::BeyondProfile { needs, .. }
+                    if needs.extensions().any(|e| e == Extension::Propagate) =>
+                {
+                    n.propagate += 1;
+                }
+                _ => {}
+            }
+        }
+        assert!(n.valid >= 900, "{n:?}");
+        assert!(n.l3_only >= 200, "{n:?}");
+        assert!(n.with_dividend >= 100, "{n:?}");
+        assert!(n.part_inverse >= 200, "{n:?}");
+        assert!(n.var_defining >= 200, "{n:?}");
+        assert!(n.block_parts >= 30, "{n:?}");
+        assert!(n.propagate >= 50, "{n:?}");
+        assert!(n.accepted >= 50, "{n:?}");
+        eprintln!("coverage: {n:?}");
     }
 
     /// The block generator's coverage: of a fixed sample, enough cases are
