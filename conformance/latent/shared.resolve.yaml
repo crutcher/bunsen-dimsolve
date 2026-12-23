@@ -6,6 +6,7 @@ system:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
     gd: {domain: int, ge: 1, latent: true}
+  accepts: {t: 2}
   syms:
     - {name: a, be: {term: contract.let.a}, time: call}
     - {name: c, be: {term: contract.let.c}, time: call}

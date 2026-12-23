@@ -46,17 +46,18 @@ module DimSolve.Resolve (
 import Data.List (nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing, mapMaybe)
+import Data.Maybe (catMaybes, isJust, isNothing, mapMaybe)
 import DimSolve.Diagnostic
 import DimSolve.Eval (applyOperator, holds)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, Owner (..), dimMembership, fromWritten, member)
-import DimSolve.Operand (Requirement (..), requirements)
+import DimSolve.Operand (Guard, Requirement (..), relationGuard, requirementWhen, requirements)
 import DimSolve.Path
 import DimSolve.Syntax
 
 {- $setup
 >>> import DimSolve.Diagnostic (renderDiagnostic)
+>>> import DimSolve.Path (inDocument, renderPath)
 >>> import DimSolve.Syntax (readCase)
 -}
 
@@ -123,8 +124,8 @@ data Resolved = Resolved
     -- ^ The accepted shapes.
     , resolvedYields :: Named [Expr]
     -- ^ The yielded shapes.
-    , resolvedInstances :: Named (Named Rational)
-    -- ^ The instances, each giving every parameter, in the parameters' order.
+    , resolvedInstances :: Maybe (Named (Named Rational))
+    -- ^ The instances, each giving every parameter, in the parameters' order; 'Nothing' when the case doesn't write the key.
     , resolvedInvocations :: Named ResolvedInvocation
     -- ^ The invocations.
     }
@@ -143,16 +144,24 @@ guards under which it is evaluated, in the document's order: the syms, the
 rules, the declared requirements, then the dims of @accepts@ and @yields@. Only
 a declared requirement's expressions have guards: each of its @when@ items is
 evaluated where the items before it hold, and its term where all of them hold.
+Each guard is a @when@ item, its sides at @/0@ and @/1@ of it.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, requires: {q: {term: h, domain: int, when: [(> h 0)]}}, accepts: {x: [h]}}")
+>>> [(renderPath (inDocument at), map (fmap renderPath) guards) | (at, guards@(_ : _), _) <- expressions r]
+[("contract.requires.q.term",[Guard {guardRelation = Gt, guardLeft = SideAt "contract.requires.q.when[0]/0" (Ref (Name "h")), guardRight = SideAt "contract.requires.q.when[0]/1" (Number (0 % 1))}])]
 -}
-expressions :: Resolved -> [(DocPath, [Expr], Expr)]
+expressions :: Resolved -> [(DocPath, [Guard Path], Expr)]
 expressions r =
     [(symAt s, [], symExpr s) | (_, s) <- resolvedSyms r]
         <> [(contract ./ "rules" ./ nameText n, [], e) | (n, e) <- resolvedRules r]
         <> concat
-            [ [(at ./ "when" .! i, take i (requiredWhen q), w) | (i, w) <- zip [0 ..] (requiredWhen q)]
-                <> [(at ./ "term", requiredWhen q, requiredTerm q)]
+            [ [(at ./ "when" .! i, take i guards, w) | (i, w) <- zip [0 ..] (requiredWhen q)]
+                <> [(at ./ "term", guards, requiredTerm q)]
             | (n, q) <- resolvedRequires r
             , let at = contract ./ "requires" ./ nameText n
+                  guards =
+                    catMaybes
+                        [relationGuard (inTerm (at ./ "when" .! i)) w | (i, w) <- zip [0 ..] (requiredWhen q)]
             ]
         <> [ (contract ./ section ./ nameText n .! i, [], e)
            | (section, shapes) <- [("accepts", resolvedAccepts r), ("yields", resolvedYields r)]
@@ -181,7 +190,7 @@ resolve (Case written instances invocations) =
                     <*> traverse required (contractRequires c)
                     <*> pure (contractAccepts c)
                     <*> pure (contractYields c)
-                    <*> pure (map (fmap inParamOrder) (concat instances))
+                    <*> pure (map (fmap inParamOrder) <$> instances)
                     <*> pure [(k, ResolvedInvocation i s) | (k, Invocation i s) <- invocations]
                )
   where

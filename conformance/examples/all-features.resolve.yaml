@@ -16,6 +16,7 @@ system:
     c: {domain: int, ge: 8, mod: 8}
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
+  accepts: {x: 4, t: 3}
   syms:
     - {name: side, be: {term: contract.let.side}, time: call}
     - {name: width, be: {term: contract.let.width.be}, membership: {domain: int, mod: 4, rem: 2}, time: call}
@@ -215,7 +216,11 @@ system:
     - {at: contract.for_some.gw, of: gw, membership: {domain: int, ge: 1}}
     - {at: contract.for_some.h_win, of: h_win, membership: {domain: int, ge: 1}}
     - {at: contract.for_some.w_win, of: w_win, membership: {domain: int, ge: 1}}
-    - {at: contract.requires.margin_fits, of: margin, membership: {domain: int, le: 4}, when: ["(< offset 0)"]}
+    - at: contract.requires.margin_fits
+      of: margin
+      membership: {domain: int, le: 4}
+      when:
+        - [<, offset, 0]
     - at: contract.rules.budget
       relation:
         - <=

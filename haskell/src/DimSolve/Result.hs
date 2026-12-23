@@ -160,7 +160,7 @@ solved l r =
         { solvedSignature = signature r
         , solvedDetermination = determination
         , solvedTemplate = completeTemplate r determination
-        , solvedInstances = [(n, instanced (Map.fromList vs)) | (n, vs) <- resolvedInstances r]
+        , solvedInstances = [(n, instanced (Map.fromList vs)) | (n, vs) <- concat (resolvedInstances r)]
         , solvedInvocations = case determination of
             Solvable cases -> Just [(k, invoked cases i) | (k, i) <- resolvedInvocations r]
             _ -> Nothing
@@ -172,7 +172,7 @@ solved l r =
         Solvable cases -> either NotInstantiated (const Instantiated) (instantiate r cases values)
         _ -> maybe Instantiated (NotInstantiated . Refused) (refusal r values)
     invoked cases i =
-        let values = maybe [] (\n -> concat (lookup n (resolvedInstances r))) (invocationInstanceOf i)
+        let values = maybe [] (\n -> concat (lookup n (concat (resolvedInstances r)))) (invocationInstanceOf i)
          in case instantiate r cases (Map.fromList values) of
                 Left _ -> NotRun
                 Right concrete -> Ran (run r concrete (invocationGivenShapes i))

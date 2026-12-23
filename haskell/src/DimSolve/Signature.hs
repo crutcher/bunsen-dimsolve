@@ -32,6 +32,7 @@ module DimSolve.Signature (
 
     -- * Implied rules
     ImpliedRule (..),
+    impliedWhen,
     discoveredRules,
     callRequirements,
     positions,
@@ -50,7 +51,7 @@ import Data.Maybe (catMaybes, mapMaybe)
 import DimSolve.Eval (evalExpr, holds)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, dimMembership, member, within)
-import DimSolve.Operand (Requirement (..), requirements)
+import DimSolve.Operand (Guard, Requirement (..), guardExpr, requirements)
 import DimSolve.Path (DocPath, Path, docRoot, inDocument, inTerm, renderPath, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
@@ -153,12 +154,16 @@ data ImpliedRule = ImpliedRule
     -- ^ The operand, as written.
     , impliedMembership :: Membership
     -- ^ The membership its value must be in.
-    , impliedWhen :: [Expr]
-    -- ^ Its guards, outermost first, less those that are constant and hold.
+    , impliedGuards :: [Guard Path]
+    -- ^ Its guards, outermost first, less those that are constant and hold, each side where it is written.
     , impliedReads :: [Name]
     -- ^ The parameters its operand and its guards read, in name order: never none, for an implied rule.
     }
     deriving stock (Eq, Show)
+
+-- | An implied rule's guards, as relations, outermost first.
+impliedWhen :: ImpliedRule -> [Expr]
+impliedWhen = map guardExpr . impliedGuards
 
 {- | Every implied rule, none left out by pruning, in the order of their paths
 as text. A requirement under
@@ -169,8 +174,10 @@ parameters are.
 >>> let declared = "params: {t: {domain: rat}}, for_some: {}"
 >>> let text = "contract: {" <> declared <> ", accepts: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> [(renderPath at, map (renderSExpr . exprSExpr) guards) | ImpliedRule at _ _ guards _ <- discoveredRules r]
+>>> [(renderPath (impliedAt q), map (renderSExpr . exprSExpr) (impliedWhen q)) | q <- discoveredRules r]
 [("contract.accepts.a[0]/1/1",["(> t 0)"])]
+>>> [map (fmap renderPath) (impliedGuards q) | q <- discoveredRules r]
+[[Guard {guardRelation = Gt, guardLeft = SideAt "contract.accepts.a[0]/0/0" (Ref (Name "t")), guardRight = SideAt "contract.accepts.a[0]/0/1" (Number (0 % 1))}]]
 -}
 discoveredRules :: Resolved -> [ImpliedRule]
 discoveredRules = discovered ParameterTime
@@ -206,13 +213,13 @@ discovered latest r =
                 (inTerm path (requirementAt q))
                 (requirementOperand q)
                 (requirementMembership q)
-                (outer <> requirementWhen q)
+                (outer <> map (fmap (inTerm path)) (requirementGuards q))
             ]
         ]
     implied at operand m written = do
         guards <- catMaybes <$> traverse decide written
         let SymFacts time value reads' = factsOf operand
-            guardFacts = map factsOf guards
+            guardFacts = map (factsOf . guardExpr) guards
             times = time : [t | SymFacts t _ _ <- guardFacts]
         guard (maximum times == latest)
         guard (not (maybe False (member m) value))
@@ -221,12 +228,12 @@ discovered latest r =
                 { impliedAt = at
                 , impliedOperand = operand
                 , impliedMembership = m
-                , impliedWhen = guards
+                , impliedGuards = guards
                 , impliedReads = sort (nub (reads' <> concat [ps | SymFacts _ _ ps <- guardFacts]))
                 }
     -- A guard that is constant and has a value is decided: one that holds is left out, and one that
     -- doesn't keeps its requirement from applying.
-    decide g = case g of
+    decide g = case guardExpr g of
         Compare rel a b
             | Just x <- valueOf a
             , Just y <- valueOf b ->

@@ -7,6 +7,7 @@ system:
     h: {domain: int}
     w: {domain: int}
     z: {domain: int}
+  accepts: {a: 2}
   syms: []
   terms:
     "contract.accepts.a[1]":

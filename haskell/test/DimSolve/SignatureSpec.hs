@@ -17,7 +17,7 @@ import DimSolve.Membership (
     toWritten,
  )
 import DimSolve.MembershipSpec (genMembership)
-import DimSolve.Operand (integers, ratGt0, ratNe0)
+import DimSolve.Operand (guardExpr, integers, ratGt0, ratNe0)
 import DimSolve.Path (inDocument, renderPath)
 import DimSolve.Plan (SolverLevel (..), determine)
 import DimSolve.Resolve
@@ -134,7 +134,7 @@ parameterTime r env =
     [ e
     | (_, outer, e) <- expressions r
     , bindingTime r e <= ParameterTime
-    , all (\g -> evalRelation env g == Right True) outer
+    , all (\g -> evalRelation env (guardExpr g) == Right True) outer
     ]
 
 -- | When no implied rule fails, every parameter-time expression has a value.
