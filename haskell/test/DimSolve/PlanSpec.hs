@@ -1,26 +1,48 @@
 -- | Tests of "DimSolve.Plan": the reference determination at L0 to L4, and what is beyond them.
-module DimSolve.PlanSpec (tests, Planned (..), genPlannedWith, genDivided, genPiecewise, genPowered, withSyms) where
+module DimSolve.PlanSpec (
+    tests,
+    Planned (..),
+    genPlannedWith,
+    genDivided,
+    genPiecewise,
+    genPowered,
+    withSyms,
+    AffineNode (..),
+    AffineKind (..),
+    affineKind,
+    genAffineNode,
+    reaches,
+    affineCanonical,
+    affineLines,
+) where
 
 import Data.ByteString qualified as B
 import Data.List (sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Algebra (RatFun, rank, ratConst, ratVar)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
-import DimSolve.Membership (Domain (..), Limit (..), Membership (..), Written (..), mkResidue)
+import DimSolve.Membership (
+    Domain (..),
+    Limit (..),
+    Membership (..),
+    Written (..),
+    member,
+    mkResidue,
+ )
 import DimSolve.Number (renderNumber)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.SExpr (renderSExpr)
-import DimSolve.Signature (Time (..))
+import DimSolve.Signature (ImpliedRule (..), Time (..))
 import DimSolve.Syntax
 import DimSolve.System
 import DimSolve.Template (Marked (..), Template (..), completeTemplate)
@@ -31,6 +53,7 @@ import Test.Tasty.QuickCheck (
     Property,
     checkCoverage,
     chooseInt,
+    chooseInteger,
     conjoin,
     counterexample,
     cover,
@@ -45,6 +68,7 @@ import Test.Tasty.QuickCheck (
     testProperty,
     vectorOf,
     within,
+    (.&&.),
     (===),
  )
 
@@ -686,6 +710,260 @@ orderFreeOf gen l = forAll gen $ \(Planned c _) ->
         analysisOf = summary . determine l . purify . resolved
      in counterexample (show c') (analysisOf c === analysisOf c')
 
+-- * Sealed affine nodes
+
+{- | An affine definition over latent variables, @a₁·h₁ + … + aₙ·hₙ + b@
+(@spec/levels.md@, @latent@): each variable's coefficient, never 0, and its
+range, either limit absent; and @b@. The variables are @h0@, @h1@, ….
+-}
+data AffineNode = AffineNode [(Integer, Maybe Integer, Maybe Integer)] Integer
+    deriving stock (Show)
+
+-- | Which of the spec's forms an affine node is.
+data AffineKind
+    = -- | One variable: whether it has a lower limit, and whether an upper one.
+      OneVariable Bool Bool
+    | -- | Bounds that can't bind.
+      CannotBind
+    | -- | Any other: its bounds bind, and its condition is beyond profile.
+      BoundsBind
+    deriving stock (Eq, Show)
+
+affineKind :: AffineNode -> AffineKind
+affineKind (AffineNode terms _) = case terms of
+    [(_, lo, hi)] -> OneVariable (isJust lo) (isJust hi)
+    _
+        | not (null unbounded) && all (\(a, _, _) -> a `mod` g == 0) terms -> CannotBind
+        | otherwise -> BoundsBind
+  where
+    unbounded = [a | (a, Nothing, Nothing) <- terms]
+    g = foldr gcd 0 unbounded
+
+-- | One to three variables, with small coefficients, limits and constant.
+genAffineNode :: Gen AffineNode
+genAffineNode = do
+    n <- frequency [(3, pure 1), (2, pure 2), (1, pure 3)]
+    AffineNode <$> vectorOf n term <*> chooseInteger (-6, 6)
+  where
+    term = do
+        a <- elements ([-4 .. -1] <> [1 .. 4])
+        lo <- chooseInteger (-3, 3)
+        width <- chooseInteger (0, 4)
+        (l, u) <-
+            frequency
+                [ (2, pure (Nothing, Nothing))
+                , (1, pure (Just lo, Nothing))
+                , (1, pure (Nothing, Just lo))
+                , (1, pure (Just lo, Just (lo + width)))
+                ]
+        pure (a, l, u)
+
+affineVar :: Int -> Name
+affineVar = name "h"
+
+-- | A variable's membership: @{domain: int}@, with its limits.
+affineMembership :: Maybe Integer -> Maybe Integer -> Membership
+affineMembership lo hi =
+    Membership
+        Integers
+        Nothing
+        (Inclusive . fromInteger <$> lo)
+        (Inclusive . fromInteger <$> hi)
+        Nothing
+        False
+
+{- | Whether some values of the variables, each in its range, give a value, by
+a bounded search; none where no window is known to be sound. With one
+variable, the search is the one value that could give it. With an unbounded
+variable @u@, every other value is reached exactly when some values of the
+others leave a rest that @aᵤ@ divides; that depends only on each other value
+modulo @|aᵤ|@, so the search takes, for each other variable, @|aᵤ|@
+consecutive values of its range, or the whole range where it is shorter.
+-}
+reaches :: AffineNode -> Integer -> Maybe Bool
+reaches (AffineNode terms b) v = case terms of
+    [(a, lo, hi)] -> Just ((v - b) `mod` a == 0 && inRange lo hi ((v - b) `div` a))
+    _ -> case break (\(_, lo, hi) -> null lo && null hi) terms of
+        (before, (au, _, _) : after) ->
+            let m = abs au
+             in Just
+                    ( any
+                        (\hs -> (v - b - sum hs) `mod` au == 0)
+                        (mapM (\(a, lo, hi) -> map (a *) (window m lo hi)) (before <> after))
+                    )
+        _ -> Nothing
+  where
+    inRange lo hi h = maybe True (<= h) lo && maybe True (h <=) hi
+    window m lo hi = case (lo, hi) of
+        (Just l, Just u) -> take (fromInteger m) [l .. u]
+        (Just l, Nothing) -> [l .. l + m - 1]
+        (Nothing, Just u) -> [u - m + 1 .. u]
+        (Nothing, Nothing) -> [0 .. m - 1]
+
+-- | The definition as @(+ (* a₁ h₁) … b)@.
+affineCanonical :: AffineNode -> Expr
+affineCanonical (AffineNode terms b) =
+    Apply
+        Add
+        ( [Apply Mul [Number (fromInteger a), Ref (affineVar i)] | (i, (a, _, _)) <- zip [0 ..] terms]
+            <> [Number (fromInteger b)]
+        )
+
+{- | A contract whose sym @s@ is an affine node's definition, written as given,
+after more syms it reads, each after those it reads: the rule @fit@, @(= s (- b 50))@, seals it, or binds
+its one variable, from @t@'s one dim, @b@.
+-}
+affineLines :: AffineNode -> Expr -> [(Text, Expr)] -> [Text]
+affineLines (AffineNode terms _) e aux =
+    [ "for_some: {b: {domain: int}, "
+        <> T.intercalate
+            ", "
+            [nameText (affineVar i) <> ": " <> declared lo hi | (i, (_, lo, hi)) <- zip [0 ..] terms]
+        <> "}"
+    , "let: {"
+        <> T.intercalate ", " [n <> ": " <> renderSExpr (exprSExpr x) | (n, x) <- aux <> [("s", e)]]
+        <> "}"
+    , "rules: {fit: (= s (- b 50))}"
+    , "accepts: {t: [b]}"
+    ]
+  where
+    declared lo hi =
+        "{domain: int"
+            <> maybe "" ((", ge: " <>) . T.pack . show) lo
+            <> maybe "" ((", le: " <>) . T.pack . show) hi
+            <> ", latent: true}"
+
+{- | An affine node's definition written in another form: its terms in another
+order, grouped, factored, negated or subtracted, its coefficients and
+constant as sums that fold, and parts of it in syms of their own. Gives the
+definition, and those syms, each after those it reads.
+-}
+genForm :: AffineNode -> Gen (Expr, [(Text, Expr)])
+genForm (AffineNode terms b) = go (3 :: Int) "u" [(a, Ref (affineVar i)) | (i, (a, _, _)) <- zip [0 ..] terms] b
+  where
+    go depth p ts c = do
+        (e, aux) <-
+            frequency
+                ( [(3, flat ts c)]
+                    <> [(2, grouped depth p ts c) | depth > 0, length ts >= 2 || (not (null ts) && c /= 0)]
+                    <> [(1, factored depth p ts c) | depth > 0, foldr (gcd . fst) c ts > 1]
+                    <> [(1, negation depth p ts c) | depth > 0]
+                )
+        sym <- frequency [(3, pure False), (1, pure True)]
+        pure (if sym then (Ref (either (error . show) id (mkName p)), aux <> [(p, e)]) else (e, aux))
+    flat ts c = do
+        items <- traverse term ts
+        k <- if c == 0 then elements [Nothing, Just (Number 0)] else Just <$> constant c
+        order <- shuffle (items <> maybe [] pure k)
+        pure $ case order of
+            [] -> (Number 0, [])
+            [x] -> (x, [])
+            xs -> (Apply Add xs, [])
+    -- Two groups, each its own form, added, or the second subtracted as the negation of its form.
+    grouped depth p ts c = do
+        cut <- chooseInt (if length ts >= 2 then 1 else 0, length ts - 1)
+        c1 <- chooseInteger (-3, 3)
+        let (left, right) = splitAt cut ts
+        (l, la) <- go (depth - 1) (p <> "l") left (c - c1)
+        subtracted <- elements [False, True]
+        if subtracted
+            then do
+                (r, ra) <- go (depth - 1) (p <> "r") [(negate a, h) | (a, h) <- right] (negate c1)
+                pure (Apply Sub [l, r], la <> ra)
+            else do
+                (r, ra) <- go (depth - 1) (p <> "r") right c1
+                pure (Apply Add [l, r], la <> ra)
+    factored depth p ts c = do
+        let k = foldr (gcd . fst) c ts
+        d <- elements [d | d <- [2 .. k], k `mod` d == 0]
+        d' <- elements [d, negate d]
+        (inner, aux) <- go (depth - 1) (p <> "f") [(a `div` d', h) | (a, h) <- ts] (c `div` d')
+        e <-
+            elements [Apply Mul [Number (fromInteger d'), inner], Apply Mul [inner, Number (fromInteger d')]]
+        pure (e, aux)
+    negation depth p ts c = do
+        (inner, aux) <- go (depth - 1) (p <> "n") [(negate a, h) | (a, h) <- ts] (negate c)
+        e <- elements [Apply Neg [inner], Apply Sub [Number 0, inner]]
+        pure (e, aux)
+    term (a, h) = do
+        a1 <- chooseInteger (-3, 3)
+        elements $ case a of
+            1 -> [h, Apply Mul [Number 1, h]]
+            -1 -> [Apply Neg [h], Apply Sub [Number 0, h], Apply Mul [Number (-1), h]]
+            _ ->
+                [ Apply Mul [Number (fromInteger a), h]
+                , Apply Mul [h, Number (fromInteger a)]
+                , Apply Neg [Apply Mul [Number (fromInteger (negate a)), h]]
+                , Apply Mul [Apply Add [Number (fromInteger a1), Number (fromInteger (a - a1))], h]
+                , Apply Quot [Apply Mul [Number (fromInteger (2 * a)), h], Number 2]
+                ]
+    constant c = do
+        c1 <- chooseInteger (-3, 3)
+        elements
+            [ Number (fromInteger c)
+            , Apply Add [Number (fromInteger c1), Number (fromInteger (c - c1))]
+            , Apply Sub [Number (fromInteger c1), Number (fromInteger (c1 - c))]
+            ]
+    shuffle xs = case xs of
+        [] -> pure []
+        _ -> do
+            i <- chooseInt (0, length xs - 1)
+            case splitAt i xs of
+                (before, x : after) -> (x :) <$> shuffle (before <> after)
+                (before, []) -> pure before
+
+-- | How often each form of affine node occurs.
+affineCover :: AffineKind -> Property -> Property
+affineCover kind =
+    cover 5 (kind == OneVariable False False) "one variable, unbounded: a congruence"
+        . cover 5 (kind == OneVariable True False) "one variable, ge"
+        . cover 5 (kind == OneVariable False True) "one variable, le"
+        . cover 5 (kind == OneVariable True True) "one variable, ge and le"
+        . cover 5 (kind == CannotBind) "bounds that can't bind"
+        . cover 5 (kind == BoundsBind) "bounds that bind"
+
+{- | A sealed affine node's condition, where it is decided, is exactly the set
+of values its definition reaches, over a window of values; and it is decided
+exactly where the bounds can't bind: some variable is unbounded, and the
+unbounded variables' coefficients have a gcd that divides every coefficient.
+A lone unbounded variable is such a case; a lone bounded one is not.
+-}
+affineReaches :: Property
+affineReaches = forAll genAffineNode $ \node@(AffineNode terms b) ->
+    let kind = affineKind node
+     in checkCoverage . affineCover kind . counterexample (show kind) $
+            case affineExistence [(a, affineMembership lo hi) | (a, lo, hi) <- terms] b of
+                Nothing -> property (not (decided kind))
+                Just m ->
+                    conjoin
+                        [ counterexample (show m <> " at " <> show v) (reaches node v === Just (member m (fromInteger v)))
+                        | v <- [-30 .. 30]
+                        ]
+                        .&&. property (decided kind)
+  where
+    decided = \case
+        OneVariable lo hi -> not lo && not hi
+        CannotBind -> True
+        BoundsBind -> False
+
+{- | The form a definition is written in doesn't change its affine form, nor
+the determination's existence conditions.
+-}
+affineFormFree :: Property
+affineFormFree = forAll ((\n -> (,) n <$> genForm n) =<< genAffineNode) $ \(node@(AffineNode terms b), (e, aux)) ->
+    let ls = affineLines node e aux
+        canonical = affineLines node (affineCanonical node) []
+        system = systemOf ls
+        form = [affineForm system d | d <- systemDefinitions system, definedNode d == SymNode (name' "s")]
+     in checkCoverage
+            . affineCover (affineKind node)
+            . cover 20 (not (null aux)) "through syms"
+            . counterexample (T.unpack (T.unlines ls))
+            $ (form, existing ls)
+                === ([Just ([(VarNode (affineVar i), a) | (i, (a, _, _)) <- zip [0 ..] terms], b)], existing canonical)
+  where
+    name' = either (error . show) id . mkName
+
 -- * Fixed examples
 
 systemOf :: [Text] -> System
@@ -729,6 +1007,34 @@ latentInt = "{domain: int, ge: 1, latent: true}"
 positiveInt, positiveRat :: Membership
 positiveInt = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing False
 positiveRat = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing False
+
+{- | @{domain: int}@ with a residue, unless the modulus is 1, and inclusive
+limits.
+-}
+stride :: Integer -> Integer -> Maybe Rational -> Maybe Rational -> Membership
+stride m r lo hi =
+    Membership
+        Integers
+        (if m > 1 then mkResidue m r else Nothing)
+        (Inclusive <$> lo)
+        (Inclusive <$> hi)
+        Nothing
+        False
+
+-- | A variable's membership in a sealed affine node: @{domain: int}@ with its limits.
+ranged :: Maybe Rational -> Maybe Rational -> Membership
+ranged lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi) Nothing False
+
+-- | @2p + 6q + 1@, with @p@ unbounded and @q@'s membership as given, sealed by a dim.
+oddMix :: Text -> [Text]
+oddMix q =
+    [ "for_some: {p: {domain: int, latent: true}, q: " <> q <> "}"
+    , "let: {s: (+ (* 2 p) (* 6 q) 1)}"
+    , "accepts: {t: [s]}"
+    ]
+
+impliedAtText :: ImpliedRule -> Text
+impliedAtText = renderPath . impliedAt
 
 -- | The determination at L5 with @latent@, as a summary.
 latentSummary :: [Text] -> Either (Either (Profile, Text) [Text]) ([(Text, Int, Text)], [Text])
@@ -795,6 +1101,12 @@ tests =
             , testProperty
                 "the order dims are written in doesn't matter, at L5, with powers"
                 (orderFreeOf genPowered SolveL5)
+            , testProperty
+                "a sealed affine node's condition is exactly the values its definition reaches"
+                affineReaches
+            , testProperty
+                "the form an affine definition is written in doesn't change its condition"
+                affineFormFree
             ]
         , testGroup
             "reference determination"
@@ -1349,6 +1661,95 @@ tests =
                     , "accepts: {t: [tokens, (+ gh tokens), (+ gw tokens)]}"
                     ]
                     @?= Left (Left (latentProfile, "contract.let.tokens"))
+            , testCase
+                "the spec's 2p + 6q + 1, p unbounded: the odd integers"
+                $ existing (oddMix "{domain: int, ge: 1, le: 3, latent: true}")
+                    @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, CallTime)]
+            , testCase "bounds that can't bind, whatever the bounded variable's bounds" $
+                existing (oddMix "{domain: int, le: -7, latent: true}")
+                    @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, CallTime)]
+            , testCase "4p + 6q + 1: 4 doesn't divide 6, so q's bounds bind, beyond profile" $
+                latentSummary
+                    [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, ge: 1, le: 3, latent: true}}"
+                    , "let: {s: (+ (* 4 p) (* 6 q) 1)}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.s"))
+            , testCase "the spec's 3h + 5w, h, w ≥ 1 (Frobenius): bounds that bind, beyond profile" $
+                latentSummary
+                    [ "for_some: {h: " <> latentInt <> ", w: " <> latentInt <> "}"
+                    , "let: {s: (+ (* 3 h) (* 5 w))}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.s"))
+            , testCase "unbounded variables whose gcd is 1 reach every integer: no residue" $
+                existing
+                    [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}, r: " <> latentInt <> "}"
+                    , "let: {s: (+ (* 2 p) (* -3 q) (* 6 r) 4)}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Right [("contract.let.s", stride 1 0 Nothing Nothing, CallTime)]
+            , testCase "sealed by a rule over a parameter, a sealed affine node's condition is an implied rule" $ do
+                let ls =
+                        [ "params: {n: {domain: rat}}"
+                        , "for_some: {b: {domain: int}, p: {domain: int, latent: true}, q: " <> latentInt <> "}"
+                        , "let: {s: (+ (* 2 p) (* 6 q) 1)}"
+                        , "rules: {fit: (= s n)}"
+                        , "accepts: {t: [b]}"
+                        ]
+                existing ls @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, ParameterTime)]
+                case determineWith latentSolver (systemOf ls) of
+                    Solvable cases ->
+                        (\(a, c) -> (map impliedAtText a, map impliedAtText c)) (existenceRules cases)
+                            @?= (["contract.let.s"], [])
+                    d -> assertFailure (show d)
+            , testCase "written through syms, with neg, factored, and with a constant that folds" $
+                existing
+                    [ "for_some: {p: {domain: int, latent: true}, q: " <> latentInt <> "}"
+                    , "let: {u: (neg p), k: (+ 1 1), s: (* k (- (* 3 q) u))}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Right [("contract.let.s", stride 2 0 Nothing Nothing, CallTime)]
+            , testCase "a variable occurring twice is never affine, though the occurrences combine" $
+                latentSummary
+                    [ "for_some: {h: {domain: int, latent: true}, w: {domain: int, latent: true}}"
+                    , "let: {s: (+ h h w 1)}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.s"))
+            , testCase "a membership with more than a ge and a le isn't one of the affine node's" $
+                latentSummary
+                    [ "for_some: {p: {domain: int, gt: 0, latent: true}, q: {domain: int, latent: true}}"
+                    , "let: {s: (+ p (* 2 q))}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.s"))
+            , testCase "a parameter's coefficient isn't constant: beyond profile" $
+                latentSummary
+                    [ "params: {k: {domain: int}}"
+                    , "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}}"
+                    , "let: {s: (+ (* k p) q)}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Left (Left (latentProfile, "contract.let.s"))
+            , testCase "an affine node over one latent variable is bound by inversion, and nothing is sealed" $
+                latentSummary
+                    ["for_some: {h: " <> latentInt <> "}", "let: {s: (+ (* 2 h) 1)}", "accepts: {t: [s]}"]
+                    @?= Right ([("h", 1, "contract.accepts.t[0]")], [])
+            , testCase "a lone bounded variable: no condition, as inversion binds it" $ do
+                affineExistence [(2, ranged (Just 1) Nothing)] 1 @?= Nothing
+                affineExistence [(-3, ranged Nothing (Just 4))] 2 @?= Nothing
+                affineExistence [(1, ranged (Just 1) (Just 4))] 5 @?= Nothing
+            , testCase "a lone unbounded variable: its congruence, by the same rule" $ do
+                affineExistence [(-4, ranged Nothing Nothing)] 7 @?= Just (stride 4 3 Nothing Nothing)
+                affineExistence [(1, ranged Nothing Nothing)] 7 @?= Just (stride 1 0 Nothing Nothing)
+            , testCase "negative coefficients, and an upper limit on the bounded variable" $
+                existing
+                    [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, le: 0, latent: true}}"
+                    , "let: {s: (+ (* -2 p) (* -4 q) 3)}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, CallTime)]
             , testCase "without latent, a latent variable is beyond profile at its declaration" $
                 beyondAt
                     SolveL5

@@ -1,0 +1,26 @@
+# Affine nodes over latent variables. rows, 2h + 1 with h ≥ 1, and cols,
+# 14 - 3w with w ≤ 4, a negative coefficient on an upper bound, each read
+# one latent variable once, so L1's inversion binds it from its dim before
+# anything is sealed: it is computed and checked, and never in a witness.
+# mix, 2p + 6q + 1, reads two, so the rounds leave them unbound, and its
+# dim seals it: a sealed affine node. p is unbounded, and 2 divides 6, so
+# mix takes every odd integer, whatever q's bounds: its existence
+# condition, {int, mod: 2, rem: 1}, is a call requirement at mix. fits is
+# accepted; even fails h, which is 3/2; strides fails w, which is 11/3,
+# and mix, at the sealed node, with 8.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, latent: true}
+    w: {domain: int, le: 4, latent: true}
+    p: {domain: int, latent: true}
+    q: {domain: int, ge: 1, le: 3, latent: true}
+  let:
+    rows: (+ (* 2 h) 1)
+    cols: (- 14 (* 3 w))
+    mix: (+ (* 2 p) (* 6 q) 1)
+  accepts:
+    x: [rows, cols, mix]
+invocations:
+  fits: {shapes: {x: [7, 5, 9]}}
+  even: {shapes: {x: [4, 5, 9]}}
+  strides: {shapes: {x: [7, 3, 8]}}
