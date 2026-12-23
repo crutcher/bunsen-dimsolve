@@ -49,6 +49,8 @@ pub enum ProblemCode {
     /// A written rule or a declared requirement over constants alone that
     /// doesn't hold.
     NeverHolds,
+    /// A number past the bound: one written in a case, or a constant's value.
+    Bound,
 }
 
 impl ProblemCode {
@@ -59,6 +61,7 @@ impl ProblemCode {
     ///
     /// assert_eq!(ProblemCode::NotANumber.name(), "not_a_number");
     /// assert_eq!(ProblemCode::NeverHolds.name(), "never_holds");
+    /// assert_eq!(ProblemCode::Bound.name(), "bound");
     /// ```
     pub fn name(self) -> &'static str {
         match self {
@@ -78,6 +81,7 @@ impl ProblemCode {
             ProblemCode::GivenMismatch => "given_mismatch",
             ProblemCode::OperandDomain => "operand_domain",
             ProblemCode::NeverHolds => "never_holds",
+            ProblemCode::Bound => "bound",
         }
     }
 }

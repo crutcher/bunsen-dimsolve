@@ -1,0 +1,29 @@
+# The result of bound.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: w, at: "contract.accepts.x[0]", round: 0}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: contract.let.sq, membership: {domain: int, le: 10}}
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {w: 3}
+    shapes:
+      x: [3]
+      y: [9, 10]
+  past:
+    outcome: rejected
+    failures:
+      - {check: bound, at: contract.let.sq.be}
+      - {check: bound, at: "contract.yields.y[0]"}

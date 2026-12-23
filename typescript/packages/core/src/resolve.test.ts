@@ -248,4 +248,33 @@ instances: {i: {tile: 2}}
     );
     expect(r.system.syms.map((s) => printTerm(s.def))).toEqual(["(if (> tile 1) 1 0)", "(if (> tile 1) tile 0)"]);
   });
+
+  it("reports a constant past the bound where its guards hold, at its node, and checks nothing that reads it", () => {
+    const text = `
+contract:
+  params: {t: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}}
+  let:
+    big: {be: (* 4503599627370496 2), domain: int}
+    short: (+ (* 94906266 94906266) 1)
+    more: (+ big 1)
+  rules: {small: (< big 10)}
+  requires: {q: {term: (/ 1 (- big big)), domain: int}}
+  accepts:
+    x: [h, (+ h (if (< 1 0) (^ 2 60) 0)), (+ h (if (> t 0) (^ 2 60) 0)), (+ h (if (> h 1) (^ 2 60) 0))]
+instances: {i: {t: 1}}
+`;
+    expect(problems(text)).toEqual(["contract.let.big.be bound", "contract.let.short/0 bound"]);
+  });
+
+  it("decides a power from sizes, so (^ 9 (^ 9 9)) is past the bound at once", () => {
+    const start = Date.now();
+    expect(problems("contract: {for_some: {h: {domain: int}}, let: {big: (^ 9 (^ 9 9))}, accepts: {a: [h]}}")).toEqual([
+      "contract.let.big bound",
+    ]);
+    expect(problems("contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (^ -1 (^ 9 9)), (^ 1/2 53)]}}")).toEqual(
+      ["contract.accepts.a[2] bound"],
+    );
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
 });

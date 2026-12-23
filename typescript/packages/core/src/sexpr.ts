@@ -2,8 +2,8 @@
  * The S-expression reader and printer (spec/format.md, Expressions).
  *
  * {@link parseExpr} reads an expression's text into a surface {@link Expr}, each node with its term path, or the
- * problems it has: `syntax`, `arity` and `reserved_name`, at the paths the format gives them. Nothing here knows
- * what a name refers to: that is resolve's. {@link printExpr} writes the one printed form results compare.
+ * problems it has: `syntax`, `arity`, `reserved_name` and `bound`, at the paths the format gives them. Nothing
+ * here knows what a name refers to: that is resolve's. {@link printExpr} writes the one printed form results compare.
  *
  * @module
  */
@@ -51,6 +51,10 @@ function tree(tokens: readonly string[]): Tree | undefined {
 
 function atom(token: string, at: Path, problems: Problem[]): Expr | undefined {
   const value = Rat.parse(token);
+  if (value?.isBounded() === false) {
+    problems.push({ at, code: "bound", message: `${value} is past the bound, ±(2⁵³ − 1)` });
+    return undefined;
+  }
   if (value !== undefined) return { kind: "number", value, at };
   if (!isNameToken(token)) {
     problems.push({ at, code: "syntax", message: `'${token}' is neither a number atom nor a name` });

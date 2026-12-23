@@ -109,4 +109,27 @@ contract:
       }),
     );
   });
+
+  it("fails a call-time node past the bound, with no value, and taints what reads it", () => {
+    const text = `
+contract:
+  for_some: {w: {domain: int, ge: 1}}
+  let: {sq: {be: (* w w), domain: int, le: 10}}
+  accepts: {x: [w]}
+  yields: {y: [(* w w), (+ sq 1), (if (> w 5) (^ 2 60) 1), (+ 1 (* (- w w) (^ (- w 2) 100)))]}
+`;
+    const inst = instance(text);
+    expect(run(inst, { x: [3n] })).toEqual(["w=3"]);
+    expect(run(inst, { x: [94906266n] })).toEqual([
+      "bound contract.let.sq.be",
+      "bound contract.yields.y[0]",
+      "bound contract.yields.y[2]/1",
+      "bound contract.yields.y[3]/1/1",
+    ]);
+    expect(run(inst, { x: [94906265n] })).toEqual([
+      "membership contract.let.sq 9007199136250225",
+      "bound contract.yields.y[2]/1",
+      "bound contract.yields.y[3]/1/1",
+    ]);
+  });
 });

@@ -1,0 +1,19 @@
+# A constant term past the bound is `bound`, at resolve, where its guards hold:
+# `big`'s definition and y[0]. `big` has no value, so `more` and the rule
+# `small`, which read it, are not checked. Under a false guard, x[1], nothing
+# is evaluated; under a call-time guard, y[1], it is checked at invoke. `odd`
+# is outside its own membership, `operand_domain`, but a term that reads it is
+# still checked for its bound, as for an operator's requirement: y[2]/1.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+  let:
+    big: {be: (^ 9 (^ 9 9)), domain: int}
+    more: (+ big 1)
+    odd: {be: 5, domain: int, le: 3}
+  rules:
+    small: (< big 10)
+  accepts:
+    x: [h, (+ h (if (< 1 0) (^ 2 60) 0))]
+  yields:
+    y: [(* 4503599627370496 2), (if (> h 1) (^ 2 60) 1), (+ h (^ odd 100))]

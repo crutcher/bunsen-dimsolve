@@ -1,10 +1,12 @@
 /**
  * Forward evaluation (spec/levels.md, Principles: One meaning): the value of a term, given the values of the
  * names it reads. It is total, apart from an operand outside the membership its operator puts on it
- * (spec/format.md, Operand memberships), where the operator has no value.
+ * (spec/format.md, Operand memberships), and a value past the bound (spec/stages.md, Values past the bound): in
+ * either case the operator has no value.
  *
- * {@link applyOperator} and {@link OPERAND_REQUIREMENTS} are the operators' meaning, shared by every stage;
- * {@link Evaluator} evaluates whole terms over an {@link Env}, each sym from its definition, once.
+ * {@link applyOperator} and {@link OPERAND_REQUIREMENTS} are the operators' meaning, shared by every stage, and
+ * {@link applyOperator} is where every computed value meets the bound; {@link Evaluator} evaluates whole terms over an
+ * {@link Env}, each sym from its definition, once.
  *
  * @module
  */
@@ -65,17 +67,29 @@ function floorDiv(e: Rat, c: Rat): Rat {
 }
 
 /**
- * Applies an operator to its operands' values: its value, or `undefined` when an operand fails its requirement.
- *
- * @example
- * ```ts
- * applyOperator("/", [Rat.of(3n), Rat.of(2n)])?.toString(); // "3/2"
- * applyOperator("/", [Rat.of(3n), Rat.ZERO]); // undefined
- * applyOperator("mod", [Rat.of(-7n), Rat.of(3n)])?.toString(); // "2": floored
- * ```
+ * What applying an operator to its operands' values gives: its value, the index of the first operand that fails
+ * its requirement, or that its value is past the bound.
  */
-export function applyOperator(op: ArithOperator, args: readonly Rat[]): Rat | undefined {
-  if (failedOperand(op, args) !== undefined) return undefined;
+export type Applied =
+  | { readonly kind: "value"; readonly value: Rat }
+  | { readonly kind: "operand"; readonly index: number }
+  | { readonly kind: "bound" };
+
+const PAST_BOUND: Applied = { kind: "bound" };
+
+/**
+ * Whether `base ^ exponent` is past the bound, decided from sizes alone, before computing it, where the exponent is
+ * large. A power with an exponent of magnitude above 53 is bounded only when its base is -1, 0 or 1: any other base
+ * has a numerator or a denominator of magnitude at least 2, and 2⁵⁴ is past the bound.
+ */
+function powerPastBound(base: Rat, exponent: bigint): boolean {
+  const k = exponent < 0n ? -exponent : exponent;
+  if (k <= 53n) return false;
+  return !(base.den === 1n && base.num >= -1n && base.num <= 1n);
+}
+
+/** An operator's value on operands that meet its requirements, unbounded. */
+function compute(op: ArithOperator, args: readonly Rat[]): Rat {
   const [a, b] = args as [Rat, Rat];
   switch (op) {
     case "+":
@@ -87,7 +101,7 @@ export function applyOperator(op: ArithOperator, args: readonly Rat[]): Rat | un
     case "neg":
       return a.neg();
     case "/":
-      return a.div(b);
+      return a.div(b) ?? Rat.ZERO;
     case "div":
       return floorDiv(a, b);
     case "mod":
@@ -103,8 +117,46 @@ export function applyOperator(op: ArithOperator, args: readonly Rat[]): Rat | un
     case "abs":
       return a.abs();
     case "^":
-      return a.pow(b.num);
+      return a.pow(b.num) ?? Rat.ZERO;
   }
+}
+
+/**
+ * Applies an operator to its operands' values, each bounded: its value, the first operand that fails its
+ * requirement, or that its value is past the bound. Only the operator's reduced result is a value, so the partial
+ * results of an operator with more than two arguments are not checked. A power is decided from sizes before it is
+ * computed, so `(^ 9 (^ 9 9))` is past the bound at once.
+ *
+ * @example
+ * ```ts
+ * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "bound" }
+ * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n), Rat.of(1n, 2n ** 30n)]); // { kind: "value", value: 2^30 }
+ * apply("/", [Rat.ONE, Rat.ZERO]); // { kind: "operand", index: 1 }
+ * ```
+ */
+export function apply(op: ArithOperator, args: readonly Rat[]): Applied {
+  const failed = failedOperand(op, args);
+  if (failed !== undefined) return { kind: "operand", index: failed };
+  if (op === "^" && powerPastBound(args[0] as Rat, (args[1] as Rat).num)) return PAST_BOUND;
+  const value = compute(op, args);
+  return value.isBounded() ? { kind: "value", value } : PAST_BOUND;
+}
+
+/**
+ * Applies an operator to its operands' values: its value, or `undefined` when an operand fails its requirement or
+ * the value is past the bound ({@link apply} tells the two apart).
+ *
+ * @example
+ * ```ts
+ * applyOperator("/", [Rat.of(3n), Rat.of(2n)])?.toString(); // "3/2"
+ * applyOperator("/", [Rat.of(3n), Rat.ZERO]); // undefined
+ * applyOperator("mod", [Rat.of(-7n), Rat.of(3n)])?.toString(); // "2": floored
+ * applyOperator("^", [Rat.of(9n), Rat.of(387420489n)]); // undefined: past the bound
+ * ```
+ */
+export function applyOperator(op: ArithOperator, args: readonly Rat[]): Rat | undefined {
+  const r = apply(op, args);
+  return r.kind === "value" ? r.value : undefined;
 }
 
 /**
@@ -198,6 +250,21 @@ export class Evaluator {
         return this.term(c ? t.then : t.else);
       }
     }
+  }
+
+  /**
+   * Whether a node is past the bound: an operator whose operands have values, and whose own value is past the
+   * bound. Any other node, and one whose operands don't all have values, is not.
+   */
+  pastBound(t: Term): boolean {
+    if (t.kind !== "op") return false;
+    const args: Rat[] = [];
+    for (const a of t.args) {
+      const v = this.term(a);
+      if (v === undefined) return false;
+      args.push(v);
+    }
+    return apply(t.op, args).kind === "bound";
   }
 
   /** Whether a relation holds, or `undefined` when a side has no value. */

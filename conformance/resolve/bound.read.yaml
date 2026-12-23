@@ -1,0 +1,13 @@
+# Read's output for bound.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+  let:
+    big: {be: "(^ 9 (^ 9 9))", domain: int}
+    more: "(+ big 1)"
+    odd: {be: "5", domain: int, le: 3}
+  rules: {small: "(< big 10)"}
+  accepts:
+    x: [h, "(+ h (if (< 1 0) (^ 2 60) 0))"]
+  yields:
+    y: ["(* 4503599627370496 2)", "(if (> h 1) (^ 2 60) 1)", "(+ h (^ odd 100))"]

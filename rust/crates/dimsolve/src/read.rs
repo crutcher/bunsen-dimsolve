@@ -3,9 +3,10 @@
 //! Read applies the YAML rules ([`yaml`](crate::yaml::read)), then checks every position of the case
 //! (`spec/format.md`, Reading a case): maps and lists, their keys, numbers,
 //! names, words and expressions. It reports `yaml`, `wrong_kind`,
-//! `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name` and
-//! `arity`, and looks no further into a position that has a problem. `yaml` is
-//! reported alone, at `(root)`.
+//! `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name`,
+//! `arity`, and `bound` for a number written past the bound, and looks no
+//! further into a position that has a problem. `yaml` is reported alone, at
+//! `(root)`.
 
 use crate::{
     case::{
@@ -197,13 +198,14 @@ impl Reader {
         }
     }
 
-    /// A number position: a YAML integer, or a number atom in a string.
+    /// A number position: a YAML integer, or a number atom in a string,
+    /// within the bound once reduced.
     fn number(
         &mut self,
         node: &Node,
         at: &Path,
     ) -> Option<Rat> {
-        let n = match node {
+        let n: Option<Rat> = match node {
             Node::Scalar(Scalar {
                 value: ScalarValue::Int(i),
                 ..
@@ -214,10 +216,17 @@ impl Reader {
             }) => text.parse().ok(),
             _ => None,
         };
-        if n.is_none() {
-            self.problem(at, ProblemCode::NotANumber);
+        match n {
+            None => {
+                self.problem(at, ProblemCode::NotANumber);
+                None
+            }
+            Some(n) if !n.is_bounded() => {
+                self.problem(at, ProblemCode::Bound);
+                None
+            }
+            Some(n) => Some(n),
         }
-        n
     }
 
     /// An expression position: S-expression text in a string, or a YAML
@@ -834,6 +843,29 @@ contract:
                 "contract.accepts.x[2]/0 syntax",
                 "contract.accepts.x[3] syntax",
                 "contract.for_some.$b syntax",
+            ]
+        );
+    }
+
+    #[test]
+    fn numbers_past_the_bound() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  params: {k: {domain: int, ne: \"-9007199254740992\"}}
+  for_some: {h: {domain: int, ge: 1, le: \"9007199254740992\", mod: \"18014398509481982/2\"}}
+  accepts: {x: [h, (* h 1/9007199254740992), (* h 18014398509481982/2)]}
+instances: {i: {k: \"1/9007199254740992\"}}
+invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 9007199254740991]}}}
+"
+            ),
+            [
+                "contract.accepts.x[1]/1 bound",
+                "contract.for_some.h.le bound",
+                "contract.params.k.ne bound",
+                "instances.i.k bound",
+                "invocations.v.shapes.x[1] bound",
             ]
         );
     }

@@ -338,8 +338,10 @@ impl ProcessTemplate {
     /// The values are checked against the parameter domain, in order: the
     /// memberships, by name; the rules over parameters alone, by name; the
     /// declared requirements over parameters alone, by name; then every implied
-    /// rule, by path. The first that fails refuses the instance. A check whose
-    /// terms have no value is passed over.
+    /// rule and the bound of every parameter-time term, by path, a term's bound
+    /// before an implied rule at the same path. The first that fails refuses
+    /// the instance. A check whose terms have no value is passed over: a check
+    /// inside them fails.
     ///
     /// # Panics
     ///
@@ -414,19 +416,44 @@ impl ProcessTemplate {
                 });
             }
         }
-        'implied: for r in &sys.implied {
-            for g in &r.guards {
+        // The implied rules and the bounds, merged by path, a bound first.
+        enum Late<'s> {
+            Bound(&'s crate::system::BoundCheck),
+            Implied(&'s crate::system::Requirement),
+        }
+        let mut late: Vec<(&Path, u8, Late<'_>)> = sys
+            .bounds
+            .iter()
+            .map(|b| (&b.at, 0, Late::Bound(b)))
+            .chain(sys.implied.iter().map(|r| (&r.at, 1, Late::Implied(r))))
+            .collect();
+        late.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        'late: for (_, _, check) in late {
+            let guards = match &check {
+                Late::Bound(b) => &b.guards,
+                Late::Implied(r) => &r.guards,
+            };
+            for g in guards {
                 if ev.guard(g).0 != Some(true) {
-                    continue 'implied;
+                    continue 'late;
                 }
             }
-            if let Some(q) = ev.operand(r.operand).value
-                && !r.membership.contains(&q)
-            {
-                return Some(Refusal::Membership {
-                    at: r.at.clone(),
-                    value: q,
-                });
+            match check {
+                Late::Bound(b) => {
+                    if ev.is_past_bound(b.term) {
+                        return Some(Refusal::Bound { at: b.at.clone() });
+                    }
+                }
+                Late::Implied(r) => {
+                    if let Some(q) = ev.operand(r.operand).value
+                        && !r.membership.contains(&q)
+                    {
+                        return Some(Refusal::Membership {
+                            at: r.at.clone(),
+                            value: q,
+                        });
+                    }
+                }
             }
         }
         None
@@ -450,6 +477,11 @@ pub enum Refusal {
         /// Where.
         at: Path,
     },
+    /// A parameter-time term whose value is past the bound, at its term path.
+    Bound {
+        /// Where.
+        at: Path,
+    },
 }
 
 impl fmt::Display for Refusal {
@@ -460,6 +492,7 @@ impl fmt::Display for Refusal {
         match self {
             Refusal::Membership { at, value } => write!(f, "{value} breaks the membership at {at}"),
             Refusal::Rule { at } => write!(f, "the rule {at} is false"),
+            Refusal::Bound { at } => write!(f, "the value of {at} is past the bound"),
         }
     }
 }
@@ -877,6 +910,117 @@ contract:
         );
     }
 
+    #[test]
+    fn instantiate_refuses_a_parameter_time_term_past_the_bound() {
+        let (t, _) = template(
+            "
+contract:
+  params: {t: {domain: int, ge: 0}, u: {domain: rat}}
+  for_some: {h: {domain: int, ge: 1}}
+  rules: {small: (<= (^ 2 t) (^ 2 40))}
+  accepts:
+    a: [h, (* h (^ 2 t))]
+    b: [(* h (/ 1 u))]
+    c: [(* h (^ 3 t))]
+    d: [(* h (if (> h 1) (^ 5 t) 1))]
+    e: [(* h (if (> t 100) (^ 7 t) 1))]
+instances: {i: {t: 1, u: 1}}
+",
+        );
+        let r = |tv: i64, u: i64| match t.instantiate(vec![Rat::from(tv), Rat::from(u)]) {
+            InstanceOutcome::Instantiated(_) => "instantiated".to_string(),
+            InstanceOutcome::Refused(r) => r.to_string(),
+        };
+        // The rule reads a value past the bound, so it is passed over, and the
+        // bound is reported; it comes before b's divisor by path.
+        assert_eq!(
+            r(60, 0),
+            "the value of contract.accepts.a[1]/1 is past the bound"
+        );
+        assert_eq!(
+            r(34, 0),
+            "0 breaks the membership at contract.accepts.b[0]/1/1"
+        );
+        assert_eq!(
+            r(34, 1),
+            "the value of contract.accepts.c[0]/1 is past the bound"
+        );
+        assert_eq!(r(45, 1), "the rule contract.rules.small is false");
+        assert_eq!(r(33, 1), "instantiated");
+        // d's power is under a call-time guard, and e's under a false one.
+        let (t, _) = template(
+            "
+contract:
+  params: {t: {domain: int, ge: 0}}
+  for_some: {h: {domain: int, ge: 1}}
+  accepts:
+    d: [h, (* h (if (> h 1) (^ 5 t) 1))]
+    e: [(* h (if (> t 100) (^ 7 t) 1))]
+instances: {i: {t: 1}}
+",
+        );
+        assert!(matches!(
+            t.instantiate(vec![Rat::from(60)]),
+            InstanceOutcome::Instantiated(_)
+        ));
+        assert_eq!(
+            t.instantiate(vec![Rat::from(101)]),
+            InstanceOutcome::Refused(Refusal::Bound {
+                at: Path::root()
+                    .key("contract")
+                    .key("accepts")
+                    .key("e")
+                    .index(0)
+                    .arg(1)
+                    .arg(1)
+            })
+        );
+    }
+
+    #[test]
+    fn invoke_fails_a_call_time_term_past_the_bound() {
+        let (t, _) = template(
+            "
+contract:
+  for_some: {w: {domain: int, ge: 1}}
+  let: {sq: {be: (* w w), domain: int, le: 10}}
+  accepts: {x: [w]}
+  yields: {y: [(* w w), (+ sq 1), (^ 9 (^ 9 w)), (if (> w 5) (^ 2 60) 1)]}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        match i.invoke(&given(&[&[1]])) {
+            Some(InvocationOutcome::Accepted(s)) => {
+                assert_eq!(s.shapes[1].1, [1, 2, 387420489, 1].map(Rat::from))
+            }
+            other => panic!("{other:?}"),
+        }
+        // 9^(9^2), and 9^(9^3) at once: decided from sizes.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[2]]))),
+            ["bound contract.yields.y[2]"]
+        );
+        assert_eq!(
+            failures(i.invoke(&given(&[&[3]]))),
+            ["bound contract.yields.y[2]"]
+        );
+        // A sym is past the bound at its definition's term; what reads it is
+        // tainted, and its membership is not checked.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[94906266]]))),
+            [
+                "bound contract.let.sq.be",
+                "bound contract.yields.y[0]",
+                // 9^w is past the bound already, so its power reads a tainted
+                // value.
+                "bound contract.yields.y[2]/1",
+                "bound contract.yields.y[3]/1",
+            ]
+        );
+    }
+
     /// L0 contracts with one accepted shape `x` of three dims, and no
     /// parameters.
     const CONTRACTS: [&str; 3] = [
@@ -902,6 +1046,93 @@ contract:
 
     fn instance_of(text: &str) -> ProcessTemplate {
         template(text).0
+    }
+
+    /// An L0 contract whose values grow with its given values.
+    const GROWING: &str = "
+contract:
+  for_some: {b: {domain: int, ge: 1}, c: {domain: int, ge: 1}, n: {domain: int}}
+  let: {sq: (* b b)}
+  rules: {nr: (= n (* b c))}
+  accepts: {x: [b, c, (+ b c)]}
+  yields: {y: [n, sq, (^ c 3), (+ sq n)]}
+";
+
+    const B: i64 = crate::rational::BOUND;
+
+    /// A given value: small, near the square root of the bound, or near the
+    /// bound itself.
+    fn given_value() -> impl proptest::strategy::Strategy<Value = i64> {
+        prop_oneof![-3i64..100, (1i64 << 26)..(1i64 << 27), (B - 1000)..=B,]
+    }
+
+    /// Every value a result reports: its solution's, or its failures'.
+    fn reported_values(outcome: &InvocationOutcome) -> Vec<Rat> {
+        match outcome {
+            InvocationOutcome::Accepted(s) => s
+                .witness
+                .iter()
+                .map(|(_, v)| v.clone())
+                .chain(s.shapes.iter().flat_map(|(_, vs)| vs.iter().cloned()))
+                .collect(),
+            InvocationOutcome::Rejected(fs) => fs.iter().filter_map(|f| f.value.clone()).collect(),
+        }
+    }
+
+    /// Which stage reports a value past the bound in a contract with a term
+    /// `(* x k)`, where `x` is written, a parameter, or a variable.
+    fn stage_of_bound(
+        x: i64,
+        k: i64,
+        stage: usize,
+    ) -> Result<(), String> {
+        let text = match stage {
+            0 => format!(
+                "contract: {{for_some: {{h: {{domain: int}}}}, accepts: {{a: [h]}}, yields: {{y: [\"{}\"]}}}}",
+                i128::from(x) * i128::from(k)
+            ),
+            1 => format!(
+                "contract: {{for_some: {{h: {{domain: int}}}}, accepts: {{a: [h]}}, yields: {{y: [(* {x} {k})]}}}}"
+            ),
+            2 => format!(
+                "contract: {{params: {{t: {{domain: int}}}}, for_some: {{}}, yields: {{y: [(* t {k})]}}}}\ninstances: {{i: {{t: {x}}}}}"
+            ),
+            _ => format!(
+                "contract: {{for_some: {{w: {{domain: int}}}}, accepts: {{a: [w]}}, yields: {{y: [(* w {k})]}}}}"
+            ),
+        };
+        let case = read_case(&text).map_err(|ps| {
+            ps.iter()
+                .map(|p| format!("read {} {}", p.at, p.code))
+                .collect::<String>()
+        })?;
+        let resolved = resolve_case(&case).map_err(|ps| {
+            ps.iter()
+                .map(|p| format!("resolve {} {}", p.at, p.code))
+                .collect::<String>()
+        })?;
+        let t = ProcessTemplate::compile(
+            case.contract,
+            resolved.system,
+            &implemented_profile(),
+            TargetConfig::default(),
+        );
+        let params = if stage == 2 {
+            vec![Rat::from(x)]
+        } else {
+            vec![]
+        };
+        let i = match t.instantiate(params) {
+            InstanceOutcome::Instantiated(i) => i,
+            InstanceOutcome::Refused(r) => return Err(format!("instantiate {r}")),
+        };
+        if stage == 3 {
+            match i.invoke(&given(&[&[x]])) {
+                Some(InvocationOutcome::Accepted(_)) => {}
+                outcome => return Err(format!("invoke {}", failures(outcome).join(", "))),
+            }
+        }
+        Ok(())
     }
 
     proptest! {
@@ -941,6 +1172,67 @@ contract:
                 }
                 InvocationOutcome::Rejected(fs) => prop_assert!(!fs.is_empty()),
             }
+        }
+
+        /// Every value a solve reports is bounded, whatever the given values.
+        #[test]
+        fn every_value_a_solve_reports_is_bounded(
+            which in 0..=CONTRACTS.len(),
+            x in prop::collection::vec(given_value(), 3),
+        ) {
+            let text = CONTRACTS.get(which).copied().unwrap_or(GROWING);
+            let t = instance_of(text);
+            let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else { panic!() };
+            let outcome = i.invoke(&given(&[&x])).unwrap();
+            for v in reported_values(&outcome) {
+                prop_assert!(v.is_bounded(), "{v}");
+            }
+        }
+
+        /// Values well inside the bound solve as they do in exact arithmetic,
+        /// with no `bound` failure.
+        #[test]
+        fn values_well_inside_the_bound_solve_as_before(
+            b in 1i64..2000,
+            c in 1i64..2000,
+            which in 0..CONTRACTS.len(),
+            x in prop::collection::vec(-3i64..12, 3),
+        ) {
+            let t = instance_of(GROWING);
+            let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else { panic!() };
+            let Some(InvocationOutcome::Accepted(s)) = i.invoke(&given(&[&[b, c, b + c]])) else {
+                panic!("not accepted")
+            };
+            let y: Vec<Rat> = [b * c, b * b, c * c * c, b * b + b * c].into_iter().map(Rat::from).collect();
+            prop_assert_eq!(&s.shapes[1].1, &y);
+
+            let t = instance_of(CONTRACTS[which]);
+            let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else { panic!() };
+            if let InvocationOutcome::Rejected(fs) = i.invoke(&given(&[&x])).unwrap() {
+                prop_assert!(fs.iter().all(|f| f.check != Check::Bound));
+            }
+        }
+
+        /// One value pushed past the bound gives `bound` at the stage that
+        /// computes it: read for a written number, resolve for a constant,
+        /// instantiate for a parameter's, invoke for a variable's. Just inside
+        /// the bound, every stage passes.
+        #[test]
+        fn one_value_past_the_bound_gives_bound_at_its_stage(
+            k in 2i64..5000,
+            above in 0i64..1000,
+            stage in 0usize..4,
+        ) {
+            let inside = B / k;
+            let past = (inside + 1 + above).min(B);
+            prop_assert_eq!(stage_of_bound(inside, k, stage), Ok(()));
+            let expected = match stage {
+                0 => "read contract.yields.y[0] bound".to_string(),
+                1 => "resolve contract.yields.y[0] bound".to_string(),
+                2 => "instantiate the value of contract.yields.y[0] is past the bound".to_string(),
+                _ => "invoke bound contract.yields.y[0]".to_string(),
+            };
+            prop_assert_eq!(stage_of_bound(past, k, stage), Err(expected));
         }
 
         /// The reference report doesn't depend on the order the schedule's steps run in.

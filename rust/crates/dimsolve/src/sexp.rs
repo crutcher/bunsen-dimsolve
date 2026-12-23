@@ -2,7 +2,8 @@
 //!
 //! An expression is S-expression text (`spec/format.md`, Expressions).
 //! [`parse`] reads it into an [`Expr`], reporting read's problems at term
-//! paths: `syntax`, `arity` and `reserved_name`. [`Expr`]'s `Display` is the
+//! paths: `syntax`, `arity`, `reserved_name`, and `bound` for a number atom
+//! past the bound once reduced. [`Expr`]'s `Display` is the
 //! spec's printed form, which results write and the cover rule compares.
 //!
 //! Nothing here knows what a name refers to, or where a relation may appear:
@@ -463,7 +464,12 @@ fn atom(
     problems: &mut Problems,
 ) -> Option<Expr> {
     if let Ok(n) = token.parse::<Rat>() {
-        Some(Expr::Num(n))
+        if n.is_bounded() {
+            Some(Expr::Num(n))
+        } else {
+            problems.add(path.clone(), ProblemCode::Bound);
+            None
+        }
     } else if is_name(token) {
         if is_reserved(token) {
             problems.add(path.clone(), ProblemCode::ReservedName);
@@ -519,6 +525,10 @@ mod tests {
         assert_eq!(problems_of("off"), ["e reserved_name"]);
         assert_eq!(problems_of("(+ 007 1)"), ["e/0 syntax"]);
         assert_eq!(problems_of("(+ 1.5 1)"), ["e/0 syntax"]);
+        assert_eq!(problems_of("(+ h 9007199254740992)"), ["e/1 bound"]);
+        assert_eq!(problems_of("(+ h -1/9007199254740992)"), ["e/1 bound"]);
+        assert_eq!(problems_of("9007199254740992"), ["e bound"]);
+        assert!(problems_of("(+ h -9007199254740991 18014398509481982/2)").is_empty());
         assert!(problems_of("(if (< 1 0) (/ 1 0) 2)").is_empty());
         assert!(problems_of("  (+\n h\t1)  ").is_empty());
     }

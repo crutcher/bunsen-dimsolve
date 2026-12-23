@@ -1,6 +1,6 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Rat } from "./rational.js";
+import { BOUND, Rat } from "./rational.js";
 import { arbRat } from "./testing/arbitraries.js";
 
 describe("Rat", () => {
@@ -47,5 +47,14 @@ describe("Rat", () => {
 
   it("orders consistently with subtraction", () => {
     fc.assert(fc.property(arbRat, arbRat, (a, b) => Math.sign(a.compare(b)) === a.sub(b).sign()));
+  });
+
+  it("is bounded when its reduced numerator and denominator are within 2^53 - 1", () => {
+    expect(Rat.of(BOUND).isBounded()).toBe(true);
+    expect(Rat.of(-BOUND, BOUND - 1n).isBounded()).toBe(true);
+    expect(Rat.of(BOUND + 1n).isBounded()).toBe(false);
+    expect(Rat.of(-BOUND - 1n).isBounded()).toBe(false);
+    expect(Rat.of(1n, BOUND + 1n).isBounded()).toBe(false);
+    expect(Rat.of(2n * BOUND, 2n).isBounded()).toBe(true);
   });
 });

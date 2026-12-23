@@ -140,9 +140,14 @@ const MEMBERSHIPS = [
 /** Expressions' text over `names`, values (`e`) and relations (`r`), each operator at an arity it takes. */
 function arbTexts(names: readonly string[]): { e: fc.Arbitrary<string>; r: fc.Arbitrary<string> } {
   const leaf = fc.oneof(
-    fc.constantFrom(...names),
-    fc.integer({ min: -3, max: 9 }).map(String),
-    fc.constantFrom("1/2", "3/2"),
+    { arbitrary: fc.constantFrom(...names), weight: 4 },
+    { arbitrary: fc.integer({ min: -3, max: 9 }).map(String), weight: 4 },
+    { arbitrary: fc.constantFrom("1/2", "3/2"), weight: 2 },
+    // Numbers near the bound, and near its square root, so that some values pass it.
+    {
+      arbitrary: fc.constantFrom("94906266", "4503599627370496", "-9007199254740991", "1/9007199254740991"),
+      weight: 1,
+    },
   );
   return fc.letrec<{ e: string; r: string }>((tie) => ({
     e: fc.oneof(
@@ -154,9 +159,8 @@ function arbTexts(names: readonly string[]): { e: fc.Arbitrary<string>; r: fc.Ar
       fc.tuple(fc.constantFrom("-", "/", "div", "mod"), tie("e"), tie("e")).map(([op, a, b]) => `(${op} ${a} ${b})`),
       fc.tuple(fc.constantFrom("neg", "abs", "floor", "ceil"), tie("e")).map(([op, a]) => `(${op} ${a})`),
       fc.tuple(tie("e"), fc.integer({ min: -2, max: 3 })).map(([a, k]) => `(^ ${a} ${k})`),
-      // An exponent that isn't a constant, so that the base's guard, [<, k, 0], is not decided at resolve; clamped to
-      // [-2, 2], so that no value grows past what a test can compute.
-      fc.tuple(tie("e"), tie("e")).map(([a, k]) => `(^ ${a} (min 2 (max -2 ${k})))`),
+      // An exponent that isn't a constant, so that the base's guard, [<, k, 0], is not decided at resolve.
+      fc.tuple(tie("e"), tie("e")).map(([a, k]) => `(^ ${a} ${k})`),
       fc
         .tuple(tie("r"), fc.array(tie("e"), { maxLength: 2 }))
         .map(([r, branches]) => `(if ${[r, ...branches].join(" ")})`),
@@ -177,7 +181,8 @@ function quote(text: string): string {
  * The text of a case that is likely to be valid: parameters, variables, syms in `let` order, rules, a declared
  * requirement with guards, one or two accepted shapes, the second often with no dims, and a yielded shape over
  * them, and instances and invocations that give what they must. Its `if`s and its powers with an exponent that is
- * not a constant give requirements under guards of every kind.
+ * not a constant give requirements under guards of every kind. Some of its numbers are near the bound, so some
+ * values pass it, at every binding time.
  * Its expressions use every operator, so resolve may still refuse one: filter on resolve.
  */
 export const arbCaseText: fc.Arbitrary<string> = fc

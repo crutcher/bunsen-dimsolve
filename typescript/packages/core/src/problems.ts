@@ -1,8 +1,9 @@
 /**
  * The problems of an invalid case (spec/format.md, Problem codes), and their order.
  *
- * Read reports the first eight codes, resolve the rest. A problem is compared by its path and its code only;
- * its message is this implementation's own.
+ * Read reports the first eight codes, resolve the rest; both report `bound`, read for a number written past the
+ * bound, resolve for a constant's value past it. A problem is compared by its path and its code only; its message
+ * is this implementation's own.
  *
  * @module
  */
@@ -17,7 +18,8 @@ export type ReadCode =
   | "syntax"
   | "not_a_number"
   | "reserved_name"
-  | "arity";
+  | "arity"
+  | "bound";
 
 /** The codes resolve reports. */
 export type ResolveCode =
@@ -28,7 +30,8 @@ export type ResolveCode =
   | "membership_form"
   | "given_mismatch"
   | "operand_domain"
-  | "never_holds";
+  | "never_holds"
+  | "bound";
 
 /** Every problem code. */
 export type ProblemCode = ReadCode | ResolveCode;

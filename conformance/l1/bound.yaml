@@ -1,0 +1,17 @@
+# Inversion gives a variable its value: h = 3 × a[0], past the bound, is a
+# `bound` failure at h's for_some entry. sq is past the bound at its
+# definition's term, and y[2]'s product too; y[0] and y[1] read them, so they
+# are tainted, and sq's membership is not checked.
+contract:
+  for_some:
+    h: {domain: rat}
+    w: {domain: int, ge: 1}
+  let:
+    sq: {be: (* w w), domain: int, le: 10}
+  accepts:
+    a: [(/ h 3), w]
+  yields:
+    y: [h, sq, (+ (* w w) 1)]
+invocations:
+  fits: {shapes: {a: [1, 3]}}
+  past: {shapes: {a: [9007199254740991, 94906266]}}

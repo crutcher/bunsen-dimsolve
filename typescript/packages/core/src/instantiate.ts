@@ -4,15 +4,16 @@
  *
  * The parameter values are checked against the parameter domain, in the spec's order: the parameters'
  * memberships, by name; the written rules in the signature, by name; the declared requirements in the signature, by
- * name; then every implied rule, none left out by pruning, by path. Name order is sorted by code point. A rule or a
- * declared requirement over constants alone was checked at resolve, and is not checked again. The first check that
- * fails is the refusal. A check whose terms have no value is passed over: an implied rule inside them fails, and is
- * reported. At L0 there are no determinacy conditions and no quotients, so an instance is never undetermined or
- * vacuous.
+ * name; then every implied rule, none left out by pruning, and the bound of every parameter-time node, by path, a
+ * node's bound first. Name order is sorted by code point. A rule or a declared requirement over constants alone was
+ * checked at resolve, and is not checked again. The first check that fails is the refusal. A check whose terms have
+ * no value is passed over: an implied rule or a bound inside them fails, and is reported. At L0 there are no
+ * determinacy conditions and no quotients, so an instance is never undetermined or vacuous.
  *
  * @module
  */
-import { Evaluator } from "./evaluate.js";
+import { boundChecks, boundTime } from "./bound.js";
+import { BindingTimes, Evaluator } from "./evaluate.js";
 import { compareText, type Path } from "./path.js";
 import type { Rat } from "./rational.js";
 import type { ProcessTemplate } from "./template.js";
@@ -30,6 +31,7 @@ export type InstanceOutcome =
   | { readonly outcome: "instantiated"; readonly instance: ProcessInstance }
   | { readonly outcome: "refused"; readonly check: "membership"; readonly at: Path; readonly value: Rat }
   | { readonly outcome: "refused"; readonly check: "rule"; readonly at: Path }
+  | { readonly outcome: "refused"; readonly check: "bound"; readonly at: Path }
   | { readonly outcome: "undetermined"; readonly free: readonly string[] }
   | { readonly outcome: "vacuous"; readonly at: Path | undefined };
 
@@ -71,12 +73,38 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
     }
   }
 
+  // The implied rules and the bounds of the parameter-time nodes, together in term-path order, a node's bound before
+  // a rule at the same path: a check whose terms have no value is passed over.
+  const times = new BindingTimes(system);
+  const checks: { at: Path; bound: boolean; check: () => InstanceOutcome | undefined }[] = [];
+  for (const b of boundChecks(system)) {
+    if (boundTime(b, times) !== "parameter") continue;
+    checks.push({
+      at: b.at,
+      bound: true,
+      check: () =>
+        b.guards.every((g) => ev.rel(g) === true) && ev.pastBound(b.node)
+          ? { outcome: "refused", check: "bound", at: b.at }
+          : undefined,
+    });
+  }
   for (const { requirement: r } of template.template.implied) {
-    if (!r.guards.every((g) => ev.rel(g) === true)) continue;
-    const v = ev.term(r.operand);
-    if (v !== undefined && !r.membership.contains(v)) {
-      return { outcome: "refused", check: "membership", at: r.at, value: v };
-    }
+    checks.push({
+      at: r.at,
+      bound: false,
+      check: () => {
+        if (!r.guards.every((g) => ev.rel(g) === true)) return undefined;
+        const v = ev.term(r.operand);
+        return v !== undefined && !r.membership.contains(v)
+          ? { outcome: "refused", check: "membership", at: r.at, value: v }
+          : undefined;
+      },
+    });
+  }
+  checks.sort((a, b) => compareText(a.at, b.at) || Number(b.bound) - Number(a.bound));
+  for (const c of checks) {
+    const refused = c.check();
+    if (refused !== undefined) return refused;
   }
 
   return { outcome: "instantiated", instance: { template, params } };

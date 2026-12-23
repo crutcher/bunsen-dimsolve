@@ -1,0 +1,17 @@
+# Read's output for bound.yaml.
+contract:
+  for_some:
+    w: {domain: int, ge: 1}
+  let:
+    sq: {be: "(* w w)", domain: int, le: 10}
+  accepts:
+    x: [w]
+  yields:
+    y: ["(* w w)", "(+ sq 1)"]
+invocations:
+  fits:
+    shapes:
+      x: [3]
+  past:
+    shapes:
+      x: [94906266]

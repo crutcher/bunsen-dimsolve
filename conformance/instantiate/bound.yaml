@@ -1,0 +1,18 @@
+# A parameter-time term past the bound refuses the instance, `bound`, with no
+# value. The bounds and the implied rules are checked together, in the order of
+# their term paths, so a[1]/1's bound comes before b's divisor, and c's after it.
+contract:
+  params:
+    t: {domain: int, ge: 0}
+    u: {domain: rat}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: [h, (* h (^ 2 t))]
+    b: [(* h (/ 1 u))]
+    c: [(* h (^ 3 t))]
+instances:
+  bound_first:   {t: 60, u: 0}
+  implied_first: {t: 34, u: 0}
+  bound_last:    {t: 34, u: 1}
+  fine:          {t: 33, u: 1}
