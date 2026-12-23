@@ -12,5 +12,9 @@
 //!   (default the implementation's, `L2`).
 //! - `dimsolve conformance DIR`: run the corpus under `DIR`; exits 1 when a
 //!   result fails or the corpus is malformed.
+//!
+//! Each takes a target config: `--strategies LIST`, strategy names separated
+//! by commas (`reference`, `factored`, `fast-reject`; default `reference`),
+//! and `--select first|all` (default `first`).
 
 pub mod conformance;

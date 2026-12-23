@@ -1,0 +1,1165 @@
+//! Strategies: what a compile may use, and how each plans and runs a solve.
+//!
+//! A compile takes a [`TargetConfig`] (`spec/stages.md`, The caller's
+//! operations): an ordered list of at least one [`Permitted`] strategy, each
+//! with its [`Restrictions`], and a [`Select`]. Each strategy that the compile
+//! keeps gives the template a section, its plan
+//! ([`crate::process::StrategySection`]), and each instance a section of its
+//! own, the plan made concrete under the parameter values
+//! ([`crate::process::InstanceSection`]). Every strategy here is sufficient for
+//! every contract its determination solves, so `select: first` keeps the first
+//! strategy listed, and `select: all` every one.
+//!
+//! This implementation's strategies, each named as the target config writes
+//! it:
+//!
+//! - [`Strategy::Reference`] (`reference`): the reference determination's
+//!   assignments and checks in a straight line, with every block solved by
+//!   exact elimination at the call. Running it gives the reference report of a
+//!   rejection, the failures on the boundary.
+//! - [`Strategy::Factored`] (`factored`): the same schedule, but each block
+//!   whose coefficients read only constants and parameters ([`factorable`]) is
+//!   factored once, at instantiate ([`Factorization`]), and each call only
+//!   evaluates its rests and substitutes. Other blocks are solved by
+//!   elimination at the call. It gives the reference's reports too.
+//! - [`Strategy::FastReject`] (`fast-reject`): the factored plan, run so that a
+//!   call stops at the first check that fails and gives the rejection alone,
+//!   with no failures and no boundary worked out
+//!   ([`crate::process::Rejection::Bare`]).
+//!
+//! Every strategy gives the same outcomes (`spec/stages.md`, rule 5): an
+//! accepted call has the same witness and shapes in each, and a call that one
+//! rejects, every one rejects. This implementation guarantees `diagnostics`,
+//! so a bare rejection is run again through the reference strategy to give the
+//! reference report ([`crate::process::ProcessInstance::try_invoke`]).
+
+use std::fmt;
+
+use crate::{
+    affine::Block,
+    eval::Evaluator,
+    poly,
+    rational::Rat,
+    system::System,
+};
+
+/// A strategy: a way of planning and running solves, with the code that runs
+/// its plans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Strategy {
+    /// The reference strategy: the reference determination's assignments and
+    /// checks, in a straight line, with each block solved by elimination at
+    /// the call.
+    Reference,
+    /// The reference's schedule, with each block whose coefficients read only
+    /// constants and parameters factored at instantiate.
+    Factored,
+    /// The factored plan, stopping at the first failed check, with no report.
+    FastReject,
+}
+
+impl Strategy {
+    /// Every strategy, in the order of their names here.
+    pub const ALL: [Strategy; 3] = [
+        Strategy::Reference,
+        Strategy::Factored,
+        Strategy::FastReject,
+    ];
+
+    /// The strategy's name, as a target config writes it.
+    ///
+    /// ```
+    /// use dimsolve::strategy::Strategy;
+    ///
+    /// assert_eq!(Strategy::FastReject.name(), "fast-reject");
+    /// ```
+    pub fn name(self) -> &'static str {
+        match self {
+            Strategy::Reference => "reference",
+            Strategy::Factored => "factored",
+            Strategy::FastReject => "fast-reject",
+        }
+    }
+
+    /// The strategy a name names; `None` when it names none.
+    ///
+    /// ```
+    /// use dimsolve::strategy::Strategy;
+    ///
+    /// assert_eq!(Strategy::parse("factored"), Some(Strategy::Factored));
+    /// assert_eq!(Strategy::parse("fastest"), None);
+    /// ```
+    pub fn parse(name: &str) -> Option<Strategy> {
+        Strategy::ALL.into_iter().find(|s| s.name() == name)
+    }
+
+    /// Whether its plan factors blocks at instantiate.
+    pub fn factors(self) -> bool {
+        matches!(self, Strategy::Factored | Strategy::FastReject)
+    }
+
+    /// Whether a call it rejects gives the rejection alone, with no report.
+    pub fn is_bare(self) -> bool {
+        self == Strategy::FastReject
+    }
+}
+
+impl fmt::Display for Strategy {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// What a target config may restrict of a strategy. A strategy's restrictions
+/// are each implementation's own; this implementation's strategies take none,
+/// so a strategy is sufficient for every contract its determination solves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Restrictions;
+
+/// A strategy a target config permits, with its restrictions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Permitted {
+    /// The strategy.
+    pub strategy: Strategy,
+    /// Its restrictions.
+    pub restrictions: Restrictions,
+}
+
+impl From<Strategy> for Permitted {
+    /// A strategy with no restrictions.
+    fn from(strategy: Strategy) -> Permitted {
+        Permitted {
+            strategy,
+            restrictions: Restrictions,
+        }
+    }
+}
+
+/// Which sections a compile keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Select {
+    /// That of the first sufficient strategy in list order.
+    #[default]
+    First,
+    /// One from every sufficient strategy, in list order.
+    All,
+}
+
+impl Select {
+    /// Its name, as a target config writes it: `first` or `all`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Select::First => "first",
+            Select::All => "all",
+        }
+    }
+
+    /// The select a name names; `None` when it names none.
+    ///
+    /// ```
+    /// use dimsolve::strategy::Select;
+    ///
+    /// assert_eq!(Select::parse("all"), Some(Select::All));
+    /// assert_eq!(Select::parse("some"), None);
+    /// ```
+    pub fn parse(name: &str) -> Option<Select> {
+        [Select::First, Select::All]
+            .into_iter()
+            .find(|s| s.name() == name)
+    }
+}
+
+/// Why a target config can't be made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TargetError {
+    /// It lists no strategy.
+    NoStrategy,
+    /// A name that names no strategy.
+    UnknownStrategy(String),
+    /// A name that names no select.
+    UnknownSelect(String),
+}
+
+impl fmt::Display for TargetError {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let names: Vec<&str> = Strategy::ALL.iter().map(|s| s.name()).collect();
+        match self {
+            TargetError::NoStrategy => write!(f, "a target config lists at least one strategy"),
+            TargetError::UnknownStrategy(s) => write!(
+                f,
+                "`{s}` is not a strategy: the strategies are {}",
+                names.join(", ")
+            ),
+            TargetError::UnknownSelect(s) => {
+                write!(f, "`{s}` is not a select: it is `first` or `all`")
+            }
+        }
+    }
+}
+
+impl std::error::Error for TargetError {}
+
+/// What a compile may use: its strategies, in order of preference, each with
+/// its restrictions, at least one; and which sections it keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetConfig {
+    strategies: Vec<Permitted>,
+    select: Select,
+}
+
+impl Default for TargetConfig {
+    /// The reference strategy alone.
+    fn default() -> TargetConfig {
+        TargetConfig::of(&[Strategy::Reference], Select::First)
+    }
+}
+
+impl TargetConfig {
+    /// A target config of strategies, in order, and a select.
+    ///
+    /// # Errors
+    ///
+    /// [`TargetError::NoStrategy`] when `strategies` is empty.
+    pub fn try_new(
+        strategies: Vec<Permitted>,
+        select: Select,
+    ) -> Result<TargetConfig, TargetError> {
+        if strategies.is_empty() {
+            return Err(TargetError::NoStrategy);
+        }
+        Ok(TargetConfig { strategies, select })
+    }
+
+    /// A target config of strategies with no restrictions, in order, and a
+    /// select.
+    ///
+    /// # Panics
+    ///
+    /// When `strategies` is empty.
+    ///
+    /// ```
+    /// use dimsolve::strategy::{
+    ///     Select,
+    ///     Strategy,
+    ///     TargetConfig,
+    /// };
+    ///
+    /// let t = TargetConfig::of(
+    ///     &[Strategy::Factored, Strategy::Reference],
+    ///     Select::All,
+    /// );
+    /// assert_eq!(
+    ///     t.to_string(),
+    ///     "strategies: factored, reference; select: all"
+    /// );
+    /// ```
+    pub fn of(
+        strategies: &[Strategy],
+        select: Select,
+    ) -> TargetConfig {
+        TargetConfig::try_new(
+            strategies.iter().map(|s| Permitted::from(*s)).collect(),
+            select,
+        )
+        .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// A target config from its written form: strategy names, separated by
+    /// commas, and a select's name.
+    ///
+    /// # Errors
+    ///
+    /// A [`TargetError`] for a name that names nothing, or an empty list.
+    ///
+    /// ```
+    /// use dimsolve::strategy::{
+    ///     Select,
+    ///     Strategy,
+    ///     TargetConfig,
+    ///     TargetError,
+    /// };
+    ///
+    /// let t = TargetConfig::try_parse("fast-reject,reference", "first").unwrap();
+    /// assert_eq!(
+    ///     t,
+    ///     TargetConfig::of(
+    ///         &[Strategy::FastReject, Strategy::Reference],
+    ///         Select::First
+    ///     )
+    /// );
+    /// assert_eq!(
+    ///     TargetConfig::try_parse("quick", "first"),
+    ///     Err(TargetError::UnknownStrategy("quick".into()))
+    /// );
+    /// assert_eq!(
+    ///     TargetConfig::try_parse("", "all"),
+    ///     Err(TargetError::NoStrategy)
+    /// );
+    /// ```
+    pub fn try_parse(
+        strategies: &str,
+        select: &str,
+    ) -> Result<TargetConfig, TargetError> {
+        let select =
+            Select::parse(select).ok_or_else(|| TargetError::UnknownSelect(select.to_string()))?;
+        let strategies = strategies
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                Strategy::parse(s)
+                    .map(Permitted::from)
+                    .ok_or_else(|| TargetError::UnknownStrategy(s.to_string()))
+            })
+            .collect::<Result<Vec<Permitted>, TargetError>>()?;
+        TargetConfig::try_new(strategies, select)
+    }
+
+    /// The strategies, in order: never empty.
+    pub fn strategies(&self) -> &[Permitted] {
+        &self.strategies
+    }
+
+    /// Which sections a compile keeps.
+    pub fn select(&self) -> Select {
+        self.select
+    }
+}
+
+impl fmt::Display for TargetConfig {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let names: Vec<&str> = self.strategies.iter().map(|p| p.strategy.name()).collect();
+        write!(
+            f,
+            "strategies: {}; select: {}",
+            names.join(", "),
+            self.select.name()
+        )
+    }
+}
+
+/// Whether a block can be factored at instantiate: every coefficient, and every
+/// divisor of a `/` over an unknown, reads only constants and parameters, so
+/// its whole coefficient matrix is known once the parameters are.
+///
+/// A coefficient written with a variable bound at the call is not, even when
+/// its value doesn't depend on the variable, as `(+ k (- n n))`: such a block
+/// is solved by elimination at the call.
+///
+/// ```
+/// use dimsolve::{
+///     determine::{
+///         Determination,
+///         determine,
+///         implemented_profile,
+///     },
+///     read::read_case,
+///     resolve::resolve_case,
+///     strategy::factorable,
+/// };
+///
+/// let case = read_case(
+///     "contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int},
+///                 u: {domain: int}, v: {domain: int}},
+///                 accepts: {a: [(+ h (* k w)), (- h w)], b: [n, (+ u (* n v)), (- u v)]}}\ninstances: {}",
+/// )
+/// .unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+/// let factorable: Vec<bool> = r.blocks.iter().map(|b| factorable(&sys, b)).collect();
+/// assert_eq!(factorable, [true, false]);
+/// ```
+pub fn factorable(
+    sys: &System,
+    block: &Block,
+) -> bool {
+    block.forms.iter().all(|f| {
+        f.coefficients
+            .iter()
+            .flat_map(|(_, products)| products.iter().flat_map(|p| p.terms()))
+            .chain(f.divisors.iter().copied())
+            .all(|t| sys.term(t).bt.is_parameter_time())
+    })
+}
+
+/// A block's coefficient matrix, factored: its inverse, exact. Solving the
+/// block is then one product with the values that its rests and given dims
+/// take at the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Factorization {
+    inverse: Vec<Vec<Rat>>,
+}
+
+impl Factorization {
+    /// Factors a square matrix of rationals; `None` when it is singular.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     rational::Rat,
+    ///     strategy::Factorization,
+    /// };
+    ///
+    /// let r = |n: i64| Rat::from(n);
+    /// // h + 2w and h - w.
+    /// let f = Factorization::of(&[vec![r(1), r(2)], vec![r(1), r(-1)]]).unwrap();
+    /// assert_eq!(f.solve(&[r(6), r(3)]), [r(4), r(1)]);
+    /// assert_eq!(
+    ///     Factorization::of(&[vec![r(1), r(1)], vec![r(2), r(2)]]),
+    ///     None
+    /// );
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When the matrix is not square.
+    pub fn of(matrix: &[Vec<Rat>]) -> Option<Factorization> {
+        let n = matrix.len();
+        let columns = (0..n)
+            .map(|j| {
+                let unit = (0..n)
+                    .map(|i| if i == j { Rat::one() } else { Rat::zero() })
+                    .collect();
+                poly::solve(matrix.to_vec(), unit)
+            })
+            .collect::<Option<Vec<Vec<Rat>>>>()?;
+        let inverse = (0..n)
+            .map(|i| (0..n).map(|j| columns[j][i].clone()).collect())
+            .collect();
+        Some(Factorization { inverse })
+    }
+
+    /// The solution `x` of `m · x = rhs`, for the matrix `m` it factors.
+    ///
+    /// # Panics
+    ///
+    /// When `rhs` is not as long as the matrix.
+    pub fn solve(
+        &self,
+        rhs: &[Rat],
+    ) -> Vec<Rat> {
+        assert_eq!(rhs.len(), self.inverse.len(), "one value for each row");
+        self.inverse
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .zip(rhs)
+                    .fold(Rat::zero(), |acc, (a, b)| acc + a.clone() * b.clone())
+            })
+            .collect()
+    }
+}
+
+/// Factors a factorable block under parameter values: its coefficient matrix,
+/// evaluated as the reference's elimination at the call would, and inverted.
+/// `None` when that evaluation fails a check, a coefficient has no value, a
+/// divisor over an unknown is 0, or the matrix is singular: the block is then
+/// solved by elimination at the call, which meets the same failure there.
+///
+/// ```
+/// use dimsolve::{
+///     determine::{
+///         Determination,
+///         determine,
+///         implemented_profile,
+///     },
+///     rational::Rat,
+///     read::read_case,
+///     resolve::resolve_case,
+///     strategy::factor,
+/// };
+///
+/// let case = read_case(
+///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+///                 accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}",
+/// )
+/// .unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+/// let f = factor(&sys, &[Rat::from(2)], &r.blocks[0]).unwrap();
+/// // h + 2w = 6, h - w = 3.
+/// assert_eq!(f.solve(&[Rat::from(6), Rat::from(3)]), [Rat::from(4), Rat::from(1)]);
+/// // Singular where k is -1.
+/// assert_eq!(factor(&sys, &[Rat::from(-1)], &r.blocks[0]), None);
+/// ```
+pub fn factor(
+    sys: &System,
+    params: &[Rat],
+    block: &Block,
+) -> Option<Factorization> {
+    let mut ev = Evaluator::with_params(sys, params);
+    for f in &block.forms {
+        for d in &f.divisors {
+            let v = ev.term(*d);
+            if v.tainted || v.value.as_ref().is_none_or(Rat::is_zero) {
+                return None;
+            }
+        }
+    }
+    let (matrix, tainted) = ev.block_coefficients(block);
+    if tainted || !ev.failures().is_empty() {
+        return None;
+    }
+    Factorization::of(&matrix?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use proptest::{
+        prelude::*,
+        strategy::{
+            Strategy as _,
+            ValueTree,
+        },
+        test_runner::TestRunner,
+    };
+
+    use super::{
+        Strategy,
+        *,
+    };
+    use crate::{
+        determine::{
+            Determination,
+            implemented_profile,
+        },
+        eval::{
+            CallInputs,
+            Check,
+        },
+        process::{
+            InstanceOutcome,
+            InvocationOutcome,
+            ProcessInvocation,
+            ProcessTemplate,
+            Rejection,
+        },
+        profile::Profile,
+        read::read_case,
+        resolve::resolve_case,
+    };
+
+    fn compile(
+        text: &str,
+        target: TargetConfig,
+    ) -> ProcessTemplate {
+        let case = read_case(text).unwrap();
+        let system = resolve_case(&case).unwrap().system;
+        ProcessTemplate::compile(case.contract, system, &implemented_profile(), target)
+    }
+
+    fn alone(s: Strategy) -> TargetConfig {
+        TargetConfig::of(&[s], Select::First)
+    }
+
+    fn given(shapes: &[&[i64]]) -> ProcessInvocation {
+        ProcessInvocation {
+            shapes: shapes
+                .iter()
+                .map(|s| s.iter().map(|v| Rat::from(*v)).collect())
+                .collect(),
+        }
+    }
+
+    /// A rejection's failures, printed; or `bare`, or the witness of an
+    /// acceptance.
+    fn printed(outcome: &InvocationOutcome) -> Vec<String> {
+        match outcome {
+            InvocationOutcome::Accepted(s) => {
+                s.witness.iter().map(|(n, v)| format!("{n}={v}")).collect()
+            }
+            InvocationOutcome::Rejected(Rejection::Bare) => vec!["bare".into()],
+            InvocationOutcome::Rejected(Rejection::Reported(fs)) => fs
+                .iter()
+                .map(|f| {
+                    let v = f
+                        .value
+                        .as_ref()
+                        .map(|v| format!(" {v}"))
+                        .unwrap_or_default();
+                    format!("{} {}{v}", f.check.name(), f.at)
+                })
+                .collect(),
+        }
+    }
+
+    /// Each strategy alone's own outcome for a call, printed, in the order of
+    /// [`Strategy::ALL`].
+    fn under_each(
+        text: &str,
+        params: &[i64],
+        call: &ProcessInvocation,
+    ) -> Vec<Vec<String>> {
+        Strategy::ALL
+            .iter()
+            .map(|s| {
+                let t = compile(text, alone(*s));
+                let InstanceOutcome::Instantiated(i) =
+                    t.instantiate(params.iter().map(|v| Rat::from(*v)).collect())
+                else {
+                    panic!("not instantiated")
+                };
+                printed(&i.invoke_section(0, call))
+            })
+            .collect()
+    }
+
+    const FACTORED: &str = "
+contract:
+  params: {k: {domain: int}}
+  for_some: {n: {domain: int, ge: 2}, h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}}
+  accepts: {m: [n], a: [(+ h (* k w) n), (- h w)], b: [(+ u (* n v)), (- u v)]}
+instances: {}
+";
+
+    #[test]
+    fn a_block_over_parameters_is_factored_at_instantiate() {
+        // a's coefficients read k: factored. b's read n: solved at the call.
+        let t = compile(FACTORED, alone(Strategy::Factored));
+        let section = &t.sections()[0];
+        assert_eq!(section.strategy(), Strategy::Factored);
+        assert_eq!(section.factor.len(), 1);
+        assert_eq!(
+            section.factor[0].unknowns,
+            [crate::system::VarId(1), crate::system::VarId(2)]
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
+            panic!()
+        };
+        assert_eq!(i.sections()[0].factored().len(), 1);
+        // The reference strategy factors nothing.
+        let r = compile(FACTORED, TargetConfig::default());
+        assert!(r.sections()[0].factor.is_empty());
+        // n = 2: h + 2w = 6, h - w = 3; u + 2v = 7, u - v = 1.
+        let call = given(&[&[2], &[8, 3], &[7, 1]]);
+        let want = ["h=4", "n=2", "u=3", "v=2", "w=1"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            under_each(FACTORED, &[2], &call),
+            [want.clone(), want.clone(), want]
+        );
+    }
+
+    #[test]
+    fn a_block_singular_at_instantiate_leaves_the_instance_undetermined() {
+        // k = -1: a's block is singular. No strategy instantiates it.
+        for s in Strategy::ALL {
+            let t = compile(FACTORED, alone(s));
+            assert_eq!(
+                t.instantiate(vec![Rat::from(-1)]),
+                InstanceOutcome::Undetermined {
+                    free: vec!["h".into(), "w".into()]
+                },
+                "{s}"
+            );
+        }
+        let case = read_case(FACTORED).unwrap();
+        let sys = resolve_case(&case).unwrap().system;
+        let Determination::Solvable(r) = crate::determine::determine(&sys, &implemented_profile())
+        else {
+            panic!()
+        };
+        assert!(factor(&sys, &[Rat::from(-1)], &r.blocks[0]).is_none());
+        assert!(factor(&sys, &[Rat::from(2)], &r.blocks[0]).is_some());
+    }
+
+    #[test]
+    fn a_tainted_rest_taints_a_factored_block() {
+        // n = 1 fails its membership, and a's rest reads it: h and w are
+        // tainted, so w's membership, which 4/3 fails, is not reported.
+        let call = given(&[&[1], &[8, 3], &[7, 1]]);
+        let reference = vec!["membership contract.for_some.n 1".to_string()];
+        assert_eq!(
+            under_each(FACTORED, &[2], &call),
+            [reference.clone(), reference, vec!["bare".into()]]
+        );
+        // A given that fails the dims' membership taints it too.
+        let call = given(&[&[2], &[8, 0], &[7, 1]]);
+        let reference = vec!["membership contract.accepts.a[1] 0".to_string()];
+        assert_eq!(
+            under_each(FACTORED, &[2], &call),
+            [reference.clone(), reference, vec!["bare".into()]]
+        );
+    }
+
+    #[test]
+    fn a_factored_block_s_value_past_the_bound_fails_at_its_entry() {
+        // h - w = B and h/2 + w = B: h = 4B/3, past the bound.
+        let text = "
+contract:
+  for_some: {h: {domain: rat}, w: {domain: rat}}
+  accepts: {a: [(- h w), (+ (/ h 2) w)]}
+";
+        let b = crate::rational::BOUND;
+        let t = compile(text, alone(Strategy::Factored));
+        assert_eq!(t.sections()[0].factor.len(), 1);
+        let reference = vec!["bound contract.for_some.h".to_string()];
+        assert_eq!(
+            under_each(text, &[], &given(&[&[b, b]])),
+            [reference.clone(), reference, vec!["bare".into()]]
+        );
+        // Just inside: h = 4·3/3 = 4, w = 1.
+        let accepted = ["h=4", "w=1"].map(String::from).to_vec();
+        assert_eq!(
+            under_each(text, &[], &given(&[&[3, 3]])),
+            [accepted.clone(), accepted.clone(), accepted]
+        );
+    }
+
+    #[test]
+    fn a_bare_rejection_is_run_again_through_the_reference_strategy() {
+        let call = given(&[&[2], &[9, 3], &[7, 1]]);
+        // h + 2w = 7, h - w = 3: w = 4/3, h = 13/3.
+        let reference = [
+            "membership contract.for_some.h 13/3",
+            "membership contract.for_some.w 4/3",
+        ]
+        .map(String::from)
+        .to_vec();
+        // With no reference section kept, the reference plan is made from the
+        // shared part.
+        for target in [
+            alone(Strategy::FastReject),
+            TargetConfig::of(&[Strategy::FastReject, Strategy::Factored], Select::All),
+        ] {
+            let t = compile(FACTORED, target);
+            let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
+                panic!()
+            };
+            assert_eq!(printed(&i.invoke_section(0, &call)), ["bare"]);
+            assert_eq!(printed(&i.invoke(&call).unwrap()), reference);
+            assert_eq!(
+                printed(&i.try_invoke_reference(&call).unwrap().unwrap()),
+                reference
+            );
+        }
+    }
+
+    #[test]
+    fn select_keeps_the_first_strategy_or_every_one() {
+        let order = [
+            Strategy::FastReject,
+            Strategy::Reference,
+            Strategy::Factored,
+        ];
+        let strategies = |t: &ProcessTemplate| -> Vec<Strategy> {
+            t.sections().iter().map(|s| s.strategy()).collect()
+        };
+        let t = compile(FACTORED, TargetConfig::of(&order, Select::First));
+        assert_eq!(strategies(&t), [Strategy::FastReject]);
+        let t = compile(FACTORED, TargetConfig::of(&order, Select::All));
+        assert_eq!(strategies(&t), order);
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
+            panic!()
+        };
+        let factored: Vec<usize> = i.sections().iter().map(|s| s.factored().len()).collect();
+        assert_eq!(factored, [1, 0, 1]);
+        // A contract that isn't solvable has no section.
+        let t = compile(
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* h w)]}}",
+            TargetConfig::of(&order, Select::All),
+        );
+        assert!(t.sections().is_empty());
+        assert_eq!(
+            TargetConfig::try_new(vec![], Select::All),
+            Err(TargetError::NoStrategy)
+        );
+        assert_eq!(
+            TargetConfig::try_parse("reference", "most"),
+            Err(TargetError::UnknownSelect("most".into()))
+        );
+    }
+
+    /// What a sample of the laws' cases covered.
+    #[derive(Debug, Default)]
+    struct Coverage {
+        /// Calls to an instance with a block factored at instantiate.
+        factored: usize,
+        /// Of those, calls in which a factored block reads a tainted value.
+        tainted: usize,
+        /// Of those, calls in which a factored block's value, or a term of its
+        /// equations, is past the bound.
+        past_bound: usize,
+        /// Of those, calls rejected, and accepted.
+        rejected: usize,
+        accepted: usize,
+        /// Instances undetermined by a factorable block singular under them.
+        singular: usize,
+    }
+
+    /// The target configs the laws compare with the reference strategy alone:
+    /// each strategy alone, and every one under `all`, with and without the
+    /// reference strategy among them. The first is `factored` alone.
+    fn targets() -> Vec<TargetConfig> {
+        vec![
+            alone(Strategy::Factored),
+            alone(Strategy::FastReject),
+            alone(Strategy::Reference),
+            TargetConfig::of(
+                &[
+                    Strategy::FastReject,
+                    Strategy::Factored,
+                    Strategy::Reference,
+                ],
+                Select::All,
+            ),
+            TargetConfig::of(&[Strategy::Factored, Strategy::FastReject], Select::All),
+        ]
+    }
+
+    fn instance_printed(o: &InstanceOutcome<'_>) -> String {
+        match o {
+            InstanceOutcome::Instantiated(_) => "instantiated".into(),
+            InstanceOutcome::Refused(r) => format!("refused {r:?}"),
+            InstanceOutcome::Undetermined { free } => format!("undetermined {free:?}"),
+            InstanceOutcome::Vacuous { at } => format!("vacuous {at}"),
+        }
+    }
+
+    /// The laws, over one case: under every target config, each instance has
+    /// the reference strategy's outcome; and each call, in every section, the
+    /// same outcome, with the same witness and shapes. The reference strategy
+    /// and `factored` give the reference report; `fast-reject` gives a bare
+    /// rejection, whose rerun gives the reference report exactly. And what the
+    /// instance's invoke gives, the rerun included, is the reference's.
+    fn every_strategy_agrees(
+        text: &str,
+        profile: &Profile,
+        coverage: &mut Coverage,
+    ) -> Result<(), TestCaseError> {
+        let Ok(case) = read_case(text) else {
+            return Ok(());
+        };
+        let Ok(resolved) = resolve_case(&case) else {
+            return Ok(());
+        };
+        let compile = |target: TargetConfig| {
+            ProcessTemplate::compile(
+                case.contract.clone(),
+                resolved.system.clone(),
+                profile,
+                target,
+            )
+        };
+        let reference = compile(TargetConfig::default());
+        let others: Vec<ProcessTemplate> = targets().into_iter().map(compile).collect();
+        let sys = reference.system();
+        // Each instance's values, then the one-shot instance's, which an
+        // invocation that names no instance invokes.
+        let mut values: Vec<Vec<Rat>> = resolved
+            .instances
+            .iter()
+            .flatten()
+            .map(|i| i.values.clone())
+            .collect();
+        values.push(vec![Rat::zero(); sys.params.len()]);
+        let one_shot = values.len() - 1;
+        for (k, vals) in values.iter().enumerate() {
+            let expected = reference.instantiate(vals.clone());
+            for other in &others {
+                prop_assert_eq!(
+                    instance_printed(&other.instantiate(vals.clone())),
+                    instance_printed(&expected),
+                    "{} under {}",
+                    text,
+                    other.target()
+                );
+            }
+            let InstanceOutcome::Instantiated(ri) = &expected else {
+                if matches!(expected, InstanceOutcome::Undetermined { .. })
+                    && others[0].sections().first().is_some_and(|s| {
+                        s.factor
+                            .iter()
+                            .any(|b| b.condition && factor(sys, vals, b).is_none())
+                    })
+                {
+                    coverage.singular += 1;
+                }
+                continue;
+            };
+            // The case's calls to this instance, and the given values that
+            // forward evaluation gives from a witness, which most often are
+            // accepted.
+            let mut calls: Vec<ProcessInvocation> = resolved
+                .invocations
+                .iter()
+                .filter(|inv| inv.instance.unwrap_or(one_shot) == k)
+                .map(|inv| ProcessInvocation {
+                    shapes: inv.shapes.clone(),
+                })
+                .collect();
+            let witness: Vec<Rat> = (1..=sys.vars.len() as i64).map(Rat::from).collect();
+            let mut forward = Evaluator::with_witness(sys, vals, &witness);
+            let shapes: Option<Vec<Vec<Rat>>> = sys
+                .accepts
+                .iter()
+                .map(|s| s.dims.iter().map(|d| forward.term(d.term).value).collect())
+                .collect();
+            calls.extend(shapes.map(|shapes| ProcessInvocation { shapes }));
+            for call in calls {
+                let Some(want) = ri.invoke(&call) else {
+                    continue;
+                };
+                for (n, other) in others.iter().enumerate() {
+                    let InstanceOutcome::Instantiated(oi) = other.instantiate(vals.clone()) else {
+                        unreachable!("the instance outcomes agree")
+                    };
+                    prop_assert_eq!(
+                        oi.invoke(&call),
+                        Some(want.clone()),
+                        "{} under {}",
+                        text,
+                        other.target()
+                    );
+                    for (s, section) in oi.sections().iter().enumerate() {
+                        let own = oi.invoke_section(s, &call);
+                        match (&want, &own) {
+                            (InvocationOutcome::Accepted(_), InvocationOutcome::Accepted(_)) => {
+                                prop_assert_eq!(&own, &want, "{}", text)
+                            }
+                            (
+                                InvocationOutcome::Rejected(Rejection::Reported(fs)),
+                                InvocationOutcome::Rejected(Rejection::Bare),
+                            ) if section.strategy() == Strategy::FastReject => {
+                                let rerun = oi.try_invoke_reference(&call).unwrap();
+                                prop_assert_eq!(
+                                    rerun,
+                                    Some(InvocationOutcome::Rejected(Rejection::Reported(
+                                        fs.clone()
+                                    ))),
+                                    "{}",
+                                    text
+                                );
+                            }
+                            (
+                                InvocationOutcome::Rejected(Rejection::Reported(_)),
+                                InvocationOutcome::Rejected(Rejection::Reported(_)),
+                            ) if section.strategy() != Strategy::FastReject => {
+                                prop_assert_eq!(&own, &want, "{}", text)
+                            }
+                            _ => prop_assert!(
+                                false,
+                                "{}: {} gives {:?}, the reference {:?}",
+                                text,
+                                section.strategy(),
+                                own,
+                                want
+                            ),
+                        }
+                    }
+                    if n == 0 {
+                        cover(
+                            sys,
+                            &reference,
+                            &oi.sections()[0],
+                            vals,
+                            &call,
+                            &want,
+                            coverage,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Counts what a call to a `factored` section covers.
+    fn cover(
+        sys: &System,
+        reference: &ProcessTemplate,
+        section: &crate::process::InstanceSection<'_>,
+        params: &[Rat],
+        call: &ProcessInvocation,
+        outcome: &InvocationOutcome,
+        coverage: &mut Coverage,
+    ) {
+        let blocks: Vec<&Block> = section
+            .section()
+            .factor
+            .iter()
+            .filter(|b| section.factored().contains_key(&b.equations[0]))
+            .map(|b| b.as_ref())
+            .collect();
+        if blocks.is_empty() {
+            return;
+        }
+        coverage.factored += 1;
+        let Determination::Solvable(r) = reference.determination() else {
+            unreachable!("a section is of a solvable contract")
+        };
+        let mut ev = Evaluator::with_call(
+            sys,
+            params,
+            CallInputs {
+                givens: &call.shapes,
+                defs: &r.defs,
+            },
+        );
+        if blocks
+            .iter()
+            .any(|b| ev.solve_block(b).iter().any(|v| v.tainted))
+        {
+            coverage.tainted += 1;
+        }
+        match outcome {
+            InvocationOutcome::Accepted(_) => coverage.accepted += 1,
+            InvocationOutcome::Rejected(rejection) => {
+                coverage.rejected += 1;
+                let past = rejection.failures().unwrap_or_default().iter().any(|f| {
+                    f.check == Check::Bound
+                        && blocks.iter().any(|b| {
+                            b.unknowns.iter().any(|u| sys.vars[u.0].at == f.at)
+                                || b.paths(sys)
+                                    .iter()
+                                    .any(|p| f.at.to_string().starts_with(&p.to_string()))
+                        })
+                });
+                if past {
+                    coverage.past_bound += 1;
+                }
+            }
+        }
+    }
+
+    fn l2() -> Profile {
+        Profile::of_level(crate::profile::Level::L2)
+    }
+
+    /// The cases of the conformance corpus, by path.
+    fn corpus_cases() -> Vec<PathBuf> {
+        fn walk(
+            dir: &std::path::Path,
+            out: &mut Vec<PathBuf>,
+        ) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                let name = path.to_string_lossy().to_string();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else if name.ends_with(".yaml")
+                    && !name.ends_with(".result.yaml")
+                    && !name.ends_with(".read.yaml")
+                    && !name.ends_with(".resolve.yaml")
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance"),
+            &mut out,
+        );
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn every_strategy_agrees_over_the_corpus() {
+        let cases = corpus_cases();
+        assert!(cases.len() >= 50, "{cases:?}");
+        let mut coverage = Coverage::default();
+        for path in cases {
+            let text = std::fs::read_to_string(&path).unwrap();
+            if let Err(e) = every_strategy_agrees(&text, &l2(), &mut coverage) {
+                panic!("{}: {e}", path.display());
+            }
+        }
+        assert!(coverage.factored >= 10, "{coverage:?}");
+        assert!(coverage.rejected >= 5, "{coverage:?}");
+        assert!(coverage.accepted >= 5, "{coverage:?}");
+        eprintln!("corpus coverage: {coverage:?}");
+    }
+
+    /// The laws' coverage: of a fixed sample, enough calls reach a factored
+    /// block, among them tainted ones, ones past the bound, rejections and
+    /// acceptances, and enough instances are undetermined by a factorable
+    /// block, for the laws over the generator to say something.
+    #[test]
+    fn the_laws_cover_factored_blocks() {
+        let mut runner = TestRunner::deterministic();
+        let mut coverage = Coverage::default();
+        for _ in 0..1500 {
+            let text = crate::testing::wide_blocks()
+                .new_tree(&mut runner)
+                .unwrap()
+                .current();
+            every_strategy_agrees(&text, &l2(), &mut coverage).unwrap();
+        }
+        assert!(coverage.factored >= 600, "{coverage:?}");
+        assert!(coverage.tainted >= 150, "{coverage:?}");
+        assert!(coverage.past_bound >= 40, "{coverage:?}");
+        assert!(coverage.rejected >= 400, "{coverage:?}");
+        assert!(coverage.accepted >= 50, "{coverage:?}");
+        assert!(coverage.singular >= 20, "{coverage:?}");
+        eprintln!("coverage: {coverage:?}");
+    }
+
+    proptest! {
+        /// Every strategy gives the same outcomes, alone and under `select:
+        /// all`: each instance's, and each call's, with the same witness and
+        /// shapes; and the same written results, reports included.
+        #[test]
+        fn every_strategy_gives_the_same_outcomes(
+            text in prop_oneof![
+                crate::testing::case(),
+                crate::testing::triangular(),
+                crate::testing::wide_blocks(),
+            ],
+        ) {
+            every_strategy_agrees(&text, &l2(), &mut Coverage::default())?;
+        }
+
+        /// A `fast-reject` rejection has no failures, and run again through
+        /// the reference strategy, it gives the reference strategy's failures
+        /// exactly.
+        #[test]
+        fn a_fast_rejection_is_bare_and_its_rerun_is_the_reference_report(
+            text in crate::testing::wide_blocks(),
+        ) {
+            let Ok(case) = read_case(&text) else { return Ok(()) };
+            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
+            let compile = |target| {
+                ProcessTemplate::compile(case.contract.clone(), resolved.system.clone(), &l2(), target)
+            };
+            let fast = compile(alone(Strategy::FastReject));
+            let reference = compile(TargetConfig::default());
+            if fast.sections().is_empty() {
+                return Ok(());
+            }
+            let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+            let (InstanceOutcome::Instantiated(f), InstanceOutcome::Instantiated(r)) =
+                (fast.instantiate(params.clone()), reference.instantiate(params))
+            else {
+                return Ok(());
+            };
+            for inv in &resolved.invocations {
+                let call = ProcessInvocation { shapes: inv.shapes.clone() };
+                let want = r.invoke_section(0, &call);
+                match f.invoke_section(0, &call) {
+                    InvocationOutcome::Rejected(Rejection::Bare) => {
+                        prop_assert!(want.clone() != InvocationOutcome::Rejected(Rejection::Bare));
+                        prop_assert!(matches!(want, InvocationOutcome::Rejected(Rejection::Reported(_))), "{}", text);
+                        prop_assert_eq!(f.invoke(&call), Some(want), "{}", text);
+                    }
+                    InvocationOutcome::Rejected(Rejection::Reported(fs)) => {
+                        prop_assert!(false, "{}: a fast rejection reports {:?}", text, fs)
+                    }
+                    accepted => prop_assert_eq!(accepted, want, "{}", text),
+                }
+            }
+        }
+    }
+}

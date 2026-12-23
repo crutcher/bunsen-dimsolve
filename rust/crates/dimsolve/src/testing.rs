@@ -13,7 +13,8 @@
 //! [`blocks`] generates a case of affine equations, solved together at L2:
 //! sums of the variables, each scaled by a constant, the parameter, or a
 //! variable read directly, so that some blocks' coefficients are constant,
-//! some are known at instantiate, and some at the call.
+//! some are known at instantiate, and some at the call. [`wide_blocks`] gives
+//! such cases with given values near the bound now and then.
 
 use proptest::prelude::*;
 
@@ -249,6 +250,20 @@ fn affine_expr() -> impl Strategy<Value = String> {
 /// half the time: two to four accepted dims, and up to one equality rule,
 /// with the parameter `k` of the value given, and two invocations.
 pub(crate) fn blocks() -> impl Strategy<Value = String> {
+    blocks_with((-2i64..30).boxed())
+}
+
+/// A case as [`blocks`] gives, but with given values that are, now and then,
+/// near the bound, so that a block's values and its terms may be past it.
+pub(crate) fn wide_blocks() -> impl Strategy<Value = String> {
+    let b = crate::rational::BOUND;
+    blocks_with(
+        prop_oneof![6 => -2i64..30, 1 => (b - 40)..=b, 1 => (b / 2 - 20)..(b / 2 + 20)].boxed(),
+    )
+}
+
+/// A case as [`blocks`] gives, with each given value drawn from `given`.
+fn blocks_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
     (
         prop::collection::vec(
             prop::sample::select(vec!["{domain: int}", "{domain: rat}"]),
@@ -259,14 +274,14 @@ pub(crate) fn blocks() -> impl Strategy<Value = String> {
         prop::option::weighted(0.3, (affine_expr(), affine_expr())),
         prop_oneof![3 => Just(2i64), 1 => Just(-1i64), 1 => Just(0i64), 1 => Just(1i64)],
     )
-        .prop_flat_map(|(memberships, direct, mut dims, rule, k)| {
+        .prop_flat_map(move |(memberships, direct, mut dims, rule, k)| {
             if direct {
                 dims.insert(0, "d".to_string());
             }
             let n = dims.len();
             (
                 Just((memberships, dims, rule, k)),
-                prop::collection::vec(prop::collection::vec(-2i64..30, n), 2),
+                prop::collection::vec(prop::collection::vec(given.clone(), n), 2),
             )
         })
         .prop_map(|((memberships, dims, rule, k), givens)| {

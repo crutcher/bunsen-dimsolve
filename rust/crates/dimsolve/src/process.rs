@@ -2,22 +2,44 @@
 //!
 //! A [`ProcessTemplate`] is a compiled contract (`spec/stages.md`, The caller's
 //! operations): its shared part (the source, the names and the system, the
-//! [`Signature`], the [`CompleteTemplate`] with prune's marks) and its strategy
-//! sections. A [`ProcessInstance`] is a template with parameter values, checked
-//! against the parameter domain, with the determinacy conditions holding and
-//! no quotient made 0 by them ([`InstanceOutcome`]). Invoking an instance with
-//! a [`ProcessInvocation`], the values of the accepted shapes, gives a
-//! [`ProcessSolution`] or a rejection.
+//! [`Signature`], the [`CompleteTemplate`] with prune's marks, the
+//! [`TargetConfig`]) and its strategy sections. A [`ProcessInstance`] is a
+//! template with parameter values, checked against the parameter domain, with
+//! the determinacy conditions holding and no quotient made 0 by them
+//! ([`InstanceOutcome`]), and a section for each of the template's. Invoking an
+//! instance with a [`ProcessInvocation`], the values of the accepted shapes,
+//! gives a [`ProcessSolution`] or a [`Rejection`].
 //!
-//! This implementation has one strategy, [`Strategy::Reference`]: its plan is a
+//! A template's [`StrategySection`] holds its strategy's generic plan: a
 //! straight-line [`Schedule`] of assignments and checks from the reference
-//! determination, and running it computes the reference report of a rejection,
-//! the failures on the boundary, as it goes.
+//! determination, and the blocks the strategy factors at instantiate. An
+//! [`InstanceSection`] holds the plan made concrete: those blocks, factored
+//! ([`crate::strategy`]). Running a section's plan on a call is one
+//! [`Evaluator`] pass over the schedule. The reference strategy and `factored`
+//! compute the reference report of a rejection, the failures on the boundary,
+//! as they go; `fast-reject` stops at the first failed check and gives a bare
+//! rejection, which [`ProcessInstance::try_invoke`] runs again through the
+//! reference strategy, so that every report this implementation gives is the
+//! reference's.
 
-use std::fmt;
+use std::{
+    collections::BTreeMap,
+    fmt,
+    sync::Arc,
+};
 
+pub use crate::strategy::{
+    Permitted,
+    Restrictions,
+    Select,
+    Strategy,
+    TargetConfig,
+};
 use crate::{
-    affine::Coefficients,
+    affine::{
+        Block,
+        Coefficients,
+    },
     case::Contract,
     determine::{
         Determination,
@@ -36,8 +58,14 @@ use crate::{
     profile::Profile,
     rational::Rat,
     sexp::Rel,
+    strategy::{
+        Factorization,
+        factor,
+        factorable,
+    },
     system::{
         DimRef,
+        Equation,
         RuleId,
         ShapeId,
         SymId,
@@ -49,54 +77,6 @@ use crate::{
         Signature,
     },
 };
-
-/// A strategy: a way of planning and running solves, with the code that runs
-/// its plans.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Strategy {
-    /// The reference strategy: the reference determination's assignments and
-    /// checks, in a straight line.
-    Reference,
-}
-
-impl Strategy {
-    /// The strategy's name.
-    pub fn name(self) -> &'static str {
-        match self {
-            Strategy::Reference => "reference",
-        }
-    }
-}
-
-/// Which sections a compile keeps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Select {
-    /// That of the first sufficient strategy in list order.
-    #[default]
-    First,
-    /// One from every sufficient strategy.
-    All,
-}
-
-/// What a compile may use: its strategies, in order of preference, and which
-/// sections it keeps.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TargetConfig {
-    /// The strategies, in order.
-    pub strategies: Vec<Strategy>,
-    /// Which sections to keep.
-    pub select: Select,
-}
-
-impl Default for TargetConfig {
-    /// The reference strategy alone.
-    fn default() -> TargetConfig {
-        TargetConfig {
-            strategies: vec![Strategy::Reference],
-            select: Select::First,
-        }
-    }
-}
 
 /// One step of a schedule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,13 +154,47 @@ impl Schedule {
     }
 }
 
-/// A strategy's section of a template: its plan.
+/// A strategy's section of a template: its generic plan.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StrategySection {
-    /// The strategy.
-    pub strategy: Strategy,
+    /// The strategy, with its restrictions.
+    pub permitted: Permitted,
     /// Its generic schedule.
     pub schedule: Schedule,
+    /// The blocks it factors at instantiate, in the order bound: none for the
+    /// reference strategy, and every [`factorable`] block for the others.
+    pub factor: Vec<Arc<Block>>,
+}
+
+impl StrategySection {
+    /// Plans a solvable contract under a permitted strategy. Every strategy
+    /// here is sufficient for every contract its determination solves.
+    fn plan(
+        permitted: Permitted,
+        sys: &System,
+        reference: &Reference,
+    ) -> StrategySection {
+        let factor = if permitted.strategy.factors() {
+            reference
+                .blocks
+                .iter()
+                .filter(|b| factorable(sys, b))
+                .cloned()
+                .collect()
+        } else {
+            vec![]
+        };
+        StrategySection {
+            permitted,
+            schedule: Schedule::plan(sys, reference),
+            factor,
+        }
+    }
+
+    /// The strategy.
+    pub fn strategy(&self) -> Strategy {
+        self.permitted.strategy
+    }
 }
 
 /// A compiled contract.
@@ -198,8 +212,11 @@ pub struct ProcessTemplate {
 
 impl ProcessTemplate {
     /// Compiles a resolved contract at a profile, under a target config:
-    /// determine, the complete template with prune's marks, and each sufficient
-    /// strategy's plan.
+    /// determine, the complete template with prune's marks, and the plan of
+    /// each strategy the target config's select keeps. Every strategy here is
+    /// sufficient for every contract its determination solves, so `first`
+    /// keeps the first strategy listed, and `all` every one; a contract that
+    /// isn't solvable has no section.
     ///
     /// # Errors
     ///
@@ -256,14 +273,9 @@ impl ProcessTemplate {
         let signature = Signature::of(&system);
         let mut sections = Vec::new();
         if let Determination::Solvable(reference) = &determination {
-            for strategy in &target.strategies {
-                match strategy {
-                    Strategy::Reference => sections.push(StrategySection {
-                        strategy: *strategy,
-                        schedule: Schedule::plan(&system, reference),
-                    }),
-                }
-                if target.select == Select::First {
+            for permitted in target.strategies() {
+                sections.push(StrategySection::plan(*permitted, &system, reference));
+                if target.select() == Select::First {
                     break;
                 }
             }
@@ -330,7 +342,7 @@ impl ProcessTemplate {
         &self.target
     }
 
-    /// The strategy sections.
+    /// The strategy sections, in the target config's order.
     pub fn sections(&self) -> &[StrategySection] {
         &self.sections
     }
@@ -355,6 +367,9 @@ impl ProcessTemplate {
     /// take where its divisor is solved for, where the parameters give it: when
     /// one is 0, the instance is vacuous, at the first such quotient in path
     /// order.
+    ///
+    /// An instantiated instance has a section for each of the template's: a
+    /// strategy that factors blocks factors them here ([`InstanceSection`]).
     ///
     /// ```
     /// use dimsolve::{
@@ -407,10 +422,37 @@ impl ProcessTemplate {
                 return InstanceOutcome::Vacuous { at };
             }
         }
+        let sections = self
+            .sections
+            .iter()
+            .map(|section| InstanceSection::instantiate(sys, &values, section))
+            .collect();
         InstanceOutcome::Instantiated(ProcessInstance {
             template: self,
             params: values,
+            sections,
         })
+    }
+
+    /// The reference strategy's plan: the template's section when it keeps
+    /// one, or planned now from the shared part. `None` when the contract
+    /// isn't solvable.
+    fn reference_section(&self) -> Option<std::borrow::Cow<'_, StrategySection>> {
+        if let Some(s) = self
+            .sections
+            .iter()
+            .find(|s| s.strategy() == Strategy::Reference)
+        {
+            return Some(std::borrow::Cow::Borrowed(s));
+        }
+        let Determination::Solvable(reference) = &self.determination else {
+            return None;
+        };
+        Some(std::borrow::Cow::Owned(StrategySection::plan(
+            Strategy::Reference.into(),
+            &self.system,
+            reference,
+        )))
     }
 
     fn refusal(
@@ -639,11 +681,57 @@ fn vacuous_under(
         .min()
 }
 
-/// A template with parameter values in its parameter domain.
+/// A template with parameter values in its parameter domain, and a section for
+/// each of the template's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcessInstance<'t> {
     template: &'t ProcessTemplate,
     params: Vec<Rat>,
+    sections: Vec<InstanceSection<'t>>,
+}
+
+/// A strategy's section of an instance: its template section's plan, made
+/// concrete under the parameter values.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceSection<'t> {
+    section: &'t StrategySection,
+    factored: BTreeMap<Equation, Factorization>,
+}
+
+impl<'t> InstanceSection<'t> {
+    /// Makes a template section concrete: each block it factors, factored
+    /// under the parameter values. A block that can't be factored, since its
+    /// coefficients fail a check or are singular under them, is left to
+    /// elimination at the call, which meets the same failure there. An
+    /// instantiated instance has none: a parameter-time check that fails
+    /// refuses it, and a singular block condition leaves it undetermined.
+    fn instantiate(
+        sys: &System,
+        params: &[Rat],
+        section: &'t StrategySection,
+    ) -> InstanceSection<'t> {
+        let factored = section
+            .factor
+            .iter()
+            .filter_map(|b| factor(sys, params, b).map(|f| (b.equations[0], f)))
+            .collect();
+        InstanceSection { section, factored }
+    }
+
+    /// The strategy.
+    pub fn strategy(&self) -> Strategy {
+        self.section.strategy()
+    }
+
+    /// The template section it was made from.
+    pub fn section(&self) -> &'t StrategySection {
+        self.section
+    }
+
+    /// The blocks factored at instantiate, by first equation.
+    pub fn factored(&self) -> &BTreeMap<Equation, Factorization> {
+        &self.factored
+    }
 }
 
 /// The values of an invocation's accepted shapes, by accepted shape.
@@ -662,14 +750,34 @@ pub struct ProcessSolution {
     pub shapes: Vec<(String, Vec<Rat>)>,
 }
 
+/// Why an invocation is rejected: its report, or none.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rejection {
+    /// The rejection alone, with no report: a fast strategy's
+    /// (`spec/stages.md`, Outcomes and reports).
+    Bare,
+    /// The failures on the boundary, in order: by `at`, then by check, then by
+    /// value, with no value first. Never empty.
+    Reported(Vec<Failure>),
+}
+
+impl Rejection {
+    /// The failures it reports; `None` for a bare rejection.
+    pub fn failures(&self) -> Option<&[Failure]> {
+        match self {
+            Rejection::Bare => None,
+            Rejection::Reported(fs) => Some(fs),
+        }
+    }
+}
+
 /// An invocation's outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InvocationOutcome {
     /// The process solution.
     Accepted(ProcessSolution),
-    /// The failures on the boundary, in order: by `at`, then by check, then by
-    /// value, with no value first.
-    Rejected(Vec<Failure>),
+    /// A rejection, with its report or none.
+    Rejected(Rejection),
 }
 
 /// An invocation whose given values don't fit the contract's accepted shapes.
@@ -698,18 +806,15 @@ impl<'t> ProcessInstance<'t> {
         &self.params
     }
 
-    /// Invokes the instance: runs the plan of the template's first strategy
-    /// section on the given values. `None` when the template has no section,
-    /// because its determination is not solvable.
-    ///
-    /// # Errors
-    ///
-    /// [`GivenMismatch`] when the invocation doesn't give each accepted shape
-    /// with its number of dims.
-    pub fn try_invoke(
+    /// Its strategy sections, in the template's order.
+    pub fn sections(&self) -> &[InstanceSection<'t>] {
+        &self.sections
+    }
+
+    fn check_fits(
         &self,
         invocation: &ProcessInvocation,
-    ) -> Result<Option<InvocationOutcome>, GivenMismatch> {
+    ) -> Result<(), GivenMismatch> {
         let sys = &self.template.system;
         let fits = invocation.shapes.len() == sys.accepts.len()
             && invocation
@@ -717,14 +822,98 @@ impl<'t> ProcessInstance<'t> {
                 .iter()
                 .zip(&sys.accepts)
                 .all(|(g, s)| g.len() == s.dims.len());
-        if !fits {
-            return Err(GivenMismatch);
+        if fits { Ok(()) } else { Err(GivenMismatch) }
+    }
+
+    /// Invokes the instance: runs the plan of its first section on the given
+    /// values. A bare rejection is run again through the reference strategy,
+    /// whose report it gives: this implementation guarantees `diagnostics`,
+    /// so every rejection it gives has the reference report. `None` when the
+    /// instance has no section, because the determination is not solvable.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::implemented_profile,
+    ///     process::{
+    ///         InstanceOutcome,
+    ///         InvocationOutcome,
+    ///         ProcessInvocation,
+    ///         ProcessTemplate,
+    ///         Rejection,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     strategy::{
+    ///         Select,
+    ///         Strategy,
+    ///         TargetConfig,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {b: {domain: int, ge: 2}}, accepts: {x: [b, b]}}",
+    /// )
+    /// .unwrap();
+    /// let system = resolve_case(&case).unwrap().system;
+    /// let target = TargetConfig::of(&[Strategy::FastReject], Select::First);
+    /// let t = ProcessTemplate::compile(
+    ///     case.contract,
+    ///     system,
+    ///     &implemented_profile(),
+    ///     target,
+    /// );
+    /// let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+    ///     panic!()
+    /// };
+    /// let given = ProcessInvocation {
+    ///     shapes: vec![vec![Rat::from(2), Rat::from(3)]],
+    /// };
+    /// // The section alone gives the rejection, with no report.
+    /// assert_eq!(
+    ///     i.invoke_section(0, &given),
+    ///     InvocationOutcome::Rejected(Rejection::Bare)
+    /// );
+    /// // Invoking runs it again through the reference strategy.
+    /// let Some(InvocationOutcome::Rejected(Rejection::Reported(fs))) =
+    ///     i.invoke(&given)
+    /// else {
+    ///     panic!()
+    /// };
+    /// assert_eq!(fs[0].at.to_string(), "contract.accepts.x[1]");
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`GivenMismatch`] when the invocation doesn't give each accepted shape
+    /// with its number of dims.
+    ///
+    /// # Panics
+    ///
+    /// When the reference strategy accepts a call that the section rejected:
+    /// every strategy gives the same outcomes.
+    pub fn try_invoke(
+        &self,
+        invocation: &ProcessInvocation,
+    ) -> Result<Option<InvocationOutcome>, GivenMismatch> {
+        if self.sections.is_empty() {
+            self.check_fits(invocation)?;
+            return Ok(None);
         }
-        Ok(self
-            .template
-            .sections
-            .first()
-            .map(|section| run(sys, &self.params, &section.schedule, &invocation.shapes)))
+        match self.try_invoke_section(0, invocation)? {
+            InvocationOutcome::Rejected(Rejection::Bare) => {
+                let rerun = self.try_invoke_reference(invocation)?;
+                assert!(
+                    matches!(
+                        rerun,
+                        Some(InvocationOutcome::Rejected(Rejection::Reported(_)))
+                    ),
+                    "the reference strategy rejects a call another strategy rejects"
+                );
+                Ok(rerun)
+            }
+            outcome => Ok(Some(outcome)),
+        }
     }
 
     /// Invokes the instance; the panicking half of [`try_invoke`](ProcessInstance::try_invoke).
@@ -739,13 +928,86 @@ impl<'t> ProcessInstance<'t> {
         self.try_invoke(invocation)
             .unwrap_or_else(|e| panic!("{e}"))
     }
+
+    /// Runs one section's plan on the given values, and gives its own
+    /// outcome: a `fast-reject` section's rejection is bare.
+    ///
+    /// # Errors
+    ///
+    /// [`GivenMismatch`] when the invocation doesn't give each accepted shape
+    /// with its number of dims.
+    ///
+    /// # Panics
+    ///
+    /// When there is no section `index`.
+    pub fn try_invoke_section(
+        &self,
+        index: usize,
+        invocation: &ProcessInvocation,
+    ) -> Result<InvocationOutcome, GivenMismatch> {
+        self.check_fits(invocation)?;
+        let section = &self.sections[index];
+        Ok(run(
+            &self.template.system,
+            &self.params,
+            &section.section.schedule,
+            &section.factored,
+            section.strategy().is_bare(),
+            &invocation.shapes,
+        ))
+    }
+
+    /// Runs one section's plan; the panicking half of
+    /// [`try_invoke_section`](ProcessInstance::try_invoke_section).
+    ///
+    /// # Panics
+    ///
+    /// With `try_invoke_section`'s error, or when there is no section `index`.
+    pub fn invoke_section(
+        &self,
+        index: usize,
+        invocation: &ProcessInvocation,
+    ) -> InvocationOutcome {
+        self.try_invoke_section(index, invocation)
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Runs the reference strategy's plan on the given values, whether or not
+    /// the template keeps its section: the slow path that reports a
+    /// rejection. `None` when the determination is not solvable.
+    ///
+    /// # Errors
+    ///
+    /// [`GivenMismatch`] when the invocation doesn't give each accepted shape
+    /// with its number of dims.
+    pub fn try_invoke_reference(
+        &self,
+        invocation: &ProcessInvocation,
+    ) -> Result<Option<InvocationOutcome>, GivenMismatch> {
+        self.check_fits(invocation)?;
+        Ok(self.template.reference_section().map(|section| {
+            run(
+                &self.template.system,
+                &self.params,
+                &section.schedule,
+                &BTreeMap::new(),
+                false,
+                &invocation.shapes,
+            )
+        }))
+    }
 }
 
-/// Runs a schedule on the given values.
+/// Runs a schedule on the given values, with the blocks factored ahead of the
+/// call. Unless `bare`, it computes the failures on the boundary as it goes;
+/// when `bare`, it stops at the first step in which a check fails, and gives
+/// the rejection alone.
 pub(crate) fn run(
     sys: &System,
     params: &[Rat],
     schedule: &Schedule,
+    factored: &BTreeMap<Equation, Factorization>,
+    bare: bool,
     givens: &[Vec<Rat>],
 ) -> InvocationOutcome {
     let mut ev = Evaluator::with_call(
@@ -755,89 +1017,23 @@ pub(crate) fn run(
             givens,
             defs: &schedule.reference.defs,
         },
-    );
+    )
+    .with_factored(factored);
+    if bare {
+        ev = ev.stopping_at_first_failure();
+    }
     let mut yields: Vec<Vec<Option<Rat>>> = sys
         .yields
         .iter()
         .map(|s| vec![None; s.dims.len()])
         .collect();
     for step in &schedule.steps {
-        match *step {
-            Step::Given(d) => {
-                ev.given(d);
-            }
-            Step::Assign(v) => {
-                ev.var(v);
-            }
-            Step::Sym(s) => {
-                ev.sym(s);
-            }
-            Step::DimCheck(d) => {
-                let dim = &sys.accepts[d.shape.0].dims[d.index];
-                let given = ev.given(d);
-                let expr = ev.term(dim.term);
-                if let (Some(g), Some(e)) = (&given.value, &expr.value)
-                    && g != e
-                {
-                    ev.fail(
-                        Check::Equality,
-                        dim.at.clone(),
-                        Some(e.clone()),
-                        !given.tainted && !expr.tainted,
-                    );
-                }
-            }
-            Step::RuleCheck(r) => {
-                let rule = &sys.rules[r.0].relation;
-                let lhs = ev.term(rule.lhs);
-                let rhs = ev.term(rule.rhs);
-                let clean = !lhs.tainted && !rhs.tainted;
-                if let (Some(a), Some(b)) = (&lhs.value, &rhs.value)
-                    && !rule.rel.holds(a, b)
-                {
-                    match rule.rel {
-                        Rel::Eq => {
-                            ev.fail(Check::Equality, rule.at.clone(), Some(b.clone()), clean)
-                        }
-                        _ => ev.fail(Check::Rule, rule.at.clone(), None, clean),
-                    }
-                }
-            }
-            Step::Requires(i) => {
-                let d = &sys.requires[i];
-                let mut tainted = false;
-                let mut applies = true;
-                for g in &d.when {
-                    let (holds, t) = ev.relation(g);
-                    tainted |= t;
-                    if holds != Some(true) {
-                        applies = false;
-                        break;
-                    }
-                }
-                if applies {
-                    let term = ev.term(d.term);
-                    if let Some(q) = &term.value
-                        && !d.membership.contains(q)
-                    {
-                        ev.fail(
-                            Check::Membership,
-                            d.at.clone(),
-                            Some(q.clone()),
-                            !tainted && !term.tainted,
-                        );
-                    }
-                }
-            }
-            Step::Yield(s, i) => {
-                let dim = &sys.yields[s.0].dims[i];
-                let v = ev.term(dim.term);
-                let v = ev.check_membership(v, &crate::membership::Membership::int_ge_1(), &dim.at);
-                yields[s.0][i] = v.value;
-            }
+        run_step(sys, &mut ev, *step, &mut yields);
+        if bare && ev.failed() {
+            return InvocationOutcome::Rejected(Rejection::Bare);
         }
     }
-    if ev.failures().is_empty() {
+    if !ev.failed() {
         let mut witness: Vec<(String, Rat)> = sys
             .vars
             .iter()
@@ -880,7 +1076,88 @@ pub(crate) fn run(
         !failures.is_empty(),
         "a rejection reports a failure on the boundary"
     );
-    InvocationOutcome::Rejected(failures)
+    InvocationOutcome::Rejected(Rejection::Reported(failures))
+}
+
+/// Runs one step of a schedule.
+fn run_step(
+    sys: &System,
+    ev: &mut Evaluator<'_>,
+    step: Step,
+    yields: &mut [Vec<Option<Rat>>],
+) {
+    match step {
+        Step::Given(d) => {
+            ev.given(d);
+        }
+        Step::Assign(v) => {
+            ev.var(v);
+        }
+        Step::Sym(s) => {
+            ev.sym(s);
+        }
+        Step::DimCheck(d) => {
+            let dim = &sys.accepts[d.shape.0].dims[d.index];
+            let given = ev.given(d);
+            let expr = ev.term(dim.term);
+            if let (Some(g), Some(e)) = (&given.value, &expr.value)
+                && g != e
+            {
+                ev.fail(
+                    Check::Equality,
+                    dim.at.clone(),
+                    Some(e.clone()),
+                    !given.tainted && !expr.tainted,
+                );
+            }
+        }
+        Step::RuleCheck(r) => {
+            let rule = &sys.rules[r.0].relation;
+            let lhs = ev.term(rule.lhs);
+            let rhs = ev.term(rule.rhs);
+            let clean = !lhs.tainted && !rhs.tainted;
+            if let (Some(a), Some(b)) = (&lhs.value, &rhs.value)
+                && !rule.rel.holds(a, b)
+            {
+                match rule.rel {
+                    Rel::Eq => ev.fail(Check::Equality, rule.at.clone(), Some(b.clone()), clean),
+                    _ => ev.fail(Check::Rule, rule.at.clone(), None, clean),
+                }
+            }
+        }
+        Step::Requires(i) => {
+            let d = &sys.requires[i];
+            let mut tainted = false;
+            let mut applies = true;
+            for g in &d.when {
+                let (holds, t) = ev.relation(g);
+                tainted |= t;
+                if holds != Some(true) {
+                    applies = false;
+                    break;
+                }
+            }
+            if applies {
+                let term = ev.term(d.term);
+                if let Some(q) = &term.value
+                    && !d.membership.contains(q)
+                {
+                    ev.fail(
+                        Check::Membership,
+                        d.at.clone(),
+                        Some(q.clone()),
+                        !tainted && !term.tainted,
+                    );
+                }
+            }
+        }
+        Step::Yield(s, i) => {
+            let dim = &sys.yields[s.0].dims[i];
+            let v = ev.term(dim.term);
+            let v = ev.check_membership(v, &crate::membership::Membership::int_ge_1(), &dim.at);
+            yields[s.0][i] = v.value;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -910,7 +1187,7 @@ mod tests {
 
     fn failures(outcome: Option<InvocationOutcome>) -> Vec<String> {
         match outcome {
-            Some(InvocationOutcome::Rejected(fs)) => fs
+            Some(InvocationOutcome::Rejected(Rejection::Reported(fs))) => fs
                 .iter()
                 .map(|f| {
                     let v = f
@@ -1580,7 +1857,12 @@ contract:
                 .map(|(_, v)| v.clone())
                 .chain(s.shapes.iter().flat_map(|(_, vs)| vs.iter().cloned()))
                 .collect(),
-            InvocationOutcome::Rejected(fs) => fs.iter().filter_map(|f| f.value.clone()).collect(),
+            InvocationOutcome::Rejected(r) => r
+                .failures()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|f| f.value.clone())
+                .collect(),
         }
     }
 
@@ -1851,7 +2133,7 @@ contract:
                     }
                     prop_assert!(ev.failures().is_empty());
                 }
-                InvocationOutcome::Rejected(fs) => prop_assert!(!fs.is_empty()),
+                InvocationOutcome::Rejected(r) => prop_assert!(r.failures().is_some_and(|fs| !fs.is_empty())),
             }
         }
 
@@ -1968,7 +2250,7 @@ contract:
 
             let t = instance_of(CONTRACTS[which]);
             let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else { panic!() };
-            if let InvocationOutcome::Rejected(fs) = i.invoke(&given(&[&x])).unwrap() {
+            if let InvocationOutcome::Rejected(Rejection::Reported(fs)) = i.invoke(&given(&[&x])).unwrap() {
                 prop_assert!(fs.iter().all(|f| f.check != Check::Bound));
             }
         }
@@ -2005,7 +2287,8 @@ contract:
             let t = instance_of(CONTRACTS[which]);
             let section = &t.sections()[0];
             let givens = vec![x.iter().map(|v| Rat::from(*v)).collect::<Vec<_>>()];
-            let in_order = run(t.system(), &[], &section.schedule, &givens);
+            let none = BTreeMap::new();
+            let in_order = run(t.system(), &[], &section.schedule, &none, false, &givens);
             let mut shuffled = section.schedule.clone();
             // A deterministic shuffle from the seed.
             let n = shuffled.steps.len();
@@ -2016,7 +2299,7 @@ contract:
                 state ^= state << 17;
                 shuffled.steps.swap(k, (state % (k as u64 + 1)) as usize);
             }
-            prop_assert_eq!(run(t.system(), &[], &shuffled, &givens), in_order);
+            prop_assert_eq!(run(t.system(), &[], &shuffled, &none, false, &givens), in_order);
         }
     }
 }
