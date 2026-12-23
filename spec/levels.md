@@ -184,7 +184,10 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   `-`, `neg`, `*` with at most one factor that holds an unbound variable, and `/` with none in its divisor, counting
   through syms. It is then `Σ cᵥ·v + d = 0`, its left side less its right. Each **coefficient** `cᵥ` and the rest
   `d` read only constants, parameters, bound variables and accepted dims. A variable that occurs more than once has
-  the sum of its coefficients.
+  the sum of its coefficients. A term that reads only constants is its value, as at resolve: `(max 1 2)` is 2, not a
+  symbol. A power in a coefficient follows L5's rule for coefficients (Coefficients), at every level from L2. A
+  coefficient with no value as a rational function, such as `1/(k − k)` in `(/ w (- k k))`, makes
+  its equation not affine.
 - **Rank:** the rank of a set of affine equations, in the unbound variables, is taken over the values they read
   treated as symbols: each coefficient is a rational function of the parameters and bound variables it reads, and
   the rank is exact, by polynomial arithmetic. No values are guessed.
@@ -192,16 +195,24 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   variable, in path order, and keeps each that raises their rank: the first **basis**. It takes the
   Dulmage–Mendelsohn decomposition of the basis and the unbound variables, with an edge wherever a coefficient is
   not 0, and the block-lower-triangular order of its well-determined part. Each **block** there that reads, among
-  the unbound variables, only its own, binds its variables, from its equations. Then L0's rounds run again, and so
-  on (L1, Reference determination). A block of one equation is an unknown that occurs more than once in it, or
-  that L1 can't invert.
+  the unbound variables, only its own, binds its variables, from its equations, in path order of their first
+  equations. Then L0's rounds run again, and so on (L1, Reference determination). A block of one equation is an
+  unknown that occurs more than once in it, or that L1 can't invert.
+
+  An equation **reads** a variable here as at every level: where the variable occurs in it, counting through syms,
+  whatever its coefficient. So `(+ w (* 0 h) 1)` reads `h`, and binds `w` only once `h` is bound: with
+  `accepts: {a: [(+ h (* k w)), (+ w (* 0 h) 1)]}`, no round binds either, and the contract is beyond profile.
 
   For example, with `accepts: {a: [(+ h w), (+ h w), (- h w)]}`, the basis is `a₀` and `a₂`: `a₁` adds no rank. The
   block `{a₀, a₂}` binds `h` and `w`, and `a₁` is a check.
 - **Solving a block** is exact rational elimination, given every value its equations read. Each variable it binds
   reads all of them, so it is tainted when any is, and its membership checks its integrality.
 - **Determinacy:** a block is nonsingular over its coefficients as symbols. Whether it is nonsingular for given
-  values is decided at the earliest stage at which every coefficient is known ([`stages.md`](stages.md), rule 1):
+  values is decided at the earliest stage at which that is known ([`stages.md`](stages.md), rule 1): the stage of
+  its determinant's numerator, with the determinant as a rational function in lowest terms. That is constant when
+  the numerator is a constant, and otherwise the latest stage of what it reads. So coefficients `(+ k (- n n))` and
+  `(/ (* k n) n)`, which are `k`, are known at instantiate, though each is written with a variable bound at the
+  call; and a determinant `k/n` is decided at instantiate, since its denominator is nonzero by `/`'s requirement.
   - **constant:** it always is;
   - **parameter:** unless its determinant is a nonzero constant, it is a **block condition**, a determinacy
     condition that determine publishes. Where instantiate finds the block singular, the instance is undetermined,
@@ -211,6 +222,12 @@ The committed *linear* family: blocks of equations solved together, by exact rat
 
   A divisor inside a coefficient is nonzero by its operator's requirement, which is decided as one: over
   parameters, it is an implied rule; at a call, a failure taints the block's variables too.
+- **Undetermined:** when no round binds more, determine takes the Dulmage–Mendelsohn decomposition of the first
+  basis of the affine equations left, with an edge wherever a coefficient is not 0, together with the equations
+  left that are not affine, with an edge wherever one reads a variable. Its under-determined part gives
+  `undetermined`, with `free` its variables. Since L2 sees rank, a contract's `free` can differ between levels:
+  `accepts: {a: [(+ h w), (* 2 (+ h w)), (+ u v)]}` leaves `u` and `v` free at L1, and `h`, `u`, `v` and `w` at L2,
+  where `a₁` adds no rank.
 - **Beyond profile:** unbound variables with no under-determined part, when no round binds more: products of unknowns,
   which only `monomial` takes, or worse.
 
