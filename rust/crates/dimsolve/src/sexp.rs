@@ -286,9 +286,8 @@ pub fn is_name(text: &str) -> bool {
 /// a word that a YAML reader may read as something other than a string
 /// (`spec/format.md`, Reserved names).
 ///
-/// The spec reserves names starting with `$` too, but no `name` starts with
-/// `$`, so such text is `syntax` wherever a name is read, as the corpus pins
-/// it.
+/// A token starting with `$` is not a `name` at all ([`is_name`]), so it is
+/// `syntax` wherever a name is read, in an expression or in a name position.
 ///
 /// ```
 /// use dimsolve::sexp::is_reserved;
@@ -321,8 +320,8 @@ enum Raw<'a> {
 /// The problems, when there are any: `syntax` at `path` for text that is not
 /// one S-expression, or at a term path for a bad token or a list whose first
 /// item is not an operator or a relation; `arity` at a list's term
-/// path; `reserved_name` at an argument's term path. A list with a problem is
-/// not looked into.
+/// path; `reserved_name` at an argument's term path. Every term is checked,
+/// the arguments of a list with a problem of its own among them.
 ///
 /// ```
 /// use dimsolve::{
@@ -399,36 +398,39 @@ fn convert(
     match raw {
         Raw::Atom(token) => atom(token, path, problems),
         Raw::List(items) => {
+            // The head, when it is an operator or a relation with the right
+            // number of arguments. Every argument is checked either way.
+            let args = items.get(1..).unwrap_or_default();
             let head = match items.first() {
-                Some(Raw::Atom(word)) => {
-                    if let Some(op) = Op::parse(word) {
-                        Ok(op)
-                    } else if let Some(rel) = Rel::parse(word) {
-                        Err(rel)
+                Some(Raw::Atom(word)) => Op::parse(word)
+                    .map(Ok)
+                    .or_else(|| Rel::parse(word).map(Err)),
+                _ => None,
+            };
+            let head = match head {
+                None => {
+                    problems.add(path.clone(), ProblemCode::Syntax);
+                    None
+                }
+                Some(head) => {
+                    let arity = match head {
+                        Ok(op) => op.arity(),
+                        Err(_) => Arity::Exactly(2),
+                    };
+                    if arity.admits(args.len()) {
+                        Some(head)
                     } else {
-                        problems.add(path.clone(), ProblemCode::Syntax);
-                        return None;
+                        problems.add(path.clone(), ProblemCode::Arity);
+                        None
                     }
                 }
-                _ => {
-                    problems.add(path.clone(), ProblemCode::Syntax);
-                    return None;
-                }
             };
-            let args = &items[1..];
-            let arity = match head {
-                Ok(op) => op.arity(),
-                Err(_) => Arity::Exactly(2),
-            };
-            if !arity.admits(args.len()) {
-                problems.add(path.clone(), ProblemCode::Arity);
-                return None;
-            }
             let args: Vec<Option<Expr>> = args
                 .iter()
                 .enumerate()
                 .map(|(i, a)| convert(a, &path.arg(i), problems))
                 .collect();
+            let head = head?;
             let args: Vec<Expr> = args.into_iter().collect::<Option<_>>()?;
             Some(match head {
                 Ok(op) => Expr::Op(op, args),
@@ -485,6 +487,19 @@ mod tests {
         assert_eq!(problems_of("((+ 1 2) 3)"), ["e syntax"]);
         assert_eq!(problems_of("(+ h w $x)"), ["e/2 syntax"]);
         assert_eq!(problems_of("(neg h w)"), ["e arity"]);
+        assert_eq!(
+            problems_of("(neg h true)"),
+            ["e arity", "e/1 reserved_name"]
+        );
+        assert_eq!(problems_of("(foo $x)"), ["e syntax", "e/0 syntax"]);
+        assert_eq!(
+            problems_of("(+ (neg h h) true)"),
+            ["e/0 arity", "e/1 reserved_name"]
+        );
+        assert_eq!(
+            problems_of("((neg) (abs on))"),
+            ["e syntax", "e/0/0 reserved_name"]
+        );
         assert_eq!(problems_of("(if)"), ["e arity"]);
         assert_eq!(problems_of("(+ h true)"), ["e/1 reserved_name"]);
         assert_eq!(problems_of("off"), ["e reserved_name"]);

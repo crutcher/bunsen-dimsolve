@@ -3,8 +3,9 @@
  * {@link ProcessInstance}, or the outcome that says why there is none.
  *
  * The parameter values are checked against the parameter domain, in the spec's order: the parameters'
- * memberships, by name; the written rules over parameters alone, by name; the declared requirements over
- * parameters alone, by name; then every implied rule, none left out by pruning, by path. The first check that
+ * memberships, by name; the written rules in the signature, by name; the declared requirements in the signature, by
+ * name; then every implied rule, none left out by pruning, by path. Name order is sorted by code point. A rule or a
+ * declared requirement over constants alone was checked at resolve, and is not checked again. The first check that
  * fails is the refusal. A check whose terms have no value is passed over: an implied rule inside them fails, and is
  * reported. At L0 there are no determinacy conditions and no quotients, so an instance is never undetermined or
  * vacuous.

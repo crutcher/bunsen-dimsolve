@@ -14,7 +14,6 @@ use crate::{
         Entry,
         Instance,
         Invocation,
-        LatentWord,
         LetDecl,
         Located,
         MembershipDecl,
@@ -434,13 +433,7 @@ impl Reader {
                         }) => {
                             m.latent = Some(Located {
                                 at: at.clone(),
-                                value: LatentWord::Bool(*b),
-                            })
-                        }
-                        Node::Scalar(s) if s.value == ScalarValue::Str => {
-                            m.latent = Some(Located {
-                                at: at.clone(),
-                                value: LatentWord::Other(s.text.clone()),
+                                value: *b,
                             })
                         }
                         _ => {
@@ -798,6 +791,49 @@ invocations:
                 "instances.i.k not_a_number",
                 "invocations.v.instance syntax",
                 "invocations.v.shapes.a[1] not_a_number",
+            ]
+        );
+    }
+
+    #[test]
+    fn word_positions_and_let_maps() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {a: {domain: int, latent: maybe}, b: {domain: true}, c: {domain: int, latent: [x]}}
+  let: {s: {be: (* a 2)}}
+  accepts: {x: [a, b]}
+"
+            ),
+            [
+                "contract.for_some.a.latent wrong_kind",
+                "contract.for_some.b.domain wrong_kind",
+                "contract.for_some.c.latent wrong_kind",
+                "contract.let.s.domain missing_key",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_term_is_checked_and_a_dollar_is_no_name() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {a: {domain: int, ge: 1}, $b: {domain: int}}
+  accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), ()]}
+"
+            ),
+            [
+                "contract.accepts.x[0]/0 arity",
+                "contract.accepts.x[0]/1 reserved_name",
+                "contract.accepts.x[1] arity",
+                "contract.accepts.x[1]/1 reserved_name",
+                "contract.accepts.x[2] syntax",
+                "contract.accepts.x[2]/0 syntax",
+                "contract.accepts.x[3] syntax",
+                "contract.for_some.$b syntax",
             ]
         );
     }

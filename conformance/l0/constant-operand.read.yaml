@@ -1,0 +1,15 @@
+# Read's output for constant-operand.yaml.
+contract:
+  params:
+    p: {domain: int}
+  for_some:
+    h: {domain: int}
+  accepts:
+    x: [h, "(if (> h 0) (/ 4 2) 1)", "(if (> p 0) (/ 4 2) 1)"]
+instances:
+  i: {p: 1}
+invocations:
+  twos:
+    instance: i
+    shapes:
+      x: [3, 2, 2]

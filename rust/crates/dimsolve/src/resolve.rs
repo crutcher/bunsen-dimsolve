@@ -14,6 +14,8 @@
 //! - finds the operators' and the positions' requirements, decides constant
 //!   guards, checks constant requirements (`operand_domain`), and classifies
 //!   the rest as implied rules or call requirements;
+//! - checks the written rules and the declared requirements over constants
+//!   alone (`never_holds`), and leaves them out of the system;
 //! - checks the given values: instances and invocations.
 //!
 //! Every problem is reported at a written term's path or at a given value.
@@ -278,6 +280,7 @@ pub fn resolve_case(case: &Case) -> Result<ResolvedCase, Problems> {
         call: Vec::new(),
     };
     requirements(&mut system, &b.poisoned, &mut b.problems);
+    constant_rules(&mut system, &mut b.problems);
     let (instances, invocations) = givens(case, &system, &mut b.problems);
 
     if b.problems.is_empty() {
@@ -646,6 +649,44 @@ fn requirements(
     sys.call = call;
 }
 
+/// Checks the written rules and the declared requirements over constants
+/// alone, and leaves them out of the system, so that no later stage checks
+/// them again (`spec/stages.md`, resolve).
+///
+/// A rule that doesn't hold, or a declared requirement whose guards hold and
+/// whose term is outside its membership, is `never_holds`. One that reads a
+/// value with no value, or a value outside a membership, is passed over: the
+/// requirement inside it that failed is the one reported.
+fn constant_rules(
+    sys: &mut System,
+    problems: &mut Problems,
+) {
+    let mut ev = Evaluator::constant(sys);
+    for r in &sys.rules {
+        if r.bt == BindingTime::Constant && ev.relation(&r.relation) == (Some(false), false) {
+            problems.add(r.relation.at.clone(), ProblemCode::NeverHolds);
+        }
+    }
+    'declared: for d in &sys.requires {
+        if d.bt != BindingTime::Constant {
+            continue;
+        }
+        for g in &d.when {
+            if ev.relation(g) != (Some(true), false) {
+                continue 'declared;
+            }
+        }
+        let v = ev.term(d.term);
+        if let (Some(q), false) = (&v.value, v.tainted)
+            && !d.membership.contains(q)
+        {
+            problems.add(d.at.clone(), ProblemCode::NeverHolds);
+        }
+    }
+    sys.rules.retain(|r| r.bt != BindingTime::Constant);
+    sys.requires.retain(|d| d.bt != BindingTime::Constant);
+}
+
 fn guard_of(
     r: &Relation,
     negated: bool,
@@ -978,6 +1019,72 @@ instances: {i: {t: 1, k: 1}}
                 "contract.yields.y[3]/1/1 h {domain: rat, ne: 0} []",
             ]
         );
+    }
+
+    #[test]
+    fn rules_over_constants_alone_that_fail_never_hold() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {c: {domain: int}}
+  let: {two: (+ 1 1)}
+  rules: {fails: (= 1 2), holds: (< 1 two), reads: (= c 2)}
+  requires:
+    half: {term: (/ 3 2), domain: int}
+    guarded: {term: (/ 3 2), domain: int, when: [(> two 3)]}
+    whole: {term: (/ 4 two), domain: int}
+    under: {term: (/ 3 2), domain: int, when: [(> two 1)]}
+  accepts: {a: [c]}
+"
+            ),
+            [
+                "contract.requires.half never_holds",
+                "contract.requires.under never_holds",
+                "contract.rules.fails never_holds",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_requirement_inside_a_constant_rule_is_the_one_reported() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {c: {domain: int}}
+  let: {s: {be: (/ 3 2), domain: int}}
+  rules: {zero: (= (/ 1 0) 2), sym: (= s 2)}
+  requires: {inside: {term: (/ 1 0), domain: int}}
+  accepts: {a: [c]}
+"
+            ),
+            [
+                "contract.let.s operand_domain",
+                "contract.requires.inside.term/1 operand_domain",
+                "contract.rules.zero/0/1 operand_domain",
+            ]
+        );
+    }
+
+    #[test]
+    fn rules_over_constants_alone_that_hold_leave_the_system() {
+        let r = resolved(
+            "
+contract:
+  params: {t: {domain: int}}
+  for_some: {h: {domain: int}}
+  let: {c: (* 2 3)}
+  rules: {pc: (< 1 c), pr: (= t 7), cc: (= c 6), vr: (= h 1)}
+  requires: {whole: {term: (/ c 2), domain: int}, nz: {term: t, domain: rat, ne: 0}}
+  accepts: {a: [h]}
+instances: {i: {t: 7}}
+",
+        );
+        let rules: Vec<&str> = r.system.rules.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(rules, ["pr", "vr"]);
+        let requires: Vec<&str> = r.system.requires.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(requires, ["nz"]);
     }
 
     #[test]

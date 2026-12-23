@@ -411,8 +411,7 @@ mod tests {
         fs::write(
             dir.join("c.L0.result.yaml"),
             "profile: {level: L0, extensions: []}\noutcome: valid\nsignature: {params: {}, rules: [], requires: []}\n\
-             determination: {outcome: solvable}\ntemplate: {implied: [], determinacy: [], call: []}\n\
-             invocations: {}\n",
+             determination: {outcome: solvable}\ntemplate: {implied: [], determinacy: [], call: []}\n",
         )
         .unwrap();
         let report = Corpus::load(&dir).unwrap().run().unwrap();

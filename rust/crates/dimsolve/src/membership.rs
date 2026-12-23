@@ -18,7 +18,6 @@ use num_traits::{
 
 use crate::{
     case::{
-        LatentWord,
         Located,
         MembershipDecl,
     },
@@ -453,10 +452,12 @@ impl Membership {
                     }
                     ok
                 });
+                // Against a good `mod`, `rem` is an integer in [0, mod);
+                // against a wrong one, only an integer; without one, wrong.
                 let rem = decl.rem.as_ref().map(|r| {
-                    let n = r.value.to_integer().filter(|n| !n.is_negative());
+                    let n = r.value.to_integer();
                     let fits = match (&n, &modulus) {
-                        (Some(n), Some(Some(m))) => n < m,
+                        (Some(n), Some(Some(m))) => !n.is_negative() && n < m,
                         (Some(_), Some(None)) => true,
                         _ => false,
                     };
@@ -479,9 +480,10 @@ impl Membership {
         // Latent.
         let mut latent = false;
         if let Some(l) = &decl.latent {
-            match (&l.value, in_for_some) {
-                (LatentWord::Bool(b), true) => latent = *b,
-                _ => form(&mut problems, &l.at),
+            if in_for_some {
+                latent = l.value;
+            } else {
+                form(&mut problems, &l.at);
             }
         }
 
@@ -597,6 +599,26 @@ mod tests {
                 vec!["contract.params.v.latent"],
                 vec!["contract.params.w.mod"],
                 vec!["contract.params.x.gt"],
+            ]
+        );
+    }
+
+    #[test]
+    fn rem_against_a_wrong_mod_is_checked_only_to_be_an_integer() {
+        let got = resolve_params(
+            "{a: {domain: int, mod: 3/2, rem: 5}, b: {domain: int, mod: 0, rem: -1}, \
+             c: {domain: int, mod: 0, rem: 1/2}, d: {domain: int, mod: 2, rem: 3}, \
+             e: {domain: int, mod: 2, rem: -1}}",
+        );
+        let errs: Vec<Vec<String>> = got.into_iter().map(|r| r.unwrap_err()).collect();
+        assert_eq!(
+            errs,
+            [
+                vec!["contract.params.a.mod"],
+                vec!["contract.params.b.mod"],
+                vec!["contract.params.c.mod", "contract.params.c.rem"],
+                vec!["contract.params.d.rem"],
+                vec!["contract.params.e.rem"],
             ]
         );
     }

@@ -1,0 +1,12 @@
+# An invocation's id is any name, not only snake_case: `fitsAll` is accepted.
+# A dim that checks an equation is checked by `equality`, with its
+# expression's value: given [2, 3], x[1] is (- 2 5) = -3, and the
+# implicit membership on a dim is the given value's alone.
+contract:
+  for_some:
+    b: {domain: int, ge: 1}
+  accepts:
+    x: [b, (- b 5)]
+invocations:
+  fitsAll: {shapes: {x: [7, 2]}}
+  apart: {shapes: {x: [2, 3]}}

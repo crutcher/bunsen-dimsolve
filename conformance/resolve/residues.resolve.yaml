@@ -1,0 +1,8 @@
+# Resolve's output for residues.yaml.
+outcome: invalid
+problems:
+  - {at: contract.for_some.a.mod, code: membership_form}
+  - {at: contract.for_some.b.mod, code: membership_form}
+  - {at: contract.for_some.c.mod, code: membership_form}
+  - {at: contract.for_some.c.rem, code: membership_form}
+  - {at: contract.for_some.d.rem, code: membership_form}

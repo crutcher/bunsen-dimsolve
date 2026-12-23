@@ -1,0 +1,12 @@
+# The result of terms.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: "contract.accepts.x[0]/0", code: arity}
+  - {at: "contract.accepts.x[0]/1", code: reserved_name}
+  - {at: "contract.accepts.x[1]", code: arity}
+  - {at: "contract.accepts.x[1]/1", code: reserved_name}
+  - {at: "contract.accepts.x[2]", code: syntax}
+  - {at: "contract.accepts.x[2]/0", code: syntax}
+  - {at: "contract.accepts.x[3]", code: syntax}
+  - {at: contract.for_some.$b, code: syntax}

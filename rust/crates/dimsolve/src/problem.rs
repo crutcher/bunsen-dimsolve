@@ -46,6 +46,9 @@ pub enum ProblemCode {
     GivenMismatch,
     /// A constant outside the membership put on it.
     OperandDomain,
+    /// A written rule or a declared requirement over constants alone that
+    /// doesn't hold.
+    NeverHolds,
 }
 
 impl ProblemCode {
@@ -55,6 +58,7 @@ impl ProblemCode {
     /// use dimsolve::problem::ProblemCode;
     ///
     /// assert_eq!(ProblemCode::NotANumber.name(), "not_a_number");
+    /// assert_eq!(ProblemCode::NeverHolds.name(), "never_holds");
     /// ```
     pub fn name(self) -> &'static str {
         match self {
@@ -73,6 +77,7 @@ impl ProblemCode {
             ProblemCode::MembershipForm => "membership_form",
             ProblemCode::GivenMismatch => "given_mismatch",
             ProblemCode::OperandDomain => "operand_domain",
+            ProblemCode::NeverHolds => "never_holds",
         }
     }
 }

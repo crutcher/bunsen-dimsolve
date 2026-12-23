@@ -1,0 +1,20 @@
+# Read's output for constant-rules.yaml.
+contract:
+  params:
+    tile: {domain: int, ge: 1}
+  for_some:
+    h: {domain: int, ge: 1}
+  rules: {one_is_less: "(< 1 2)", tile_fits: "(<= tile 64)"}
+  requires:
+    whole: {term: "(/ 4 2)", domain: int}
+    small: {term: "(* tile 2)", domain: int, le: 128}
+  accepts:
+    x: [h, "(* h tile)"]
+instances:
+  t32: {tile: 32}
+  t65: {tile: 65}
+invocations:
+  fits:
+    instance: t32
+    shapes:
+      x: [2, 64]

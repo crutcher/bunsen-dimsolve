@@ -144,9 +144,12 @@ export interface System {
   readonly variables: readonly VarDecl[];
   /** The syms, in the order written. */
   readonly syms: readonly SymDecl[];
-  /** The written rules, in the order written. */
+  /** The written rules that read a parameter or a variable, in the order written: resolve checks the others. */
   readonly rules: readonly RuleDecl[];
-  /** The declared requirements, in the order written. */
+  /**
+   * The declared requirements that read a parameter or a variable, in their term or a guard, in the order written:
+   * resolve checks the others.
+   */
   readonly requires: readonly RequiresDecl[];
   /** The accepted shapes. */
   readonly accepts: readonly ShapeDecl[];

@@ -142,7 +142,8 @@ export function runCase(text: string, profile: Profile): ResultMap {
     out.instances = data;
   }
 
-  if (t.determination.outcome === "solvable") {
+  // A case with no invocations asks only the static questions: its result has no `invocations`.
+  if (t.determination.outcome === "solvable" && r.invocations.length > 0) {
     const data: Record<string, ResultData> = {};
     for (const inv of r.invocations) {
       const inst = instances.get(inv.instance);

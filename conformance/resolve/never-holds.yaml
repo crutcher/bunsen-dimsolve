@@ -1,0 +1,26 @@
+# A rule or a declared requirement over constants alone is checked at resolve.
+# `fails` doesn't hold; `half`'s term, 3/2, is not an integer; so is `under`'s,
+# whose guard holds. `guarded`'s guard doesn't hold, so it never applies, and
+# `whole`, 4/2, is an integer. `holds` holds, and `reads` reads a variable, so
+# it is a call-time check. `odd` is outside its own membership, so `tainted`,
+# which reads it, is not checked: its sym's `operand_domain` is reported.
+contract:
+  for_some:
+    c: {domain: int}
+  let:
+    two: (+ 1 1)
+    odd: {be: (/ 3 2), domain: int}
+  rules:
+    fails: (= 1 2)
+    holds: (< 1 two)
+    reads: (= c 2)
+    tainted: (= odd 2)
+  requires:
+    half: {term: (/ 3 2), domain: int}
+    guarded: {term: (/ 3 2), domain: int, when: [(> two 3)]}
+    whole: {term: (/ 4 two), domain: int}
+    under: {term: (/ 3 2), domain: int, when: [(> two 1)]}
+  accepts:
+    a: [c]
+invocations:
+  two: {shapes: {a: [2]}}

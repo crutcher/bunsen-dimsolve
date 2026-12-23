@@ -1,0 +1,12 @@
+# The word positions, and a `let` map. `latent` holds a bool, so the string
+# `maybe` is the wrong kind; `domain` holds a string, so `true` is too. A
+# `let` map needs its membership's `domain`: a sym with no membership is
+# written as its expression alone.
+contract:
+  for_some:
+    a: {domain: int, latent: maybe}
+    b: {domain: true}
+  let:
+    s: {be: (* a 2)}
+  accepts:
+    x: [a, b]
