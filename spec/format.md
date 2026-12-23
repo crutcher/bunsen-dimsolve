@@ -65,7 +65,7 @@ beyond ±(2⁵³ − 1) is quoted.
 ```
 expr     := atom | '(' operator expr+ ')'
 atom     := number | name
-name     := [A-Za-z_] [A-Za-z0-9_]*
+name     := [a-z] [a-z0-9]* ('_' [a-z0-9]+)*
 relation := '(' relational expr expr ')'
 ```
 
@@ -87,17 +87,35 @@ relation := '(' relational expr expr ')'
 **Printing.** A result writes an expression in one form: its tokens separated by one space, with none after `(` or
 before `)`, and each number reduced, as `(< (* 2 pad) 3/2)`. Printed expressions are compared as text.
 
+**Names are safe in every target.** A name is chosen from the names that every target takes as written, with the
+pitfalls left out, so that it is the same identifier everywhere and never needs escaping or quoting. The targets
+are Python, where a name may become an identifier, and YAML, where it is a key or a plain string. One pattern and
+one reserved list serve every target, whatever the target of a given use.
+
+The `name` grammar is lowercase snake_case: a lowercase letter, then lowercase letters and digits, in runs joined
+by single underscores. So:
+
+- no capital letter, so that no two names differ only in letter case, and a name never reads as a Python constant
+  or a YAML bool written with a capital (`True`, `On`);
+- no leading or trailing underscore, which Python reads as private or unused, and no double underscore, which it
+  mangles;
+- no `$`, so that the implicit syms that purification introduces, `$n`, can never clash with a written name.
+
+A token that breaks the grammar is not a name: it is `syntax`, in an expression or in a name position.
+
 **Reserved names.** A name may not be:
 
 - an operator word: `neg`, `div`, `mod`, `floor`, `ceil`, `min`, `max`, `abs`, `if`;
-- a word that a YAML reader may read as something other than a string, in any letter case: `true`, `false`
-  and `null`, which YAML 1.2 reads so, and `yes`, `no`, `on` and `off`, which YAML 1.1 readers do. The words
-  are reserved so that a case reads the same with either. YAML 1.1 also lists `y` and `n`, but they are left
-  free, because `n` is a common dim name, and most YAML 1.1 readers in use treat both as strings.
+- a Python keyword, hard or soft, that the grammar allows: `and`, `as`, `assert`, `async`, `await`, `break`,
+  `case`, `class`, `continue`, `def`, `del`, `elif`, `else`, `except`, `finally`, `for`, `from`, `global`, `if`,
+  `import`, `in`, `is`, `lambda`, `match`, `nonlocal`, `not`, `or`, `pass`, `raise`, `return`, `try`, `type`,
+  `while`, `with`, `yield`;
+- a word that a YAML reader may read as something other than a string: `true`, `false` and `null`, which YAML
+  1.2 reads so, and `yes`, `no`, `on` and `off`, which YAML 1.1 readers do. YAML 1.1 also lists `y` and `n`, but
+  they are left free, because `n` is a common dim name, and the YAML 1.1 readers in use, Python's among them,
+  read both as strings.
 
-The `name` grammar leaves out `$`, so that the implicit syms that purification introduces, `$n`, can never clash
-with a written name. A token starting with `$` is not a name: it is `syntax`, in an expression or in a name
-position.
+The list is closed: it changes only with this page. A reserved word is `reserved_name`.
 
 ### Operators
 
@@ -346,8 +364,8 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 | **word** | `domain`; `latent` | for `domain`, a YAML string: `int`, `rat` or a named class; for `latent`, a YAML bool | the wrong YAML kind, a string for `latent` among them: `wrong_kind`; another word for `domain`: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
-Every name, not only the names that expressions refer to, follows the `name` grammar and the reserved-word rule, so
-that a YAML 1.1 reader reads the same keys.
+Every name, not only the names that expressions refer to, follows the `name` grammar and the reserved-word rule
+(Names are safe in every target).
 
 **In an expression:**
 
