@@ -1,8 +1,10 @@
 /**
  * Comparing results by structure (spec/format.md, Comparing results): numbers by value, maps by keys whatever
- * their order, lists in order, everything else exactly. Fields for information only and `x_` keys are skipped, and
- * so are the parts an implementation doesn't guarantee: the reports without `diagnostics`, the `pruned` marks
- * without `pruning`, the determination's `cases` without `stages`.
+ * their order, lists in order, everything else exactly. Fields for information only are skipped, and so are the
+ * parts an implementation doesn't guarantee: the reports without `diagnostics`, the `pruned` marks without
+ * `pruning`, the determination's `cases` without `stages`. An `x_` key is an implementation's own, and skipped, only
+ * in a map whose keys the format fixes: never in one keyed by names, where a name may start with `x_`
+ * ({@link keyedByName}).
  *
  * The stage files (spec/format.md, Stage files) are compared by {@link compareStageData}: by the same rules, and
  * by the order of each map's keys too, since a tree's normal form and a system's lists and maps are in orders the
@@ -103,12 +105,33 @@ function skipped(path: readonly string[], e: ResultMap, a: ResultMap, g: Guarant
   return out;
 }
 
+/**
+ * Whether the map at `path` in a result is keyed by names, rather than by keys the format fixes: the `instances`
+ * and `invocations` maps, the signature's `params`, and an invocation's `witness`, `shapes` and `forced`. Such a
+ * map has no `x_` key of an implementation's own.
+ *
+ * @example
+ * ```ts
+ * keyedByName(["invocations", "tiles_evenly", "witness"]); // true
+ * keyedByName(["invocations", "tiles_evenly"]); // false: an invocation's outcome
+ * ```
+ */
+export function keyedByName(path: readonly string[]): boolean {
+  const [top, second, third] = path;
+  if (path.length === 1) return top === "instances" || top === "invocations";
+  if (path.length === 2) return top === "signature" && second === "params";
+  if (path.length === 3) {
+    return top === "invocations" && (third === "witness" || third === "shapes" || third === "forced");
+  }
+  return false;
+}
+
 /** How a comparison treats maps: which keys it skips, and whether their order counts. */
 interface Mode {
   /** The keys skipped in the map at `path`. */
   readonly skip: (path: readonly string[], e: ResultMap, a: ResultMap) => Set<string>;
-  /** Whether keys starting with `x_` are skipped. */
-  readonly extensions: boolean;
+  /** Whether keys starting with `x_` are skipped in the map at `path`. */
+  readonly extensions: (path: readonly string[]) => boolean;
   /** Whether the order of a map's keys counts. */
   readonly ordered: boolean;
 }
@@ -148,7 +171,8 @@ function compareAt(
       return;
     }
     const skip = m.skip(path, e, a);
-    const kept = (k: string) => !skip.has(k) && !(m.extensions && k.startsWith("x_"));
+    const extensions = m.extensions(path);
+    const kept = (k: string) => !skip.has(k) && !(extensions && k.startsWith("x_"));
     const keys = [...new Set([...Object.keys(e), ...Object.keys(a)])].filter(kept).sort(compareText);
     for (const k of keys) compareAt(e[k], a[k], [...path, k], m, out);
     if (m.ordered) {
@@ -173,7 +197,11 @@ function compareAt(
  */
 export function compareResults(expected: ResultData, actual: ResultData, g: Guarantees): Difference[] {
   const out: Difference[] = [];
-  const mode: Mode = { skip: (path, e, a) => skipped(path, e, a, g), extensions: true, ordered: false };
+  const mode: Mode = {
+    skip: (path, e, a) => skipped(path, e, a, g),
+    extensions: (path) => !keyedByName(path),
+    ordered: false,
+  };
   compareAt(expected, actual, [], mode, out);
   return out;
 }
@@ -192,6 +220,6 @@ export function compareResults(expected: ResultData, actual: ResultData, g: Guar
 export function compareStageData(expected: ResultData, actual: ResultData, g: Guarantees): Difference[] {
   const out: Difference[] = [];
   const skip = (path: readonly string[]) => new Set(path.length === 0 && !g.diagnostics ? ["problems"] : []);
-  compareAt(expected, actual, [], { skip, extensions: false, ordered: true }, out);
+  compareAt(expected, actual, [], { skip, extensions: () => false, ordered: true }, out);
   return out;
 }

@@ -1,0 +1,116 @@
+# Resolve's output for guards.yaml.
+outcome: valid
+system:
+  params:
+    t: {domain: rat}
+  variables:
+    h: {domain: int}
+  accepts: {x: 1}
+  syms: []
+  terms:
+    contract.requires.q.term:
+      apply: /
+      args: [1, h]
+      time: call
+    "contract.requires.q.when[0]/0":
+      apply: "*"
+      args: [h, 2]
+      time: call
+    "contract.yields.y[0]":
+      apply: if
+      relation:
+        - ">"
+        - {term: "contract.yields.y[0]/0/0"}
+        - 0
+      args:
+        - {term: "contract.yields.y[0]/1"}
+        - 1
+      time: parameter
+    "contract.yields.y[0]/0/0":
+      apply: +
+      args: [t, 1]
+      time: parameter
+    "contract.yields.y[0]/1":
+      apply: /
+      args: [6, t]
+      time: parameter
+    "contract.yields.y[1]":
+      apply: if
+      relation:
+        - <
+        - {term: "contract.yields.y[1]/0/0"}
+        - 0
+      args:
+        - 1
+        - {term: "contract.yields.y[1]/2"}
+      time: parameter
+    "contract.yields.y[1]/0/0":
+      apply: +
+      args: [t, 1]
+      time: parameter
+    "contract.yields.y[1]/2":
+      apply: /
+      args: [6, t]
+      time: parameter
+    "contract.yields.y[2]":
+      apply: ^
+      args:
+        - h
+        - {term: "contract.yields.y[2]/1"}
+      time: call
+    "contract.yields.y[2]/1":
+      apply: "-"
+      args: [h, h]
+      time: call
+  yields:
+    y:
+      - {term: "contract.yields.y[0]"}
+      - {term: "contract.yields.y[1]"}
+      - {term: "contract.yields.y[2]"}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: h}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - at: contract.requires.q
+      of: {term: contract.requires.q.term}
+      membership: {domain: rat}
+      when:
+        - [">", {term: "contract.requires.q.when[0]/0"}, 0]
+  requirements:
+    - at: contract.requires.q.term/1
+      of: h
+      membership: {domain: rat, ne: 0}
+      when:
+        - [">", {term: "contract.requires.q.when[0]/0"}, 0]
+      time: call
+    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
+    - at: "contract.yields.y[0]/1/1"
+      of: t
+      membership: {domain: rat, ne: 0}
+      when:
+        - [">", {term: "contract.yields.y[0]/0/0"}, 0]
+      time: parameter
+    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: parameter}
+    - at: "contract.yields.y[1]/2/1"
+      of: t
+      membership: {domain: rat, ne: 0}
+      when:
+        - [">=", {term: "contract.yields.y[1]/0/0"}, 0]
+      time: parameter
+    - {at: "contract.yields.y[2]", of: {term: "contract.yields.y[2]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "contract.yields.y[2]/0"
+      of: h
+      membership: {domain: rat, ne: 0}
+      when:
+        - [<, {term: "contract.yields.y[2]/1"}, 0]
+      time: call
+    - {at: "contract.yields.y[2]/1", of: {term: "contract.yields.y[2]/1"}, membership: {domain: int}, time: call}
+  instances:
+    i: {t: 1}
+  invocations:
+    three:
+      instance: i
+      shapes:
+        x: [3]
