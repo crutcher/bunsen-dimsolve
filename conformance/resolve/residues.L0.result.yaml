@@ -1,0 +1,9 @@
+# The result of residues.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: contract.for_some.a.mod, code: membership_form}
+  - {at: contract.for_some.b.mod, code: membership_form}
+  - {at: contract.for_some.c.mod, code: membership_form}
+  - {at: contract.for_some.c.rem, code: membership_form}
+  - {at: contract.for_some.d.rem, code: membership_form}

@@ -27,7 +27,8 @@ export type ResolveCode =
   | "let_order"
   | "membership_form"
   | "given_mismatch"
-  | "operand_domain";
+  | "operand_domain"
+  | "never_holds";
 
 /** Every problem code. */
 export type ProblemCode = ReadCode | ResolveCode;

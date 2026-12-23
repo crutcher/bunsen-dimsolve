@@ -1,0 +1,23 @@
+# The result of constant-operand.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    p: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
+      checks: ["contract.accepts.x[1]", "contract.accepts.x[2]"]
+template: {implied: [], determinacy: [], call: []}
+instances:
+  i: {outcome: instantiated}
+invocations:
+  twos:
+    outcome: accepted
+    witness: {h: 3}
+    shapes:
+      x: [3, 2, 2]

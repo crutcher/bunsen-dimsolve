@@ -1,0 +1,8 @@
+# A case with no invocations asks only the static questions: its result has
+# no `invocations`, whether the case leaves the key out or writes it empty.
+contract:
+  for_some:
+    b: {domain: int, ge: 1}
+  accepts:
+    x: [b, (* b 2)]
+invocations: {}

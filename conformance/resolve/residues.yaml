@@ -1,0 +1,11 @@
+# `rem` against a `mod` that is itself wrong is checked only to be an integer:
+# a's `rem: 5` and b's `rem: -1` are no further problem, and c's `rem: 1/2` is.
+# Against a good `mod`, it must be in [0, mod): d's `rem: 3` is outside.
+contract:
+  for_some:
+    a: {domain: int, mod: 3/2, rem: 5}
+    b: {domain: int, mod: 0, rem: -1}
+    c: {domain: int, mod: 0, rem: 1/2}
+    d: {domain: int, mod: 2, rem: 3}
+  accepts:
+    x: [a, b, c, d]

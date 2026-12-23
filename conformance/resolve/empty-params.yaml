@@ -1,0 +1,10 @@
+# `params: {}` is a contract with parameters, so it needs `instances`, even
+# with nothing to give.
+contract:
+  params: {}
+  for_some:
+    a: {domain: int}
+  accepts:
+    x: [a]
+invocations:
+  one: {shapes: {x: [3]}}

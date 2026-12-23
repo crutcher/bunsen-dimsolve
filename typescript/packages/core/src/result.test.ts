@@ -59,6 +59,25 @@ describe("compareResults", () => {
 });
 
 describe("runCase", () => {
+  it("leaves invocations out of the result of a case with none", () => {
+    const contract = "contract: {for_some: {b: {domain: int, ge: 1}}, accepts: {x: [b, (* b 2)]}}";
+    for (const text of [contract, `${contract}\ninvocations: {}`]) {
+      const r = runCase(text, { level: "L0", extensions: [] });
+      expect(r.outcome).toBe("valid");
+      expect(Object.keys(r)).not.toContain("invocations");
+    }
+  });
+
+  it("refuses a case whose rule over constants alone doesn't hold, so no invocation runs", () => {
+    const text =
+      "contract: {for_some: {c: {domain: int}}, rules: {fails: (= 1 2)}, accepts: {a: [c]}}\ninvocations: {two: {shapes: {a: [2]}}}";
+    expect(runCase(text, { level: "L0", extensions: [] })).toEqual({
+      profile: { level: "L0", extensions: [] },
+      outcome: "invalid",
+      problems: [{ at: "contract.rules.fails", code: "never_holds" }],
+    });
+  });
+
   it("gives a whole result", () => {
     const text =
       "contract: {for_some: {b: {domain: int, ge: 2}}, accepts: {x: [b]}}\ninvocations: {i: {shapes: {x: [1]}}}";

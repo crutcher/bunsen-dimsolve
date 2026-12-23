@@ -1,0 +1,4 @@
+# Read's output for integer-limit.yaml.
+outcome: invalid
+problems:
+  - {at: (root), code: yaml}

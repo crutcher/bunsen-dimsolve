@@ -123,9 +123,12 @@ pub fn try_run_case(
         doc.push(("instances".into(), Doc::map(entries)));
     }
 
-    // Invocations, when the determination is solvable. A case with no instances
-    // invokes the one instance with no parameter values.
-    if matches!(template.determination(), Determination::Solvable(_)) {
+    // Invocations, when the case has some and the determination is solvable.
+    // A case with no instances invokes the one instance with no parameter
+    // values.
+    if !resolved.invocations.is_empty()
+        && matches!(template.determination(), Determination::Solvable(_))
+    {
         let one_shot = template.instantiate(vec![Rat::zero(); sys.params.len()]);
         let entries = resolved.invocations.iter().map(|inv| {
             let instance = match inv.instance {
@@ -329,6 +332,25 @@ mod tests {
             "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_case_with_no_invocations_has_no_invocations_in_its_result() {
+        let want = expect(
+            "profile: {level: L0, extensions: []}\noutcome: valid\n\
+             signature: {params: {}, rules: [], requires: []}\n\
+             determination: {outcome: solvable}\n\
+             template: {implied: [], determinacy: [], call: []}",
+        );
+        for text in [
+            "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}",
+            "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {}",
+        ] {
+            assert_eq!(
+                crate::doc::compare(&want, &result(text)),
+                Vec::<String>::new()
+            );
+        }
     }
 
     #[test]

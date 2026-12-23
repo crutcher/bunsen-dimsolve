@@ -1,0 +1,5 @@
+# The result of integer-limit.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: (root), code: yaml}

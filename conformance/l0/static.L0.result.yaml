@@ -1,0 +1,11 @@
+# The result of static.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
+      checks: ["contract.accepts.x[1]"]
+template: {implied: [], determinacy: [], call: []}

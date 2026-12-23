@@ -275,9 +275,11 @@ pub struct System {
     pub accepts: Vec<Shape>,
     /// The yielded shapes.
     pub yields: Vec<Shape>,
-    /// The written rules.
+    /// The written rules, in written order, but those over constants alone:
+    /// resolve checks those itself, and they are checked nowhere else.
     pub rules: Vec<Rule>,
-    /// The declared requirements.
+    /// The declared requirements, in written order, but those over constants
+    /// alone, as for [`rules`](System::rules).
     pub requires: Vec<Declared>,
     /// The implied rules: requirements over parameters, checked at instantiate,
     /// in path order.

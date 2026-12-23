@@ -1,0 +1,21 @@
+# The result of invocations.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
+      checks: ["contract.accepts.x[1]"]
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fitsAll:
+    outcome: accepted
+    witness: {b: 7}
+    shapes:
+      x: [7, 2]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "contract.accepts.x[1]", value: -3}

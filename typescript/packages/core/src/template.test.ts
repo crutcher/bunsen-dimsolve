@@ -63,6 +63,23 @@ instances: {i: {t: 1, k: 1}}
     expect(t.signature.requires).toEqual(["t_ok"]);
   });
 
+  it("names in the signature only the rules and declared requirements that read a parameter", () => {
+    const text = `
+contract:
+  params: {tile: {domain: int, ge: 1}}
+  for_some: {h: {domain: int, ge: 1}}
+  rules: {one_is_less: (< 1 2), tile_fits: (<= tile 64), reads: (<= h tile)}
+  requires:
+    whole: {term: (/ 4 2), domain: int}
+    small: {term: (* tile 2), domain: int, le: 128}
+  accepts: {x: [h, (* h tile)]}
+instances: {i: {tile: 2}}
+`;
+    const t = compile(resolvedCase(text), { level: "L0", extensions: [] });
+    expect(t.signature.rules).toEqual(["tile_fits"]);
+    expect(t.signature.requires).toEqual(["small"]);
+  });
+
   it("leaves determinacy out when the determination is not solvable", () => {
     const t = compile(resolvedCase("contract: {for_some: {h: {domain: int}}, yields: {y: [(* 2 h)]}}"), {
       level: "L0",

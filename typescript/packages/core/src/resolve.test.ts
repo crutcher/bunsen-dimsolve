@@ -67,6 +67,35 @@ instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}}
     ]);
   });
 
+  it("checks rem only to be an integer against a mod that is itself wrong", () => {
+    const text = `
+contract:
+  for_some:
+    a: {domain: int, mod: 3/2, rem: 5}
+    b: {domain: int, mod: 0, rem: -1}
+    c: {domain: int, mod: 0, rem: 1/2}
+    d: {domain: int, mod: 2, rem: 3}
+    e: {domain: int, mod: 2, rem: -1}
+  accepts: {x: [a, b, c, d, e]}
+`;
+    expect(problems(text)).toEqual([
+      "contract.for_some.a.mod membership_form",
+      "contract.for_some.b.mod membership_form",
+      "contract.for_some.c.mod membership_form",
+      "contract.for_some.c.rem membership_form",
+      "contract.for_some.d.rem membership_form",
+      "contract.for_some.e.rem membership_form",
+    ]);
+  });
+
+  it("needs instances for params: {}, a contract with parameters", () => {
+    expect(
+      problems(
+        "contract: {params: {}, for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {one: {shapes: {x: [3]}}}",
+      ),
+    ).toEqual(["instances given_mismatch"]);
+  });
+
   it("reports given values that don't match the contract", () => {
     const text = `
 contract:
@@ -139,6 +168,70 @@ instances: {i: {t: 1, k: 1}}
       ["contract.let.half", ""],
       ["contract.yields.y[0]", ""],
     ]);
+  });
+
+  it("gives no requirement for a constant operand in its membership, at any binding time", () => {
+    const r = resolved(`
+contract:
+  params: {p: {domain: int}}
+  for_some: {h: {domain: int}}
+  accepts: {x: [h, (if (> h 0) (/ 4 2) 1), (if (> p 0) (/ 4 2) 1), (if (> h 0) (/ 1 0) 1)]}
+instances: {i: {p: 1}}
+`);
+    expect(r.system.implied).toEqual([]);
+    expect(r.system.call.map((q) => q.at)).toEqual(["contract.accepts.x[3]/1/1"]);
+  });
+
+  it("refuses a rule or a declared requirement over constants alone that doesn't hold: never_holds", () => {
+    const text = `
+contract:
+  for_some: {c: {domain: int}}
+  let: {two: (+ 1 1)}
+  rules: {fails: (= 1 2), holds: (< 1 two), reads: (= c 2), wrong_way: (> 1 two)}
+  requires:
+    half: {term: (/ 3 2), domain: int}
+    guarded: {term: (/ 3 2), domain: int, when: [(> two 3)]}
+    whole: {term: (/ 4 two), domain: int}
+    under: {term: (/ 3 2), domain: int, when: [(> two 1)]}
+    unreached: {term: (/ 1 0), domain: int, when: [(< two 0)]}
+  accepts: {a: [c]}
+`;
+    expect(problems(text)).toEqual([
+      "contract.requires.half never_holds",
+      "contract.requires.under never_holds",
+      "contract.rules.fails never_holds",
+      "contract.rules.wrong_way never_holds",
+    ]);
+  });
+
+  it("reports no never_holds for a check that reads a sym outside its own membership: a consequence", () => {
+    const text = `
+contract:
+  for_some: {c: {domain: int}}
+  let: {odd: {be: (/ 3 2), domain: int}, twice: (* odd 2)}
+  rules: {r: (= odd 2), u: (= twice 4)}
+  requires: {q: {term: (* odd 2), domain: int, ge: 5}}
+  accepts: {a: [c]}
+`;
+    expect(problems(text)).toEqual(["contract.let.odd operand_domain"]);
+  });
+
+  it("keeps no rule or declared requirement over constants alone that holds", () => {
+    const r = resolved(`
+contract:
+  params: {tile: {domain: int, ge: 1}}
+  for_some: {h: {domain: int}}
+  let: {two: (+ 1 1)}
+  rules: {one_is_less: (< 1 two), tile_fits: (<= tile 64), reads: (= h 2)}
+  requires:
+    whole: {term: (/ 4 2), domain: int}
+    small: {term: (* tile 2), domain: int, le: 128}
+    guarded: {term: 2, domain: int, when: [(> tile 1)]}
+  accepts: {x: [h]}
+instances: {i: {tile: 2}}
+`);
+    expect(r.system.rules.map((q) => q.name)).toEqual(["tile_fits", "reads"]);
+    expect(r.system.requires.map((q) => q.name)).toEqual(["small", "guarded"]);
   });
 
   it("expands named classes and if's short forms", () => {

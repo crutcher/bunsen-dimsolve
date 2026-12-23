@@ -1,0 +1,24 @@
+# The result of constant-rules.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int, ge: 1}
+  rules: [tile_fits]
+  requires: [small]
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
+      checks: ["contract.accepts.x[1]"]
+template: {implied: [], determinacy: [], call: []}
+instances:
+  t32: {outcome: instantiated}
+  t65: {outcome: refused, check: rule, at: contract.rules.tile_fits}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 2}
+    shapes:
+      x: [2, 64]

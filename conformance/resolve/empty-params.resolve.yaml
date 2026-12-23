@@ -1,0 +1,4 @@
+# Resolve's output for empty-params.yaml.
+outcome: invalid
+problems:
+  - {at: instances, code: given_mismatch}

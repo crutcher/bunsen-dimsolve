@@ -1,0 +1,13 @@
+# Read's output for invocations.yaml.
+contract:
+  for_some:
+    b: {domain: int, ge: 1}
+  accepts:
+    x: [b, "(- b 5)"]
+invocations:
+  fitsAll:
+    shapes:
+      x: [7, 2]
+  apart:
+    shapes:
+      x: [2, 3]

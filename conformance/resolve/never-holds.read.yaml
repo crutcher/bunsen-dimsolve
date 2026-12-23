@@ -1,0 +1,25 @@
+# Read's output for never-holds.yaml.
+contract:
+  for_some:
+    c: {domain: int}
+  let:
+    two: "(+ 1 1)"
+    odd: {be: "(/ 3 2)", domain: int}
+  rules: {fails: "(= 1 2)", holds: "(< 1 two)", reads: "(= c 2)", tainted: "(= odd 2)"}
+  requires:
+    half: {term: "(/ 3 2)", domain: int}
+    guarded:
+      term: "(/ 3 2)"
+      domain: int
+      when: ["(> two 3)"]
+    whole: {term: "(/ 4 two)", domain: int}
+    under:
+      term: "(/ 3 2)"
+      domain: int
+      when: ["(> two 1)"]
+  accepts:
+    a: [c]
+invocations:
+  two:
+    shapes:
+      a: [2]

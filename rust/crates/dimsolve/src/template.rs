@@ -22,9 +22,11 @@ use crate::{
 pub struct Signature {
     /// Each parameter's membership, expanded, in written order.
     pub params: Vec<(String, Membership)>,
-    /// The names of the written rules over parameters alone, sorted.
+    /// The names of the written rules over parameters alone that read a
+    /// parameter, sorted. A rule over constants alone is resolve's.
     pub rules: Vec<String>,
-    /// The names of the declared requirements over parameters alone, sorted.
+    /// The names of the declared requirements over parameters alone that read
+    /// a parameter, sorted.
     pub requires: Vec<String>,
 }
 
@@ -310,6 +312,23 @@ instances: {i: {tile: 4, d: 2}}
                 "contract.yields.y[3] {domain: int, ge: 1} []",
             ]
         );
+    }
+
+    #[test]
+    fn rules_over_constants_alone_are_not_in_the_signature() {
+        let (sig, _) = template(
+            "
+contract:
+  params: {tile: {domain: int_ge_1}}
+  for_some: {h: {domain: int_ge_1}}
+  rules: {one_is_less: (< 1 2), tile_fits: (<= tile 64)}
+  requires: {whole: {term: (/ 4 2), domain: int}, small: {term: (* tile 2), domain: int, le: 128}}
+  accepts: {x: [h, (* h tile)]}
+instances: {}
+",
+        );
+        assert_eq!(sig.rules, ["tile_fits"]);
+        assert_eq!(sig.requires, ["small"]);
     }
 
     #[test]

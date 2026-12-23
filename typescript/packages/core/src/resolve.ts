@@ -5,8 +5,10 @@
  * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `if`'s short forms, checks
  * the memberships' forms and the given values, finds each operator's requirements with their guards, decides the
  * guards and requirements over constants alone (`operand_domain`), and sorts the rest into implied rules and call
- * requirements by their binding times. It is the same at every level: it resolves every operator and relation,
- * whatever the profile (spec/levels.md, What a level cuts).
+ * requirements by their binding times. A requirement whose operand is a constant in its membership is none of
+ * these. The written rules and the declared requirements over constants alone are checked here too
+ * (`never_holds`), and are not kept in the system, so no later stage checks them again. It is the same at every
+ * level: it resolves every operator and relation, whatever the profile (spec/levels.md, What a level cuts).
  *
  * @module
  */
@@ -178,8 +180,10 @@ class Resolver {
         if (m.mod !== undefined && !modOk) this.problem(m.mod.at, "membership_form", "mod is an integer >= 1");
         if (m.rem !== undefined) {
           const rem = m.rem.value;
+          // Against a `mod` that is itself wrong, `rem` is checked only to be an integer.
           if (m.mod === undefined) this.problem(m.rem.at, "membership_form", "rem needs mod");
-          else if (!rem.isInteger() || rem.num < 0n || (modOk && rem.num >= mod.num)) {
+          else if (!rem.isInteger()) this.problem(m.rem.at, "membership_form", "rem is an integer");
+          else if (modOk && (rem.num < 0n || rem.num >= mod.num)) {
             this.problem(m.rem.at, "membership_form", "rem is an integer in [0, mod)");
           }
         }
@@ -336,27 +340,47 @@ export function resolveCase(tree: CaseTree): ResolveOutcome {
     const req: Requirement = { at: f.at, operand: f.operand, membership: f.membership, guards };
     const operandTime = times.term(f.operand);
     const guardTimes = guards.map((g) => times.rel(g));
+    const constant = operandTime === "constant" ? constants.term(f.operand) : undefined;
+    // A constant operand in its membership holds whatever any value is: it is no requirement at any binding time.
+    if (constant !== undefined && f.membership.contains(constant)) continue;
     if (operandTime === "constant" && guardTimes.every((t) => t === "constant")) {
       // Every guard over constants that has a value was decided above: one left here has none.
-      const v = constants.term(f.operand);
-      if (guards.length === 0 && v !== undefined && !f.membership.contains(v)) {
-        r.problem(f.at, "operand_domain", `the constant ${v} is outside its membership`);
+      if (guards.length === 0 && constant !== undefined) {
+        r.problem(f.at, "operand_domain", `the constant ${constant} is outside its membership`);
       }
     } else if (operandTime !== "call" && guardTimes.every((t) => t !== "call")) {
-      const v = operandTime === "constant" ? constants.term(f.operand) : undefined;
-      if (!(v !== undefined && f.membership.contains(v))) implied.push(req);
+      implied.push(req);
     } else {
       call.push(req);
     }
   }
+
+  // The written rules and the declared requirements over constants alone are checked here, and kept no further.
+  // One that reads a sym outside its own membership is a consequence of that sym's problem, and is not reported.
+  const clean = new CleanEvaluator(partial);
+  const rules = ruleDecls.filter((rule) => {
+    if (times.rel(rule.rel) !== "constant") return true;
+    if (clean.rel(rule.rel) === false) r.problem(rule.at, "never_holds", "the rule over constants doesn't hold");
+    return false;
+  });
+  const requires = requiresDecls.filter((q) => {
+    if (times.term(q.term) !== "constant" || q.when.some((w) => times.rel(w) !== "constant")) return true;
+    if (q.when.every((w) => clean.rel(w) === true)) {
+      const v = clean.term(q.term);
+      if (v !== undefined && !q.membership.contains(v)) {
+        r.problem(q.at, "never_holds", `the constant ${v} is outside the declared membership`);
+      }
+    }
+    return false;
+  });
 
   if (r.problems.length > 0) return { ok: false, problems: sortProblems(r.problems) };
   const system: System = {
     params: paramDecls,
     variables: varDecls,
     syms: symDecls,
-    rules: ruleDecls,
-    requires: requiresDecls,
+    rules,
+    requires,
     accepts,
     yields,
     implied: implied.sort(byAt),
@@ -420,4 +444,23 @@ function resolveGivens(
     invocations.push({ name: inv.name, at: inv.at, instance: i.instance?.value, shapes });
   }
   return { instances: instances === undefined ? undefined : resolvedInstances, invocations };
+}
+
+/**
+ * Evaluates over constants alone, where a sym outside its own declared membership has no value, nor has a term that
+ * reads one: its value is tainted by the sym's `operand_domain`, so a check that reads it is a consequence.
+ */
+class CleanEvaluator extends Evaluator {
+  private readonly decls: Pick<System, "syms">;
+
+  constructor(system: Pick<System, "syms">) {
+    super(system, CONSTANTS_ONLY);
+    this.decls = system;
+  }
+
+  override sym(name: string): Rat | undefined {
+    const v = super.sym(name);
+    const membership = this.decls.syms.find((s) => s.name === name)?.membership;
+    return v !== undefined && membership !== undefined && !membership.contains(v) ? undefined : v;
+  }
 }

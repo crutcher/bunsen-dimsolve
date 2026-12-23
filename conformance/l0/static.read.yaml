@@ -1,0 +1,6 @@
+# Read's output for static.yaml.
+contract:
+  for_some:
+    b: {domain: int, ge: 1}
+  accepts:
+    x: [b, "(* b 2)"]

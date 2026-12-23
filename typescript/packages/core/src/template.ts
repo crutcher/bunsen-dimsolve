@@ -20,9 +20,9 @@ import { type ParamDecl, printRel, printTerm, type Requirement, type System } fr
 export interface Signature {
   /** The parameters, with their memberships. */
   readonly params: readonly ParamDecl[];
-  /** The names of the written rules over parameters alone, sorted. */
+  /** The names of the written rules over parameters alone that read a parameter, sorted. */
   readonly rules: readonly string[];
-  /** The names of the declared requirements over parameters alone, sorted. */
+  /** The names of the declared requirements over parameters alone that read a parameter, sorted. */
   readonly requires: readonly string[];
 }
 
@@ -64,6 +64,10 @@ export function ruleOverParams(system: System, name: string): boolean {
   return rule !== undefined && readsRelVariables(system, rule.rel).size === 0;
 }
 
+/**
+ * The signature. The system keeps no rule or declared requirement over constants alone (resolve checks those), so
+ * each one here that reads no variable reads a parameter.
+ */
 function signatureOf(system: System): Signature {
   const sorted = (names: string[]) => names.sort(compareText);
   return {

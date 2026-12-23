@@ -1,0 +1,9 @@
+# Read's output for residues.yaml.
+contract:
+  for_some:
+    a: {domain: int, mod: "3/2", rem: 5}
+    b: {domain: int, mod: 0, rem: -1}
+    c: {domain: int, mod: 0, rem: "1/2"}
+    d: {domain: int, mod: 2, rem: 3}
+  accepts:
+    x: [a, b, c, d]

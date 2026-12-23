@@ -1,0 +1,8 @@
+# The result of never-holds.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: invalid
+problems:
+  - {at: contract.let.odd, code: operand_domain}
+  - {at: contract.requires.half, code: never_holds}
+  - {at: contract.requires.under, code: never_holds}
+  - {at: contract.rules.fails, code: never_holds}

@@ -81,17 +81,8 @@ pub struct MembershipDecl {
     pub modulus: Option<Located<Rat>>,
     /// `rem`.
     pub rem: Option<Located<Rat>>,
-    /// `latent`.
-    pub latent: Option<Located<LatentWord>>,
-}
-
-/// What a `latent` key holds: a YAML bool, or some other word.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LatentWord {
-    /// `true` or `false`.
-    Bool(bool),
-    /// A string that is not a bool.
-    Other(String),
+    /// `latent`: a YAML bool.
+    pub latent: Option<Located<bool>>,
 }
 
 /// A `let` entry: its expression, and its membership when it is written as a

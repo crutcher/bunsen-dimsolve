@@ -67,6 +67,37 @@ contract:
     ]);
   });
 
+  it("checks every term, a list with its own problem too, and $ in a name position", () => {
+    const text = `
+contract:
+  for_some: {a: {domain: int}, $b: {domain: int}}
+  accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), ()]}
+`;
+    expect(problems(text)).toEqual([
+      "contract.accepts.x[0]/0 arity",
+      "contract.accepts.x[0]/1 reserved_name",
+      "contract.accepts.x[1] arity",
+      "contract.accepts.x[1]/1 reserved_name",
+      "contract.accepts.x[2] syntax",
+      "contract.accepts.x[2]/0 syntax",
+      "contract.accepts.x[3] syntax",
+      "contract.for_some.$b syntax",
+    ]);
+  });
+
+  it("wants a bool for latent and a domain in a let map", () => {
+    expect(
+      problems("contract: {for_some: {a: {domain: int, latent: maybe}}, let: {s: {be: (* a 2)}}, accepts: {x: [a]}}"),
+    ).toEqual(["contract.for_some.a.latent wrong_kind", "contract.let.s.domain missing_key"]);
+  });
+
+  it("reads any name as an invocation's id", () => {
+    const r = readCase(
+      "contract: {for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {twoAndThree: {shapes: {x: [2]}}}",
+    );
+    expect(r.ok).toBe(true);
+  });
+
   it("reads expressions: a float is syntax, a bool reserved, a list the wrong kind", () => {
     expect(problems("contract: {for_some: {}, accepts: {a: [1.5, true, [1], 4]}}")).toEqual([
       "contract.accepts.a[0] syntax",
