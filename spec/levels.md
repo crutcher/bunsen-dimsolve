@@ -110,7 +110,9 @@ inversion.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, including one an operator puts on an operand, or a failed equality. Each
   carries the origin term and the values that reached it.
-- **Beyond profile:** an unknown that L0 cannot bind; a latent variable, which needs the `latent` extension.
+- **Beyond profile:** an unknown that L0 cannot bind; a latent variable, which needs the `latent` extension. A
+  contract not stuck above L0 ([What a level cuts](#what-a-level-cuts)) names `needs` L1, at the path of an unknown
+  it leaves unbound, such as the variable's entry in `for_some`. Both are for information only.
 
 ### L1: Triangular inversion
 

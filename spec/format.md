@@ -25,7 +25,7 @@ Case and result documents follow the YAML rules of fdl's conformance corpus:
 
 - the YAML 1.2 core schema, and only the core tags;
 - a key written twice is refused;
-- an integer is within ±(2⁵³ − 1);
+- an integer is within ±(2⁵³ − 1), and a YAML integer beyond it breaks this rule, as a key written twice does;
 - anchors and aliases are allowed.
 
 A key that this page doesn't describe is refused.
@@ -93,8 +93,11 @@ before `)`, and each number reduced, as `(< (* 2 pad) 3/2)`. Printed expressions
 - a word that a YAML reader may read as something other than a string, in any letter case: `true`, `false`
   and `null`, which YAML 1.2 reads so, and `yes`, `no`, `on` and `off`, which YAML 1.1 readers do. The words
   are reserved so that a case reads the same with either. YAML 1.1 also lists `y` and `n`, but they are left
-  free, because `n` is a common dim name, and most YAML 1.1 readers in use treat both as strings;
-- a name starting with `$`, which is reserved for the implicit syms that purification introduces.
+  free, because `n` is a common dim name, and most YAML 1.1 readers in use treat both as strings.
+
+The `name` grammar leaves out `$`, so that the implicit syms that purification introduces, `$n`, can never clash
+with a written name. A token starting with `$` is not a name: it is `syntax`, in an expression or in a name
+position.
 
 ### Operators
 
@@ -206,7 +209,9 @@ its expression.
 
 - as its expression alone: `tile2: (* tile 2)`;
 - as a map with `be`, its expression, together with the keys of a membership (below), which constrain the sym's
-  value to a class and a range: `window: {be: (* h_win w_win), domain: int, le: 4096}`.
+  value to a class and a range: `window: {be: (* h_win w_win), domain: int, le: 4096}`. Its `domain` is required,
+  as in every membership: a sym with no membership is written as its expression alone, and `{be: (* a b)}` is
+  `missing_key`, at its `domain`.
 
 A sym's membership must hold, like a variable's. Where a variable's membership is a check on a value the schedule
 assigns, a sym's membership is a check on a value the schedule evaluates. Both are checked at the earliest stage
@@ -226,8 +231,9 @@ rules:
 - A **comparison rule** (`!=`, `<`, `<=`, `>`, `>=`) is a check, never an equation: no value is solved from it.
   Whether a level may use an ordering rule (`<`, `<=`, `>`, `>=`) to bound a solve is
   [`levels.md`](levels.md)'s.
-- A rule is checked at the earliest stage that has the values it reads. A rule over parameters alone is checked when
-  the process template is instantiated, and is part of its signature ([`stages.md`](stages.md)).
+- A rule is checked at the earliest stage that has the values it reads. A rule over constants alone is checked at
+  resolve: one that doesn't hold is `never_holds`. A rule over parameters alone that reads a parameter is checked
+  when the process template is instantiated, and is part of its signature ([`stages.md`](stages.md)).
 
 **Requires.** A **declared requirement** says that a term's value is in a membership wherever its guards hold. It is
 written in the form a result publishes an implied rule in, so that an author can **promote** a requirement that
@@ -248,7 +254,8 @@ requires:
   of them hold. So the operators' requirements inside a guard or the term are guarded too
   ([`stages.md`](stages.md), resolve).
 - **When it is checked.** Like a rule, at the earliest stage that has the values its term and its guards read. One
-  over parameters alone is part of the signature.
+  over constants alone is checked at resolve: where its guards hold and its term is outside its membership, it is
+  `never_holds`. One over parameters alone that reads a parameter is part of the signature.
 - **Promoting.** An implied rule `{at, membership, when}` becomes a declared requirement with `term`, the term at
   `at`, printed; the membership's keys; and the same `when`. The declared requirement then covers the implied rule,
   so pruning leaves the implied rule out ([`stages.md`](stages.md), prune). The values accepted are the
@@ -292,14 +299,14 @@ bounds). Parameters, variables and syms all take one. For example, `{domain: int
 ### `instances`
 
 A map from an instance's name to its parameter values: `{name: number}`, giving every parameter, and nothing
-else. It is present exactly when the contract has `params`; otherwise the problem is `given_mismatch`, at
-`instances`.
+else. It is present exactly when the contract has `params`, the key, even as `params: {}`; otherwise the problem
+is `given_mismatch`, at `instances`.
 
 ### `invocations`
 
 A contract is solved in one direction only: from its parameters and the values of its accepted shapes to its
 yields ([`stages.md`](stages.md), rule 3). An invocation gives those values. `invocations` is a map from an
-invocation's id (snake_case) to `{instance?: name, shapes?: {name: [numbers]}}`. It is optional: a case with none
+invocation's id, a name, to `{instance?: name, shapes?: {name: [numbers]}}`. It is optional: a case with none
 asks only the
 static questions, whether the contract is valid and solvable within the profile, and whether its instances can be
 instantiated.
@@ -335,7 +342,7 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
 | **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number` |
 | **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
-| **word** | `domain`; `latent` | `int`, `rat` or a named class; a YAML bool | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
+| **word** | `domain`; `latent` | for `domain`, a YAML string: `int`, `rat` or a named class; for `latent`, a YAML bool | the wrong YAML kind, a string for `latent` among them: `wrong_kind`; another word for `domain`: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
 Every name, not only the names that expressions refer to, follows the `name` grammar and the reserved-word rule, so
@@ -348,6 +355,9 @@ that a YAML 1.1 reader reads the same keys.
 - A list whose first item is not an operator or a relation is `syntax`, at the list's term path.
 - An operator or a relation with the wrong number of arguments is `arity`, at the list's term path.
 - A reserved word as an argument is `reserved_name`, at its term path.
+- Every term of an expression is checked, the items of a list with a problem of its own among them: `(neg a true)`
+  is `arity` at the list and `reserved_name` at `/1`, and `(foo $x)` is `syntax` at the list and at `/0`. `()` is
+  `syntax` at its term path.
 
 **Which problems are reported.**
 
@@ -355,7 +365,8 @@ that a YAML 1.1 reader reads the same keys.
   `arity`. Resolve reports the other codes.
 - A problem is reported by the first stage that has any: when read reports problems, resolve does not run.
 - Read checks every position. It looks no further into a position that has a problem: there is no `unknown_key`
-  inside a list given in place of a map, and no `arity` inside text that is not an S-expression.
+  inside a list given in place of a map, and no `arity` inside text that is not an S-expression. Within an
+  expression that is one S-expression, every term is checked (In an expression, above).
 - `yaml` is reported alone, at `(root)`. A YAML key written twice is `yaml`.
 - Problems are ordered by `at`, compared as text by code point, and then by `code`. The same problem is reported
   once.
@@ -380,7 +391,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | `membership_form` | a `domain` other than `int`, `rat` or a named class | the `domain` key |
 | | a key that the named class in `domain` sets, or that key's pair | the key |
 | | `gt` with `ge`; `lt` with `le` | the `gt` or `lt` key |
-| | `mod` or `rem` with `domain: rat`; `mod` other than an integer ≥ 1; `rem` without `mod`, or other than an integer in [0, `mod`) | the `mod` or `rem` key |
+| | `mod` or `rem` with `domain: rat`; `mod` other than an integer ≥ 1; `rem` without `mod`, or other than an integer in [0, `mod`), where `mod` is an integer ≥ 1, or other than an integer, where it isn't | the `mod` or `rem` key |
 | | `latent` outside `for_some` | the `latent` key |
 | `given_mismatch` | `instances` without `params`, or `params` without `instances` | `instances` |
 | | an instance that lacks a parameter | the instance |
@@ -389,6 +400,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | an invocation that names no `instance` when the case has instances; an invocation that doesn't give a shape of `accepts` | the invocation |
 | | an invocation's given shape that is a shape of `yields`; a given shape with a number of dims other than its declaration's | the given shape |
 | `operand_domain` | a requirement whose operand and guards are all constant, whose guards hold, and whose operand is outside its membership ([`stages.md`](stages.md), resolve) | the operand's term path |
+| `never_holds` | a rule over constants alone that doesn't hold; a declared requirement over constants alone whose guards hold and whose term is outside its membership | the rule, or the declared requirement |
 
 - A name that is defined twice refers to its first definition.
 - A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A
@@ -482,11 +494,11 @@ integer, and otherwise as a quoted number atom, such as `"129/32"`; either way, 
 | `profile` | `{level, extensions}`: the profile the result was made under. |
 | `outcome` | `valid`, or `invalid`: the case breaks a rule of this page. |
 | `problems` | Present only when `invalid`. Each problem is `{at, code}`, ordered by `at` and then by `code`. |
-| `signature` | Present only when `valid`. The parameters' domain as written: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone, sorted; `requires`, the names of the declared requirements over parameters alone, sorted. |
+| `signature` | Present only when `valid`. The parameters' domain as written: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone that read a parameter, sorted; `requires`, the names of the declared requirements over parameters alone that read a parameter, sorted. |
 | `determination` | Present only when `valid`. The determination's outcome. |
 | `template` | Present only when `valid`. The complete template ([`stages.md`](stages.md), The complete template): `implied`, every implied rule; `determinacy`, every determinacy condition, present only when the determination is `solvable`; and `call`, every call requirement; with `latent`, each existence condition is among the implied rules or the call requirements ([`levels.md`](levels.md), `latent`). Each is a requirement, below, or a block condition, ordered by `at`. Each item that pruning leaves out is marked ([`stages.md`](stages.md), prune). |
 | `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
-| `invocations` | Present only when `valid`, and the determination is `solvable`. One invocation outcome for each invocation. |
+| `invocations` | Present only when `valid`, the determination is `solvable`, and the case has at least one invocation: a case with `invocations: {}` has none. One invocation outcome for each invocation. |
 
 A **requirement**, an implied rule or a determinacy condition, is a map:
 
@@ -555,6 +567,7 @@ Pruning leaves out no block condition.
 | `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
+| `never_holds` | A written rule or a declared requirement over constants alone that doesn't hold ([`stages.md`](stages.md), rule 1). |
 
 ### The determination's outcome
 
@@ -693,7 +706,7 @@ A **binding time** is `constant`, `parameter` or `call` ([`stages.md`](stages.md
 | `syms` | Each sym, in `let` order, as `{name, be, membership, time}`: its definition, an operand; its declared membership, expanded, present only when it has one; and its binding time. A declared membership is among the `requirements` too, unless resolve decides it. |
 | `terms` | A map from the path of each compound term, an operator applied, to the term: `{apply, args, time}`, with `apply` the operator as written and `args` its operands in order. An `if` is `{apply: if, relation, args, time}`, with its branches written out ([Operators](#operators)). A term of an opened division takes the value of its quotient or remainder ([`levels.md`](levels.md), L3), given as `value`, after `args`. Written in path order. |
 | `yields` | A map from each yielded shape to the operands of its dims, in order. |
-| `equations` | Each equation, as `{at, left, right}`: an accepted dim, at its path, with `{given: at}` on the left and its expression's operand on the right; an equality rule, at its path, with its two sides. Ordered by `at`. |
+| `equations` | Each equation, as `{at, left, right}`: an accepted dim, at its path, with `{given: at}` on the left and its expression's operand on the right; an equality rule, at its path, with its two sides. Ordered by `at`. A rule or a declared requirement over constants alone is checked by resolve, and is in neither `equations` nor `checks`. |
 | `divisions` | Each opened division, once, as `{at, dividend, divisor}`, at the path of its first term in path order ([`levels.md`](levels.md), L3): the first term's argument, as written, and its divisor, 1 for `floor` and `ceil`. A `ceil`'s division is of the argument's negation. Its defining equation, its range checks and the terms they need follow from it, and are not written. Ordered by `at`. |
 | `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of `{given: at}`, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards printed, present only when it has some. |
 | `requirements` | Every requirement that resolve doesn't decide itself, as `{at, of, membership, when, time}`: its operand, its membership expanded, its guards printed, outermost first, as a template writes them, present only when it has some, and the binding time it is checked at, `parameter` (an implied rule) or `call`. These are the operators' requirements, a sym's declared membership and a yielded dim's ([`stages.md`](stages.md), resolve). Ordered by `at`. |
@@ -743,7 +756,8 @@ system:
 
 Two results are compared by structure:
 
-- numbers by their value, so `10`, `"10"` and `"20/2"` are equal;
+- numbers by their value, so `10`, `"10"` and `"20/2"` are equal. No position that holds a string other than a
+  number can hold a number atom, so a comparer may compare any YAML integer or number-atom string as a number;
 - maps by their keys, whatever their order;
 - lists in order;
 - everything else exactly.

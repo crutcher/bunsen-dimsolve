@@ -148,10 +148,18 @@ binding time is constant or parameter.
 - **Constant:** a requirement whose operand and guards are all constant is checked here. A failure is
   `operand_domain`, at the requirement's `at` ([`format.md`](format.md)).
 - **Parameter-time:** a requirement whose operand and guards are parameter-time, and not all constant, is an
-  **implied rule**, checked at instantiate. One whose operand is a constant in its membership holds whatever the
-  parameters are, and is not one.
+  **implied rule**, checked at instantiate.
 - **Call-time:** any other requirement is a **call requirement**, checked at invoke, when its operand is
   evaluated.
+- A requirement whose operand is a constant in its membership holds whatever any value is, and is neither: so
+  `(if (> h 0) (/ 1 2) 0)`, with `h` a variable, gives no call requirement.
+
+The written rules and the declared requirements are checked by the same rule. One over constants alone is checked
+here: a rule that doesn't hold, or a declared requirement whose guards hold and whose term is outside its membership,
+is `never_holds`, at the rule or the declared requirement ([`format.md`](format.md)). One that holds is not checked
+again, and is not in the signature. One that reads a sym outside its own membership, or one defined from such a sym,
+is not checked: its value is tainted, and the sym's `operand_domain` is the problem reported, as a rejection reports
+only the failures on the boundary (invoke, below).
 
 A requirement is checked only when its operand and its guards have values. When one has none, a requirement inside
 it fails, and that is the one reported.
@@ -166,8 +174,8 @@ is guarded by `(<= t 0)`, and `t = 0` is refused.
 Together, these make up the **parameter domain**, which the process template publishes, so a caller sees it before
 instantiating:
 
-- the parameters' memberships, and the written rules and the declared requirements over parameters alone: the
-  signature;
+- the parameters' memberships, and the written rules and the declared requirements over parameters alone that
+  read a parameter: the signature;
 - the implied rules, in the complete template (below).
 
 This stage corresponds to fdl's `doc_to_ir` field rules, and to template validity.
@@ -277,8 +285,8 @@ beyond profile (The caller's operations).
 ### 6. instantiate (after parameter binding)
 
 1. Check the parameter values against the parameter domain: the memberships, in the parameters' name order; the
-   written rules over parameters alone, in name order; the declared requirements over parameters alone, in name
-   order; then every implied rule, none left out by pruning, in the
+   written rules in the signature, in name order; the declared requirements in the signature, in name
+   order. Name order is sorted by code point, not the order written; then every implied rule, none left out by pruning, in the
    order of their term paths ([`format.md`](format.md), An instance's outcome). The first check that fails is
    reported, so the outcome doesn't depend on pruning. A check whose terms have no value is passed over: an
    implied rule inside them fails, and is reported.
