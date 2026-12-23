@@ -271,9 +271,9 @@ data Signature = Signature
     { signatureParams :: Named Membership
     -- ^ The parameters' memberships, as declared.
     , signatureRules :: [Name]
-    -- ^ The written rules that read no variable, in name order.
+    -- ^ The written rules that read a parameter and no variable, in name order.
     , signatureRequires :: [Name]
-    -- ^ The declared requirements whose term and guards read no variable, in name order.
+    -- ^ The declared requirements whose term and guards read a parameter and no variable, in name order.
     }
     deriving stock (Eq, Show)
 
@@ -282,11 +282,11 @@ signature :: Resolved -> Signature
 signature r =
     Signature
         { signatureParams = resolvedParams r
-        , signatureRules = sort [n | (n, e) <- resolvedRules r, bindingTime r e <= ParameterTime]
+        , signatureRules = sort [n | (n, e) <- resolvedRules r, bindingTime r e == ParameterTime]
         , signatureRequires =
             sort
                 [ n
                 | (n, q) <- resolvedRequires r
-                , all ((<= ParameterTime) . bindingTime r) (requiredTerm q : requiredWhen q)
+                , maximum (map (bindingTime r) (requiredTerm q : requiredWhen q)) == ParameterTime
                 ]
         }

@@ -75,6 +75,8 @@ data Code
       GivenMismatch
     | -- | A constant operand outside the membership its operator puts on it, where its guards hold.
       OperandDomain
+    | -- | A written rule or a declared requirement over constants alone that doesn't hold.
+      NeverHolds
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | A code as results write it.
@@ -95,6 +97,7 @@ codeName = \case
     MembershipForm -> "membership_form"
     GivenMismatch -> "given_mismatch"
     OperandDomain -> "operand_domain"
+    NeverHolds -> "never_holds"
 
 -- | The stages that report problems (@spec/stages.md@).
 data Stage
@@ -126,6 +129,7 @@ codeStage = \case
     MembershipForm -> Resolve
     GivenMismatch -> Resolve
     OperandDomain -> Resolve
+    NeverHolds -> Resolve
 
 -- | One problem: a code, at a path.
 data Diagnostic = Diagnostic

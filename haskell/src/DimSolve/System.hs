@@ -86,7 +86,7 @@ import DimSolve.Expr
 import DimSolve.Membership (Membership, dimMembership)
 import DimSolve.Path
 import DimSolve.Resolve
-import DimSolve.Signature (Time (..))
+import DimSolve.Signature (Time (..), bindingTime)
 
 {- $setup
 >>> :set -XLambdaCase
@@ -414,8 +414,17 @@ purify r =
         )
   where
     (k1, symDefs) = defineAll 0 [(SymNode n, symAt s, symExpr s) | (n, s) <- resolvedSyms r]
-    (k2, ruleDefs, ruleEquations, orderChecks) = foldl rule (k1, [], [], []) (resolvedRules r)
-    (k2', requiredDefs, requiredChecks) = foldl required (k2, [], []) (resolvedRequires r)
+    -- A rule or a declared requirement over constants alone was checked at resolve, and is not checked again.
+    (k2, ruleDefs, ruleEquations, orderChecks) =
+        foldl rule (k1, [], [], []) [(n, e) | (n, e) <- resolvedRules r, bindingTime r e /= ConstantTime]
+    (k2', requiredDefs, requiredChecks) =
+        foldl
+            required
+            (k2, [], [])
+            [ (n, q)
+            | (n, q) <- resolvedRequires r
+            , maximum (map (bindingTime r) (requiredTerm q : requiredWhen q)) /= ConstantTime
+            ]
     (k3, dimDefs, dimEquations) = foldl accepted (k2', [], []) (resolvedAccepts r)
     (_, yieldDefs) =
         defineAll
