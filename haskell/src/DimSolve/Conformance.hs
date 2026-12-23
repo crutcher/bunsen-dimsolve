@@ -377,8 +377,9 @@ checkCorpus :: [Guarantee] -> FilePath -> IO ([Malformed], [FileCheck])
 checkCorpus = checkCorpusWith defaultTarget
 
 {- | 'checkCorpus', with each case compiled for a target config. Every
-strategy gives the same outcomes, so a result differs only in its reports,
-and only where they are guaranteed.
+strategy gives the same outcomes, and a rejection with no report is run again
+through the reference strategy ('DimSolve.Strategy.withReport'), so every
+result is the reference's, its reports included.
 -}
 checkCorpusWith :: TargetConfig -> [Guarantee] -> FilePath -> IO ([Malformed], [FileCheck])
 checkCorpusWith target guarantees dir = do

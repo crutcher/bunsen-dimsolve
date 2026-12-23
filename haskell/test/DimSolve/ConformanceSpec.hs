@@ -152,6 +152,11 @@ tests =
                 checkCorpusWith (onlyStrategy FactoredStrategy) [minBound ..] "../conformance"
             malformed @?= []
             [f | FileCheck _ f v <- checks, not (accepted v)] @?= []
+        , testCase "the corpus under fast-reject: every result passes, its reports by rerun" $ do
+            (malformed, checks) <-
+                checkCorpusWith (onlyStrategy FastRejectStrategy) [minBound ..] "../conformance"
+            malformed @?= []
+            [f | FileCheck _ f v <- checks, not (accepted v)] @?= []
         , testCase "the corpus by its cases alone: every result passes, and no stage file is checked" $ do
             (malformed, checks) <- checkCorpus [DiagnosticsGuarantee, PruningGuarantee] "../conformance"
             malformed @?= []

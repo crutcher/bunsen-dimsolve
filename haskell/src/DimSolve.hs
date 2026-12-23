@@ -56,7 +56,7 @@ own, and its own types:
   (@spec/format.md@, Results).
 * "DimSolve.Run": the invoke stage at L0 to L4: running a concrete schedule on an
   invocation's values, and the failures a rejection reports (@spec/stages.md@,
-  invoke).
+  invoke); or, as @fast-reject@ runs it, a rejection with no report.
 * "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
   (@spec/format.md@, Expressions).
 * "DimSolve.Signature": binding times, implied rules and call requirements,
@@ -67,7 +67,8 @@ own, and its own types:
 * "DimSolve.Strategy": the caller's operations, compile, instantiate and
   invoke, over 'ProcessTemplate' and 'ProcessInstance'; the strategies, the
   target config, and each strategy's sections (@spec/stages.md@, The caller's
-  operations).
+  operations); and a rejection with no report, run again through the
+  reference strategy to give the reference's report.
 * "DimSolve.Syntax": the read stage: a conformance case, read into its parts,
   or its problems (@spec/stages.md@, read).
 * "DimSolve.System": purification: a resolved contract as nodes, definitions,

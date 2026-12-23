@@ -28,8 +28,10 @@ are missing.
 ("DimSolve.Strategy"): the reference strategy alone, unless
 @--strategies@ lists others, in order, joined by commas, and @--select@ keeps
 the @first@ sufficient one's section, the default, or @all@. An instance or an
-invocation runs the first section kept. @bless@ always writes the reference's
-results.
+invocation runs the first section kept. A rejection that section gives with no
+report, as @fast-reject@ does, is run again through the reference strategy, so
+every result written has the reference's reports. @bless@ always writes the
+reference's results.
 -}
 module Main (main) where
 

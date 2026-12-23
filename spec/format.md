@@ -656,7 +656,7 @@ compared only under `stages` ([Comparing results](#comparing-results)).
 | Outcome | Holds |
 |----|----|
 | `accepted` | The process solution. `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
-| `rejected` | `failures`: the failures on the boundary ([`stages.md`](stages.md), invoke), each as below, ordered by `at`, then by `check`, then by `value`, with no value first. Never empty. With a `cases` failure, and only then, `forced`: a map from each forced variable to its value, and `inadmissible`: the inadmissible variables, sorted ([`levels.md`](levels.md), L4). Either may be empty. |
+| `rejected` | `failures`: the failures on the boundary ([`stages.md`](stages.md), invoke), each as below, ordered by `at`, then by `check`, then by `value`, with no value first. Never empty, except from an implementation that doesn't guarantee `diagnostics`: a fast strategy may give the rejection alone ([`stages.md`](stages.md), Outcomes and reports), and then `failures` is absent. With a `cases` failure, and only then, `forced`: a map from each forced variable to its value, and `inadmissible`: the inadmissible variables, sorted ([`levels.md`](levels.md), L4). Either may be empty. |
 | `not_run` | Nothing more. The invocation's instance was not `instantiated`. |
 
 A failure is a map:
