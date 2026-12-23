@@ -13,6 +13,7 @@
  * @module
  */
 import type { Determination } from "./determine.js";
+import { isVariableKey, unknownOf } from "./divisions.js";
 import { type InstanceOutcome, instantiate } from "./instantiate.js";
 import { type InvocationOutcome, invoke } from "./invoke.js";
 import type { Membership } from "./membership.js";
@@ -61,7 +62,14 @@ function itemData(i: TemplateItem): ResultMap {
 
 function determinacyData(i: DeterminacyItem): ResultMap {
   if (i.kind === "requirement") return itemData(i);
-  return { block: i.block.equations.map((e) => e.at), variables: [...i.block.unknowns] };
+  // A block condition's variables hold no quotient or remainder (spec/levels.md, L3: Results).
+  return { block: i.block.equations.map((e) => e.at), variables: i.block.unknowns.filter(isVariableKey) };
+}
+
+/** An unknown as a result names it: a variable by its name, a quotient or a remainder as `{quotient: P}`. */
+function unknownData(key: string): ResultData {
+  const u = unknownOf(key);
+  return u.kind === "variable" ? u.name : { [u.part]: u.division };
 }
 
 function determinationData(d: Determination): ResultMap {
@@ -72,7 +80,7 @@ function determinationData(d: Determination): ResultMap {
         cases: [
           {
             bindings: d.reference.bindings.map((b) => ({
-              unknown: b.variable,
+              unknown: unknownData(b.unknown),
               at: b.at,
               round: Rat.of(BigInt(b.round)),
             })),
@@ -80,7 +88,7 @@ function determinationData(d: Determination): ResultMap {
               ? {
                   blocks: d.reference.blocks.map((b) => ({
                     block: b.equations.map((e) => e.at),
-                    unknowns: [...b.unknowns],
+                    unknowns: b.unknowns.map(unknownData),
                     round: Rat.of(BigInt(b.round)),
                   })),
                 }

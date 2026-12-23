@@ -95,3 +95,42 @@ describe("apply", () => {
     );
   });
 });
+
+describe("division", () => {
+  it("gives a quotient and a remainder that recompose the dividend, the remainder in [0, c), floor and ceil by 1", async () => {
+    const divisor = arbBounded.filter((c) => c.sign() > 0);
+    await fc.assert(
+      fc.property(arbBounded, divisor, (e, c) => {
+        const q = apply("div", [e, c]);
+        const m = apply("mod", [e, c]);
+        // A divisor that is not a positive rational fails its requirement; here every one meets it.
+        expect(q.kind).not.toBe("operand");
+        expect(m.kind).not.toBe("operand");
+        // The exact quotient and remainder, by the floor of e/c; each is past the bound exactly where its value is:
+        // a remainder too, as (mod -16/3 2⁵¹) has a numerator past it.
+        const k = Rat.of((e.div(c) as Rat).floor());
+        const r = e.sub(c.mul(k));
+        expect(r.sign() >= 0 && r.compare(c) < 0).toBe(true);
+        expect(c.mul(k).add(r).equals(e)).toBe(true);
+        if (k.isBounded()) expect(q.kind === "value" && q.value.equals(k)).toBe(true);
+        else expect(q.kind).toBe("bound");
+        if (r.isBounded()) expect(m.kind === "value" && m.value.equals(r)).toBe(true);
+        else expect(m.kind).toBe("bound");
+        const floor = apply("floor", [e]);
+        const ceil = apply("ceil", [e]);
+        expect(floor.kind === "value" && floor.value.equals(Rat.of(e.floor()))).toBe(true);
+        expect(ceil.kind === "value" && ceil.value.equals(Rat.of(-e.neg().floor()))).toBe(true);
+        const frac = apply("mod", [e, Rat.ONE]);
+        expect(frac.kind === "value" && frac.value.equals(e.sub(Rat.of(e.floor())))).toBe(true);
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  it("fails a divisor that is not positive at the divisor", () => {
+    for (const c of [Rat.ZERO, Rat.of(-2n)]) {
+      expect(apply("div", [Rat.ONE, c])).toEqual({ kind: "operand", index: 1 });
+      expect(apply("mod", [Rat.ONE, c])).toEqual({ kind: "operand", index: 1 });
+    }
+  });
+});

@@ -17,20 +17,70 @@ import type { Relation, ValueOperator } from "./syntax.js";
 /** A value operator other than `if`, which has a relation for its first argument. */
 export type ArithOperator = Exclude<ValueOperator, "if">;
 
-/** A node of the purified system: a written term, resolved, at its term path. */
+/** An operator applied: a compound term. */
+export interface OpTerm {
+  /** What it is: an operator applied. */
+  readonly kind: "op";
+  /** The operator. */
+  readonly op: ArithOperator;
+  /** Its operands, in order. */
+  readonly args: readonly Term[];
+  /** Its term path. */
+  readonly at: Path;
+}
+
+/** Which unknown of an opened division a term of it reads (spec/levels.md, L3). */
+export type DivisionPart = "quotient" | "remainder";
+
+/**
+ * A node of the purified system: a written term, resolved, at its term path.
+ *
+ * A `part` is found only in an opened system (divisions.ts), never in what resolve gives: a term of an opened
+ * division, which reads its division's quotient or remainder rather than its dividend (spec/levels.md, L3). A
+ * `div` or a `floor` is the quotient, a `mod` the remainder, and a `ceil` the quotient negated. A part with no
+ * written term is one the division's defining equation reads, written nowhere.
+ */
 export type Term =
   | { readonly kind: "const"; readonly value: Rat; readonly at: Path }
   | { readonly kind: "param"; readonly name: string; readonly at: Path }
   | { readonly kind: "var"; readonly name: string; readonly at: Path }
   | { readonly kind: "sym"; readonly name: string; readonly at: Path }
-  | { readonly kind: "op"; readonly op: ArithOperator; readonly args: readonly Term[]; readonly at: Path }
+  | OpTerm
   | {
       readonly kind: "if";
       readonly cond: Rel;
       readonly then: Term;
       readonly else: Term;
       readonly at: Path;
+    }
+  | {
+      readonly kind: "part";
+      readonly part: DivisionPart;
+      readonly division: Path;
+      readonly written: OpTerm | undefined;
+      readonly at: Path;
     };
+
+/** A term of an opened division, or an unknown its defining equation reads: see {@link Term}. */
+export type PartTerm = Extract<Term, { kind: "part" }>;
+
+/**
+ * The key an opened division's quotient or remainder goes by among the unknowns, beside the variables, which go by
+ * their names: its part and its division's path, which no name can be.
+ *
+ * @example
+ * ```ts
+ * partKey("quotient", "contract.accepts.a[0]"); // "quotient contract.accepts.a[0]"
+ * ```
+ */
+export function partKey(part: DivisionPart, division: Path): string {
+  return `${part} ${division}`;
+}
+
+/** The sign a part's value takes its unknown with: -1 for a `ceil`, the quotient negated; 1 for any other. */
+export function partSign(t: PartTerm): 1 | -1 {
+  return t.written?.op === "ceil" ? -1 : 1;
+}
 
 /** A relation between two terms: a rule, a guard, or an `if`'s condition. */
 export interface Rel {
@@ -162,7 +212,8 @@ export interface System {
 }
 
 /**
- * Prints a term in the result's form, `if` written out long.
+ * Prints a term in the result's form, `if` written out long. A part prints as its written term, and one written
+ * nowhere as the system file names it, `{quotient: P}` or `{remainder: P}`.
  *
  * @example
  * ```ts
@@ -182,6 +233,8 @@ export function printTerm(t: Term): string {
       return `(${[t.op, ...t.args.map(printTerm)].join(" ")})`;
     case "if":
       return `(if ${printRel(t.cond)} ${printTerm(t.then)} ${printTerm(t.else)})`;
+    case "part":
+      return t.written === undefined ? `{${t.part}: ${t.division}}` : printTerm(t.written);
   }
 }
 
@@ -205,7 +258,8 @@ export function eachTerm(t: Term, f: (t: Term) => void): void {
 }
 
 /**
- * The variables a term reads, directly or through syms.
+ * The variables a term reads, directly or through syms. In an opened system (divisions.ts), a part reads its
+ * quotient or remainder, by {@link partKey}, and not its dividend: these are the unknowns a term reads.
  *
  * @example
  * ```ts
@@ -229,6 +283,9 @@ export function readsVariables(system: Pick<System, "syms">, t: Term, out = new 
       readsRelVariables(system, t.cond, out);
       readsVariables(system, t.then, out);
       readsVariables(system, t.else, out);
+      break;
+    case "part":
+      out.add(partKey(t.part, t.division));
       break;
     case "const":
     case "param":

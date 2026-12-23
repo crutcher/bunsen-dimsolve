@@ -29,7 +29,7 @@ LEVELS = ["L0", "L1", "L2", "L3", "L4", "L5"]
 IMPLEMENTATIONS = {
     "haskell": {"level": "L5", "latent": True, "guarantees": {"diagnostics", "pruning", "stages"}},
     "rust": {"level": "L3", "latent": False, "guarantees": {"diagnostics", "pruning"}},
-    "typescript": {"level": "L2", "latent": False, "guarantees": {"diagnostics", "pruning", "stages"}},
+    "typescript": {"level": "L3", "latent": False, "guarantees": {"diagnostics", "pruning", "stages"}},
 }
 
 

@@ -214,3 +214,35 @@ instances: {i: {k: 2}}
     });
   });
 });
+
+describe("runCase at L3", () => {
+  it("writes a quotient or a remainder as its division's path, and names only variables in the witness", () => {
+    const text = `
+contract:
+  for_some: {h: {domain: int}}
+  accepts: {a: [(+ (div h 4) (* 2 h)), (mod h 4)]}
+invocations:
+  c: {shapes: {a: [11, 1]}}
+`;
+    const r = runCase(text, { level: "L3", extensions: [] });
+    expect(r.determination).toEqual({
+      outcome: "solvable",
+      cases: [
+        {
+          bindings: [
+            { unknown: { remainder: "contract.accepts.a[0]/0" }, at: "contract.accepts.a[1]", round: Rat.ONE },
+          ],
+          blocks: [
+            {
+              block: ["contract.accepts.a[0]", "contract.accepts.a[0]/0/0"],
+              unknowns: ["h", { quotient: "contract.accepts.a[0]/0" }],
+              round: Rat.of(2n),
+            },
+          ],
+          checks: [],
+        },
+      ],
+    });
+    expect(r.invocations).toMatchObject({ c: { outcome: "accepted", witness: { h: Rat.of(5n) } } });
+  });
+});

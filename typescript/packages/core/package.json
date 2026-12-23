@@ -2,7 +2,7 @@
   "name": "@dimsolve/core",
   "version": "0.1.0",
   "private": true,
-  "description": "dimsolve's core: read, resolve, determine, the complete template, instantiate, invoke, the result format and the stage files, at L2. Pure TypeScript, no Node APIs.",
+  "description": "dimsolve's core: read, resolve, determine, the complete template, instantiate, invoke, the result format and the stage files, at L3. Pure TypeScript, no Node APIs.",
   "type": "module",
   "sideEffects": false,
   "exports": {

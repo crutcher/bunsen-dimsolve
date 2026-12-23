@@ -1,5 +1,5 @@
 /**
- * dimsolve's core, at L2: the stages of spec/stages.md, from a case's text to its result, under a target config's
+ * dimsolve's core, at L3: the stages of spec/stages.md, from a case's text to its result, under a target config's
  * strategies (strategy.ts); the stage files of spec/format.md, read's tree and resolve's system, printed and loaded;
  * and the comparison of results and stage files that the conformance corpus needs. Pure TypeScript: no Node APIs, so it runs in a browser too.
  *

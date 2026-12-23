@@ -168,7 +168,7 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
 }
 
 /**
- * Compiles a resolved contract at a profile within L2, for a target config: its signature, determination and
+ * Compiles a resolved contract at a profile within L3, for a target config: its signature, determination and
  * complete template, and the sections of the strategies the target selects.
  *
  * @example
@@ -202,6 +202,6 @@ export function compile(
     determination,
     template: { implied, determinacy: solvable ? conditions : undefined, call },
     target,
-    sections: planSections(system, determination, target),
+    sections: planSections(determination, target),
   };
 }

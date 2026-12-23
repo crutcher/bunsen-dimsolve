@@ -1,17 +1,10 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { openSystem } from "./divisions.js";
 import { applyOperator } from "./evaluate.js";
-import {
-  findWay,
-  invertStep,
-  type OpTerm,
-  occurrences,
-  requirementAt,
-  stepRequirements,
-  valuesDown,
-} from "./invert.js";
+import { findWay, invertStep, occurrences, requirementAt, stepRequirements, valuesDown } from "./invert.js";
 import { Rat } from "./rational.js";
-import type { ArithOperator, BindingTime, System, Term } from "./system.js";
+import { type ArithOperator, type BindingTime, type OpTerm, partKey, type System, type Term } from "./system.js";
 import { arbRat } from "./testing/arbitraries.js";
 import { resolvedCase } from "./testing/cases.js";
 
@@ -146,5 +139,38 @@ describe("valuesDown", () => {
     expect(valuesDown(way, Rat.of(14n), t4).map(String)).toEqual(["14", "12", "3"]);
     const t0 = (t: Term) => (t.kind === "param" ? Rat.ZERO : t.kind === "const" ? t.value : undefined);
     expect(valuesDown(way, Rat.of(14n), t0).map(String)).toEqual(["14", "12"]);
+  });
+});
+
+describe("a division's term in an opened system", () => {
+  /** The opened system of a case whose one accepted dim is `dim`, and that dim. */
+  function opened(dim: string): { system: System; dim: Term } {
+    const r = resolvedCase(
+      `contract: {for_some: {h: {domain: int}, g: {domain: rat}}, accepts: {a: [${JSON.stringify(dim)}]}}`,
+    );
+    const o = openSystem(r.system);
+    return { system: o, dim: o.accepts[0]?.dims[0] as Term };
+  }
+
+  it("is an occurrence of its quotient or its remainder, by key, and goes down to it", () => {
+    const { system: s, dim } = opened("(+ (div h 4) (mod h 4) 1)");
+    const q = partKey("quotient", "contract.accepts.a[0]/0");
+    expect(occurrences(s, dim, q)).toBe(1);
+    expect(occurrences(s, dim, "h")).toBe(0);
+    const way = findWay(s, dim, q, time, "call");
+    expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([["+", 0]]);
+  });
+
+  it("goes down through a ceil to its quotient, negated", () => {
+    const { system: s, dim } = opened("(+ (ceil g) 1)");
+    const q = partKey("quotient", "contract.accepts.a[0]/0");
+    const way = findWay(s, dim, q, time, "call");
+    expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([
+      ["+", 0],
+      ["ceil", 0],
+    ]);
+    if (way === undefined) throw new Error("no way");
+    const leaf = (t: Term) => (t.kind === "const" ? t.value : undefined);
+    expect(valuesDown(way, Rat.of(4n), leaf).map(String)).toEqual(["4", "3", "-3"]);
   });
 });

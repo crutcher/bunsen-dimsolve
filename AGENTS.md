@@ -49,7 +49,7 @@ settle on one implementation for bunsen. So:
 | `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
 | `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/dimsolve` (the core: pure Rust, builds for wasm) and `crates/dimsolve-cli` (the `dimsolve` binary and the conformance runner) | started: `L3`, guarantees `diagnostics`, `pruning`; strategies `reference`, `factored`, `fast-reject` |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
-| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@dimsolve/core` (pure, no Node APIs) and `@dimsolve/cli` | started: `L2`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
+| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@dimsolve/core` (pure, no Node APIs) and `@dimsolve/cli` | started: `L3`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
 

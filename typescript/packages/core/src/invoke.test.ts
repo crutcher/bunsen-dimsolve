@@ -12,7 +12,7 @@ import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
 import { runResolved } from "./result.js";
 import { compile } from "./template.js";
-import { arbCaseText, arbL1CaseText, arbL2CaseText } from "./testing/arbitraries.js";
+import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText } from "./testing/arbitraries.js";
 import { resolvedCase } from "./testing/cases.js";
 
 function instance(text: string, params: Record<string, bigint> = {}): ProcessInstance {
@@ -414,6 +414,158 @@ contract:
         const { profile: _a, ...l1 } = runResolved(r, L1);
         const { profile: _b, ...l2 } = runResolved(r, L2);
         expect(l2).toEqual(l1);
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+const L3: Profile = { level: "L3", extensions: [] };
+
+function instance3(text: string, params: Record<string, bigint> = {}): ProcessInstance {
+  const t = compile(resolvedCase(text), L3);
+  const o = instantiate(t, new Map(Object.entries(params).map(([k, v]) => [k, Rat.of(v)])));
+  if (o.outcome !== "instantiated") throw new Error(JSON.stringify(o));
+  return o.instance;
+}
+
+describe("invoke at L3", () => {
+  it("solves a variable from a division's quotient and remainder, by its defining equation", () => {
+    const text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}";
+    expect(run(instance3(text), { a: [3n, 5n] })).toEqual(["h=101"]);
+  });
+
+  it("checks a quotient bound by an equation against its range, at the first term that writes it", () => {
+    // conformance/l3/ranges.yaml: half binds the quotient of (div h 4) as r, from a: (* 2 r).
+    const text = `
+contract:
+  for_some: {h: {domain: int}, r: {domain: rat}}
+  rules: {half: (= (div h 4) r)}
+  accepts: {a: [(* 2 r), (mod h 4)]}
+`;
+    expect(run(instance3(text), { a: [6n, 1n] })).toEqual(["h=13", "r=3"]);
+    expect(run(instance3(text), { a: [5n, 1n] })).toEqual(["membership contract.rules.half/0 5/2"]);
+    // A remainder out of [0, c): the dim gives it, and it is a membership failure at the mod.
+    expect(run(instance3(text), { a: [6n, 4n] })).toEqual(["membership contract.accepts.a[1] 4"]);
+  });
+
+  it("checks a ceil's quotient with the ceil's own value, the quotient negated", () => {
+    const text = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [(ceil (/ g 2)), (+ (mod (neg (/ g 2)) 1) 1)]}}`;
+    expect(run(instance3(text), { c: [3n, 1n] })).toEqual(["g=6"]);
+    // m = 1 is out of [0, 1): the failure is at the mod, with its value.
+    expect(run(instance3(text), { c: [3n, 2n] })).toEqual(["membership contract.accepts.c[1]/0 1"]);
+    // A quotient bound in a block, not an integer: at the ceil, with the ceil's value, -q.
+    const block = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [(+ (ceil g) g), (+ (mod (neg g) 1) 1)]}}`;
+    expect(run(instance3(block), { c: [5n, 1n] })).toEqual(["membership contract.accepts.c[0]/0 5/2"]);
+  });
+
+  it("checks a defining equation that defines nothing, with the value of its dividend", () => {
+    // Two divisions of h: a's defining equation binds h, first in path order, and b's is a check.
+    const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (+ (mod h 4) 1)], b: [(div h 3), (+ (mod h 3) 1)]}}`;
+    expect(run(instance3(text), { a: [2n, 2n], b: [3n, 1n] })).toEqual(["h=9"]);
+    expect(run(instance3(text), { a: [2n, 2n], b: [2n, 1n] })).toEqual(["equality contract.accepts.b[0]/0 9"]);
+    // A dividend bound first binds its division with it: a dim that disagrees is the failure.
+    const forward = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (+ (div h 4) 1), (+ (mod h 4) 1)]}}";
+    expect(run(instance3(forward), { a: [9n, 3n, 1n] })).toEqual(["equality contract.accepts.a[2] 2"]);
+  });
+
+  it("fails a quotient or a remainder computed forward past the bound at its division, and leaves the other clean", () => {
+    const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(+ (mod (/ (- 0 h) 3) 3002399751580336) 1)]}}`;
+    expect(run(instance3(text), { a: [16n] })).toEqual(["bound contract.yields.y[0]/0"]);
+    expect(run(instance3(text), { a: [3n] })).toEqual(["h=3"]);
+    const quotient = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(+ (mod (* h 9007199254740991) 1/2) 1)]}}`;
+    expect(run(instance3(quotient), { a: [1n] })).toEqual(["bound contract.yields.y[0]/0"]);
+    // The remainder doesn't read the quotient: it keeps its value, 0, and the dim that gives 1 fails.
+    const both = "contract: {for_some: {h: {domain: int}}, accepts: {x: [h, (mod h 1/1000), (div h 1/1000)]}}";
+    expect(run(instance3(both), { x: [10000000000000n, 1n, 1n] })).toEqual([
+      "bound contract.accepts.x[1]",
+      "equality contract.accepts.x[1] 0",
+    ]);
+  });
+
+  it("agrees with forward evaluation of the witness it gives, for any contract L3 solves", async () => {
+    await fc.assert(
+      fc.property(fc.oneof(arbL3CaseText, arbL2CaseText), (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        const t = compile(r, L3);
+        fc.pre(t.determination.outcome === "solvable");
+        const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+        const o = instantiate(t, params);
+        fc.pre(o.outcome === "instantiated");
+        for (const inv of r.invocations) {
+          const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
+          const out = invoke(o.instance, shapes);
+          if (out.outcome !== "accepted") continue;
+          const w = out.solution.witness;
+          expect([...w.keys()]).toEqual(r.system.variables.map((v) => v.name));
+          const ev = new Evaluator(r.system, { param: (n) => params.get(n), variable: (n) => w.get(n) });
+          for (const v of r.system.variables) expect(v.membership.contains(w.get(v.name) as Rat)).toBe(true);
+          for (const shape of r.system.accepts) {
+            shape.dims.forEach((d, i) => {
+              expect(ev.term(d)?.toString()).toBe(shapes.get(shape.name)?.[i]?.toString());
+            });
+          }
+          expect(r.system.rules.every((rule) => ev.rel(rule.rel) === true)).toBe(true);
+          for (const shape of r.system.yields) {
+            expect(out.solution.shapes.get(shape.name)?.map(String)).toEqual(shape.dims.map((d) => String(ev.term(d))));
+          }
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it("accepts the shapes a witness chosen first gives, and gives it back where L3 determines it", async () => {
+    // Every contract the generator gives is determined, or a stride family, so a solvable one gives back the witness.
+    await fc.assert(
+      fc.property(
+        arbL3CaseText,
+        fc.array(fc.integer({ min: -3, max: 12 }), { minLength: 3, maxLength: 3 }),
+        (text, xs) => {
+          const r = tryResolve(text);
+          fc.pre(r !== undefined);
+          const t = compile(r, L3);
+          fc.pre(t.determination.outcome === "solvable");
+          const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+          const o = instantiate(t, params);
+          fc.pre(o.outcome === "instantiated");
+          const s = r.system;
+          const chosen = new Map(s.variables.map((v, i) => [v.name, Rat.of(BigInt(xs[i] as number))]));
+          const ev = new Evaluator(s, { param: (n) => params.get(n), variable: (n) => chosen.get(n) });
+          const dimOk = (x: Rat | undefined) => x !== undefined && Membership.INT_GE_1.contains(x);
+          const shapes = new Map(s.accepts.map((a) => [a.name, a.dims.map((dim) => ev.term(dim))]));
+          fc.pre([...shapes.values()].every((dims) => dims.every(dimOk)));
+          fc.pre(s.yields.every((y) => y.dims.every((dim) => dimOk(ev.term(dim)))));
+          fc.pre(s.rules.every((rule) => ev.rel(rule.rel) === true));
+          fc.pre(
+            [...s.implied, ...s.call].every((q) => {
+              if (!q.guards.every((g) => ev.rel(g) === true)) return true;
+              const v = ev.term(q.operand);
+              return v !== undefined && q.membership.contains(v);
+            }),
+          );
+          const out = invoke(o.instance, shapes as Map<string, Rat[]>);
+          expect(out.outcome).toBe("accepted");
+          if (out.outcome !== "accepted") return;
+          for (const v of s.variables) {
+            expect(out.solution.witness.get(v.name)?.toString()).toBe(chosen.get(v.name)?.toString());
+          }
+        },
+      ),
+      { numRuns: 300 },
+    );
+  });
+
+  it("gives every contract L2 solves the same outcomes as L2", async () => {
+    await fc.assert(
+      fc.property(fc.oneof(arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText), (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        fc.pre(compile(r, L2).determination.outcome === "solvable");
+        const { profile: _a, ...l2 } = runResolved(r, L2);
+        const { profile: _b, ...l3 } = runResolved(r, L3);
+        expect(l3).toEqual(l2);
       }),
       { numRuns: 300 },
     );
