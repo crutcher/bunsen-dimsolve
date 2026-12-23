@@ -13,12 +13,14 @@ corpus is files: each case, @\<case\>.yaml@, next to its stage files,
   are malformed ('Malformed'): a result or a stage file with no case, a case
   with no result or no tree, a label that is not one.
 * 'checkResult' runs a case at a result's profile and compares the two, under
-  the guarantees the implementation makes ("DimSolve.Result"'s 'checkCase'):
+  the guarantees the implementation makes ('DimSolve.Result.checkCase'):
   'Passed', 'Differs', 'Beyond' or, when the label doesn't match the result,
   'MalformedResult'. With the @stages@ guarantee, 'checkTree' and
   'checkSystem' check the stage files, each on the one before it, and
   'checkStaged' runs a result from the system file ('stagedInput').
-* 'checkCorpus' does all of that for every file under a directory.
+* 'checkCorpus' does all of that for every file under a directory, with
+  each case compiled for the default target config, the reference strategy
+  alone; 'checkCorpusWith' compiles for another ("DimSolve.Strategy").
 * 'blessed', 'blessedTree' and 'blessedSystem' are the texts bless mode
   writes.
 
@@ -53,6 +55,7 @@ module DimSolve.Conformance (
     FileKind (..),
     FileCheck (..),
     checkCorpus,
+    checkCorpusWith,
 
     -- * Blessing
     blessed,
@@ -73,16 +76,17 @@ import DimSolve.Plan (Solver, solverProfile)
 import DimSolve.Profile
 import DimSolve.Resolve (Resolved)
 import DimSolve.Result (
-    checkCase,
+    checkCaseWith,
     checkWith,
     expectedSettings,
     renderOut,
     resultOut,
     solveCase,
-    stagedOut,
+    stagedOutWith,
  )
 import DimSolve.Result qualified as Result
 import DimSolve.Stages (Staged (..), loadSystem, loadTree, readOut, resolveOut)
+import DimSolve.Strategy (TargetConfig, defaultTarget)
 import DimSolve.Syntax (readCase)
 import DimSolve.Yaml (readYaml)
 import System.Directory (doesDirectoryExist, listDirectory)
@@ -258,7 +262,11 @@ Passed
 MalformedResult "the label is L1, but the result's profile is L0"
 -}
 checkResult :: [Guarantee] -> Text -> ByteString -> ByteString -> Verdict
-checkResult guarantees label text = checkLabelled label (checkCase guarantees text)
+checkResult = checkResultWith defaultTarget
+
+-- | 'checkResult', with the case compiled for a target config.
+checkResultWith :: TargetConfig -> [Guarantee] -> Text -> ByteString -> ByteString -> Verdict
+checkResultWith target guarantees label text = checkLabelled label (checkCaseWith target guarantees text)
 
 {- | Checks a result by stages: it runs from the output of the stage before
 determine, a system loaded or the problems of read or resolve
@@ -270,7 +278,12 @@ determine, a system loaded or the problems of read or resolve
 Passed
 -}
 checkStaged :: [Guarantee] -> Text -> Staged Resolved -> ByteString -> Verdict
-checkStaged guarantees label staged = checkLabelled label (checkWith guarantees (`stagedOut` staged))
+checkStaged = checkStagedWith defaultTarget
+
+-- | 'checkStaged', with the case compiled for a target config.
+checkStagedWith :: TargetConfig -> [Guarantee] -> Text -> Staged Resolved -> ByteString -> Verdict
+checkStagedWith target guarantees label staged =
+    checkLabelled label (checkWith guarantees (\l -> stagedOutWith target l staged))
 
 -- | Checks a result whose label must name its profile.
 checkLabelled :: Text -> (ByteString -> Either Text Result.Comparison) -> ByteString -> Verdict
@@ -361,7 +374,14 @@ is checked on the case, the system file on the tree file, and each result
 runs from the stage files.
 -}
 checkCorpus :: [Guarantee] -> FilePath -> IO ([Malformed], [FileCheck])
-checkCorpus guarantees dir = do
+checkCorpus = checkCorpusWith defaultTarget
+
+{- | 'checkCorpus', with each case compiled for a target config. Every
+strategy gives the same outcomes, so a result differs only in its reports,
+and only where they are guaranteed.
+-}
+checkCorpusWith :: TargetConfig -> [Guarantee] -> FilePath -> IO ([Malformed], [FileCheck])
+checkCorpusWith target guarantees dir = do
     files <- findCorpus dir
     let (malformed, cases) = corpusOf files
     checked <- traverse (checkEntry files) cases
@@ -394,8 +414,8 @@ checkCorpus guarantees dir = do
                 Just t
                     | byStages -> case stagedInput t systemText of
                         Left why -> MalformedResult ("its stage files can't be loaded: " <> why)
-                        Right staged -> checkStaged guarantees label staged expected
-                _ -> checkResult guarantees label text expected
+                        Right staged -> checkStagedWith target guarantees label staged expected
+                _ -> checkResultWith target guarantees label text expected
         resultChecks <-
             traverse (\(r, label) -> FileCheck ResultFile r . runResult label <$> B.readFile r) results
         pure (layout, stageChecks <> resultChecks)

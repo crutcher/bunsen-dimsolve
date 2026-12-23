@@ -22,6 +22,11 @@ divisor of 0 in a coefficient, when it is past the bound (and it has none:
 @spec/stages.md@, Values past the bound), or when it reads a tainted value. A failure is __on the boundary__ when every value it reads is clean.
 Which failures are reported doesn't depend on the order checks run in.
 
+'run' solves each block by exact elimination at the call, as the reference
+strategy does. 'runWith' takes each case's 'BlockSolver' from a strategy
+("DimSolve.Strategy"), such as one that factored some blocks at instantiate
+("DimSolve.Factored"); every other step is the same.
+
 A case is __taken__ unless one of its guards is false of the values it
 computes, tainted or not; a false guard fails as @rule@ at its piecewise term.
 A case __holds__ when it is taken and has no failure. When one case holds, the
@@ -58,6 +63,9 @@ module DimSolve.Run (
 
     -- * Running
     run,
+    BlockSolver,
+    referenceBlocks,
+    runWith,
 ) where
 
 import Data.List (nub, sortOn, transpose)
@@ -99,9 +107,12 @@ import DimSolve.Syntax (Named)
 import DimSolve.System
 
 {- $setup
+>>> :set -XLambdaCase
+>>> import Data.List.NonEmpty (NonEmpty (..))
 >>> import Data.Map.Strict qualified as Map
+>>> import DimSolve.System (Node (..), Operand (..))
 >>> import DimSolve.Expr (mkName)
->>> import DimSolve.Instantiate (instantiate)
+>>> import DimSolve.Instantiate (concreteBlocks, instantiate)
 >>> import DimSolve.Plan (Determination (..), SolverLevel (..), determine)
 >>> import DimSolve.System (purify)
 >>> import DimSolve.Resolve (resolve)
@@ -196,7 +207,42 @@ accepted shapes, which give every accepted shape, each with as many dims as
 its declaration.
 -}
 run :: Resolved -> NonEmpty ConcreteSchedule -> Named [Rational] -> Outcome
-run r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs] of
+run r cases = runWith r (fmap (\c -> (c, referenceBlocks c)) cases)
+
+{- | How a strategy solves a case's blocks at a call: the block at a position
+among the case's 'concreteBlocks', from 0, given the values of what it reads.
+Every strategy's solver gives the 'BlockSolution' that 'solveBlock' gives
+(@spec/stages.md@, rule 5).
+-}
+type BlockSolver = Int -> Block -> (Operand -> Maybe Rational) -> BlockSolution
+
+{- | The reference's block solver: each block by exact elimination at the
+call ('solveBlock').
+
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> let Solvable cases = determine SolveL2 (purify r)
+>>> let Right (c :| []) = instantiate r cases Map.empty
+>>> let given = \case Of (GivenDim _ i) -> Just ([6, 2] !! i); _ -> Nothing
+>>> [referenceBlocks c i b given | (i, b) <- zip [0 ..] (concreteBlocks c)]
+[BlockSolved (fromList [(VarNode (Name "h"),4 % 1),(VarNode (Name "w"),2 % 1)]) []]
+-}
+referenceBlocks :: ConcreteSchedule -> BlockSolver
+referenceBlocks c _ b value = solveBlock (concreteSystem c) value b
+
+{- | 'run', with each case's blocks solved by a strategy's 'BlockSolver'. The
+outcome is the one 'run' gives, whatever the solvers, since each gives the
+solution that 'solveBlock' gives; only how the blocks are solved differs.
+
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> let Solvable cases = determine SolveL2 (purify r)
+>>> let Right concrete = instantiate r cases Map.empty
+>>> renderOutcome (runWith r (fmap (\c -> (c, referenceBlocks c)) concrete) [(unsafeName "a", [6, 2])])
+["accepted"]
+-}
+runWith :: Resolved -> NonEmpty (ConcreteSchedule, BlockSolver) -> Named [Rational] -> Outcome
+runWith r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs] of
     [(_, x)] -> Accepted x
     (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
     [] -> case nonEmpty shared of
@@ -216,7 +262,7 @@ run r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs] of
             [] -> error "DimSolve.Run.run: one case that doesn't hold has a failure"
   where
     differs a b = choicePiece a /= choicePiece b
-    runs = [(c, runCase r c given) | c <- foldr (:) [] cases]
+    runs = [(c, runCase r c solver given) | (c, solver) <- foldr (:) [] cases]
     taken = [x | (_, x) <- runs, caseTaken x]
     -- The failures that every taken case reports, or, when none is taken, every case.
     shared = case if null taken then map snd runs else taken of
@@ -252,8 +298,8 @@ caseClean :: CaseRun -> Map Name Rational
 caseClean x = Map.mapMaybe (\v -> if isClean v then numberOf v else Nothing) (caseValues x)
 
 -- | Runs one case's concrete schedule.
-runCase :: Resolved -> ConcreteSchedule -> Named [Rational] -> CaseRun
-runCase r concrete given =
+runCase :: Resolved -> ConcreteSchedule -> BlockSolver -> Named [Rational] -> CaseRun
+runCase r concrete solver given =
     CaseRun
         { caseTaken = taken
         , caseFailures = boundary
@@ -300,7 +346,7 @@ runCase r concrete given =
     -- Each block's solution, and whether everything it reads is clean.
     blockTable =
         Lazy.fromList
-            [ (i, (solveBlock s (numberOf . operand) b, all (isClean . operand) (blockReads s b)))
+            [ (i, (solver i b (numberOf . operand), all (isClean . operand) (blockReads s b)))
             | (i, b) <- zip [0 ..] blocks
             ]
     givenValues = Map.fromList [((x, i), v) | (x, vs) <- given, (i, v) <- zip [0 ..] vs]

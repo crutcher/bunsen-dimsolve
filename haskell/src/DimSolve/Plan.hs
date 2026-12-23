@@ -104,6 +104,8 @@ module DimSolve.Plan (
     blockTime,
     BlockSolution (..),
     solveBlock,
+    blockForms,
+    blockCoefficientReads,
 
     -- * Inversion
     Sign (..),
@@ -153,7 +155,7 @@ import DimSolve.System
 {- $setup
 >>> :set -XLambdaCase
 >>> import Data.List.NonEmpty (NonEmpty (..))
->>> import DimSolve.System (Node (..), Operand (..))
+>>> import DimSolve.System (Node (..), Operand (..), operandExpr)
 >>> import DimSolve.Expr (exprSExpr, nameText)
 >>> import DimSolve.SExpr (renderSExpr)
 >>> import Data.Text qualified as T
@@ -1447,6 +1449,57 @@ solveBlock s value b = case (divisors, sequence forms) of
     vs = blockUnknowns b
     forms = map (equationForm s (Set.fromList vs) value) (blockEquations b)
     divisors = sortOn (renderPath . fst) [(at, o) | Left (ZeroDivisor at o) <- forms]
+
+{- | A block's equations in affine form, @Σ cᵥ·v + d = 0@, each its left
+side less its right, over any field, given the value of each operand that reads none of its unknowns: each
+equation's coefficients, in the order of the block's unknowns, and its rest
+@d@, in path order. None when a value it reads has none, or a divisor in a
+coefficient is 0. 'solveBlock' solves these forms over 'Rational'; a
+strategy may take them with some values as symbols ("DimSolve.Factored").
+
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h (+ w 1))]}}\ninstances: {}"
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
+>>> let value = \case Of (ParamNode _) -> Just 3; Of (GivenDim _ i) -> Just (fromIntegral i + 5); Const q -> Just q; _ -> Nothing
+>>> [blockForms system value b | b <- scheduleBlocks s]
+[Just [([(-1) % 1,(-3) % 1],5 % 1),([(-1) % 1,1 % 1],7 % 1)]]
+-}
+blockForms :: (Field a) => System -> (Operand -> Maybe a) -> Block -> Maybe [([a], a)]
+blockForms s value b = either (const Nothing) Just (traverse form (blockEquations b))
+  where
+    vs = blockUnknowns b
+    form e = (\f -> ([coefficient v f | v <- vs], affineRest f)) <$> equationForm s (Set.fromList vs) value e
+
+{- | What a block's coefficients read: on the way down from its equations'
+sides to its unknowns, each factor of a @*@ beside the one over the
+unknowns, and each divisor of a @/@ over them; each once, in order. Each
+coefficient is a product of their values and of constants, so a block whose
+coefficients read only constants and parameters has coefficients known at
+instantiate.
+
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}, accepts: {a: [b, (+ h (* k w) b), (- (/ h b) w)]}}\ninstances: {}"
+>>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
+>>> [map (fmap (renderSExpr . exprSExpr) . operandExpr system) (blockCoefficientReads system b) | b <- scheduleBlocks s]
+[[Just "k",Just "b"]]
+-}
+blockCoefficientReads :: System -> Block -> [Operand]
+blockCoefficientReads s b = nub (concatMap go (concat [[equationLeft e, equationRight e] | e <- blockEquations b]))
+  where
+    xs = Set.fromList (blockUnknowns b)
+    table = definitionsOf s
+    unknown = readsAny s xs
+    go o
+        | not (unknown o) = []
+        | Of n <- o
+        , Just d <- Map.lookup n table = case definedBy d of
+            Same o' -> go o'
+            Applied Add os -> concatMap go os
+            Applied Sub os -> concatMap go os
+            Applied Neg os -> concatMap go os
+            Applied Mul os -> filter (not . unknown) os <> concatMap go (filter unknown os)
+            Applied Quot [a, divisor] -> divisor : go a
+            Opened _ _ part -> go (Of part)
+            _ -> []
+        | otherwise = []
 
 -- | What an inversion's requirement is (@spec/levels.md@, L1 and L5).
 data NeedKind

@@ -16,6 +16,8 @@ The linear algebra is written once, over any 'Field': 'Rational' for numbers,
   denominator is only the product of the entries' own, so it can be evaluated
   wherever the entries can.
 * 'solve' is exact Gaussian elimination.
+* 'matrixInverse' is a matrix's inverse, by 'solve': a strategy that factors a
+  block once ("DimSolve.Factored") keeps it.
 
 Nothing is approximated, and no value is guessed: a 'RatFun' is zero exactly
 when its numerator has no terms.
@@ -59,9 +61,10 @@ module DimSolve.Algebra (
     rank,
     determinant,
     solve,
+    matrixInverse,
 ) where
 
-import Data.List (foldl')
+import Data.List (foldl', transpose)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing)
@@ -452,3 +455,20 @@ solve m b = go (zipWith (\r v -> r <> [v]) m b)
     last' r = case reverse r of
         x : _ -> x
         [] -> zero
+
+{- | The inverse of a square matrix, by exact Gaussian elimination of each
+column of the identity in turn ('solve'); none when it is singular. The
+inverse @m⁻¹@ solves @m · x = b@ for every @b@ as @x = m⁻¹ · b@.
+
+>>> matrixInverse [[2, 1], [1, 1 :: Rational]]
+Just [[1 % 1,(-1) % 1],[(-1) % 1,2 % 1]]
+>>> matrixInverse [[1, 2], [2, 4 :: Rational]]
+Nothing
+>>> matrixInverse ([] :: [[Rational]])
+Just []
+-}
+matrixInverse :: (Field a) => [[a]] -> Maybe [[a]]
+matrixInverse m = transpose <$> traverse (solve m) identity
+  where
+    n = length m
+    identity = [[if i == j then one else zero | j <- [1 .. n]] | i <- [1 .. n]]

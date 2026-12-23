@@ -1,6 +1,7 @@
 -- | Tests of "DimSolve.Algebra".
 module DimSolve.AlgebraSpec (tests) where
 
+import Data.List (transpose)
 import Data.Maybe (isJust)
 import Data.Ratio ((%))
 import DimSolve.Algebra
@@ -138,6 +139,18 @@ solves = forAll ((,) <$> genSquare <*> vectorOf 4 genRational) $ \(m, b0) ->
                 Nothing -> determinant m === 0
                 Just x -> (determinant m /= 0, [sum (zipWith (*) r x) | r <- m]) === (True, b)
 
+-- | A matrix has an inverse exactly when it is nonsingular, and the inverse is one on either side.
+inverts :: Property
+inverts = forAll genSquare $ \m ->
+    let identity = [[if i == j then 1 else 0 | j <- [1 .. length m]] | i <- [1 .. length m]]
+        mul a b = [[sum (zipWith (*) r c) | c <- transpose b] | r <- a]
+     in checkCoverage
+            . cover 10 (determinant m == 0 && not (null m)) "singular"
+            . cover 40 (determinant m /= 0 && length m >= 2) "nonsingular"
+            $ case matrixInverse m of
+                Nothing -> determinant m === 0
+                Just v -> (determinant m /= 0, mul m v, mul v m) === (True, identity, identity)
+
 -- | The first basis has the rank of the rows, keeps the first nonzero row, and is a basis of its own.
 bases :: Property
 bases = forAll genRows $ \rows ->
@@ -175,6 +188,7 @@ tests =
         , testProperty "lowest terms keep the function, with a gcd of 1" reducesKeeps
         , testProperty "substituting, then evaluating, is evaluating" substitutes
         , testProperty "solve solves exactly the nonsingular systems" solves
+        , testProperty "the inverse exists exactly for the nonsingular matrices, and inverts" inverts
         , testProperty "the first basis spans with the rows' rank" bases
         , testProperty "a symbolic determinant evaluates to the numeric one" symbolicDeterminant
         , testCase "a parameter makes a block singular at one value" $ do
