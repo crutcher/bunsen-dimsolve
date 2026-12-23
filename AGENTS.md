@@ -49,7 +49,7 @@ settle on one implementation for bunsen. So:
 | `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
 | `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/dimsolve` (the core: pure Rust, builds for wasm) and `crates/dimsolve-cli` (the `dimsolve` binary and the conformance runner) | started: `L0`, guarantees `diagnostics`, `pruning` |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
-| `typescript/` | TypeScript trial implementation: a pnpm workspace | planned |
+| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@dimsolve/core` (pure, no Node APIs) and `@dimsolve/cli` | started: `L0`, guarantees `diagnostics`, `pruning` |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
 
@@ -127,7 +127,13 @@ These are defaults until the first PR for each tree settles them. That PR update
   `proptest` properties; every public item with behaviour has a doctest; `crates/dimsolve-cli/tests/corpus.rs` runs
   the corpus.
 - **TypeScript.** Follow bunsen-fdl-dev's TypeScript setup: a pnpm workspace, strict `tsc`, Biome for lint and
-  format, and vitest. Node ≥ 22.12.
+  format, and vitest. pnpm is pinned by `packageManager` (`pnpm@12.30.1`), with Node ≥ 22.12 (`.node-version`).
+  `tsc` is strict, with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `erasableSyntaxOnly` (no enums
+  or parameter properties). Biome's recommended rules, with `noNodejsModules` in `packages/core/src`. Values are
+  `Rat`, reduced and on `bigint`; invariants live in private constructors, and closed sets are discriminated unions.
+  The core's one runtime dependency is `yaml`, whose node tree our own code reads by the YAML 1.2 core rules. Tests
+  sit next to the code as `src/*.test.ts`; laws are fast-check properties, with shared arbitraries in
+  `src/testing/`.
 - **Haskell** (the reference implementation, [#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)):
   - **Toolchain:** GHC 9.4 and cabal, with `GHC2021`, `-Wall` and no warnings left (`-Werror` in CI), formatted by
     fourmolu (`haskell/fourmolu.yaml`).
@@ -165,6 +171,16 @@ cargo test --workspace
 cargo run --bin dimsolve -- conformance ../conformance
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
 cargo build -p dimsolve --target wasm32-unknown-unknown
+```
+
+**TypeScript**, from `typescript/` (CI: `.github/workflows/typescript.yml`):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check        # biome check
+pnpm typecheck    # tsc, strict
+pnpm test         # vitest run, the conformance corpus included
+pnpm conformance  # build, then dimsolve conformance ../conformance
 ```
 
 ## Workflow
