@@ -14,6 +14,12 @@ forward evaluation evaluates it ('requirements', @spec/stages.md@, resolve).
 Resolve checks a constant one ("DimSolve.Resolve"), the signature publishes
 one that is parameter-time ("DimSolve.Signature"), and invoke checks the rest.
 
+In the same way, each term that an operator computes is a 'Computed' term,
+under the guards of the @if@s that forward evaluation goes through to reach it
+('computedTerms'): its value must be within the bound (@spec/format.md@,
+Numbers), checked at resolve for a constant one, and at instantiate for one
+over parameters.
+
 A 'Guard' keeps where each of its sides is written, so that a system file
 can name each side as an operand (@spec/format.md@, The system): an @if@'s
 condition's sides at @\/0\/0@ and @\/0\/1@ of the @if@, and the exponent of
@@ -43,6 +49,11 @@ module DimSolve.Operand (
     Requirement (..),
     requirementWhen,
     requirements,
+
+    -- * Computed terms
+    Computed (..),
+    computedWhen,
+    computedTerms,
 ) where
 
 import DimSolve.Expr
@@ -205,6 +216,53 @@ requirements = go [] []
             | Just (j, rel, q) <- [g]
             , Just k <- [index j args]
             ]
+
+{- | A term that an operator computes, in an expression: its value must be
+within the bound (@spec/format.md@, Numbers), where forward evaluation reaches
+it.
+-}
+data Computed = Computed
+    { computedAt :: [Int]
+    -- ^ The term's path in the expression.
+    , computedTerm :: Expr
+    -- ^ The term, as written: an operator, never @if@, applied to its arguments.
+    , computedGuards :: [Guard [Int]]
+    -- ^ Its guards, outermost first: the conditions of the @if@s whose branches it is in.
+    }
+    deriving stock (Eq, Show)
+
+-- | A computed term's guards, as relations, outermost first.
+computedWhen :: Computed -> [Expr]
+computedWhen = map guardExpr . computedGuards
+
+{- | The terms of an expression that an operator computes, each before those
+inside it, in the order written, each with the guards under which forward
+evaluation reaches it: an @if@ guards its then branch by its condition, and its
+else branch by its condition 'negated', as for 'requirements'. An @if@ computes
+nothing of its own: its value is its branch's.
+
+>>> let t = Ref (either (error . show) id (mkName "t"))
+>>> let e = Apply Add [Number 1, Apply If [Compare Gt t (Number 0), Apply Pow [t, Number 2], Number 0]]
+>>> [(computedAt c, map (renderSExpr . exprSExpr) (computedWhen c)) | c <- computedTerms e]
+[([],[]),([1,1],["(> t 0)"])]
+-}
+computedTerms :: Expr -> [Computed]
+computedTerms = go [] []
+  where
+    go path guards = \case
+        Apply If (Compare rel a b : branches) ->
+            let condition r = Guard r (SideAt (path <> [0, 0]) a) (SideAt (path <> [0, 1]) b)
+             in go (path <> [0]) guards (Compare rel a b)
+                    <> concat
+                        [ go (path <> [i]) (guards <> [guard]) branch
+                        | (i, guard, branch) <- zip3 [1, 2] [condition rel, condition (negated rel)] branches
+                        ]
+        Apply If (cond : _) -> go (path <> [0]) guards cond
+        Apply If [] -> []
+        e@(Apply _ args) ->
+            Computed path e guards : concat [go (path <> [i]) guards a | (i, a) <- zip [0 ..] args]
+        Compare _ a b -> go (path <> [0]) guards a <> go (path <> [1]) guards b
+        _ -> []
 
 -- | A list's element at an index, if it has one.
 index :: Int -> [a] -> Maybe a

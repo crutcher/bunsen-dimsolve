@@ -61,6 +61,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8')
+import DimSolve.Number (maxMagnitude)
 import System.IO.Unsafe (unsafePerformIO)
 import Text.Libyaml qualified as Y
 
@@ -150,9 +151,11 @@ data YamlErrorKind
       UnknownAlias Text
     deriving stock (Eq, Show)
 
--- | The largest magnitude of an integer: 2⁵³ − 1, the largest that every reader holds exactly.
+{- | The largest magnitude of an integer: 2⁵³ − 1, the largest that every reader
+holds exactly, and the bound on every value ("DimSolve.Number".'maxMagnitude').
+-}
 maxInteger :: Integer
-maxInteger = 2 ^ (53 :: Int) - 1
+maxInteger = maxMagnitude
 
 {- | Reads a document that holds exactly one YAML document.
 

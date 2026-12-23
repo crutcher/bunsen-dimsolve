@@ -5,8 +5,10 @@ Description : The resolve stage's checks: names, namespaces, forms and given val
 The checks of the resolve stage (@spec/stages.md@), as @spec/format.md@
 (Resolving a case) gives them: what each name refers to, the order of
 @let@, where relations stand, membership forms, constant operands outside the
-memberships their operators put on them ("DimSolve.Operand"), and whether
-given values match what they give. A case that passes them all is
+memberships their operators put on them ("DimSolve.Operand"), constant terms
+whose values are past the bound (@spec/stages.md@, Values past the bound), and
+whether given values match what they give. A constant past the bound has no
+value, so nothing that reads it is checked. A case that passes them all is
 'Resolved': its names each defined once, its relations where relations may
 stand, its memberships typed, and its given values matching.
 
@@ -48,10 +50,19 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, isJust, isNothing, mapMaybe)
 import DimSolve.Diagnostic
-import DimSolve.Eval (applyOperator, holds)
+import DimSolve.Eval (OperatorError (..), applyOperator, holds)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, Owner (..), dimMembership, fromWritten, member)
-import DimSolve.Operand (Guard, Requirement (..), relationGuard, requirementWhen, requirements)
+import DimSolve.Operand (
+    Computed (..),
+    Guard,
+    Requirement (..),
+    computedTerms,
+    computedWhen,
+    relationGuard,
+    requirementWhen,
+    requirements,
+ )
 import DimSolve.Path
 import DimSolve.Syntax
 
@@ -324,10 +335,10 @@ resolve (Case written instances invocations) =
         , n `elem` map fst (take i defs)
         ]
 
-    -- The problems of one expression, evaluated under the outer guards: its names, its relations, and
-    -- its constant operands.
+    -- The problems of one expression, evaluated under the outer guards: its names, its relations, its
+    -- constant operands, and its constant terms past the bound.
     expression letIndex expected outer path e =
-        placement expected [] e <> names [] e <> operandChecks
+        placement expected [] e <> names [] e <> operandChecks <> boundChecks
       where
         at tp code = Diagnostic (inTerm path tp) code
         placement ex tp = \case
@@ -361,6 +372,17 @@ resolve (Case written instances invocations) =
             , and guards
             , Just v <- [constant (requirementOperand q)]
             , not (member (requirementMembership q) v)
+            ]
+        -- A term whose guards are constant and hold, whose arguments are constants, and whose value is past
+        -- the bound. A term that reads one past the bound has no value, and is not checked.
+        boundChecks =
+            [ at (computedAt t) Bound
+            | t <- computedTerms e
+            , Just guards <- [traverse decided (outer <> computedWhen t)]
+            , and guards
+            , Apply op args <- [computedTerm t]
+            , Just values <- [traverse constant args]
+            , Left ResultPastBound <- [applyOperator op values]
             ]
         decided = decidedRelation
 

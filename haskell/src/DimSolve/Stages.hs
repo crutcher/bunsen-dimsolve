@@ -90,7 +90,7 @@ import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.Membership (Membership (..), Written (..))
-import DimSolve.Number (parseNumber)
+import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
 import DimSolve.Path (DocPath, Path, docRoot, inDocument, renderPath, (./))
@@ -565,8 +565,14 @@ textOf what (Node _ v) = case v of
 numberOf :: Text -> Node -> Load Rational
 numberOf what (Node _ v) = case v of
     Scalar (YInt i) -> pure (fromInteger i)
-    Scalar (YStr t) | Just q <- parseNumber t -> pure q
+    Scalar (YStr t) | Just q <- parseNumber t -> withinBound what q
     _ -> loadFail (what <> " is not a number")
+
+-- | A number a stage file holds, which, as every value, is bounded.
+withinBound :: Text -> Rational -> Load Rational
+withinBound what q
+    | isBounded q = pure q
+    | otherwise = loadFail (what <> " is past the bound")
 
 nameOf :: Text -> Load Name
 nameOf t = either (const (loadFail ("not a name: " <> t))) pure (mkName t)
@@ -605,7 +611,7 @@ exprOf :: Terms -> [Text] -> Node -> Load Expr
 exprOf terms seen n@(Node _ v) = case v of
     Scalar (YInt i) -> pure (Number (fromInteger i))
     Scalar (YStr t)
-        | Just q <- parseNumber t -> pure (Number q)
+        | Just q <- parseNumber t -> Number <$> withinBound "a number" q
         | otherwise -> Ref <$> nameOf t
     Mapping _ -> do
         es <- entriesOf "an operand" n

@@ -8,10 +8,12 @@ parameter values of one instance.
 * 'refusal' checks them against the parameter domain, in the order the spec
   gives: the parameters' memberships, in name order; the written rules over
   parameters alone, in name order; the declared requirements over parameters
-  alone, in name order; then every implied rule, none left out by pruning, in
-  path order ('discoveredRules'). The first check that fails is the
-  'Refusal'. A check whose terms have no value is passed over: an implied rule
-  inside them fails, and is the one reported.
+  alone, in name order; then every implied rule, none left out by pruning
+  ('discoveredRules'), and the bound of every parameter-time term
+  ('parameterTerms'), in path order, a term's bound before an implied rule at
+  the same path. The first check that fails is the 'Refusal'. A check whose
+  terms have no value is passed over: an implied rule or a bound inside them
+  fails, and is the one reported.
 * 'instantiate' then drops each case ('SolveCase') with a guard over
   parameters that is false (@spec/levels.md@, L4). It checks, in each case
   left, the determinacy conditions, none left out by pruning: the requirements of inversions
@@ -71,7 +73,7 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Algebra (evalRatFun)
-import DimSolve.Eval (evalExpr, evalRelation, holds)
+import DimSolve.Eval (EvalError (..), EvalProblem (..), evalExpr, evalRelation, holds)
 import DimSolve.Expr
 import DimSolve.Membership (member)
 import DimSolve.Number (renderNumber)
@@ -107,12 +109,14 @@ data CheckKind
       CasesKind
     | -- | A power that must take a value no value of its operand gives it.
       InverseKind
+    | -- | A value past the bound (@spec/format.md@, Numbers).
+      BoundKind
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name the format writes a check kind with.
 
 >>> map checkKindName [minBound ..]
-["membership","equality","rule","determinacy","cases","inverse"]
+["membership","equality","rule","determinacy","cases","inverse","bound"]
 -}
 checkKindName :: CheckKind -> Text
 checkKindName = \case
@@ -122,15 +126,16 @@ checkKindName = \case
     DeterminacyKind -> "determinacy"
     CasesKind -> "cases"
     InverseKind -> "inverse"
+    BoundKind -> "bound"
 
 -- | The first check over parameters that an instance's values fail.
 data Refusal = Refusal
     { refusalCheck :: CheckKind
-    -- ^ 'MembershipKind' or 'RuleKind'.
+    -- ^ 'MembershipKind', 'RuleKind' or 'BoundKind'.
     , refusalAt :: Path
-    -- ^ @$values.<name>@, the rule, the declared requirement, or the implied rule's @at@.
+    -- ^ @$values.<name>@, the rule, the declared requirement, the implied rule's @at@, or the term past the bound.
     , refusalValue :: Maybe Rational
-    -- ^ The value checked, for a membership; none for a rule.
+    -- ^ The value checked, for a membership; none for a rule or a bound.
     }
     deriving stock (Eq, Show)
 
@@ -177,7 +182,14 @@ refusalWith r more values =
               , Right v <- [evalExpr env (requiredTerm q)]
               , not (member (requiredMembership q) v)
               ]
-            , mapMaybe implied (sortOn (renderPath . impliedAt) (discoveredRules r <> more))
+            , mapMaybe
+                snd
+                ( sortOn
+                    fst
+                    ( [((renderPath (boundedAt t), 0 :: Int), pastBound t) | t <- parameterTerms r]
+                        <> [((renderPath (impliedAt q), 1), implied q) | q <- discoveredRules r <> more]
+                    )
+                )
             ]
   where
     env = parameterValues r values
@@ -189,6 +201,12 @@ refusalWith r more values =
             , not (member (impliedMembership rule) v) ->
                 Just (Refusal MembershipKind (impliedAt rule) (Just v))
         _ -> Nothing
+    -- A term whose arguments have values, and whose own value is past the bound.
+    pastBound t
+        | applies (boundedWhen t)
+        , Left (EvalError [] ValuePastBound) <- evalExpr env (boundedTerm t) =
+            Just (Refusal BoundKind (boundedAt t) Nothing)
+        | otherwise = Nothing
 
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n

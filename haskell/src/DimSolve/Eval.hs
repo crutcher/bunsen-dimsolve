@@ -7,7 +7,14 @@ What each operator and each relation means over exact rationals (#3,
 values. Forward evaluation is the same at every level; it fails only on an
 operand outside the membership its operator puts on it ("DimSolve.Operand"),
 such as a divisor of 0, or an exponent that is not an integer, which would
-leave ℚ.
+leave ℚ, and on a value past the bound (@spec/format.md@, Numbers).
+
+'applyOperator' is the one place where an operator's value is computed, at
+every stage, so it is the one place where a computed value is checked against
+the bound ("DimSolve.Number".'bounded'): a value past it is no value, as an
+operand outside its membership gives none. The partial results of an operator
+with more than two arguments are not values, and are never checked; a power is
+decided from sizes before it is computed ('boundedPower').
 
 'evalExpr' evaluates @if@ lazily: only the branch its condition picks.
 
@@ -34,7 +41,7 @@ module DimSolve.Eval (
 import Data.Ratio (numerator)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, member)
-import DimSolve.Number (floorDiv, floorMod)
+import DimSolve.Number (bounded, boundedPower, floorDiv, floorMod)
 import DimSolve.Operand (OperandRule (..), operandRules)
 
 {- $setup
@@ -51,10 +58,13 @@ data OperatorError
       WrongArgumentCount
     | -- | @if@, which takes a relation: 'evalExpr' evaluates it.
       NotAValueOperator
+    | -- | The value is past the bound ('DimSolve.Number.isBounded').
+      ResultPastBound
     deriving stock (Eq, Show)
 
-{- | An operator's value for its arguments' values. The operator's
-memberships on its operands are checked first, in the order of the operands.
+{- | An operator's value for its arguments' values, when it is bounded. The
+operator's memberships on its operands are checked first, in the order of the
+operands; then the value is computed, and checked against the bound.
 
 >>> map (applyOperator Div) [[7, 2], [-7, 2]]
 [Right (3 % 1),Right ((-4) % 1)]
@@ -64,11 +74,21 @@ Right (1 % 1)
 [Right (1024 % 1),Right (1 % 4)]
 >>> [i | Left (OutsideOperand i _) <- [applyOperator Div [7, -2], applyOperator Pow [0, -1], applyOperator Pow [4, 1/2]]]
 [1,0,1]
+
+A value past the bound is none, however large, and the partial sums of an
+operator with more arguments are not values:
+
+>>> map (applyOperator Pow) [[9, 387420489], [2, 53]]
+[Left ResultPastBound,Left ResultPastBound]
+>>> applyOperator Add [9007199254740991, 1, -1]
+Right (9007199254740991 % 1)
 -}
 applyOperator :: Operator -> [Rational] -> Either OperatorError Rational
 applyOperator op args = case filter broken (operandRules op) of
     OperandRule i m _ : _ -> Left (OutsideOperand i m)
-    [] -> case (op, args) of
+    [] -> value >>= maybe (Left ResultPastBound) Right . bounded
+  where
+    value = case (op, args) of
         (Add, _ : _ : _) -> Right (sum args)
         (Mul, _ : _ : _) -> Right (product args)
         (Sub, [a, b]) -> Right (a - b)
@@ -81,10 +101,9 @@ applyOperator op args = case filter broken (operandRules op) of
         (Min, _ : _ : _) -> Right (minimum args)
         (Max, _ : _ : _) -> Right (maximum args)
         (Abs, [a]) -> Right (abs a)
-        (Pow, [a, k]) -> Right (a ^^ numerator k)
+        (Pow, [a, k]) -> maybe (Left ResultPastBound) Right (boundedPower a (numerator k))
         (If, _) -> Left NotAValueOperator
         _ -> Left WrongArgumentCount
-  where
     broken (OperandRule i m g) = applies g && maybe False (not . member m) (index i args)
     applies = \case
         Nothing -> True
@@ -127,6 +146,8 @@ data EvalProblem
       ValueAsRelation
     | -- | An operator with the wrong number of arguments. Read refuses it, as @arity@.
       ArgumentCount
+    | -- | The operator at the path has a value past the bound (@spec/format.md@, Numbers).
+      ValuePastBound
     deriving stock (Eq, Show)
 
 {- | Evaluates an expression, given the values of its names. Arguments are
@@ -167,6 +188,7 @@ evalExpr env = go []
         OutsideOperand i m -> failAt (path <> [i]) (OperandOutside m (values !! i))
         WrongArgumentCount -> failAt path ArgumentCount
         NotAValueOperator -> failAt path ArgumentCount
+        ResultPastBound -> failAt path ValuePastBound
 
 {- | Evaluates a relation, given the values of its names: whether it holds.
 

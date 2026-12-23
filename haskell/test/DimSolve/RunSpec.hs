@@ -5,7 +5,8 @@ import Data.ByteString qualified as B
 import Data.List (nub, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, mapMaybe)
+import Data.Ratio (denominator, numerator)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (renderDiagnostic)
@@ -13,7 +14,7 @@ import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (dimMembership, member)
-import DimSolve.Number (renderNumber)
+import DimSolve.Number (isBounded, maxMagnitude, renderNumber)
 import DimSolve.Plan
 import DimSolve.PlanSpec (
     Planned (..),
@@ -28,21 +29,24 @@ import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Syntax
 import DimSolve.System
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
     Property,
     checkCoverage,
     chooseInt,
+    chooseInteger,
     counterexample,
     cover,
     elements,
     forAll,
     frequency,
     oneof,
+    property,
     testProperty,
     vectorOf,
+    (.&&.),
     (===),
  )
 
@@ -253,6 +257,85 @@ orderFree = forAll genInvoked $ \(Invoked (Planned c values) r given) ->
             | (n, (x, vs)) <- zip [0 ..] given
             ]
 
+{- | An invocation from any of the generators: at L0, with operators above
+it evaluated forward, through divisions, piecewise terms and powers.
+-}
+genAnyInvoked :: Gen Invoked
+genAnyInvoked =
+    oneof
+        [ genInvoked
+        , invokedFrom genForward
+        , invokedFrom genDivided
+        , invokedFrom genPiecewise
+        , invokedFrom genPowered
+        ]
+
+-- | Every value an outcome reports: the witness and the shapes, the failures' values, or the forced values.
+reportedValues :: Outcome -> [Rational]
+reportedValues = \case
+    Accepted (ProcessSolution w shapes) -> Map.elems w <> concatMap snd shapes
+    Rejected fs -> mapMaybe failureValue (foldr (:) [] fs)
+    NoCaseHolds report ->
+        Map.elems (casesForced report)
+            <> mapMaybe failureValue (concatMap detailFailures (casesDetail report))
+
+-- | Whether an outcome reports a value past the bound.
+reportsBound :: Outcome -> Bool
+reportsBound = \case
+    Rejected fs -> any ((== BoundKind) . failureCheck) fs
+    NoCaseHolds report -> any ((== BoundKind) . failureCheck) (concatMap detailFailures (casesDetail report))
+    Accepted _ -> False
+
+{- | Every value a solve reports is bounded: the witness, every shape, and
+every failure's value, though one given value be anywhere within the bound,
+far from what the witness gives.
+-}
+reportedBounded :: Property
+reportedBounded = forAll genAnyInvoked $ \(Invoked (Planned _ values) r given) ->
+    forAll (pushed given) $ \given' ->
+        let outcome = outcomeAt SolveL5 r values given'
+         in checkCoverage
+                . cover 5 (maybe False isAccepted outcome) "accepted"
+                . cover 5 (maybe False reportsBound outcome) "a value past the bound"
+                . counterexample (show outcome)
+                $ all isBounded (foldMap reportedValues outcome)
+  where
+    isAccepted = \case
+        Accepted _ -> True
+        _ -> False
+    -- One dim, anywhere within the bound: at its edge, large, or the given value scaled up.
+    pushed given = do
+        let dims = [(x, i) | (x, vs) <- given, i <- [0 .. length vs - 1]]
+        (x, i) <- elements dims
+        let v = maybe 1 (!! i) (lookup x given)
+        big <-
+            frequency
+                [ (1, elements [fromInteger maxMagnitude, fromInteger maxMagnitude - 1])
+                , (2, fromInteger <$> chooseInteger (2 ^ (40 :: Int), maxMagnitude))
+                , (2, (\k -> v * 2 ^ k) <$> chooseInt (20, 50))
+                ]
+        pure
+            [ (y, [if (y, j) == (x, i) && isBounded big then big else w | (j, w) <- zip [0 ..] vs])
+            | (y, vs) <- given
+            ]
+
+{- | A contract whose values all stay well inside the bound solves as exact
+arithmetic does: no value is past the bound, and an accepted invocation gives
+back the witness its shapes were evaluated from.
+-}
+wellInside :: Property
+wellInside = forAll genAnyInvoked $ \(Invoked (Planned _ values) r given) ->
+    let outcome = outcomeAt SolveL5 r values given
+        witness = Map.fromList [(v, values Map.! v) | (v, _) <- resolvedVariables r]
+        small q = abs (numerator q) <= 2 ^ (20 :: Int) && denominator q <= 2 ^ (20 :: Int)
+     in checkCoverage
+            . cover 20 (case outcome of Just (Accepted _) -> True; _ -> False) "accepted"
+            . counterexample (show outcome)
+            $ (all small (concatMap snd given), maybe False reportsBound outcome) === (True, False)
+                .&&. case outcome of
+                    Just (Accepted solution) -> solutionWitness solution === witness
+                    _ -> property True
+
 -- * Fixed examples
 
 -- | The outcome of each invocation of a case at L0, as text.
@@ -357,6 +440,10 @@ tests =
             , testProperty
                 "a sealed product's value is accepted exactly when latent values give it"
                 sealedExists
+            , testProperty "every value a solve reports is bounded, wherever the given values are" reportedBounded
+            , testProperty
+                "well inside the bound, a solve is exact arithmetic's: no bound, and the witness back"
+                wellInside
             ]
         , testGroup
             "latent"
@@ -698,6 +785,93 @@ tests =
                             Map.toList w @?= [(unsafeName "b", 3)]
                             shapes @?= [(unsafeName "x", [3]), (unsafeName "y", [6, 1])]
                         o -> assertFailure (show o)
+            ]
+        , testGroup
+            "the bound"
+            [ testCase "a term computed forward, at its path, and what reads it tainted" $
+                outcomes
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int, ge: 1}}"
+                    , "  let: {sq: {be: (* h h), domain: int, le: 10}}"
+                    , "  rules: {r: (> (+ sq 1) 0)}"
+                    , "  accepts: {a: [h]}"
+                    , "  yields: {y: [(* h h), (+ (* h h) 1), sq]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [3]}}"
+                    , "  edge: {shapes: {a: [94906265]}}"
+                    , "  past: {shapes: {a: [94906266]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        , ("edge", ["membership at contract.let.sq: 9007199136250225"])
+                        ,
+                            ( "past"
+                            , ["bound at contract.let.sq.be", "bound at contract.yields.y[0]", "bound at contract.yields.y[1]/0"]
+                            )
+                        ]
+            , testCase "an inversion's way down: at the term past the bound, or at the variable" $
+                outcomesAt
+                    SolveL1
+                    [ "contract:"
+                    , "  for_some: {h: {domain: rat}, w: {domain: rat}}"
+                    , "  accepts: {a: [(/ h 3)], b: [(/ (* w 2) 3)]}"
+                    , "  yields: {y: [h, (+ w 1)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [1], b: [2]}}"
+                    , "  past: {shapes: {a: [9007199254740991], b: [9007199254740991]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        , ("past", ["bound at contract.accepts.b[0]/0", "bound at contract.for_some.h"])
+                        ]
+            , testCase "a block's variables, each at its for_some entry" $
+                outcomesAt
+                    SolveL2
+                    [ "contract:"
+                    , "  for_some: {h: {domain: rat}, w: {domain: rat}}"
+                    , "  accepts: {a: [(+ h (* 9007199254740991 w)), (- h w)]}"
+                    , "  yields: {y: [(* (- h w) 2)]}"
+                    , "invocations:"
+                    , "  fits: {shapes: {a: [3, 1]}}"
+                    , "  past: {shapes: {a: [2, 1]}}"
+                    ]
+                    @?= [ ("fits", ["accepted"])
+                        , ("past", ["bound at contract.for_some.h", "bound at contract.for_some.w"])
+                        ]
+            , testCase "a quotient past the bound, at its division" $
+                outcomesAt
+                    SolveL3
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int, ge: 1}}"
+                    , "  accepts: {a: [h]}"
+                    , "  yields: {y: [(div h 1/9007199254740991), (+ (mod h 1/9007199254740991) 1)]}"
+                    , "invocations:"
+                    , "  one: {shapes: {a: [1]}}"
+                    , "  two: {shapes: {a: [2]}}"
+                    ]
+                    @?= [("one", ["accepted"]), ("two", ["bound at contract.yields.y[0]"])]
+            , testCase "a term over parameters under a call-time guard, checked at the call" $
+                outcomesAt
+                    SolveL4
+                    [ "contract:"
+                    , "  params: {t: {domain: int}}"
+                    , "  for_some: {h: {domain: int}}"
+                    , "  accepts: {a: [h]}"
+                    , "  yields: {y: [(if (> h 1) (^ 2 t) 1)]}"
+                    , "instances: {i: {t: 60}}"
+                    , "invocations:"
+                    , "  two: {instance: i, shapes: {a: [2]}}"
+                    , "  one: {instance: i, shapes: {a: [1]}}"
+                    ]
+                    @?= [("two", ["bound at contract.yields.y[0]/1"]), ("one", ["accepted"])]
+            , localOption (mkTimeout 10000000)
+                $ testCase "a power far past the bound fails promptly"
+                $ outcomes
+                    [ "contract:"
+                    , "  for_some: {h: {domain: int}}"
+                    , "  accepts: {a: [h]}"
+                    , "  yields: {y: [(^ 9 (^ h h))]}"
+                    , "invocations: {nine: {shapes: {a: [9]}}, two: {shapes: {a: [2]}}}"
+                    ]
+                    @?= [("nine", ["bound at contract.yields.y[0]"]), ("two", ["accepted"])]
             ]
         ]
   where

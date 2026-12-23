@@ -6,6 +6,10 @@ The read stage of @spec/stages.md@: YAML, S-expressions, and the document's
 form. It turns a conformance case into a 'Case', or gives its problems: those
 with the codes that @spec/format.md@ (Reading a case) gives to read.
 
+A number written past the bound (@spec/format.md@, Numbers) is @bound@, here,
+in a number position or as a number atom in an expression: the one value check
+read makes.
+
 Nothing here knows what a name refers to. A name that is never defined, a
 relation where a value is needed, or a membership with both @ge@ and @gt@ reads
 without a problem; the resolve stage refuses them.
@@ -42,7 +46,7 @@ import Data.Text qualified as T
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.Membership (Written (..))
-import DimSolve.Number (parseNumber)
+import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Path
 import DimSolve.SExpr (readSExpr)
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
@@ -211,11 +215,12 @@ name path (Node _ v) = case v of
     Scalar s -> nameKey path s
     _ -> problemAt path Syntax
 
--- | A number position.
+-- | A number position: a number past the bound, once reduced, is 'Bound'.
 number :: Reader Rational
 number path (Node _ v) = case v of
     Scalar (YInt i) -> pure (fromInteger i)
-    Scalar (YStr t) | Just q <- parseNumber t -> pure q
+    Scalar (YStr t)
+        | Just q <- parseNumber t -> if isBounded q then pure q else problemAt path Bound
     _ -> problemAt path NotANumber
 
 -- | An expression position.

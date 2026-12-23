@@ -20,7 +20,7 @@ system:
   syms:
     - {name: side, be: {term: contract.let.side}, time: call}
     - {name: width, be: {term: contract.let.width.be}, membership: {domain: int, mod: 4, rem: 2}, time: call}
-    - {name: area, be: {term: contract.let.area.be}, membership: {domain: int, ge: 1, le: "9007199254740993"}, time: call}
+    - {name: area, be: {term: contract.let.area.be}, membership: {domain: int, ge: 1, le: 1048576}, time: call}
     - {name: tokens, be: {term: contract.let.tokens}, time: call}
     - {name: pooled, be: {term: contract.let.pooled}, time: call}
     - {name: up_h, be: {term: contract.let.up_h.be}, membership: {domain: int}, time: call}
@@ -242,7 +242,7 @@ system:
         - {term: contract.rules.whole/0}
         - 1
   requirements:
-    - {at: contract.let.area, of: area, membership: {domain: int, ge: 1, le: "9007199254740993"}, time: call}
+    - {at: contract.let.area, of: area, membership: {domain: int, ge: 1, le: 1048576}, time: call}
     - {at: contract.let.pooled/0/1, of: stride, membership: {domain: rat, ne: 0}, time: parameter}
     - {at: contract.let.pyramid, of: pyramid, membership: {domain: int, ge: 1, le: 64}, time: parameter}
     - {at: contract.let.pyramid.be/1, of: levels, membership: {domain: int}, time: parameter}

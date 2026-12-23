@@ -48,7 +48,7 @@ import Data.Either (partitionEithers)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (Code (..))
-import DimSolve.Number (parseNumber, renderNumber)
+import DimSolve.Number (isBounded, parseNumber, renderNumber)
 import DimSolve.Profile (Level (..))
 import DimSolve.SExpr (SExpr (..))
 
@@ -295,6 +295,8 @@ its term path: one argument index for each step into a list, the operator not
 counted.
 
 * A token that is neither a number atom nor a name: 'Syntax', at its path.
+* A number atom past the bound, once reduced ("DimSolve.Number".'isBounded'):
+  'Bound', at its path.
 * A reserved word as an argument: 'ReservedName', at its path.
 * A list whose first item is not an operator or a relation: 'Syntax', at the
   list's path.
@@ -305,6 +307,8 @@ counted.
 Left [([],Arity)]
 >>> readExpr (List [Atom "*", Atom "1.5", List [Atom "neg", Atom "off"], List [Atom "f", Atom "x"]])
 Left [([0],Syntax),([1,0],ReservedName),([2],Syntax)]
+>>> readExpr (List [Atom "+", Atom "18014398509481982/2", Atom "1/9007199254740992"])
+Left [([1],Bound)]
 -}
 readExpr :: SExpr -> Either [([Int], Code)] Expr
 readExpr = go
@@ -338,7 +342,7 @@ readExpr = go
         AtLeast k -> n >= k
         Between lo hi -> lo <= n && n <= hi
     atom t
-        | Just q <- parseNumber t = Right (Number q)
+        | Just q <- parseNumber t = if isBounded q then Right (Number q) else Left [([], Bound)]
         | otherwise = case mkName t of
             Right n -> Right (Ref n)
             Left ReservedWord -> Left [([], ReservedName)]
