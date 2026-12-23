@@ -39,7 +39,7 @@ and the open questions start at [issue #1](https://github.com/crutcher/bunsen-di
 ## Status
 
 <!-- status:begin -->
-*Updated 2026-12-23 00:00 UTC.*
+*Updated 2026-12-23 08:38 UTC.*
 
 **What you can write today.** The language grows in levels, each adding to the one before
 ([`spec/levels.md`](spec/levels.md)). All of these are specified, and the Haskell reference solves them all:
@@ -53,20 +53,34 @@ and the open questions start at [issue #1](https://github.com/crutcher/bunsen-di
 | L4 | `if`, `abs`, `min` and `max`, by trying each case | `x: [(abs d)]` |
 | L5 | Powers, solved by exact roots and logarithms | `x: [(^ h 2), (^ 2 n)]` |
 
+Names are lowercase, with underscores (`h_win`), and avoid the words that Python or YAML treat specially, so a
+name can be used as written in either. Every value stays within ±(2⁵³ − 1), the largest whole number JavaScript
+holds exactly; a value past that is reported where it arises.
+
 **Latent variables**, an optional extension, are variables whose values a contract never reveals, only that
 some exist. For example, a token count `(* gh gw)` from a grid of `gh` by `gw` groups: a call passes the count,
-and dimsolve checks that some `gh` and `gw` give it, without choosing them. For now this covers products of
-latent variables.
+and dimsolve checks that some `gh` and `gw` give it, without choosing them. This covers products of latent
+variables, and sums like `2p + 6q + 1`, which can be any odd number, when no limit on the variables gets in the
+way.
 
-The conformance suite has 50 cases and 62 expected results, and the reference passes them all.
+**Real examples.** Seven of [burn](https://github.com/tracel-ai/burn)'s tensor operations are written as
+contracts, each for one number of dimensions: matrix multiply, 2-D convolution and its transpose, `unfold`,
+`flatten`, `reshape` and `narrow`.
 
-**What's happening now.** Two new implementations, in Rust and TypeScript, are being written from the spec
-alone, without looking at the reference. Wherever the spec turns out unclear, it gets fixed. That is how we
-learn whether the spec says enough.
+The conformance suite has 83 cases and 98 expected results, and the reference passes them all.
 
-**Still open.** Which other kinds of latent variables to support, beyond products. Two further extensions:
-solving under bounds (`propagate`) and matching symbolic shapes (`symbolic`). And how an implementation may
-choose its own strategy for a solve. Each has an issue under [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
+**What's happening now.** Two more implementations, in Rust and TypeScript, are written from the spec alone,
+without looking at the reference. Both now handle L0 and L1, and pass every case at those levels. Wherever one
+of them finds the spec unclear, or finds the reference wrong, the spec or the reference gets fixed.
+
+**Still open.**
+- Dimensions of unknown number, like `[batch..., n]`, which a `reshape` of any shape needs.
+- Empty dimensions, and broadcasting, which burn's operations use.
+- Latent sums whose limits do get in the way, such as `3h + 5w` with both at least 1.
+- Two further extensions: solving under bounds (`propagate`) and matching symbolic shapes (`symbolic`).
+- How an implementation may choose its own strategy for a solve.
+
+Each has an issue under [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
 <!-- status:end -->
 
 ## Trying it
