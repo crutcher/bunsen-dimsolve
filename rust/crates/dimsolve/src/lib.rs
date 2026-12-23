@@ -21,8 +21,10 @@
 //! - [`system`]: the purified system: terms, binding times and requirements.
 //! - [`eval`]: forward evaluation, with taint.
 //! - [`resolve`]: stage 2, from the tree to the system.
+//! - [`determine`]: stage 3, the reference determination at L0.
 
 pub mod case;
+pub mod determine;
 pub mod eval;
 pub mod membership;
 pub mod path;
