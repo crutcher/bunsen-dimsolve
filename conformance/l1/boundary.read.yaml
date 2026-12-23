@@ -1,0 +1,12 @@
+# Read's output for boundary.yaml.
+contract:
+  for_some:
+    d: {domain: rat}
+    h: {domain: rat}
+  rules: {r: "(= d (- (/ h d) 1))"}
+  accepts:
+    a: ["(+ d 1)", "(+ (/ h d) 1)"]
+invocations:
+  zero:
+    shapes:
+      a: [1, 3]

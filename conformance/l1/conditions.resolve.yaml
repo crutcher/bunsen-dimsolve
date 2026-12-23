@@ -1,0 +1,61 @@
+# Resolve's output for conditions.yaml.
+outcome: valid
+system:
+  params:
+    c: {domain: int}
+    k: {domain: int}
+  variables:
+    h: {domain: rat}
+    w: {domain: rat}
+    u: {domain: rat}
+    v: {domain: rat}
+  accepts: {a: 2}
+  syms:
+    - {name: s, be: {term: contract.let.s}, time: parameter}
+  terms:
+    "contract.accepts.a[0]":
+      apply: "*"
+      args: [s, h]
+      time: call
+    "contract.accepts.a[1]":
+      apply: "*"
+      args: [s, w]
+      time: call
+    contract.let.s:
+      apply: "*"
+      args: [c, 1]
+      time: parameter
+    contract.rules.one/0:
+      apply: /
+      args: [6, u]
+      time: call
+    contract.rules.two/0:
+      apply: /
+      args: [4, v]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: contract.rules.one, left: {term: contract.rules.one/0}, right: k}
+    - {at: contract.rules.two, left: {term: contract.rules.two/0}, right: k}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.u, of: u, membership: {domain: rat}}
+    - {at: contract.for_some.v, of: v, membership: {domain: rat}}
+    - {at: contract.for_some.w, of: w, membership: {domain: rat}}
+  requirements:
+    - {at: contract.rules.one/0/1, of: u, membership: {domain: rat, ne: 0}, time: call}
+    - {at: contract.rules.two/0/1, of: v, membership: {domain: rat, ne: 0}, time: call}
+  instances:
+    both: {c: 0, k: 0}
+    vacuous: {c: 1, k: 0}
+    fine: {c: 2, k: 3}
+  invocations:
+    fits:
+      instance: fine
+      shapes:
+        a: [4, 6]

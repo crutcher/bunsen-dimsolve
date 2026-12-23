@@ -1,0 +1,31 @@
+# Read's output for quotients.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    q: {domain: rat}
+    v: {domain: rat}
+  rules: {fixed: "(= (/ 6 v) k)"}
+  accepts:
+    a: [n]
+    b: ["(+ (/ n q) 1)"]
+instances:
+  two: {k: 2}
+  zero: {k: 0}
+invocations:
+  fits:
+    instance: two
+    shapes:
+      a: [6]
+      b: [3]
+  zero_quotient:
+    instance: two
+    shapes:
+      a: [6]
+      b: [1]
+  vacuous:
+    instance: zero
+    shapes:
+      a: [6]
+      b: [3]

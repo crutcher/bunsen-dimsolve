@@ -1,0 +1,25 @@
+# Resolve's output for never.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    n: {domain: int}
+    q: {domain: rat}
+  accepts: {a: 1}
+  syms: []
+  terms:
+    contract.rules.r/0:
+      apply: /
+      args: [6, q]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: n}
+    - {at: contract.rules.r, left: {term: contract.rules.r/0}, right: 0}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: contract.for_some.q, of: q, membership: {domain: rat}}
+  requirements:
+    - {at: contract.rules.r/0/1, of: q, membership: {domain: rat, ne: 0}, time: call}

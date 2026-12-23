@@ -1,0 +1,11 @@
+# Read's output for defines.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [w, "(+ (* 0 h) w)", "(* 2 h)"]
+invocations:
+  fits:
+    shapes:
+      a: [3, 3, 8]

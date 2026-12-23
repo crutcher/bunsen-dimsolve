@@ -1,0 +1,11 @@
+# The result of division-row.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: undetermined
+  free: [h]
+template:
+  implied: []
+  call:
+    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
