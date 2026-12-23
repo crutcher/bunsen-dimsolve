@@ -8,8 +8,10 @@ instance's outcome and, when the determination is solvable, each invocation's.
 'solveCase' makes one with a solver this implementation has
 ("DimSolve.Plan".'solvers'), compiling for the default target config, the
 reference strategy alone; 'solveCaseWith' compiles for another
-("DimSolve.Strategy"). Every strategy gives the same outcomes, so only the
-reports may differ between target configs.
+("DimSolve.Strategy"). Every strategy gives the same outcomes, and an
+invocation is run by "DimSolve.Strategy".'invokeProcess', which runs a
+rejection with no report again through the reference strategy, so a result's
+reports are the reference's under every target config.
 
 'resultOut' writes a result as an 'Out' tree, and 'renderOut' writes that as
 YAML: block style above, flow style for the small maps and lists below, every
@@ -163,7 +165,7 @@ solveCase = solveCaseWith defaultTarget
 
 {- | Solves a conformance case, given as YAML text, with a solver, for a
 target config: its instances and invocations run by the first section the
-compile kept.
+compile kept, each rejection with the reference's report.
 
 >>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}\ninvocations: {k: {shapes: {a: [6, 2]}}}"
 >>> solveCaseWith (onlyStrategy FactoredStrategy) (atLevel SolveL2) text == solveCase (atLevel SolveL2) text
@@ -309,6 +311,8 @@ resultOut (Result l body) =
                 [ ("outcome", OText "rejected")
                 , ("failures", OList (map failureOut (foldr (:) [] fs)))
                 ]
+        -- No result holds one: 'solved' gives every rejection its report.
+        Ran RejectedBare -> OMap [("outcome", OText "rejected")]
         Ran (NoCaseHolds cases) ->
             OMap
                 [ ("outcome", OText "rejected")

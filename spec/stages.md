@@ -371,7 +371,9 @@ to it. A term of an opened division takes its value from the division's quotient
   tainted value. Otherwise it is **clean**. A failed requirement taints the operator's value, not the
   operand's. An `equality` check, a rule or a declared requirement taints nothing: no value is computed from it.
 - A failure is **on the boundary** when every value it reads is clean. A rejection reports every failure on the
-  boundary, and no other: a failure that reads a tainted value follows from one already reported.
+  boundary, and no other: a failure that reads a tainted value follows from one already reported. Every taint
+  starts at a failure, so a call with any failure has one on the boundary: a call is rejected exactly when some
+  check fails, which a strategy may decide without tracking taint.
 
 For example, with `accepts: {x: [b, b, n]}` and the given `x: [2, 3, 0]`, `b := x₀` and `n := x₂`. `x₂` fails
 the implicit membership of dims, and reads only a given value, so it is reported, and `n` is tainted. `x₁` is

@@ -286,6 +286,7 @@ reportedValues = \case
     NoCaseHolds report ->
         Map.elems (casesForced report)
             <> mapMaybe failureValue (concatMap detailFailures (casesDetail report))
+    RejectedBare -> []
 
 -- | Whether an outcome reports a value past the bound.
 reportsBound :: Outcome -> Bool
@@ -293,6 +294,7 @@ reportsBound = \case
     Rejected fs -> any ((== BoundKind) . failureCheck) fs
     NoCaseHolds report -> any ((== BoundKind) . failureCheck) (concatMap detailFailures (casesDetail report))
     Accepted _ -> False
+    RejectedBare -> False
 
 {- | Every value a solve reports is bounded: the witness, every shape, and
 every failure's value, though one given value be anywhere within the bound,

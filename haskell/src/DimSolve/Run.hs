@@ -25,7 +25,10 @@ Which failures are reported doesn't depend on the order checks run in.
 'run' solves each block by exact elimination at the call, as the reference
 strategy does. 'runWith' takes each case's 'BlockSolver' from a strategy
 ("DimSolve.Strategy"), such as one that factored some blocks at instantiate
-("DimSolve.Factored"); every other step is the same.
+("DimSolve.Factored"); every other step is the same. 'runFast' runs the
+reference's schedules, but gives a rejection with no report, 'RejectedBare',
+and so skips the work a report needs: whether each value is clean, and which
+failures are on the boundary (@spec/stages.md@, Outcomes and reports).
 
 A case is __taken__ unless one of its guards is false of the values it
 computes, tainted or not; a false guard fails as @rule@ at its piecewise term.
@@ -66,14 +69,16 @@ module DimSolve.Run (
     BlockSolver,
     referenceBlocks,
     runWith,
+    runFast,
 ) where
 
+import Data.Foldable (toList)
 import Data.List (nub, sortOn, transpose)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, listToMaybe, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Ratio (denominator)
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -128,6 +133,11 @@ data Outcome
       Rejected (NonEmpty Failure)
     | -- | No case holds, and no failure is shared: a @cases@ failure.
       NoCaseHolds CasesReport
+    | {- | Rejected, with no report: the outcome alone, as a fast strategy gives it
+      (@spec/stages.md@, Outcomes and reports). Running the call again through
+      the reference strategy gives its report ('DimSolve.Strategy.withReport').
+      -}
+      RejectedBare
     deriving stock (Eq, Show)
 
 {- | What a rejection where no case holds, and no failure is shared, reports
@@ -182,11 +192,16 @@ renderFailure (Failure kind at value) =
     checkKindName kind <> " at " <> renderPath at <> maybe "" ((": " <>) . renderNumber) value
 
 {- | An outcome, as lines: @accepted@, or each failure; where no case holds,
-then each forced variable, and each inadmissible one.
+then each forced variable, and each inadmissible one; and @rejected@ alone
+for a rejection with no report.
+
+>>> renderOutcome RejectedBare
+["rejected"]
 -}
 renderOutcome :: Outcome -> [Text]
 renderOutcome = \case
     Accepted _ -> ["accepted"]
+    RejectedBare -> ["rejected"]
     Rejected fs -> map renderFailure (foldr (:) [] fs)
     NoCaseHolds report ->
         renderFailure (Failure CasesKind (casesAt report) Nothing)
@@ -242,7 +257,7 @@ solution that 'solveBlock' gives; only how the blocks are solved differs.
 ["accepted"]
 -}
 runWith :: Resolved -> NonEmpty (ConcreteSchedule, BlockSolver) -> Named [Rational] -> Outcome
-runWith r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs] of
+runWith r cases given = case [(c, x) | (c, run') <- runs, Just x <- [caseHolds run']] of
     [(_, x)] -> Accepted x
     (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
     [] -> case nonEmpty shared of
@@ -283,15 +298,66 @@ runWith r cases given = case [(c, x) | (c, CaseRun{caseHolds = Just x}) <- runs]
             at : _ -> at
             [] -> error "DimSolve.Run.run: two cases part at a split"
 
-{- | How one case runs: whether it is taken, its failures on the boundary,
-each once and in order, its variables' values, and its solution when it holds.
+{- | Runs the concrete schedules of an instance's cases as the @fast-reject@
+strategy does ("DimSolve.Strategy"): the values 'run' computes, and the
+solution it gives when the invocation is accepted, but a rejection is
+'RejectedBare', with no report.
+
+So a rejection costs no more than finding it. Each case stops at its first
+failure in the plan's order: the assignments' (the bindings' inversions, then
+the blocks' solves), then those of the values computed from them, then the
+checks'. It never reads whether a value is clean: no taint is computed (each
+value's cleanness is a lazy field that only a report reads), and no boundary
+is sorted out. A case that is not taken stops at its guards. The invocation
+then gives no shared failures and no 'CasesReport', and stops at the second
+case that holds.
+
+A case holds when it is taken and has no failure at all. That is the test
+of 'run', no failure on the boundary: a failure off it reads a tainted
+value, and every taint starts at a failure on it.
+
+>>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}}, accepts: {x: [b, b, n]}}"
+>>> let r = either (error . show) id (resolve =<< readCase text)
+>>> let Solvable cases = determine SolveL0 (purify r)
+>>> let Right concrete = instantiate r cases Map.empty
+>>> renderOutcome (runFast r concrete [(unsafeName "x", [2, 3, 0])])
+["rejected"]
+>>> runFast r concrete [(unsafeName "x", [2, 2, 5])] == run r concrete [(unsafeName "x", [2, 2, 5])]
+True
+-}
+runFast :: Resolved -> NonEmpty ConcreteSchedule -> Named [Rational] -> Outcome
+runFast r cases given = case take 2 holding of
+    [x] -> Accepted x
+    _ -> RejectedBare
+  where
+    holding =
+        [ caseSolution x
+        | c <- toList cases
+        , let x = runCase r c (referenceBlocks c) given
+        , caseTaken x
+        , isNothing (caseFirstFailure x)
+        ]
+
+{- | How one case runs: whether it is taken, its first failure in the plan's
+order, its failures on the boundary, each once and in order, its variables'
+values, and the solution they give. Each field is computed only when read, so
+a run that reads only the first failure never computes the rest.
 -}
 data CaseRun = CaseRun
     { caseTaken :: Bool
+    , caseFirstFailure :: Maybe Failure
     , caseFailures :: [Failure]
     , caseValues :: Map Name Value
-    , caseHolds :: Maybe ProcessSolution
+    , caseSolution :: ProcessSolution
     }
+
+-- | A case's solution, when it holds: when it has no failure on the boundary.
+caseHolds :: CaseRun -> Maybe ProcessSolution
+caseHolds x = case caseFailures x of
+    _ : _ -> Nothing
+    []
+        | not (caseTaken x) -> error "DimSolve.Run.runCase: a false guard is a failure, or follows from one"
+    [] -> Just (caseSolution x)
 
 -- | A case's variables with a clean value, with it.
 caseClean :: CaseRun -> Map Name Rational
@@ -302,12 +368,10 @@ runCase :: Resolved -> ConcreteSchedule -> BlockSolver -> Named [Rational] -> Ca
 runCase r concrete solver given =
     CaseRun
         { caseTaken = taken
+        , caseFirstFailure = listToMaybe (map fst failures)
         , caseFailures = boundary
         , caseValues = Map.fromList [(v, final (VarNode v)) | v <- variables]
-        , caseHolds = case boundary of
-            _ : _ -> Nothing
-            [] | not taken -> error "DimSolve.Run.runCase: a false guard is a failure, or follows from one"
-            [] -> Just accepted
+        , caseSolution = accepted
         }
   where
     boundary = nub (sortOn order [f | (f, True) <- failures])
@@ -415,25 +479,15 @@ runCase r concrete solver given =
             | op == Ceil -> let v = final part in Value (negate <$> numberOf v) (isClean v)
             | otherwise -> final part
 
-    -- Every failure, with whether it is on the boundary.
+    {- Every failure, with whether it is on the boundary, in the plan's order: the
+    assignments' (each binding's inversion, then each block's solve), then those of
+    the values computed from them (an operator's requirement, a division past the
+    bound), then the checks'. A report reads them all, and whether each is on the
+    boundary; 'runFast' reads only the first, and never whether it is. -}
     failures :: [(Failure, Bool)]
     failures =
         concat
-            [ [ (Failure MembershipKind at (Just x), isClean v)
-              | MemberCheck n m at <- concreteChecks concrete
-              , let v = computed n
-              , Just x <- [numberOf v]
-              , not (member m x)
-              ]
-            , [ (Failure MembershipKind at (numberOf (computedOperand reported)), isClean v)
-              | RangeCheck n _ at reported <- concreteChecks concrete
-              , let v = computed n
-              , Just x <- [numberOf v]
-              , not (inRange n x)
-              ]
-            , mapMaybe operatorFailure (Set.toList reached)
-            , mapMaybe divisionFailure (Set.toList reached)
-            , concat
+            [ concat
                 [ case descend (numberOf . operand) b of
                     Failed ns ->
                         [ (Failure MembershipKind (needAt n) (Just x), all (isClean . operand) (needReads b n)) | (n, x) <- ns
@@ -452,6 +506,20 @@ runCase r concrete solver given =
                 | (i, b) <- zip [0 ..] blocks
                 , Just (solution, c) <- [Lazy.lookup i blockTable]
                 ]
+            , mapMaybe operatorFailure (Set.toList reached)
+            , mapMaybe divisionFailure (Set.toList reached)
+            , [ (Failure MembershipKind at (Just x), isClean v)
+              | MemberCheck n m at <- concreteChecks concrete
+              , let v = computed n
+              , Just x <- [numberOf v]
+              , not (member m x)
+              ]
+            , [ (Failure MembershipKind at (numberOf (computedOperand reported)), isClean v)
+              | RangeCheck n _ at reported <- concreteChecks concrete
+              , let v = computed n
+              , Just x <- [numberOf v]
+              , not (inRange n x)
+              ]
             , [ (Failure EqualityKind (equationAt e) (Just y), isClean vl && isClean vr)
               | e <- concreteEquations concrete
               , let (vl, vr) = (operand (equationLeft e), operand (equationRight e))

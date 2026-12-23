@@ -16,19 +16,30 @@ holds the same strategies' 'InstanceSection's, and an invocation runs one.
   coefficients read only constants and parameters. It factors each of them
   once, at instantiate, and solves it at each call by substitution
   ("DimSolve.Factored"). Every other block it solves as the reference does.
+* 'FastRejectStrategy' plans and instantiates as the reference does, and runs
+  the same schedules at each call, but stops at a case's first failure, and
+  gives a rejection with no report, 'RejectedBare' ("DimSolve.Run".'runFast').
 
-Both strategies are sufficient for every contract that the solver
-determines solvable, and take no restrictions: a target config of either
-keeps a section for each such contract. Every sufficient strategy gives the
-same outcomes (rule 5): each instance's outcome, and each invocation's, with
-its witness and shapes. Here they give the same reports too, since only how
-blocks are solved differs.
+Every strategy is sufficient for every contract that the solver determines
+solvable, and takes no restrictions: a target config of any keeps a section
+for each such contract. Every sufficient strategy gives the same outcomes
+(rule 5): each instance's outcome, and each invocation's, with its witness
+and shapes. Their reports differ only in that @fast-reject@ gives none.
+
+__Reports by rerun.__ This implementation guarantees @diagnostics@: its
+reports are the reference's (@spec/stages.md@, Outcomes and reports). Every
+section holds the reference's concrete schedules, since instantiate is the
+same for every strategy, so a bare rejection is run again on them by the
+reference strategy, which gives its failures. 'withReport' is that one
+step; 'invokeProcess', and so every result written ("DimSolve.Result"),
+takes it. 'invokeSection' and 'invokeBare' give a section's own outcome.
 
 'compile' runs the stages after resolve: determine, prune and plan. It keeps
 no section for a contract that is undetermined or beyond profile, whose
 instances are only checked against the parameter domain, and which no
-invocation runs. 'instantiateProcess' and 'invokeProcess' run the first
-section kept; 'instantiateSection' and 'invokeSection' run any one.
+invocation runs. 'instantiateProcess', 'invokeProcess' and 'invokeBare' run
+the first section kept; 'instantiateSection' and 'invokeSection' run any
+one.
 
 >>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}")
 >>> let target = TargetConfig ((FactoredStrategy, NoRestrictions) :| [(ReferenceStrategy, NoRestrictions)]) SelectAll
@@ -40,6 +51,11 @@ section kept; 'instantiateSection' and 'invokeSection' run any one.
 Just ["accepted"]
 >>> [renderOutcome (invokeSection r s [(unsafeName "a", [7, 1])]) | s <- instanceSections inst]
 [["accepted"],["accepted"]]
+>>> let Right fast = instantiateProcess (compile (onlyStrategy FastRejectStrategy) (atLevel SolveL2) r) (Map.fromList [(unsafeName "k", 2)])
+>>> fmap renderOutcome (invokeBare fast [(unsafeName "a", [8, 1])])
+Just ["rejected"]
+>>> fmap renderOutcome (invokeProcess fast [(unsafeName "a", [8, 1])])
+Just ["membership at contract.for_some.h: 10/3","membership at contract.for_some.w: 7/3"]
 -}
 module DimSolve.Strategy (
     -- * Strategies
@@ -68,6 +84,7 @@ module DimSolve.Strategy (
     instantiateSection,
     factoredAtInstantiate,
     invokeSection,
+    withReport,
 
     -- * The caller's operations
     ProcessTemplate,
@@ -84,6 +101,7 @@ module DimSolve.Strategy (
     instanceSections,
     instantiateProcess,
     invokeProcess,
+    invokeBare,
 ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -95,7 +113,7 @@ import DimSolve.Factored (Factorization, factor, factorable, solveFactored)
 import DimSolve.Instantiate
 import DimSolve.Plan
 import DimSolve.Resolve (Resolved)
-import DimSolve.Run (BlockSolver, Outcome, referenceBlocks, run, runWith)
+import DimSolve.Run (BlockSolver, Outcome (..), referenceBlocks, run, runFast, runWith)
 import DimSolve.Signature (Signature, Time (..), signature)
 import DimSolve.Syntax (Named)
 import DimSolve.System (Node (..), evaluate, nodeTime, purify)
@@ -123,17 +141,23 @@ data Strategy
       by substitution at each call ("DimSolve.Factored").
       -}
       FactoredStrategy
+    | {- | The reference determination's plan, run as the reference runs it, but
+      stopping at a case's first failure: a rejection has no report
+      ("DimSolve.Run".'runFast').
+      -}
+      FastRejectStrategy
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 {- | The name a target config writes a strategy with.
 
 >>> map strategyName [minBound ..]
-["reference","factored"]
+["reference","factored","fast-reject"]
 -}
 strategyName :: Strategy -> Text
 strategyName = \case
     ReferenceStrategy -> "reference"
     FactoredStrategy -> "factored"
+    FastRejectStrategy -> "fast-reject"
 
 {- | The strategy a name names, if it is one.
 
@@ -213,6 +237,7 @@ factors at instantiate. Only 'planSection' makes one.
 data TemplateSection
     = ReferencePlan (NonEmpty SolveCase)
     | FactoredPlan (NonEmpty (SolveCase, [Bool]))
+    | FastRejectPlan (NonEmpty SolveCase)
     deriving stock (Eq, Show)
 
 -- | The strategy whose plan a section is.
@@ -220,11 +245,12 @@ sectionStrategy :: TemplateSection -> Strategy
 sectionStrategy = \case
     ReferencePlan _ -> ReferenceStrategy
     FactoredPlan _ -> FactoredStrategy
+    FastRejectPlan _ -> FastRejectStrategy
 
 {- | Plans a solvable determination's cases with a strategy (@spec/stages.md@,
-plan). The reference plans them as they are; the factored strategy also
-marks each block whose coefficients read only constants and parameters
-("DimSolve.Factored".'factorable').
+plan). The reference and @fast-reject@ plan them as they are; the factored
+strategy also marks each block whose coefficients read only constants and
+parameters ("DimSolve.Factored".'factorable').
 
 >>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}}, accepts: {a: [b, (+ h (* k w)), (- h w), (+ u (* b v)), (- u v)]}}\ninstances: {}")
 >>> let Solvable cases = determine SolveL2 (purify r)
@@ -236,6 +262,7 @@ marks each block whose coefficients read only constants and parameters
 planSection :: Strategy -> NonEmpty SolveCase -> TemplateSection
 planSection x cases = case x of
     ReferenceStrategy -> ReferencePlan cases
+    FastRejectStrategy -> FastRejectPlan cases
     FactoredStrategy ->
         FactoredPlan
             (fmap (\c -> (c, map (factorable (caseSystem c)) (scheduleBlocks (caseSchedule c)))) cases)
@@ -244,6 +271,7 @@ planSection x cases = case x of
 plannedFactored :: TemplateSection -> [Block]
 plannedFactored = \case
     ReferencePlan _ -> []
+    FastRejectPlan _ -> []
     FactoredPlan cs ->
         concat
             [[b | (b, True) <- zip (scheduleBlocks (caseSchedule c)) marks] | (c, marks) <- foldr (:) [] cs]
@@ -256,6 +284,7 @@ makes one.
 data InstanceSection
     = ReferenceSchedules (NonEmpty ConcreteSchedule)
     | FactoredSchedules (NonEmpty (ConcreteSchedule, [Maybe Factorization]))
+    | FastRejectSchedules (NonEmpty ConcreteSchedule)
     deriving stock (Eq, Show)
 
 -- | The strategy whose section an instance section is.
@@ -263,6 +292,16 @@ instanceStrategy :: InstanceSection -> Strategy
 instanceStrategy = \case
     ReferenceSchedules _ -> ReferenceStrategy
     FactoredSchedules _ -> FactoredStrategy
+    FastRejectSchedules _ -> FastRejectStrategy
+
+{- | The reference's concrete schedules, which every section holds: instantiate
+is the same for every strategy.
+-}
+referenceSchedules :: InstanceSection -> NonEmpty ConcreteSchedule
+referenceSchedules = \case
+    ReferenceSchedules cs -> cs
+    FactoredSchedules cs -> fmap fst cs
+    FastRejectSchedules cs -> cs
 
 {- | Instantiates a section with an instance's parameter values
 (@spec/stages.md@, instantiate): why the instance is not instantiated, or its
@@ -282,6 +321,7 @@ instantiateSection
     :: Resolved -> TemplateSection -> Map Name Rational -> Either Unsettled InstanceSection
 instantiateSection r section values = case section of
     ReferencePlan cases -> ReferenceSchedules <$> instantiate r cases values
+    FastRejectPlan cases -> FastRejectSchedules <$> instantiate r cases values
     FactoredPlan cases -> FactoredSchedules . fmap factored <$> instantiate r (fmap fst cases) values
       where
         marks = map snd (foldr (:) [] cases)
@@ -304,12 +344,15 @@ instantiateSection r section values = case section of
 factoredAtInstantiate :: InstanceSection -> [Block]
 factoredAtInstantiate = \case
     ReferenceSchedules _ -> []
+    FastRejectSchedules _ -> []
     FactoredSchedules cs -> concat [[b | (b, Just _) <- zip (concreteBlocks c) fs] | (c, fs) <- foldr (:) [] cs]
 
 {- | Runs an instance's section on an invocation's values (@spec/stages.md@,
-invoke). The reference runs its concrete schedules ("DimSolve.Run".'run'); the
-factored strategy runs the same, with each block it factored solved by
-substitution.
+invoke), and gives its own outcome. The reference runs its concrete schedules
+("DimSolve.Run".'run'); the factored strategy runs the same, with each block it
+factored solved by substitution; @fast-reject@ runs the same, and gives a
+rejection with no report ("DimSolve.Run".'runFast'). 'withReport' gives that
+one its report.
 
 >>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}")
 >>> let Solvable cases = determine SolveL2 (purify r)
@@ -323,11 +366,36 @@ invokeSection :: Resolved -> InstanceSection -> Named [Rational] -> Outcome
 invokeSection r section given = case section of
     ReferenceSchedules cs -> run r cs given
     FactoredSchedules cs -> runWith r (fmap (\(c, fs) -> (c, solver c fs)) cs) given
+    FastRejectSchedules cs -> runFast r cs given
   where
     solver :: ConcreteSchedule -> [Maybe Factorization] -> BlockSolver
     solver c fs i b value = case drop i fs of
         Just f : _ -> solveFactored (concreteSystem c) b f value
         _ -> referenceBlocks c i b value
+
+{- | A section's outcome of an invocation, with the reference's report: a
+rejection with no report ('RejectedBare') is run again through the reference
+strategy, on the section's concrete schedules, and gives its failures
+(@spec/stages.md@, Outcomes and reports). Every strategy gives the same
+outcomes, so the rerun rejects too. Any other outcome is given as it is.
+
+This is how this implementation keeps the @diagnostics@ guarantee under a
+strategy that gives no report: the rerun runs only on a rejection, so an
+accepted invocation never pays for it.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}, n: {domain: int}}, accepts: {x: [b, b, n]}}")
+>>> let Solvable cases = determine SolveL0 (purify r)
+>>> let Right section = instantiateSection r (planSection FastRejectStrategy cases) Map.empty
+>>> let given = [(unsafeName "x", [2, 3, 0])]
+>>> renderOutcome (invokeSection r section given)
+["rejected"]
+>>> renderOutcome (withReport r section given (invokeSection r section given))
+["equality at contract.accepts.x[1]: 2","membership at contract.accepts.x[2]: 0"]
+-}
+withReport :: Resolved -> InstanceSection -> Named [Rational] -> Outcome -> Outcome
+withReport r section given = \case
+    RejectedBare -> run r (referenceSchedules section) given
+    outcome -> outcome
 
 {- | What a compile gives (@spec/stages.md@, The caller's operations): the
 shared part, the resolved contract, its determination and the target config,
@@ -412,15 +480,36 @@ instantiateProcess p values = case processSections p of
     r = processResolved p
 
 {- | Invokes an instance with the values of the accepted shapes
-(@spec/stages.md@, invoke), by its first section; none when its template kept
-none, as for a contract that is not solvable.
+(@spec/stages.md@, invoke), by its first section, with the reference's
+report ('withReport'); none when its template kept none, as for a contract
+that is not solvable.
 
 >>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, h]}}")
 >>> let Right inst = instantiateProcess (compile defaultTarget (atLevel SolveL0) r) Map.empty
 >>> fmap renderOutcome (invokeProcess inst [(unsafeName "a", [2, 3])])
 Just ["equality at contract.accepts.a[1]: 2"]
+>>> let Right fast = instantiateProcess (compile (onlyStrategy FastRejectStrategy) (atLevel SolveL0) r) Map.empty
+>>> fmap renderOutcome (invokeProcess fast [(unsafeName "a", [2, 3])])
+Just ["equality at contract.accepts.a[1]: 2"]
 -}
 invokeProcess :: ProcessInstance -> Named [Rational] -> Maybe Outcome
 invokeProcess i given = case instanceSections i of
+    x : _ -> Just (withReport r x given (invokeSection r x given))
+    [] -> Nothing
+  where
+    r = processResolved (instanceTemplate i)
+
+{- | 'invokeProcess', with the first section's own outcome: a rejection under
+@fast-reject@ is 'RejectedBare', with no report.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, h]}}")
+>>> let Right fast = instantiateProcess (compile (onlyStrategy FastRejectStrategy) (atLevel SolveL0) r) Map.empty
+>>> invokeBare fast [(unsafeName "a", [2, 3])]
+Just RejectedBare
+>>> fmap renderOutcome (invokeBare fast [(unsafeName "a", [2, 2])])
+Just ["accepted"]
+-}
+invokeBare :: ProcessInstance -> Named [Rational] -> Maybe Outcome
+invokeBare i given = case instanceSections i of
     x : _ -> Just (invokeSection (processResolved (instanceTemplate i)) x given)
     [] -> Nothing
