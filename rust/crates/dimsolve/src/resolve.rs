@@ -1,0 +1,1009 @@
+//! Stage 2, resolve: from a case's tree to the purified [`System`], and its
+//! given values checked.
+//!
+//! Resolve (`spec/stages.md`, resolve; `spec/format.md`, Resolving a case):
+//!
+//! - resolves names in the expression namespace (params, then `for_some`, then
+//!   `let`) and the shape namespace (accepts, then yields), and checks `let`
+//!   order;
+//! - checks that relations are in a relation's place, and writes out `if`'s
+//!   short forms;
+//! - resolves memberships, expanding named classes;
+//! - purifies: each written sub-expression is a term of the system, with its
+//!   binding time;
+//! - finds the operators' and the positions' requirements, decides constant
+//!   guards, checks constant requirements (`operand_domain`), and classifies
+//!   the rest as implied rules or call requirements;
+//! - checks the given values: instances and invocations.
+//!
+//! Every problem is reported at a written term's path or at a given value.
+
+use std::collections::BTreeMap;
+
+use crate::{
+    case::{
+        Case,
+        Entry,
+        Located,
+        MembershipDecl,
+    },
+    eval::Evaluator,
+    membership::{
+        Domain,
+        Membership,
+    },
+    path::Path,
+    problem::{
+        ProblemCode,
+        Problems,
+    },
+    rational::Rat,
+    sexp::{
+        Expr,
+        Op,
+        Rel,
+    },
+    system::{
+        BindingTime,
+        Declared,
+        Dim,
+        Guard,
+        GuardSide,
+        NameRef,
+        Operand,
+        Param,
+        ParamId,
+        Relation,
+        Requirement,
+        Rule,
+        Shape,
+        Sym,
+        SymId,
+        System,
+        Term,
+        TermId,
+        TermKind,
+        VarId,
+        Variable,
+    },
+};
+
+/// A resolved instance: a value for each parameter, by parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstanceValues {
+    /// The instance's name.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// The parameters' values, in [`System::params`] order.
+    pub values: Vec<Rat>,
+}
+
+/// A resolved invocation: its instance, and the given values of each accepted
+/// shape.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GivenInvocation {
+    /// The invocation's id.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// Its instance's index in [`ResolvedCase::instances`], when the case has
+    /// instances.
+    pub instance: Option<usize>,
+    /// The given values, in [`System::accepts`] order.
+    pub shapes: Vec<Vec<Rat>>,
+}
+
+/// What resolve gives: the system, and the case's given values, checked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedCase {
+    /// The purified system.
+    pub system: System,
+    /// The instances, when the case has them.
+    pub instances: Option<Vec<InstanceValues>>,
+    /// The invocations.
+    pub invocations: Vec<GivenInvocation>,
+}
+
+/// Resolves a case that read gave.
+///
+/// # Errors
+///
+/// The case's problems, when it has any.
+///
+/// ```
+/// use dimsolve::{
+///     read::read_case,
+///     resolve::resolve_case,
+/// };
+///
+/// let case = read_case(
+///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}}, accepts: {a: [h, (/ h k)]}}
+/// instances: {i: {k: 2}}",
+/// )
+/// .unwrap();
+/// let resolved = resolve_case(&case).unwrap();
+/// let implied: Vec<String> = resolved.system.implied.iter().map(|r| r.at.to_string()).collect();
+/// assert_eq!(implied, ["contract.accepts.a[1]/1"]);
+///
+/// let bad = read_case("contract: {for_some: {h: {domain: rat}}, accepts: {a: [(/ h (- 2 2)), q]}}").unwrap();
+/// let problems: Vec<String> = resolve_case(&bad)
+///     .unwrap_err()
+///     .iter()
+///     .map(|p| format!("{} {}", p.at, p.code))
+///     .collect();
+/// assert_eq!(
+///     problems,
+///     [
+///         "contract.accepts.a[0]/1 operand_domain",
+///         "contract.accepts.a[1] unknown_name"
+///     ]
+/// );
+/// ```
+pub fn resolve_case(case: &Case) -> Result<ResolvedCase, Problems> {
+    let mut b = Builder::default();
+
+    // The expression namespace: params, then for_some, then let, the first
+    // definition of each name winning.
+    let params = case.contract.params.as_deref().unwrap_or_default();
+    for e in params {
+        let m = b.membership(&e.value, false).0;
+        if b.declare(e, NameRef::Param(ParamId(b.params.len()))) {
+            b.params.push(Param {
+                name: e.name.clone(),
+                at: e.at.clone(),
+                membership: m,
+            });
+        }
+    }
+    for e in &case.contract.for_some {
+        let (m, latent) = b.membership(&e.value, true);
+        if b.declare(e, NameRef::Var(VarId(b.vars.len()))) {
+            b.vars.push(Variable {
+                name: e.name.clone(),
+                at: e.at.clone(),
+                membership: m,
+                latent,
+            });
+        }
+    }
+    // Each let entry's sym, when its name is new: its position among the
+    // entries, and its id.
+    let mut let_syms: Vec<Option<SymId>> = Vec::new();
+    let mut next_sym = 0;
+    for e in &case.contract.lets {
+        if b.declare(e, NameRef::Sym(SymId(next_sym))) {
+            let_syms.push(Some(SymId(next_sym)));
+            next_sym += 1;
+        } else {
+            let_syms.push(None);
+        }
+    }
+    b.let_positions = let_syms
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.map(|s| (s, i)))
+        .collect();
+    for (i, e) in case.contract.lets.iter().enumerate() {
+        b.current_let = Some(i);
+        let def = b.value(&e.value.be.value, &e.value.be.at);
+        b.current_let = None;
+        let membership = e
+            .value
+            .membership
+            .as_ref()
+            .map(|m| b.membership(m, false).0);
+        if let_syms[i].is_some() {
+            b.syms.push(Sym {
+                name: e.name.clone(),
+                at: e.at.clone(),
+                def,
+                membership,
+            });
+        }
+    }
+
+    // Rules and declared requirements.
+    let mut rules = Vec::new();
+    for e in &case.contract.rules {
+        let relation = b.relation(&e.value, &e.at);
+        let bt = b.bt(relation.lhs).max(b.bt(relation.rhs));
+        rules.push(Rule {
+            name: e.name.clone(),
+            relation,
+            bt,
+        });
+    }
+    let mut requires = Vec::new();
+    for e in &case.contract.requires {
+        let when: Vec<Relation> = e
+            .value
+            .when
+            .iter()
+            .map(|g| b.relation(&g.value, &g.at))
+            .collect();
+        let term = b.value(&e.value.term.value, &e.value.term.at);
+        let membership = b.membership(&e.value.membership, false).0;
+        let bt = when
+            .iter()
+            .map(|r| b.bt(r.lhs).max(b.bt(r.rhs)))
+            .fold(b.bt(term), BindingTime::max);
+        requires.push(Declared {
+            name: e.name.clone(),
+            at: e.at.clone(),
+            term,
+            when,
+            membership,
+            bt,
+        });
+    }
+
+    // Shapes, in their own namespace.
+    let mut shape_names: BTreeMap<String, ()> = BTreeMap::new();
+    let mut shapes = |b: &mut Builder, entries: &[Entry<Vec<Located<Expr>>>]| -> Vec<Shape> {
+        entries
+            .iter()
+            .map(|e| {
+                if shape_names.insert(e.name.clone(), ()).is_some() {
+                    b.problems.add(e.at.clone(), ProblemCode::DuplicateName);
+                }
+                Shape {
+                    name: e.name.clone(),
+                    at: e.at.clone(),
+                    dims: e
+                        .value
+                        .iter()
+                        .map(|d| Dim {
+                            at: d.at.clone(),
+                            term: b.value(&d.value, &d.at),
+                        })
+                        .collect(),
+                }
+            })
+            .collect()
+    };
+    let accepts = shapes(&mut b, &case.contract.accepts);
+    let yields = shapes(&mut b, &case.contract.yields);
+
+    let mut system = System {
+        params: std::mem::take(&mut b.params),
+        vars: std::mem::take(&mut b.vars),
+        syms: std::mem::take(&mut b.syms),
+        terms: std::mem::take(&mut b.terms),
+        accepts,
+        yields,
+        rules,
+        requires,
+        implied: Vec::new(),
+        call: Vec::new(),
+    };
+    requirements(&mut system, &b.poisoned, &mut b.problems);
+    let (instances, invocations) = givens(case, &system, &mut b.problems);
+
+    if b.problems.is_empty() {
+        Ok(ResolvedCase {
+            system,
+            instances,
+            invocations,
+        })
+    } else {
+        Err(b.problems)
+    }
+}
+
+#[derive(Default)]
+struct Builder {
+    problems: Problems,
+    names: BTreeMap<String, NameRef>,
+    params: Vec<Param>,
+    vars: Vec<Variable>,
+    syms: Vec<Sym>,
+    terms: Vec<Term>,
+    /// Terms that stand in for something with a problem: never constant, and
+    /// never evaluated.
+    poisoned: Vec<bool>,
+    /// Each sym's position among the `let` entries.
+    let_positions: BTreeMap<SymId, usize>,
+    /// The position of the `let` entry being resolved.
+    current_let: Option<usize>,
+}
+
+impl Builder {
+    /// Declares a name; `false`, with `duplicate_name`, when it is already
+    /// defined.
+    fn declare<T>(
+        &mut self,
+        e: &Entry<T>,
+        r: NameRef,
+    ) -> bool {
+        if self.names.contains_key(&e.name) {
+            self.problems.add(e.at.clone(), ProblemCode::DuplicateName);
+            false
+        } else {
+            self.names.insert(e.name.clone(), r);
+            true
+        }
+    }
+
+    /// A membership; with problems, a stand-in.
+    fn membership(
+        &mut self,
+        decl: &MembershipDecl,
+        in_for_some: bool,
+    ) -> (Membership, bool) {
+        match Membership::resolve(decl, in_for_some) {
+            Ok(m) => m,
+            Err(ps) => {
+                self.problems.extend(ps);
+                (Membership::of(Domain::Rat), false)
+            }
+        }
+    }
+
+    fn bt(
+        &self,
+        id: TermId,
+    ) -> BindingTime {
+        self.terms[id.0].bt
+    }
+
+    fn push(
+        &mut self,
+        at: &Path,
+        kind: TermKind,
+        bt: BindingTime,
+        poisoned: bool,
+    ) -> TermId {
+        self.terms.push(Term {
+            at: at.clone(),
+            kind,
+            bt,
+        });
+        self.poisoned.push(poisoned);
+        TermId(self.terms.len() - 1)
+    }
+
+    fn poison(
+        &mut self,
+        at: &Path,
+    ) -> TermId {
+        self.push(at, TermKind::Num(Rat::zero()), BindingTime::Call, true)
+    }
+
+    /// A value position.
+    fn value(
+        &mut self,
+        e: &Expr,
+        at: &Path,
+    ) -> TermId {
+        match e {
+            Expr::Num(n) => self.push(at, TermKind::Num(n.clone()), BindingTime::Constant, false),
+            Expr::Name(name) => match self.lookup(name, at) {
+                Some(r) => {
+                    let (bt, poisoned) = match r {
+                        NameRef::Param(_) => (BindingTime::Parameter, false),
+                        NameRef::Var(_) => (BindingTime::Call, false),
+                        NameRef::Sym(s) => {
+                            let def = self.syms[s.0].def;
+                            (self.bt(def), self.poisoned[def.0])
+                        }
+                    };
+                    self.push(at, TermKind::Ref(r), bt, poisoned)
+                }
+                None => self.poison(at),
+            },
+            Expr::Rel(_, a, b) => {
+                self.problems.add(at.clone(), ProblemCode::RelationPosition);
+                self.value(a, &at.arg(0));
+                self.value(b, &at.arg(1));
+                self.poison(at)
+            }
+            Expr::Op(Op::If, args) => {
+                let cond = self.relation(&args[0], &at.arg(0));
+                let then = match args.get(1) {
+                    Some(t) => self.value(t, &at.arg(1)),
+                    None => self.push(
+                        &at.arg(1),
+                        TermKind::Num(Rat::one()),
+                        BindingTime::Constant,
+                        false,
+                    ),
+                };
+                let otherwise = match args.get(2) {
+                    Some(t) => self.value(t, &at.arg(2)),
+                    None => self.push(
+                        &at.arg(2),
+                        TermKind::Num(Rat::zero()),
+                        BindingTime::Constant,
+                        false,
+                    ),
+                };
+                let ids = [cond.lhs, cond.rhs, then, otherwise];
+                let bt = ids
+                    .iter()
+                    .map(|i| self.bt(*i))
+                    .max()
+                    .unwrap_or(BindingTime::Constant);
+                let poisoned = ids.iter().any(|i| self.poisoned[i.0]);
+                self.push(at, TermKind::If(cond, then, otherwise), bt, poisoned)
+            }
+            Expr::Op(op, args) => {
+                let ids: Vec<TermId> = args
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| self.value(a, &at.arg(i)))
+                    .collect();
+                let bt = ids
+                    .iter()
+                    .map(|i| self.bt(*i))
+                    .max()
+                    .unwrap_or(BindingTime::Constant);
+                let poisoned = ids.iter().any(|i| self.poisoned[i.0]);
+                self.push(at, TermKind::Op(*op, ids), bt, poisoned)
+            }
+        }
+    }
+
+    /// A relation position; a value there is `relation_position`.
+    fn relation(
+        &mut self,
+        e: &Expr,
+        at: &Path,
+    ) -> Relation {
+        match e {
+            Expr::Rel(rel, a, b) => Relation {
+                at: at.clone(),
+                rel: *rel,
+                lhs: self.value(a, &at.arg(0)),
+                rhs: self.value(b, &at.arg(1)),
+            },
+            _ => {
+                self.problems.add(at.clone(), ProblemCode::RelationPosition);
+                let lhs = self.value_inside(e, at);
+                Relation {
+                    at: at.clone(),
+                    rel: Rel::Eq,
+                    lhs,
+                    rhs: lhs,
+                }
+            }
+        }
+    }
+
+    /// A value given where a relation belongs: its own problems are found, and
+    /// it stands in poisoned.
+    fn value_inside(
+        &mut self,
+        e: &Expr,
+        at: &Path,
+    ) -> TermId {
+        self.value(e, at);
+        self.poison(at)
+    }
+
+    fn lookup(
+        &mut self,
+        name: &str,
+        at: &Path,
+    ) -> Option<NameRef> {
+        match self.names.get(name) {
+            None => {
+                self.problems.add(at.clone(), ProblemCode::UnknownName);
+                None
+            }
+            Some(NameRef::Sym(s)) => {
+                let position = self.let_positions[s];
+                match self.current_let {
+                    Some(current) if position >= current => {
+                        self.problems.add(at.clone(), ProblemCode::LetOrder);
+                        None
+                    }
+                    _ if s.0 >= self.syms.len() => {
+                        // A sym not yet resolved, read outside `let`: never,
+                        // since every `let` entry is resolved before any other
+                        // expression.
+                        None
+                    }
+                    _ => Some(NameRef::Sym(*s)),
+                }
+            }
+            Some(r) => Some(*r),
+        }
+    }
+}
+
+/// Finds every requirement, decides constant guards, checks constant
+/// requirements, and classifies the rest.
+fn requirements(
+    sys: &mut System,
+    poisoned: &[bool],
+    problems: &mut Problems,
+) {
+    let mut found: Vec<Requirement> = Vec::new();
+    let req = |found: &mut Vec<Requirement>,
+               sys: &System,
+               at: Path,
+               operand: Operand,
+               membership,
+               guards| {
+        let bt = match operand {
+            Operand::Term(t) => sys.term(t).bt,
+            Operand::Sym(s) => sys.term(sys.syms[s.0].def).bt,
+        };
+        found.push(Requirement {
+            at,
+            operand,
+            membership,
+            guards,
+            bt,
+        });
+    };
+    for shape in &sys.accepts {
+        for d in &shape.dims {
+            walk(sys, d.term, &[], &mut found);
+        }
+    }
+    for shape in &sys.yields {
+        for d in &shape.dims {
+            walk(sys, d.term, &[], &mut found);
+            req(
+                &mut found,
+                sys,
+                d.at.clone(),
+                Operand::Term(d.term),
+                Membership::int_ge_1(),
+                vec![],
+            );
+        }
+    }
+    for (i, s) in sys.syms.iter().enumerate() {
+        walk(sys, s.def, &[], &mut found);
+        if let Some(m) = &s.membership {
+            req(
+                &mut found,
+                sys,
+                s.at.clone(),
+                Operand::Sym(SymId(i)),
+                m.clone(),
+                vec![],
+            );
+        }
+    }
+    for r in &sys.rules {
+        walk(sys, r.relation.lhs, &[], &mut found);
+        walk(sys, r.relation.rhs, &[], &mut found);
+    }
+    for d in &sys.requires {
+        let mut guards = Vec::new();
+        for g in &d.when {
+            walk(sys, g.lhs, &guards, &mut found);
+            walk(sys, g.rhs, &guards, &mut found);
+            guards.push(guard_of(g, false));
+        }
+        walk(sys, d.term, &guards, &mut found);
+    }
+
+    let side_bt = |sys: &System, s: &GuardSide| match s {
+        GuardSide::Term(t) => sys.term(*t).bt,
+        GuardSide::Const(_) => BindingTime::Constant,
+    };
+    let side_poisoned = |s: &GuardSide| matches!(s, GuardSide::Term(t) if poisoned[t.0]);
+    let mut ev = Evaluator::constant(sys);
+    let mut implied = Vec::new();
+    let mut call = Vec::new();
+    'each: for mut r in found {
+        let operand_term = match r.operand {
+            Operand::Term(t) => t,
+            Operand::Sym(s) => sys.syms[s.0].def,
+        };
+        if poisoned[operand_term.0]
+            || r.guards
+                .iter()
+                .any(|g| side_poisoned(&g.lhs) || side_poisoned(&g.rhs))
+        {
+            continue;
+        }
+        // Constant guards are decided here.
+        let mut kept = Vec::new();
+        for g in std::mem::take(&mut r.guards) {
+            if side_bt(sys, &g.lhs).max(side_bt(sys, &g.rhs)) == BindingTime::Constant {
+                match ev.guard(&g).0 {
+                    None | Some(false) => continue 'each,
+                    Some(true) => {}
+                }
+            } else {
+                kept.push(g);
+            }
+        }
+        r.guards = kept;
+        let guards_bt = r
+            .guards
+            .iter()
+            .map(|g| side_bt(sys, &g.lhs).max(side_bt(sys, &g.rhs)))
+            .max()
+            .unwrap_or(BindingTime::Constant);
+        if r.bt == BindingTime::Constant {
+            match ev.operand(r.operand).value {
+                None => continue,
+                Some(q) if r.membership.contains(&q) => continue,
+                Some(_) if r.guards.is_empty() => {
+                    problems.add(r.at.clone(), ProblemCode::OperandDomain);
+                    continue;
+                }
+                Some(_) => {}
+            }
+        }
+        r.bt = r.bt.max(guards_bt);
+        if r.bt.is_parameter_time() {
+            implied.push(r);
+        } else {
+            call.push(r);
+        }
+    }
+    implied.sort_by(|a, b| a.at.cmp(&b.at));
+    call.sort_by(|a, b| a.at.cmp(&b.at));
+    sys.implied = implied;
+    sys.call = call;
+}
+
+fn guard_of(
+    r: &Relation,
+    negated: bool,
+) -> Guard {
+    Guard {
+        rel: if negated { r.rel.negated() } else { r.rel },
+        lhs: GuardSide::Term(r.lhs),
+        rhs: GuardSide::Term(r.rhs),
+    }
+}
+
+/// Collects the operators' requirements in a term's tree, under the guards of
+/// its context. A sym's name is not followed: its definition is walked once, as
+/// its own root.
+fn walk(
+    sys: &System,
+    id: TermId,
+    guards: &[Guard],
+    found: &mut Vec<Requirement>,
+) {
+    let mut req = |operand: TermId, membership: Membership, guards: Vec<Guard>| {
+        let t = sys.term(operand);
+        found.push(Requirement {
+            at: t.at.clone(),
+            operand: Operand::Term(operand),
+            membership,
+            guards,
+            bt: t.bt,
+        });
+    };
+    match &sys.term(id).kind {
+        TermKind::Num(_) | TermKind::Ref(_) => {}
+        TermKind::Op(op, args) => {
+            match op {
+                Op::Div => req(args[1], Membership::rat_ne_0(), guards.to_vec()),
+                Op::Quot | Op::Rem => req(args[1], Membership::rat_gt_0(), guards.to_vec()),
+                Op::Pow => {
+                    req(args[1], Membership::of(Domain::Int), guards.to_vec());
+                    let mut base_guards = guards.to_vec();
+                    base_guards.push(Guard {
+                        rel: Rel::Lt,
+                        lhs: GuardSide::Term(args[1]),
+                        rhs: GuardSide::Const(Rat::zero()),
+                    });
+                    req(args[0], Membership::rat_ne_0(), base_guards);
+                }
+                _ => {}
+            }
+            for a in args {
+                walk(sys, *a, guards, found);
+            }
+        }
+        TermKind::If(r, t, e) => {
+            walk(sys, r.lhs, guards, found);
+            walk(sys, r.rhs, guards, found);
+            let mut then_guards = guards.to_vec();
+            then_guards.push(guard_of(r, false));
+            walk(sys, *t, &then_guards, found);
+            let mut else_guards = guards.to_vec();
+            else_guards.push(guard_of(r, true));
+            walk(sys, *e, &else_guards, found);
+        }
+    }
+}
+
+/// Checks the given values against the contract.
+fn givens(
+    case: &Case,
+    sys: &System,
+    problems: &mut Problems,
+) -> (Option<Vec<InstanceValues>>, Vec<GivenInvocation>) {
+    let has_params = case.contract.params.is_some();
+    let instances_at = Path::root().key("instances");
+    if has_params != case.instances.is_some() {
+        problems.add(instances_at.clone(), ProblemCode::GivenMismatch);
+    }
+    let param_index: BTreeMap<&str, usize> = sys
+        .params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.name.as_str(), i))
+        .collect();
+    let instances = case.instances.as_ref().map(|entries| {
+        entries
+            .iter()
+            .map(|e| {
+                let mut values: Vec<Option<Rat>> = vec![None; sys.params.len()];
+                for v in &e.value.values {
+                    match param_index.get(v.name.as_str()) {
+                        Some(i) => values[*i] = Some(v.value.clone()),
+                        None => problems.add(v.at.clone(), ProblemCode::GivenMismatch),
+                    }
+                }
+                if values.iter().any(Option::is_none) {
+                    problems.add(e.at.clone(), ProblemCode::GivenMismatch);
+                }
+                InstanceValues {
+                    name: e.name.clone(),
+                    at: e.at.clone(),
+                    values: values.into_iter().map(Option::unwrap_or_default).collect(),
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let accepts: BTreeMap<&str, usize> = sys
+        .accepts
+        .iter()
+        .enumerate()
+        .map(|(i, s)| (s.name.as_str(), i))
+        .collect();
+    let yields: BTreeMap<&str, ()> = sys.yields.iter().map(|s| (s.name.as_str(), ())).collect();
+    let invocations = case
+        .invocations
+        .iter()
+        .map(|e| {
+            let inv = &e.value;
+            let instance = match (&inv.instance, &instances) {
+                (Some(name), Some(list)) => {
+                    let found = list.iter().position(|i| i.name == name.value);
+                    if found.is_none() {
+                        problems.add(name.at.clone(), ProblemCode::UnknownName);
+                    }
+                    found
+                }
+                (Some(name), None) => {
+                    problems.add(name.at.clone(), ProblemCode::GivenMismatch);
+                    None
+                }
+                (None, Some(_)) => {
+                    problems.add(e.at.clone(), ProblemCode::GivenMismatch);
+                    None
+                }
+                (None, None) => None,
+            };
+            let mut shapes: Vec<Option<Vec<Rat>>> = vec![None; sys.accepts.len()];
+            for given in &inv.shapes {
+                match accepts.get(given.name.as_str()) {
+                    Some(i) => {
+                        if given.value.len() != sys.accepts[*i].dims.len() {
+                            problems.add(given.at.clone(), ProblemCode::GivenMismatch);
+                        }
+                        shapes[*i] = Some(given.value.clone());
+                    }
+                    None if yields.contains_key(given.name.as_str()) => {
+                        problems.add(given.at.clone(), ProblemCode::GivenMismatch)
+                    }
+                    None => problems.add(given.at.clone(), ProblemCode::UnknownName),
+                }
+            }
+            if shapes.iter().any(Option::is_none) {
+                problems.add(e.at.clone(), ProblemCode::GivenMismatch);
+            }
+            GivenInvocation {
+                name: e.name.clone(),
+                at: e.at.clone(),
+                instance,
+                shapes: shapes.into_iter().map(Option::unwrap_or_default).collect(),
+            }
+        })
+        .collect();
+    (instances, invocations)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::read::read_case;
+
+    fn problems(text: &str) -> Vec<String> {
+        let case = read_case(text).expect("the case reads");
+        match resolve_case(&case) {
+            Ok(_) => vec![],
+            Err(ps) => ps.iter().map(|p| format!("{} {}", p.at, p.code)).collect(),
+        }
+    }
+
+    fn resolved(text: &str) -> ResolvedCase {
+        resolve_case(&read_case(text).expect("the case reads")).expect("the case resolves")
+    }
+
+    fn requirement_lines(
+        sys: &System,
+        list: &[Requirement],
+    ) -> Vec<String> {
+        list.iter()
+            .map(|r| {
+                let guards: Vec<String> = r.guards.iter().map(|g| sys.print_guard(g)).collect();
+                format!(
+                    "{} {} {} {:?}",
+                    r.at,
+                    sys.print_operand(r.operand),
+                    r.membership,
+                    guards
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn names() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int}, k: {domain: int}}
+  let: {early: (+ late 1), late: (* h 2), self: (+ self 1)}
+  rules: {loud: (+ h 1)}
+  accepts: {a: [h, (+ q 1), (* 2 (< h 3)), (if h 1 2)]}
+  yields: {a: [h]}
+instances: {i: {k: 1}}
+"
+            ),
+            [
+                "contract.accepts.a[1]/0 unknown_name",
+                "contract.accepts.a[2]/1 relation_position",
+                "contract.accepts.a[3]/0 relation_position",
+                "contract.for_some.k duplicate_name",
+                "contract.let.early/0 let_order",
+                "contract.let.self/0 let_order",
+                "contract.rules.loud relation_position",
+                "contract.yields.a duplicate_name",
+            ]
+        );
+    }
+
+    #[test]
+    fn givens_are_checked() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int}}
+  accepts: {a: [h, (+ h k)]}
+  yields: {y: [(* 2 h)]}
+instances: {short: {}, extra: {k: 1, j: 2}}
+invocations:
+  lost: {instance: missing, shapes: {a: [1, 2]}}
+  yielded: {instance: extra, shapes: {a: [1, 2], y: [2]}}
+  narrow: {instance: extra, shapes: {a: [1]}}
+  stray: {instance: extra, shapes: {a: [1, 2], b: [3]}}
+  none: {shapes: {a: [1, 2]}}
+  empty: {instance: extra}
+"
+            ),
+            [
+                "instances.extra.j given_mismatch",
+                "instances.short given_mismatch",
+                "invocations.empty given_mismatch",
+                "invocations.lost.instance unknown_name",
+                "invocations.narrow.shapes.a given_mismatch",
+                "invocations.none given_mismatch",
+                "invocations.stray.shapes.b unknown_name",
+                "invocations.yielded.shapes.y given_mismatch",
+            ]
+        );
+        assert_eq!(
+            problems("contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}"),
+            ["instances given_mismatch"]
+        );
+        assert_eq!(
+            problems(
+                "contract: {for_some: {}, yields: {y: [1]}}\ninstances: {}\ninvocations: {v: {instance: i}}"
+            ),
+            [
+                "instances given_mismatch",
+                "invocations.v.instance unknown_name"
+            ]
+        );
+    }
+
+    #[test]
+    fn constant_operands_and_guards() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {h: {domain: rat}}
+  let: {none: (- 3 3), odd: {be: (/ 3 2), domain: int}}
+  accepts: {a: [(/ h (- 2 2)), (/ h none), (+ h (if (< 1 0) (/ 1 0) 2))]}
+  yields: {y: [0, (/ 1 (/ 1 0))]}
+"
+            ),
+            [
+                "contract.accepts.a[0]/1 operand_domain",
+                "contract.accepts.a[1]/1 operand_domain",
+                "contract.let.odd operand_domain",
+                "contract.yields.y[0] operand_domain",
+                "contract.yields.y[1]/1/1 operand_domain",
+            ]
+        );
+    }
+
+    #[test]
+    fn requirements_are_classified_with_their_guards() {
+        let r = resolved(
+            "
+contract:
+  params: {t: {domain: rat}, k: {domain: rat}}
+  for_some: {h: {domain: int}}
+  let: {s: {be: (/ h 2), domain: int}, p: (/ 1 t)}
+  requires: {d: {term: (/ 1 h), when: [(> t 0)], domain: rat}}
+  accepts: {a: [h]}
+  yields: {y: [(if (< k 0) (/ 1 t) (^ t k)), (if (> t 0) (/ 1 t) 0), h, (if (> 1 0) (/ 2 h) 1)]}
+instances: {i: {t: 1, k: 1}}
+",
+        );
+        let sys = &r.system;
+        assert_eq!(
+            requirement_lines(sys, &sys.implied),
+            [
+                "contract.let.p/1 t {domain: rat, ne: 0} []",
+                "contract.yields.y[0] (if (< k 0) (/ 1 t) (^ t k)) {domain: int, ge: 1} []",
+                "contract.yields.y[0]/1/1 t {domain: rat, ne: 0} [\"(< k 0)\"]",
+                "contract.yields.y[0]/2/0 t {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"]",
+                "contract.yields.y[0]/2/1 k {domain: int} [\"(>= k 0)\"]",
+                "contract.yields.y[1] (if (> t 0) (/ 1 t) 0) {domain: int, ge: 1} []",
+                "contract.yields.y[1]/1/1 t {domain: rat, ne: 0} [\"(> t 0)\"]",
+            ]
+        );
+        assert_eq!(
+            requirement_lines(sys, &sys.call),
+            [
+                "contract.let.s s {domain: int} []",
+                "contract.requires.d.term/1 h {domain: rat, ne: 0} [\"(> t 0)\"]",
+                "contract.yields.y[2] h {domain: int, ge: 1} []",
+                "contract.yields.y[3] (if (> 1 0) (/ 2 h) 1) {domain: int, ge: 1} []",
+                "contract.yields.y[3]/1/1 h {domain: rat, ne: 0} []",
+            ]
+        );
+    }
+
+    #[test]
+    fn binding_times_follow_syms() {
+        let r = resolved(
+            "
+contract:
+  params: {t: {domain: int}}
+  for_some: {h: {domain: int}}
+  let: {c: (* 2 3), p: (+ c t), v: (+ p h)}
+  rules: {pr: (= p 7), vr: (= v h)}
+  accepts: {a: [h]}
+instances: {i: {t: 1}}
+",
+        );
+        let sys = &r.system;
+        let bts: Vec<BindingTime> = sys.syms.iter().map(|s| sys.term(s.def).bt).collect();
+        assert_eq!(
+            bts,
+            [
+                BindingTime::Constant,
+                BindingTime::Parameter,
+                BindingTime::Call
+            ]
+        );
+        let rule_bts: Vec<BindingTime> = sys.rules.iter().map(|r| r.bt).collect();
+        assert_eq!(rule_bts, [BindingTime::Parameter, BindingTime::Call]);
+    }
+}

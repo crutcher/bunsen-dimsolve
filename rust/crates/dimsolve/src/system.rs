@@ -1,0 +1,475 @@
+//! The purified system: what resolve gives.
+//!
+//! Every written sub-expression is a [`Term`] in one arena, addressed by a
+//! [`TermId`]: that is its implicit `$n` sym (`spec/stages.md`, resolve), and
+//! the arena is the system of definitional equations. A term knows
+//! its path, its kind and its [`BindingTime`]. Names are resolved to
+//! [`NameRef`]s, `if`'s short forms are written out, and every relation is in a
+//! relation's place.
+//!
+//! The system also holds the operators' and the positions' [`Requirement`]s,
+//! classified by binding time into the implied rules and the call requirements
+//! of the complete template. The `$n` numbering (the term ids) is
+//! this implementation's own: no result names one.
+
+use std::fmt;
+
+use crate::{
+    membership::Membership,
+    path::Path,
+    rational::Rat,
+    sexp::{
+        Op,
+        Rel,
+    },
+};
+
+/// A parameter's index in [`System::params`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ParamId(pub usize);
+
+/// A variable's index in [`System::vars`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VarId(pub usize);
+
+/// A sym's index in [`System::syms`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SymId(pub usize);
+
+/// A term's index in [`System::terms`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TermId(pub usize);
+
+/// An accepted shape's index in [`System::accepts`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ShapeId(pub usize);
+
+/// An accepted dim: its shape, and its index in the shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DimRef {
+    /// The accepted shape.
+    pub shape: ShapeId,
+    /// The dim's index.
+    pub index: usize,
+}
+
+/// A rule's index in [`System::rules`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RuleId(pub usize);
+
+/// The earliest point at which a node's value is known (`spec/stages.md`,
+/// Binding times).
+///
+/// The order is the order of the stages, so a node's binding time is the
+/// greatest of its inputs'.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BindingTime {
+    /// Known from the text.
+    Constant,
+    /// Known once the template is instantiated.
+    Parameter,
+    /// Known on each invocation: the given dims, and the variables solved from
+    /// them.
+    Call,
+}
+
+impl BindingTime {
+    /// Whether it is known by instantiation: constant or parameter.
+    pub fn is_parameter_time(self) -> bool {
+        self <= BindingTime::Parameter
+    }
+}
+
+/// What a name refers to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum NameRef {
+    /// A parameter.
+    Param(ParamId),
+    /// A `for_some` variable.
+    Var(VarId),
+    /// A `let` sym.
+    Sym(SymId),
+}
+
+/// A written sub-expression.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Term {
+    /// Its term path.
+    pub at: Path,
+    /// What it is.
+    pub kind: TermKind,
+    /// Its binding time.
+    pub bt: BindingTime,
+}
+
+/// What a term is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TermKind {
+    /// A number.
+    Num(Rat),
+    /// A name.
+    Ref(NameRef),
+    /// An operator other than `if`, applied to its arguments.
+    Op(Op, Vec<TermId>),
+    /// `(if p then else)`, with its short forms written out.
+    If(Relation, TermId, TermId),
+}
+
+/// A relation between two terms, in a relation's place: a rule, a guard of
+/// `when`, or an `if`'s condition.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Relation {
+    /// The relation's path.
+    pub at: Path,
+    /// Which relation.
+    pub rel: Rel,
+    /// Its left side.
+    pub lhs: TermId,
+    /// Its right side.
+    pub rhs: TermId,
+}
+
+/// A parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Param {
+    /// Its name.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// Its membership.
+    pub membership: Membership,
+}
+
+/// A `for_some` variable.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variable {
+    /// Its name.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// Its membership.
+    pub membership: Membership,
+    /// Whether it is latent.
+    pub latent: bool,
+}
+
+/// A `let` sym.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sym {
+    /// Its name.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// Its definition.
+    pub def: TermId,
+    /// Its declared membership.
+    pub membership: Option<Membership>,
+}
+
+/// A dim: its path and its expression.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dim {
+    /// The dim's path.
+    pub at: Path,
+    /// Its expression.
+    pub term: TermId,
+}
+
+/// A shape: its name and its dims.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shape {
+    /// Its name.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// Its dims.
+    pub dims: Vec<Dim>,
+}
+
+/// A written rule.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rule {
+    /// Its name.
+    pub name: String,
+    /// The relation that must hold, at the rule's path.
+    pub relation: Relation,
+    /// The latest binding time of what it reads.
+    pub bt: BindingTime,
+}
+
+/// A declared requirement: a term in a membership, under guards.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Declared {
+    /// Its name.
+    pub name: String,
+    /// Its entry's path.
+    pub at: Path,
+    /// The term.
+    pub term: TermId,
+    /// Its guards, in order.
+    pub when: Vec<Relation>,
+    /// The membership.
+    pub membership: Membership,
+    /// The latest binding time of its term and guards.
+    pub bt: BindingTime,
+}
+
+/// What a requirement is on: a term, or a sym's value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Operand {
+    /// A term: an operator's operand, or a yielded dim's expression.
+    Term(TermId),
+    /// A sym with a declared membership, on its name.
+    Sym(SymId),
+}
+
+/// One side of a guard: a term, or the constant 0 of `^`'s base guard.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GuardSide {
+    /// A written term.
+    Term(TermId),
+    /// A constant.
+    Const(Rat),
+}
+
+/// A guard: a relation under which a requirement's operand is evaluated.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Guard {
+    /// The relation, already negated for an else branch.
+    pub rel: Rel,
+    /// Its left side.
+    pub lhs: GuardSide,
+    /// Its right side.
+    pub rhs: GuardSide,
+}
+
+/// A requirement: an operand that must be in a membership, wherever its guards
+/// hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Requirement {
+    /// The operand's term path; for a position's requirement, the sym's entry
+    /// or the yielded dim.
+    pub at: Path,
+    /// What it is on.
+    pub operand: Operand,
+    /// The membership it must be in.
+    pub membership: Membership,
+    /// Its guards, outermost first; constant guards that hold are left out.
+    pub guards: Vec<Guard>,
+    /// The latest binding time of its operand and guards.
+    pub bt: BindingTime,
+}
+
+/// The purified system of a valid contract.
+#[derive(Clone, Debug, PartialEq)]
+pub struct System {
+    /// The parameters, as written.
+    pub params: Vec<Param>,
+    /// The variables, as written.
+    pub vars: Vec<Variable>,
+    /// The syms, in `let` order.
+    pub syms: Vec<Sym>,
+    /// Every written sub-expression.
+    pub terms: Vec<Term>,
+    /// The accepted shapes.
+    pub accepts: Vec<Shape>,
+    /// The yielded shapes.
+    pub yields: Vec<Shape>,
+    /// The written rules.
+    pub rules: Vec<Rule>,
+    /// The declared requirements.
+    pub requires: Vec<Declared>,
+    /// The implied rules: requirements over parameters, checked at instantiate,
+    /// in path order.
+    pub implied: Vec<Requirement>,
+    /// The call requirements, checked at invoke, in path order.
+    pub call: Vec<Requirement>,
+}
+
+impl System {
+    /// A term.
+    pub fn term(
+        &self,
+        id: TermId,
+    ) -> &Term {
+        &self.terms[id.0]
+    }
+
+    /// A name's text.
+    pub fn name(
+        &self,
+        r: NameRef,
+    ) -> &str {
+        match r {
+            NameRef::Param(p) => &self.params[p.0].name,
+            NameRef::Var(v) => &self.vars[v.0].name,
+            NameRef::Sym(s) => &self.syms[s.0].name,
+        }
+    }
+
+    /// A printer for a term: its printed form (`spec/format.md`, Printing),
+    /// with `if`'s long form.
+    pub fn print(
+        &self,
+        id: TermId,
+    ) -> Printed<'_> {
+        Printed { system: self, id }
+    }
+
+    /// A requirement's operand, printed: the term, or the sym's name.
+    pub fn print_operand(
+        &self,
+        operand: Operand,
+    ) -> String {
+        match operand {
+            Operand::Term(t) => self.print(t).to_string(),
+            Operand::Sym(s) => self.syms[s.0].name.clone(),
+        }
+    }
+
+    /// A guard, printed as a relation.
+    pub fn print_guard(
+        &self,
+        guard: &Guard,
+    ) -> String {
+        let side = |s: &GuardSide| match s {
+            GuardSide::Term(t) => self.print(*t).to_string(),
+            GuardSide::Const(c) => c.to_string(),
+        };
+        format!(
+            "({} {} {})",
+            guard.rel.word(),
+            side(&guard.lhs),
+            side(&guard.rhs)
+        )
+    }
+
+    /// A relation, printed.
+    pub fn print_relation(
+        &self,
+        r: &Relation,
+    ) -> String {
+        format!(
+            "({} {} {})",
+            r.rel.word(),
+            self.print(r.lhs),
+            self.print(r.rhs)
+        )
+    }
+
+    /// The variable a term is, when it is a variable's name alone.
+    pub fn lone_var(
+        &self,
+        id: TermId,
+    ) -> Option<VarId> {
+        match self.term(id).kind {
+            TermKind::Ref(NameRef::Var(v)) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// Every variable a term reads, directly or through syms, in variable
+    /// order, each once.
+    pub fn vars_read(
+        &self,
+        id: TermId,
+    ) -> Vec<VarId> {
+        let mut out = Vec::new();
+        self.collect_vars(id, &mut out);
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn collect_vars(
+        &self,
+        id: TermId,
+        out: &mut Vec<VarId>,
+    ) {
+        match &self.term(id).kind {
+            TermKind::Num(_) => {}
+            TermKind::Ref(NameRef::Var(v)) => out.push(*v),
+            TermKind::Ref(NameRef::Param(_)) => {}
+            TermKind::Ref(NameRef::Sym(s)) => self.collect_vars(self.syms[s.0].def, out),
+            TermKind::Op(_, args) => {
+                for a in args {
+                    self.collect_vars(*a, out);
+                }
+            }
+            TermKind::If(r, t, e) => {
+                for a in [r.lhs, r.rhs, *t, *e] {
+                    self.collect_vars(a, out);
+                }
+            }
+        }
+    }
+
+    /// Every term in a term's tree, through syms' definitions too, each once.
+    pub fn subterms(
+        &self,
+        id: TermId,
+    ) -> Vec<TermId> {
+        let mut out = Vec::new();
+        self.collect_terms(id, &mut out);
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn collect_terms(
+        &self,
+        id: TermId,
+        out: &mut Vec<TermId>,
+    ) {
+        out.push(id);
+        match &self.term(id).kind {
+            TermKind::Num(_)
+            | TermKind::Ref(NameRef::Var(_))
+            | TermKind::Ref(NameRef::Param(_)) => {}
+            TermKind::Ref(NameRef::Sym(s)) => self.collect_terms(self.syms[s.0].def, out),
+            TermKind::Op(_, args) => {
+                for a in args {
+                    self.collect_terms(*a, out);
+                }
+            }
+            TermKind::If(r, t, e) => {
+                for a in [r.lhs, r.rhs, *t, *e] {
+                    self.collect_terms(a, out);
+                }
+            }
+        }
+    }
+}
+
+/// A term's printed form; see [`System::print`].
+pub struct Printed<'s> {
+    system: &'s System,
+    id: TermId,
+}
+
+impl fmt::Display for Printed<'_> {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let s = self.system;
+        match &s.term(self.id).kind {
+            TermKind::Num(n) => write!(f, "{n}"),
+            TermKind::Ref(r) => f.write_str(s.name(*r)),
+            TermKind::Op(op, args) => {
+                write!(f, "({}", op.word())?;
+                for a in args {
+                    write!(f, " {}", s.print(*a))?;
+                }
+                f.write_str(")")
+            }
+            TermKind::If(r, t, e) => write!(
+                f,
+                "(if {} {} {})",
+                s.print_relation(r),
+                s.print(*t),
+                s.print(*e)
+            ),
+        }
+    }
+}

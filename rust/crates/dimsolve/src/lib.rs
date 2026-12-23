@@ -17,12 +17,24 @@
 //!   reader and printer.
 //! - [`case`]: the tree of a case document.
 //! - [`read`]: stage 1, from text to the tree.
+//! - [`membership`]: memberships, and their named classes.
+//! - [`system`]: the purified system: terms, binding times and requirements.
+//! - [`eval`]: forward evaluation, with taint.
+//! - [`resolve`]: stage 2, from the tree to the system.
+//! - [`determine`]: stage 3, the reference determination at L0.
+//! - [`template`]: the signature, the complete template, and prune's marks.
 
 pub mod case;
+pub mod determine;
+pub mod eval;
+pub mod membership;
 pub mod path;
 pub mod problem;
 pub mod profile;
 pub mod rational;
 pub mod read;
+pub mod resolve;
 pub mod sexp;
+pub mod system;
+pub mod template;
 pub mod yaml;

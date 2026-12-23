@@ -200,6 +200,13 @@ impl Rat {
     }
 }
 
+impl Default for Rat {
+    /// Zero.
+    fn default() -> Rat {
+        Rat::zero()
+    }
+}
+
 impl From<i64> for Rat {
     fn from(n: i64) -> Rat {
         Rat(BigRational::from_integer(BigInt::from(n)))
