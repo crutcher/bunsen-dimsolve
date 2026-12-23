@@ -1,0 +1,21 @@
+[package]
+name = "dimsolve-cli"
+description = "The dimsolve command line: run a conformance case, or run the conformance corpus."
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dimsolve"
+path = "src/main.rs"
+# The library crate is `dimsolve` too: document that one.
+doc = false
+
+[dependencies]
+dimsolve = { workspace = true }

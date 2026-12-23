@@ -1,0 +1,311 @@
+//! Levels, extensions, profiles and guarantees.
+//!
+//! A [`Profile`] is a [`Level`] plus a set of [`Extension`]s
+//! (`spec/levels.md`). An implementation states the profile it implements, and
+//! the [`Guarantee`]s it makes (`spec/stages.md`, Outcomes and reports). A
+//! conformance result is made under one profile, and its file name carries the profile's [label](Profile::label).
+
+use std::{
+    collections::BTreeSet,
+    fmt,
+};
+
+/// A level of the expression language: a set of operators, and the inversions
+/// the solver performs.
+///
+/// Levels are cumulative, so they are ordered: `L0 < L1 < … < L5`.
+///
+/// ```
+/// use dimsolve::profile::Level;
+///
+/// assert!(Level::L0 < Level::L3);
+/// assert_eq!(Level::parse("L2"), Some(Level::L2));
+/// assert_eq!(Level::L4.to_string(), "L4");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Level {
+    /// Ground evaluation: no inversion.
+    L0,
+    /// Triangular inversion.
+    L1,
+    /// Simultaneous affine systems.
+    L2,
+    /// Quasi-affine: `div`, `mod`, `floor` and `ceil`.
+    L3,
+    /// Piecewise quasi-affine: `min`, `max`, `abs`, `if`, and the comparison
+    /// relations.
+    L4,
+    /// Powers: `^`.
+    L5,
+}
+
+impl Level {
+    /// Every level, in order.
+    pub const ALL: [Level; 6] = [
+        Level::L0,
+        Level::L1,
+        Level::L2,
+        Level::L3,
+        Level::L4,
+        Level::L5,
+    ];
+
+    /// Parses a level's name, `L0` to `L5`.
+    ///
+    /// ```
+    /// use dimsolve::profile::Level;
+    ///
+    /// assert_eq!(Level::parse("L5"), Some(Level::L5));
+    /// assert_eq!(Level::parse("L6"), None);
+    /// ```
+    pub fn parse(text: &str) -> Option<Level> {
+        Level::ALL.into_iter().find(|l| l.name() == text)
+    }
+
+    /// The level's name, as a result writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::L0 => "L0",
+            Level::L1 => "L1",
+            Level::L2 => "L2",
+            Level::L3 => "L3",
+            Level::L4 => "L4",
+            Level::L5 => "L5",
+        }
+    }
+}
+
+impl fmt::Display for Level {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A named capability outside the series of levels.
+///
+/// Extensions are ordered as `spec/levels.md`'s table lists them, which is the
+/// order a profile's label writes them in.
+///
+/// ```
+/// use dimsolve::profile::Extension;
+///
+/// assert_eq!(Extension::parse("latent"), Some(Extension::Latent));
+/// assert!(Extension::Monomial < Extension::Latent);
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Extension {
+    /// Systems of pure products of unknowns.
+    Monomial,
+    /// Latent `for_some` variables.
+    Latent,
+    /// Stride-interval propagation.
+    Propagate,
+    /// Observed shapes that are expressions.
+    Symbolic,
+}
+
+impl Extension {
+    /// Every extension, in the spec's order.
+    pub const ALL: [Extension; 4] = [
+        Extension::Monomial,
+        Extension::Latent,
+        Extension::Propagate,
+        Extension::Symbolic,
+    ];
+
+    /// Parses an extension's name.
+    pub fn parse(text: &str) -> Option<Extension> {
+        Extension::ALL.into_iter().find(|e| e.name() == text)
+    }
+
+    /// The extension's name, as a result writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Extension::Monomial => "monomial",
+            Extension::Latent => "latent",
+            Extension::Propagate => "propagate",
+            Extension::Symbolic => "symbolic",
+        }
+    }
+}
+
+impl fmt::Display for Extension {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// A level plus extensions: what an implementation implements, or what a result
+/// was made under.
+///
+/// ```
+/// use dimsolve::profile::{
+///     Extension,
+///     Level,
+///     Profile,
+/// };
+///
+/// let p = Profile::new(Level::L5, [Extension::Latent]);
+/// assert_eq!(p.label(), "L5-latent");
+/// assert_eq!(Profile::parse_label("L5-latent"), Some(p.clone()));
+/// assert!(Profile::of_level(Level::L0).within(&p));
+/// assert!(!p.within(&Profile::of_level(Level::L5)));
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Profile {
+    level: Level,
+    extensions: BTreeSet<Extension>,
+}
+
+impl Profile {
+    /// A profile of a level and extensions.
+    pub fn new(
+        level: Level,
+        extensions: impl IntoIterator<Item = Extension>,
+    ) -> Profile {
+        Profile {
+            level,
+            extensions: extensions.into_iter().collect(),
+        }
+    }
+
+    /// A profile of a level alone.
+    pub fn of_level(level: Level) -> Profile {
+        Profile::new(level, [])
+    }
+
+    /// The profile's level.
+    pub fn level(&self) -> Level {
+        self.level
+    }
+
+    /// The profile's extensions, in the spec's order.
+    pub fn extensions(&self) -> impl Iterator<Item = Extension> + '_ {
+        self.extensions.iter().copied()
+    }
+
+    /// Whether the profile has an extension.
+    pub fn has(
+        &self,
+        extension: Extension,
+    ) -> bool {
+        self.extensions.contains(&extension)
+    }
+
+    /// Whether everything this profile admits, `other` admits too: its level is
+    /// no higher, and its extensions are among `other`'s.
+    pub fn within(
+        &self,
+        other: &Profile,
+    ) -> bool {
+        self.level <= other.level && self.extensions.is_subset(&other.extensions)
+    }
+
+    /// The profile's label: its level, then each extension in the spec's order,
+    /// joined by `-`.
+    pub fn label(&self) -> String {
+        let mut label = self.level.to_string();
+        for e in &self.extensions {
+            label.push('-');
+            label.push_str(e.name());
+        }
+        label
+    }
+
+    /// Parses a label, such as `L2` or `L5-latent`. Extensions must be in the
+    /// spec's order, each once.
+    pub fn parse_label(text: &str) -> Option<Profile> {
+        let mut parts = text.split('-');
+        let level = Level::parse(parts.next()?)?;
+        let mut extensions = Vec::new();
+        for part in parts {
+            let e = Extension::parse(part)?;
+            if extensions.last().is_some_and(|last| *last >= e) {
+                return None;
+            }
+            extensions.push(e);
+        }
+        Some(Profile::new(level, extensions))
+    }
+}
+
+impl fmt::Display for Profile {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str(&self.label())
+    }
+}
+
+/// A part of what an implementation gives that it promises is the reference's.
+///
+/// ```
+/// use dimsolve::profile::Guarantee;
+///
+/// assert_eq!(Guarantee::Diagnostics.name(), "diagnostics");
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Guarantee {
+    /// Its reports are the reference reports.
+    Diagnostics,
+    /// Its pruned template is the one the cover rule gives.
+    Pruning,
+}
+
+impl Guarantee {
+    /// The guarantee's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Guarantee::Diagnostics => "diagnostics",
+            Guarantee::Pruning => "pruning",
+        }
+    }
+}
+
+impl fmt::Display for Guarantee {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_round_trip() {
+        for level in Level::ALL {
+            let p = Profile::of_level(level);
+            assert_eq!(Profile::parse_label(&p.label()), Some(p));
+            let q = Profile::new(level, [Extension::Latent, Extension::Monomial]);
+            assert_eq!(q.label(), format!("{level}-monomial-latent"));
+            assert_eq!(Profile::parse_label(&q.label()), Some(q));
+        }
+    }
+
+    #[test]
+    fn labels_out_of_order_are_refused() {
+        assert_eq!(Profile::parse_label("L2-latent-monomial"), None);
+        assert_eq!(Profile::parse_label("L2-latent-latent"), None);
+        assert_eq!(Profile::parse_label("L9"), None);
+        assert_eq!(Profile::parse_label("L2-x"), None);
+    }
+
+    #[test]
+    fn within_is_cumulative() {
+        let l2 = Profile::of_level(Level::L2);
+        assert!(Profile::of_level(Level::L0).within(&l2));
+        assert!(!Profile::of_level(Level::L3).within(&l2));
+        assert!(!Profile::new(Level::L2, [Extension::Latent]).within(&l2));
+    }
+}
