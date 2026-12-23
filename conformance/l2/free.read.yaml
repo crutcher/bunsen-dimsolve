@@ -1,0 +1,9 @@
+# Read's output for free.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    u: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: ["(+ h w)", "(* 2 (+ h w))", "(+ u v)"]

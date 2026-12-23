@@ -1,0 +1,21 @@
+# A block condition whose block reads a variable bound only at the call. h is
+# bound by inversion from x₁; then x₀ and x₂ are a block in w and c, whose
+# coefficients read only p, and whose rests read h. The determinant, 2(p + 1),
+# is decided at instantiate: under p = -1 the instance is undetermined, with
+# w and c free, though the rests have no value until the call.
+contract:
+  params:
+    p: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+    c: {domain: rat}
+  accepts:
+    x: [(+ (* 0 h) w (* (+ p 2) c)), (+ h 1), (+ h (* 2 w) (* 2 c))]
+
+instances:
+  singular: {p: -1}
+  base: {p: 0}
+
+invocations:
+  fits: {instance: base, shapes: {x: [3, 2, 7]}}

@@ -48,7 +48,11 @@ module DimSolve.Algebra (
     ratNumerator,
     ratDenominator,
     evalRatFun,
+    substRatFun,
     isConstant,
+    reduced,
+    polyGcd,
+    polyQuot,
 
     -- * Linear algebra
     firstBasis,
@@ -60,6 +64,8 @@ module DimSolve.Algebra (
 import Data.List (foldl')
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (isNothing)
+import Data.Set qualified as Set
 
 -- | Exact field arithmetic, with an exact test for zero.
 class Field a where
@@ -184,6 +190,155 @@ evalRatFun :: (v -> Rational) -> RatFun v -> Maybe Rational
 evalRatFun value (RatFun n d) = case evalPoly value d of
     0 -> Nothing
     dv -> Just (evalPoly value n / dv)
+
+{- | Substitutes the values given for some symbols, and keeps the others: none
+where the denominator becomes the zero polynomial.
+
+>>> let k = ratVar "k"; n = ratVar "n" :: RatFun String
+>>> fmap isConstant (substRatFun (\v -> if v == "k" then Just 2 else Nothing) (over (times k n) n))
+Just (Just (2 % 1))
+-}
+substRatFun :: (Ord v) => (v -> Maybe Rational) -> RatFun v -> Maybe (RatFun v)
+substRatFun value (RatFun n d)
+    | d' == polyConst 0 = Nothing
+    | otherwise = Just (tidy (RatFun (substPoly value n) d'))
+  where
+    d' = substPoly value d
+
+substPoly :: (Ord v) => (v -> Maybe Rational) -> Poly v -> Poly v
+substPoly value (Poly m) =
+    Poly . Map.filter (/= 0) $
+        Map.fromListWith
+            (+)
+            [ ( Map.filterWithKey (\v _ -> isNothing (value v)) mono
+              , q * product [x ^ k | (v, k) <- Map.toList mono, Just x <- [value v]]
+              )
+            | (mono, q) <- Map.toList m
+            ]
+
+{- | A rational function in lowest terms: its numerator and denominator
+divided by their greatest common divisor, the denominator's greatest term's
+coefficient 1.
+
+>>> let k = ratVar "k"; n = ratVar "n" :: RatFun String
+>>> let r = reduced (over (times k n) n) in (ratNumerator r, ratDenominator r) == (ratNumerator k, ratNumerator one)
+True
+-}
+reduced :: (Ord v) => RatFun v -> RatFun v
+reduced (RatFun n d) = RatFun (scalePoly (1 / c) (polyQuot n g)) (scalePoly (1 / c) d')
+  where
+    g = polyGcd n d
+    d' = polyQuot d g
+    c = maybe 1 snd (lookupMaxTerm d')
+
+{- | The greatest common divisor of two polynomials, over the rationals: a
+polynomial that divides both, and that every common divisor divides; its
+greatest term's coefficient is 1. The gcd of two zero polynomials is 0. By
+contents and primitive pseudo-remainder sequences, one symbol at a time.
+
+>>> let x = ratVar "x"; y = ratVar "y" :: RatFun String
+>>> polyGcd (ratNumerator (times (plus x y) x)) (ratNumerator (times (plus x y) y)) == ratNumerator (plus x y)
+True
+-}
+polyGcd :: (Ord v) => Poly v -> Poly v -> Poly v
+polyGcd a b
+    | a == polyConst 0 = monic b
+    | b == polyConst 0 = monic a
+    | otherwise = case Set.lookupMax (symbolsOf a <> symbolsOf b) of
+        Nothing -> polyConst 1
+        Just v ->
+            let ca = content v a
+                cb = content v b
+                pa = polyQuot a ca
+                pb = polyQuot b cb
+             in monic (mulPoly (polyGcd ca cb) (primitive v (prs v pa pb)))
+  where
+    prs v x y
+        | y == polyConst 0 = x
+        | degreeIn v y == 0 = polyConst 1
+        | otherwise = prs v y (primitive v (pseudoRemainder v x y))
+
+-- | A polynomial's coefficients as one in a symbol: polynomials in the others, by power.
+coefficientsIn :: (Ord v) => v -> Poly v -> Map Int (Poly v)
+coefficientsIn v (Poly m) =
+    Map.map
+        Poly
+        ( Map.fromListWith
+            (Map.unionWith (+))
+            [(Map.findWithDefault 0 v mono, Map.singleton (Map.delete v mono) q) | (mono, q) <- Map.toList m]
+        )
+
+-- | A polynomial's degree in a symbol; 0 for the zero polynomial.
+degreeIn :: (Ord v) => v -> Poly v -> Int
+degreeIn v = maybe 0 fst . Map.lookupMax . coefficientsIn v
+
+-- | The gcd of a polynomial's coefficients in a symbol.
+content :: (Ord v) => v -> Poly v -> Poly v
+content v = foldr polyGcd (polyConst 0) . Map.elems . coefficientsIn v
+
+-- | A polynomial divided by its content in a symbol.
+primitive :: (Ord v) => v -> Poly v -> Poly v
+primitive v p
+    | p == polyConst 0 = p
+    | otherwise = polyQuot p (content v p)
+
+-- | A symbol to a power, as a polynomial.
+powerOf :: v -> Int -> Poly v
+powerOf v k
+    | k == 0 = polyConst 1
+    | otherwise = Poly (Map.singleton (Map.singleton v k) 1)
+
+-- | The leading coefficient in a symbol.
+leadingIn :: (Ord v) => v -> Poly v -> Poly v
+leadingIn v = maybe (polyConst 0) snd . Map.lookupMax . coefficientsIn v
+
+-- | The pseudo-remainder of @x@ by @y@, as polynomials in a symbol; @y@ is not 0.
+pseudoRemainder :: (Ord v) => v -> Poly v -> Poly v -> Poly v
+pseudoRemainder v x y
+    | x == polyConst 0 || degreeIn v x < n = x
+    | otherwise =
+        pseudoRemainder
+            v
+            ( addPoly
+                (mulPoly l x)
+                (scalePoly (-1) (mulPoly (mulPoly (leadingIn v x) (powerOf v (degreeIn v x - n))) y))
+            )
+            y
+  where
+    n = degreeIn v y
+    l = leadingIn v y
+
+{- | The quotient of two polynomials, where the second divides the first
+exactly; the second is not 0.
+
+>>> let x = ratVar "x"; y = ratVar "y" :: RatFun String
+>>> polyQuot (ratNumerator (times (plus x y) y)) (ratNumerator y) == ratNumerator (plus x y)
+True
+-}
+polyQuot :: (Ord v) => Poly v -> Poly v -> Poly v
+polyQuot p q = case constantOf q of
+    Just c -> scalePoly (1 / c) p
+    Nothing -> case Set.lookupMax (symbolsOf q) of
+        Nothing -> error "DimSolve.Algebra.polyQuot: division by zero"
+        Just v -> go v p (polyConst 0)
+  where
+    go v r acc
+        | r == polyConst 0 = acc
+        | degreeIn v r < degreeIn v q = error "DimSolve.Algebra.polyQuot: not exact"
+        | otherwise =
+            let t = mulPoly (polyQuot (leadingIn v r) (leadingIn v q)) (powerOf v (degreeIn v r - degreeIn v q))
+             in go v (addPoly r (scalePoly (-1) (mulPoly t q))) (addPoly acc t)
+
+-- | A polynomial scaled so that its greatest term's coefficient is 1.
+monic :: Poly v -> Poly v
+monic p = maybe p (\(_, c) -> scalePoly (1 / c) p) (lookupMaxTerm p)
+
+lookupMaxTerm :: Poly v -> Maybe (Map v Int, Rational)
+lookupMaxTerm (Poly m) = Map.lookupMax m
+
+-- | The symbols a polynomial reads.
+symbolsOf :: (Ord v) => Poly v -> Set.Set v
+symbolsOf (Poly m) = Set.fromList (concatMap Map.keys (Map.keys m))
 
 {- | The constant a rational function is, if it is one: its numerator is its
 denominator times a constant.

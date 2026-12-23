@@ -68,11 +68,11 @@ import Data.List (nub, sortOn)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, listToMaybe, mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
-import DimSolve.Algebra (evalRatFun)
+import DimSolve.Algebra (Field (isZero), reduced, substRatFun)
 import DimSolve.Eval (EvalError (..), EvalProblem (..), evalExpr, evalRelation, holds)
 import DimSolve.Expr
 import DimSolve.Membership (member)
@@ -333,10 +333,9 @@ instantiateCase (SolveCase s choices schedule _) values
                     [ blockUnknowns b
                     | b <- scheduleBlocks schedule
                     , blockTime s b == ParameterTime
-                    , evalRatFun parameter (blockDeterminant s b) `elem` [Just 0, Nothing]
+                    , maybe True isZero (substRatFun (known . Of) (reduced (blockDeterminant s b)))
                     ]
             )
-    parameter n = fromMaybe 0 (known (Of n))
     -- The unknowns left free: those whose inversion or block needs a condition that fails, and those
     -- defined from them, directly or not, an opened division bound with its dividend included.
     leftFree = spread failing

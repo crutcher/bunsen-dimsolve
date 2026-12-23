@@ -1,0 +1,8 @@
+# The result of cancelled.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: undetermined
+  free: [w]
+template: {implied: [], call: []}

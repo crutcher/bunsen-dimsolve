@@ -1,0 +1,21 @@
+# The result of order.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[3]"], unknowns: [v, z], round: 1}
+        - {block: ["contract.accepts.a[1]", "contract.accepts.a[2]"], unknowns: [h, w], round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  halves:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.h, value: "5/2"}
+      - {check: membership, at: contract.for_some.v, value: "1/2"}
+      - {check: membership, at: contract.for_some.w, value: "1/2"}
+      - {check: membership, at: contract.for_some.z, value: "5/2"}

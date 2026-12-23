@@ -1,0 +1,15 @@
+# Two blocks in two rounds. a₀ and a₁ bind h and w in the first round of
+# blocks; a₂ reads h, so the block {a₂, a₃} in z and v binds in a later one.
+# fits is accepted; halves gives z = 9/2 and v = 5/2, which are not integers.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: [(+ h w), (- h w), (+ z v h), (- z v)]
+
+invocations:
+  fits: {shapes: {a: [5, 1, 9, 2]}}
+  halves: {shapes: {a: [5, 1, 10, 2]}}

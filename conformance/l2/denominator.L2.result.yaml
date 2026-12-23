@@ -1,0 +1,34 @@
+# The result of denominator.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: n, at: "contract.accepts.m[0]", round: 0}
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
+  call:
+    - {at: "contract.accepts.a[0]/0/1", membership: {domain: rat, ne: 0}}
+instances:
+  zero:
+    outcome: undetermined
+    free: [h, w]
+  one: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 6, n: 2, w: 0}
+    shapes:
+      m: [2]
+      a: [3, 6]

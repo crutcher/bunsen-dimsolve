@@ -1,0 +1,18 @@
+# Read's output for cancelled-divisor.yaml.
+contract:
+  for_some:
+    d: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    m: ["(+ d 1)"]
+    a: ["(+ h w (- (/ h d) (/ h d)))", "(- h w)"]
+invocations:
+  zero:
+    shapes:
+      m: [1]
+      a: [4, 2]
+  two:
+    shapes:
+      m: [3]
+      a: [4, 2]

@@ -1,0 +1,65 @@
+# Resolve's output for cancelled-divisor.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    d: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts: {m: 1, a: 2}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: +
+      args:
+        - h
+        - w
+        - {term: "contract.accepts.a[0]/2"}
+      time: call
+    "contract.accepts.a[0]/2":
+      apply: "-"
+      args:
+        - {term: "contract.accepts.a[0]/2/0"}
+        - {term: "contract.accepts.a[0]/2/1"}
+      time: call
+    "contract.accepts.a[0]/2/0":
+      apply: /
+      args: [h, d]
+      time: call
+    "contract.accepts.a[0]/2/1":
+      apply: /
+      args: [h, d]
+      time: call
+    "contract.accepts.a[1]":
+      apply: "-"
+      args: [h, w]
+      time: call
+    "contract.accepts.m[0]":
+      apply: +
+      args: [d, 1]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.m[0]", left: {given: "contract.accepts.m[0]"}, right: {term: "contract.accepts.m[0]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.m[0]", of: {given: "contract.accepts.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.d, of: d, membership: {domain: int}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.w, of: w, membership: {domain: rat}}
+  requirements:
+    - {at: "contract.accepts.a[0]/2/0/1", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "contract.accepts.a[0]/2/1/1", of: d, membership: {domain: rat, ne: 0}, time: call}
+  invocations:
+    zero:
+      shapes:
+        m: [1]
+        a: [4, 2]
+    two:
+      shapes:
+        m: [3]
+        a: [4, 2]

@@ -1,0 +1,62 @@
+# Resolve's output for denominator.yaml.
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+  variables:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts: {m: 1, a: 2}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: +
+      args:
+        - {term: "contract.accepts.a[0]/0"}
+        - w
+      time: call
+    "contract.accepts.a[0]/0":
+      apply: /
+      args: [h, n]
+      time: call
+    "contract.accepts.a[1]":
+      apply: +
+      args:
+        - h
+        - {term: "contract.accepts.a[1]/1"}
+      time: call
+    "contract.accepts.a[1]/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.a[1]/1/0"}
+        - w
+      time: call
+    "contract.accepts.a[1]/1/0":
+      apply: +
+      args: [n, k]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.m[0]", left: {given: "contract.accepts.m[0]"}, right: n}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.m[0]", of: {given: "contract.accepts.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: rat}}
+  requirements:
+    - {at: "contract.accepts.a[0]/0/1", of: n, membership: {domain: rat, ne: 0}, time: call}
+  instances:
+    zero: {k: 0}
+    one: {k: 1}
+  invocations:
+    fits:
+      instance: one
+      shapes:
+        m: [2]
+        a: [3, 6]

@@ -1,0 +1,24 @@
+# The result of constant-determinant.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      blocks:
+        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+instances:
+  three: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 4, w: 1}
+    shapes:
+      a: [7, 8]

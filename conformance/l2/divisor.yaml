@@ -1,0 +1,17 @@
+# A divisor inside a block's coefficient is nonzero by its operator's
+# requirement: over a parameter, an implied rule, so the instance with d = 0
+# is refused before the block is settled. The block itself is a block
+# condition, its determinant reading k and d.
+contract:
+  params:
+    d: {domain: int}
+    k: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: [(+ h (* k w)), (- (/ h d) w)]
+
+instances:
+  zero: {d: 0, k: 1}
+  two: {d: 2, k: 1}

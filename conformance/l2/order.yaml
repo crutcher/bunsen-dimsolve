@@ -1,0 +1,14 @@
+# Two independent blocks in one round, taken in path order of their first
+# equations: {a₀, a₃} in z and v, then {a₁, a₂} in h and w. In halves, each
+# gives values that are not integers.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: [(+ z v), (+ h w), (- h w), (- z v)]
+
+invocations:
+  halves: {shapes: {a: [3, 3, 2, 2]}}

@@ -1,0 +1,25 @@
+# Read's output for stage.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    m: [n]
+    a: ["(+ h (* (+ k (- n n)) w))", "(- h w)"]
+instances:
+  flat: {k: -1}
+  one: {k: 1}
+invocations:
+  flat:
+    instance: flat
+    shapes:
+      m: [3]
+      a: [5, 1]
+  fits:
+    instance: one
+    shapes:
+      m: [3]
+      a: [5, 1]

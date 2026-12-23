@@ -1,0 +1,16 @@
+# Read's output for chained.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: ["(+ h w)", "(- h w)", "(+ z v h)", "(- z v)"]
+invocations:
+  fits:
+    shapes:
+      a: [5, 1, 9, 2]
+  halves:
+    shapes:
+      a: [5, 1, 10, 2]

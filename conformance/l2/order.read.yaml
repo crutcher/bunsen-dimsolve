@@ -1,0 +1,13 @@
+# Read's output for order.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: ["(+ z v)", "(+ h w)", "(- h w)", "(- z v)"]
+invocations:
+  halves:
+    shapes:
+      a: [3, 3, 2, 2]

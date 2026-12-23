@@ -21,6 +21,7 @@ import Test.Tasty.QuickCheck (
     sized,
     testProperty,
     vectorOf,
+    (.&&.),
     (===),
  )
 
@@ -102,6 +103,30 @@ constants = forAll ((,) <$> genRatFun <*> genValues) $ \(r, xy) ->
                 (Just c, Just v) -> v == c
                 _ -> True
 
+-- | Lowest terms are canonical: @a c / (b c)@ and @a / b@ reduce to the same numerator and denominator.
+reducesCanonically :: Property
+reducesCanonically = forAll ((,,) <$> genRatFun <*> genRatFun <*> genRatFun) $ \(a, b, c) ->
+    checkCoverage
+        . cover 10 (not (isZero b) && not (isZero c) && isConstant c == Nothing) "a common factor"
+        $ isZero b
+            || isZero c
+            || let r1 = reduced (over (times a c) (times b c))
+                   r2 = reduced (over a b)
+                in (ratNumerator r1, ratDenominator r1) == (ratNumerator r2, ratDenominator r2)
+
+-- | Lowest terms keep the function, and their gcd is 1.
+reducesKeeps :: Property
+reducesKeeps = forAll genRatFun $ \r ->
+    let r' = reduced r
+     in r' === r .&&. (isZero r' || polyGcd (ratNumerator r') (ratDenominator r') == ratNumerator one)
+
+-- | Substituting 'X' and then evaluating at 'Y' is evaluating at both.
+substitutes :: Property
+substitutes = forAll ((,) <$> genRatFun <*> genValues) $ \(r, xy@(x, y)) ->
+    case (substRatFun (\case X -> Just x; Y -> Nothing) r, evalRatFun (valueOf xy) r) of
+        (Just r', Just v) -> evalRatFun (valueOf (0, y)) r' === Just v
+        _ -> property True
+
 -- | A matrix is singular exactly when its determinant is 0, and a solution solves it.
 solves :: Property
 solves = forAll ((,) <$> genSquare <*> vectorOf 4 genRational) $ \(m, b0) ->
@@ -146,6 +171,9 @@ tests =
         [ testProperty "evaluation agrees with the operations" evaluates
         , testProperty "a / b * b is a" cancels
         , testProperty "isConstant is the constant it evaluates to" constants
+        , testProperty "lowest terms are canonical" reducesCanonically
+        , testProperty "lowest terms keep the function, with a gcd of 1" reducesKeeps
+        , testProperty "substituting, then evaluating, is evaluating" substitutes
         , testProperty "solve solves exactly the nonsingular systems" solves
         , testProperty "the first basis spans with the rows' rank" bases
         , testProperty "a symbolic determinant evaluates to the numeric one" symbolicDeterminant

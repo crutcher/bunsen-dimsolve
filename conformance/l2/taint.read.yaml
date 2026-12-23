@@ -1,0 +1,18 @@
+# Read's output for taint.yaml.
+contract:
+  for_some:
+    n: {domain: int, le: 4}
+    s: {domain: int}
+    t: {domain: int}
+  accepts:
+    m: [n]
+    p: ["(+ s (* (- n 4) t))", "(+ s t)"]
+invocations:
+  tainted:
+    shapes:
+      m: [5]
+      p: [3, 3]
+  fits:
+    shapes:
+      m: [4]
+      p: [3, 5]

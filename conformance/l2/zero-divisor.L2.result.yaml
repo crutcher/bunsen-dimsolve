@@ -1,0 +1,20 @@
+# The result of zero-divisor.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: beyond_profile
+  needs:
+    level: L2
+    extensions: [monomial]
+  at: contract.for_some.h
+template:
+  implied:
+    - {at: "contract.accepts.a[0]/1/1", membership: {domain: rat, ne: 0}}
+  call: []
+instances:
+  one: {outcome: refused, check: membership, at: "contract.accepts.a[0]/1/1", value: 0}

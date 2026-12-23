@@ -1,0 +1,16 @@
+# A block at the call that reads a tainted value reports no determinacy. The
+# block {p₀, p₁} in s and t has determinant 5 - n. In tainted, n is 5: past
+# its le, so n is tainted, and so is the block, which is singular but
+# reports nothing. In fits, n is 4, and the block gives s = 3 and t = 2.
+contract:
+  for_some:
+    n: {domain: int, le: 4}
+    s: {domain: int}
+    t: {domain: int}
+  accepts:
+    m: [n]
+    p: [(+ s (* (- n 4) t)), (+ s t)]
+
+invocations:
+  tainted: {shapes: {m: [5], p: [3, 3]}}
+  fits: {shapes: {m: [4], p: [3, 5]}}

@@ -1,0 +1,15 @@
+# A coefficient with no value as a rational function makes its equation not
+# affine. In a₀ the coefficient of w is 1/(k - k), so the block of a₀ and a₁
+# is not taken, and the contract is beyond profile. Every instance is refused
+# anyway, by the divisor's implied rule.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: [(+ h (/ w (- k k))), (- h w)]
+
+instances:
+  one: {k: 1}

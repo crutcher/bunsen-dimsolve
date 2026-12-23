@@ -1,0 +1,24 @@
+# The result of taint.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: n, at: "contract.accepts.m[0]", round: 0}
+      blocks:
+        - {block: ["contract.accepts.p[0]", "contract.accepts.p[1]"], unknowns: [s, t], round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  tainted:
+    outcome: rejected
+    failures:
+      - {check: membership, at: contract.for_some.n, value: 5}
+  fits:
+    outcome: accepted
+    witness: {n: 4, s: 3, t: 2}
+    shapes:
+      m: [4]
+      p: [3, 5]

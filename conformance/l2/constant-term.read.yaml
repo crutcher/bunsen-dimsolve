@@ -1,0 +1,7 @@
+# Read's output for constant-term.yaml.
+contract:
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: ["(+ h (* (max 1 2) w))", "(+ h (* 2 w))"]

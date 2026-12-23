@@ -1,0 +1,9 @@
+# A coefficient that cancels is no edge. a₁ is h + w - w: its coefficient for
+# w is 0, so the first basis matches a₁ to h alone, and w is free.
+contract:
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [n, (- (+ h w) w)]

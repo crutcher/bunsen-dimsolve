@@ -1,0 +1,11 @@
+# Read's output for zero-divisor.yaml.
+contract:
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: ["(+ h (/ w (- k k)))", "(- h w)"]
+instances:
+  one: {k: 1}

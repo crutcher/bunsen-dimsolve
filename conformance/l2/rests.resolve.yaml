@@ -1,0 +1,74 @@
+# Resolve's output for rests.yaml.
+outcome: valid
+system:
+  params:
+    p: {domain: int}
+  variables:
+    h: {domain: rat}
+    w: {domain: rat}
+    c: {domain: rat}
+  accepts: {x: 3}
+  syms: []
+  terms:
+    "contract.accepts.x[0]":
+      apply: +
+      args:
+        - {term: "contract.accepts.x[0]/0"}
+        - w
+        - {term: "contract.accepts.x[0]/2"}
+      time: call
+    "contract.accepts.x[0]/0":
+      apply: "*"
+      args: [0, h]
+      time: call
+    "contract.accepts.x[0]/2":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.x[0]/2/0"}
+        - c
+      time: call
+    "contract.accepts.x[0]/2/0":
+      apply: +
+      args: [p, 2]
+      time: parameter
+    "contract.accepts.x[1]":
+      apply: +
+      args: [h, 1]
+      time: call
+    "contract.accepts.x[2]":
+      apply: +
+      args:
+        - h
+        - {term: "contract.accepts.x[2]/1"}
+        - {term: "contract.accepts.x[2]/2"}
+      time: call
+    "contract.accepts.x[2]/1":
+      apply: "*"
+      args: [2, w]
+      time: call
+    "contract.accepts.x[2]/2":
+      apply: "*"
+      args: [2, c]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: {term: "contract.accepts.x[2]"}}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.c, of: c, membership: {domain: rat}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.w, of: w, membership: {domain: rat}}
+  requirements: []
+  instances:
+    singular: {p: -1}
+    base: {p: 0}
+  invocations:
+    fits:
+      instance: base
+      shapes:
+        x: [3, 2, 7]

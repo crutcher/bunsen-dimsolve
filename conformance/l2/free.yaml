@@ -1,0 +1,12 @@
+# The free variables can differ between levels. a₁ is twice a₀: L1, which
+# sees only which variables each equation reads, matches a₀ to h and a₁ to
+# w, and leaves u and v free; L2 sees that a₁ adds no rank, so the first
+# basis is a₀ and a₂, and h, u, v and w are all free.
+contract:
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    u: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: [(+ h w), (* 2 (+ h w)), (+ u v)]
