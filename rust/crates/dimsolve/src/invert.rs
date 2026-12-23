@@ -24,6 +24,12 @@
 //! The divisor of `/` is the operator's own requirement: over parameters an
 //! implied rule, at a call a call requirement, both from resolve. It is never
 //! a determinacy condition.
+//!
+//! From L3 the unknown may be an opened division's quotient or remainder
+//! ([`Unknown::Part`]): the way down then ends at a term of the division that
+//! gives it, and a `ceil`'s quotient is the negation of that term's value. A
+//! defining equation `e = c·k + m` defines a variable of its dividend `e`,
+//! with `c·k + m` as its [`Target`].
 
 use crate::{
     eval::Evaluator,
@@ -36,6 +42,7 @@ use crate::{
     system::{
         BindingTime,
         DimRef,
+        DivId,
         Equation,
         NameRef,
         Operand,
@@ -43,18 +50,23 @@ use crate::{
         System,
         TermId,
         TermKind,
-        VarId,
+        Unknown,
     },
 };
 
-/// The value an inverted side must take: a given dim's, or the rule's other
-/// side's.
+/// The value an inverted side must take: a given dim's, the rule's other
+/// side's, or a defining equation's `c·k + m`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
     /// The given value of an accepted dim.
     Given(DimRef),
     /// The other side of an equality rule.
     Term(TermId),
+    /// The divisor times the quotient, plus the remainder, of a division whose
+    /// defining equation is inverted for a variable of its dividend; negated
+    /// when the division's first term is a `ceil`, whose written argument is
+    /// the dividend's negation.
+    Division(DivId),
 }
 
 /// One step on the way down: an operator's term, through syms, and which of
@@ -74,12 +86,15 @@ pub struct Inversion {
     /// The equation.
     pub equation: Equation,
     /// The unknown it defines.
-    pub unknown: VarId,
+    pub unknown: Unknown,
     /// The value its side must take.
     pub target: Target,
     /// The steps, from the side down to the unknown, each through syms. None
     /// when the side is the unknown itself.
     pub steps: Vec<Descent>,
+    /// Whether the unknown is the negation of the value at the end of the way
+    /// down: a quotient reached at a `ceil`.
+    pub negated: bool,
 }
 
 /// The value one step gives the argument holding the unknown, from the value
@@ -159,9 +174,10 @@ pub(crate) fn in_divisor(
 }
 
 /// Finds how an equation defines an unknown, when it does: the unknown occurs
-/// in it once, counting through syms; every other variable it reads is bound;
+/// in it once, counting through syms; every other unknown it reads is bound;
 /// and each operator on the way down can be inverted, with no requirement
-/// failing of a constant.
+/// failing of a constant. A defining equation defines only a variable of its
+/// dividend this way.
 ///
 /// ```
 /// use dimsolve::{
@@ -170,6 +186,7 @@ pub(crate) fn in_divisor(
 ///     resolve::resolve_case,
 ///     system::{
 ///         Equation,
+///         Unknown,
 ///         VarId,
 ///     },
 /// };
@@ -181,21 +198,51 @@ pub(crate) fn in_divisor(
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let eqs = sys.equations();
-/// let inv = try_define(&sys, eqs[0], VarId(0), |_| true).unwrap();
+/// let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
+/// let inv = try_define(&sys, eqs[0], h, |_| true).unwrap();
 /// assert_eq!(inv.steps.len(), 2);
 /// assert_eq!(inv.conditions(&sys)[0].at.to_string(), "contract.accepts.a[0]/0/1");
 /// // A constant other factor of 0: never defines w.
-/// assert!(try_define(&sys, eqs[1], VarId(1), |_| true).is_none());
+/// assert!(try_define(&sys, eqs[1], w, |_| true).is_none());
 /// // h occurs twice.
-/// assert!(try_define(&sys, eqs[2], VarId(0), |_| true).is_none());
+/// assert!(try_define(&sys, eqs[2], h, |_| true).is_none());
 /// // w is not bound.
-/// assert!(try_define(&sys, eqs[0], VarId(0), |v| v != VarId(1)).is_some());
+/// assert!(try_define(&sys, eqs[0], h, |v| v != w).is_some());
+/// ```
+///
+/// From L3, a term of an opened division gives its quotient or remainder:
+///
+/// ```
+/// use dimsolve::{
+///     invert::try_define,
+///     read::read_case,
+///     resolve::resolve_case,
+///     system::{
+///         DivId,
+///         Equation,
+///         Part,
+///         Unknown,
+///         VarId,
+///     },
+/// };
+///
+/// let case = read_case(
+///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ (ceil (/ h 2)) w), w]}}",
+/// )
+/// .unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let k = Unknown::Part(DivId(0), Part::Quotient);
+/// let inv = try_define(&sys, sys.equations()[0], k, |_| true).unwrap();
+/// assert!(inv.negated);
+/// // The defining equation, (neg (/ h 2)) = k + m, defines h.
+/// let inv = try_define(&sys, Equation::Defining(DivId(0)), Unknown::Var(VarId(0)), |_| true).unwrap();
+/// assert_eq!(inv.steps.len(), 1);
 /// ```
 pub fn try_define(
     sys: &System,
     equation: Equation,
-    unknown: VarId,
-    bound: impl Fn(VarId) -> bool,
+    unknown: Unknown,
+    bound: impl Fn(Unknown) -> bool,
 ) -> Option<Inversion> {
     let (side, target) = match equation {
         Equation::Dim(d) => (sys.accepts[d.shape.0].dims[d.index].term, Target::Given(d)),
@@ -210,6 +257,12 @@ pub fn try_define(
                 (rel.rhs, Target::Term(rel.lhs))
             }
         }
+        Equation::Defining(d) => {
+            if matches!(unknown, Unknown::Part(e, _) if e == d) {
+                return None;
+            }
+            (sys.divisions[d.0].dividend, Target::Division(d))
+        }
     };
     let total: usize = sys
         .equation_terms(equation)
@@ -220,7 +273,7 @@ pub fn try_define(
         return None;
     }
     if !sys
-        .equation_vars(equation)
+        .equation_unknowns(equation)
         .into_iter()
         .all(|v| v == unknown || bound(v))
     {
@@ -235,9 +288,15 @@ pub fn try_define(
     };
     let mut steps = Vec::new();
     let mut node = sys.through_syms(side);
-    loop {
+    let negated = loop {
+        if let Some(w) = sys.writes(node) {
+            if unknown == Unknown::Part(w.division, w.part) {
+                break w.negated;
+            }
+            return None;
+        }
         match &sys.term(node).kind {
-            TermKind::Ref(NameRef::Var(v)) if *v == unknown => break,
+            TermKind::Ref(NameRef::Var(v)) if unknown == Unknown::Var(*v) => break false,
             TermKind::Op(op, args) if invertible(*op) => {
                 let arg = args.iter().position(|a| sys.occurrences(*a, unknown) > 0)?;
                 let step = Descent { term: node, arg };
@@ -273,12 +332,13 @@ pub fn try_define(
             }
             _ => return None,
         }
-    }
+    };
     Some(Inversion {
         equation,
         unknown,
         target,
         steps,
+        negated,
     })
 }
 
@@ -293,7 +353,10 @@ impl Inversion {
     ///     invert::try_define,
     ///     read::read_case,
     ///     resolve::resolve_case,
-    ///     system::VarId,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
     /// };
     ///
     /// let case = read_case(
@@ -303,7 +366,7 @@ impl Inversion {
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
-    /// let inv = try_define(&sys, sys.equations()[0], VarId(0), |_| true).unwrap();
+    /// let inv = try_define(&sys, sys.equations()[0], Unknown::Var(VarId(0)), |_| true).unwrap();
     /// let at: Vec<String> = inv.conditions(&sys).iter().map(|r| r.at.to_string()).collect();
     /// // m, the other parameter factor, then k, the numerator above q.
     /// assert_eq!(at, ["contract.accepts.a[0]/2", "contract.accepts.a[0]/1/0"]);
@@ -329,15 +392,18 @@ impl Inversion {
             .collect()
     }
 
-    /// The variables the inversion reads, besides its unknown: every other
-    /// variable of its equation.
+    /// The unknowns the inversion reads, besides its own: every other unknown
+    /// of its equation.
     ///
     /// ```
     /// use dimsolve::{
     ///     invert::try_define,
     ///     read::read_case,
     ///     resolve::resolve_case,
-    ///     system::VarId,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
     /// };
     ///
     /// let case = read_case(
@@ -345,16 +411,16 @@ impl Inversion {
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
-    /// let inv = try_define(&sys, sys.equations()[1], VarId(1), |_| true).unwrap();
-    /// assert_eq!(inv.reads(&sys), [VarId(0)]);
+    /// let inv = try_define(&sys, sys.equations()[1], Unknown::Var(VarId(1)), |_| true).unwrap();
+    /// assert_eq!(inv.reads(&sys), [Unknown::Var(VarId(0))]);
     /// // d, bound at the call, is checked there: no determinacy condition.
     /// assert!(inv.conditions(&sys).is_empty());
     /// ```
     pub fn reads(
         &self,
         sys: &System,
-    ) -> Vec<VarId> {
-        sys.equation_vars(self.equation)
+    ) -> Vec<Unknown> {
+        sys.equation_unknowns(self.equation)
             .into_iter()
             .filter(|v| *v != self.unknown)
             .collect()
@@ -367,6 +433,10 @@ mod tests {
     use crate::{
         read::read_case,
         resolve::resolve_case,
+        system::{
+            Part,
+            VarId,
+        },
     };
 
     fn system(text: &str) -> System {
@@ -378,7 +448,7 @@ mod tests {
     fn defines(text: &str) -> Option<Vec<String>> {
         let sys = system(text);
         let eq = sys.equations()[0];
-        try_define(&sys, eq, VarId(0), |_| true).map(|inv| {
+        try_define(&sys, eq, Unknown::Var(VarId(0)), |_| true).map(|inv| {
             inv.conditions(&sys)
                 .iter()
                 .map(|r| r.at.to_string())
@@ -481,7 +551,51 @@ mod tests {
     fn every_other_variable_must_be_bound() {
         let sys = system(&contract("", "(+ u w)"));
         let eq = sys.equations()[0];
-        assert!(try_define(&sys, eq, VarId(0), |v| v == VarId(1)).is_some());
-        assert!(try_define(&sys, eq, VarId(0), |_| false).is_none());
+        let (u, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
+        assert!(try_define(&sys, eq, u, |v| v == w).is_some());
+        assert!(try_define(&sys, eq, u, |_| false).is_none());
+    }
+
+    #[test]
+    fn a_term_of_an_opened_division_gives_its_part() {
+        let sys = system(
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}},
+             accepts: {a: [(+ (mod h 4) w), (* 2 (div h 4)), (+ h (div h 4))]}}",
+        );
+        let eqs = sys.equations();
+        let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
+        let k = Unknown::Part(DivId(0), Part::Quotient);
+        let m = Unknown::Part(DivId(0), Part::Remainder);
+        // The remainder, with w bound; never h, which the term doesn't read.
+        let inv = try_define(&sys, eqs[0], m, |u| u == w).unwrap();
+        assert!(inv.steps.len() == 1 && !inv.negated);
+        assert!(try_define(&sys, eqs[0], h, |_| true).is_none());
+        assert!(try_define(&sys, eqs[1], k, |_| true).is_some());
+        assert!(try_define(&sys, eqs[1], m, |_| true).is_none());
+        // h occurs once: the term of the division reads its quotient.
+        assert!(try_define(&sys, eqs[2], h, |u| u == k).is_some());
+        assert!(try_define(&sys, eqs[2], h, |_| false).is_none());
+    }
+
+    #[test]
+    fn a_defining_equation_defines_a_variable_of_its_dividend() {
+        let sys = system(
+            "contract: {params: {s: {domain: int}}, for_some: {h: {domain: int}},
+             accepts: {a: [(div (* h s) 4)]}}\ninstances: {}",
+        );
+        let eq = Equation::Defining(DivId(0));
+        let h = Unknown::Var(VarId(0));
+        let k = Unknown::Part(DivId(0), Part::Quotient);
+        let inv = try_define(&sys, eq, h, |_| true).unwrap();
+        assert_eq!(inv.target, Target::Division(DivId(0)));
+        let at: Vec<String> = inv
+            .conditions(&sys)
+            .iter()
+            .map(|r| r.at.to_string())
+            .collect();
+        assert_eq!(at, ["contract.accepts.a[0]/0/1"]);
+        // Its quotient and remainder must be bound; and it never defines them.
+        assert!(try_define(&sys, eq, h, |u| u != k).is_none());
+        assert!(try_define(&sys, eq, k, |_| true).is_none());
     }
 }

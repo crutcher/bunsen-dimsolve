@@ -1,12 +1,16 @@
-//! Affine equations and their blocks, at L2.
+//! Affine equations and their blocks, at L2 and L3.
 //!
-//! An equation is **affine** in the unbound variables when each occurs in it
+//! An equation is **affine** in the unbound unknowns when each occurs in it
 //! only under `+`, `-`, `neg`, `*` with at most one factor that holds an
-//! unbound variable, and `/` with none in its divisor, counting through syms
+//! unbound unknown, and `/` with none in its divisor, counting through syms
 //! (`spec/levels.md`, L2). It is then `Σ cᵥ·v + d = 0`, its left side less its
 //! right. [`affine_form`] writes an equation so, as an [`Affine`]: each
 //! coefficient, and the rest `d`, a sum of [`Product`]s of terms that read no
-//! unbound variable, which forward evaluation gives values at the call.
+//! unbound unknown, which forward evaluation gives values at the call.
+//!
+//! From L3 the unknowns include the opened divisions' quotients and remainders
+//! ([`Unknown`]): a term of an opened division is its part, negated for a
+//! `ceil`, and a defining equation `e = c·k + m` is `e − c·k − m = 0`.
 //!
 //! [`Coefficients`] reads the same products as rational functions of the
 //! parameters and bound variables they read, so that [`crate::poly::rank`] is
@@ -38,17 +42,19 @@ use crate::{
     system::{
         BindingTime,
         DimRef,
+        DivId,
         Equation,
         NameRef,
+        Part,
         System,
         TermId,
         TermKind,
-        VarId,
+        Unknown,
     },
 };
 
-/// A product of terms that read no unbound variable: a constant scale, times
-/// each factor, over each divisor.
+/// A product of terms that read no unbound unknown: a constant scale, times
+/// each factor and each bound part, over each divisor.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Product {
     /// The constant scale: the signs, the numbers among the factors, and the
@@ -56,6 +62,9 @@ pub struct Product {
     pub scale: Rat,
     /// The factors, evaluated forward.
     pub factors: Vec<TermId>,
+    /// The bound quotients and remainders it is a multiple of, which no
+    /// written term gives: those of a defining equation's other side.
+    pub parts: Vec<(DivId, Part)>,
     /// The divisors, evaluated forward, each nonzero by its operator's
     /// requirement.
     pub divisors: Vec<TermId>,
@@ -72,9 +81,18 @@ impl Product {
         }
     }
 
-    /// The terms it reads.
+    /// The terms it reads, but its parts.
     pub fn terms(&self) -> impl Iterator<Item = TermId> + '_ {
         self.factors.iter().chain(&self.divisors).copied()
+    }
+
+    fn one() -> Product {
+        Product {
+            scale: Rat::one(),
+            factors: vec![],
+            parts: vec![],
+            divisors: vec![],
+        }
     }
 }
 
@@ -82,9 +100,9 @@ impl Product {
 /// accepted dim's expression less its given value.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Affine {
-    /// Each unbound variable it reads, in variable order, with its
-    /// coefficient: the sum of its products, one for each occurrence.
-    pub coefficients: Vec<(VarId, Vec<Product>)>,
+    /// Each unbound unknown it reads, in unknown order, with its coefficient:
+    /// the sum of its products, one for each occurrence.
+    pub coefficients: Vec<(Unknown, Vec<Product>)>,
     /// The rest, but the given value: the sum of its products.
     pub rest: Vec<Product>,
     /// The accepted dim whose given value is subtracted, for an accepted dim.
@@ -96,10 +114,10 @@ pub struct Affine {
 }
 
 impl Affine {
-    /// A variable's coefficient: its products, none when it doesn't occur.
+    /// An unknown's coefficient: its products, none when it doesn't occur.
     pub fn coefficient(
         &self,
-        v: VarId,
+        v: Unknown,
     ) -> &[Product] {
         self.coefficients
             .iter()
@@ -108,7 +126,7 @@ impl Affine {
     }
 }
 
-/// Writes an equation as an affine form in the unbound variables, when it is
+/// Writes an equation as an affine form in the unbound unknowns, when it is
 /// affine in them: when it is written so, and each coefficient has a value as
 /// a rational function.
 ///
@@ -117,7 +135,13 @@ impl Affine {
 ///     affine::affine_form,
 ///     read::read_case,
 ///     resolve::resolve_case,
-///     system::VarId,
+///     system::{
+///         DivId,
+///         Equation,
+///         Part,
+///         Unknown,
+///         VarId,
+///     },
 /// };
 ///
 /// let case = read_case(
@@ -127,17 +151,26 @@ impl Affine {
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let eqs = sys.equations();
-/// let unbound = |_: VarId| true;
+/// let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
+/// let unbound = |_: Unknown| true;
 /// let a0 = affine_form(&sys, eqs[0], unbound).unwrap();
 /// // h twice, with scale 1 each; w once, times k.
-/// assert_eq!(a0.coefficient(VarId(0)).len(), 2);
-/// assert_eq!(a0.coefficient(VarId(1))[0].factors.len(), 1);
+/// assert_eq!(a0.coefficient(h).len(), 2);
+/// assert_eq!(a0.coefficient(w)[0].factors.len(), 1);
 /// assert!(a0.given.is_some());
 /// // A product of unknowns, and an unknown in a divisor, are not affine.
 /// assert!(affine_form(&sys, eqs[1], unbound).is_none());
 /// assert!(affine_form(&sys, eqs[2], unbound).is_none());
 /// // With w bound, the product is affine in h.
-/// assert!(affine_form(&sys, eqs[1], |v| v == VarId(0)).is_some());
+/// assert!(affine_form(&sys, eqs[1], |v| v == h).is_some());
+///
+/// // A defining equation, (* 2 h) = 4·k + m.
+/// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [(ceil (/ (* 2 h) 4))]}}").unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let f = affine_form(&sys, Equation::Defining(DivId(0)), |_| true).unwrap();
+/// let k = Unknown::Part(DivId(0), Part::Quotient);
+/// assert_eq!(f.coefficients.len(), 3);
+/// assert_eq!(f.coefficient(k)[0].scale, (-1).into());
 ///
 /// // w's coefficient, 1/(k - k), has no value.
 /// let case = read_case(
@@ -151,7 +184,7 @@ impl Affine {
 pub fn affine_form(
     sys: &System,
     equation: Equation,
-    unbound: impl Fn(VarId) -> bool,
+    unbound: impl Fn(Unknown) -> bool,
 ) -> Option<Affine> {
     let mut form = Form {
         sys,
@@ -160,11 +193,7 @@ pub fn affine_form(
         rest: Vec::new(),
         divisors: Vec::new(),
     };
-    let one = Product {
-        scale: Rat::one(),
-        factors: vec![],
-        divisors: vec![],
-    };
+    let one = Product::one();
     let given = match equation {
         Equation::Dim(d) => {
             form.decompose(sys.accepts[d.shape.0].dims[d.index].term, one)?;
@@ -177,6 +206,26 @@ pub fn affine_form(
             }
             form.decompose(rel.lhs, one.clone())?;
             form.decompose(rel.rhs, one.times(&-Rat::one()))?;
+            None
+        }
+        Equation::Defining(d) => {
+            let division = &sys.divisions[d.0];
+            let sign = if division.negated {
+                -Rat::one()
+            } else {
+                Rat::one()
+            };
+            form.decompose(division.dividend, one.times(&sign))?;
+            // Less the divisor times the quotient, less the remainder.
+            let mut times_c = one.times(&-Rat::one());
+            if let Some(c) = division.divisor {
+                match &sys.term(sys.through_syms(c)).kind {
+                    TermKind::Num(n) => times_c.scale = times_c.scale * n.clone(),
+                    _ => times_c.factors.push(c),
+                }
+            }
+            form.part(d, Part::Quotient, times_c);
+            form.part(d, Part::Remainder, one.times(&-Rat::one()));
             None
         }
     };
@@ -198,17 +247,36 @@ pub fn affine_form(
 struct Form<'a, F> {
     sys: &'a System,
     unbound: &'a F,
-    coefficients: BTreeMap<VarId, Vec<Product>>,
+    coefficients: BTreeMap<Unknown, Vec<Product>>,
     rest: Vec<Product>,
     divisors: Vec<TermId>,
 }
 
-impl<F: Fn(VarId) -> bool> Form<'_, F> {
+impl<F: Fn(Unknown) -> bool> Form<'_, F> {
     fn holds_unbound(
         &self,
         t: TermId,
     ) -> bool {
-        self.sys.vars_read(t).into_iter().any(self.unbound)
+        self.sys.unknowns_read(t).into_iter().any(self.unbound)
+    }
+
+    /// Adds a quotient or a remainder, times `outer`, that no written term
+    /// gives: to its coefficient when it is unbound, and to the rest when not.
+    fn part(
+        &mut self,
+        d: DivId,
+        part: Part,
+        mut outer: Product,
+    ) {
+        if (self.unbound)(Unknown::Part(d, part)) {
+            self.coefficients
+                .entry(Unknown::Part(d, part))
+                .or_default()
+                .push(outer);
+        } else if !outer.scale.is_zero() {
+            outer.parts.push((d, part));
+            self.rest.push(outer);
+        }
     }
 
     /// Adds `t`, times `outer`, to the form; `None` when it is not affine.
@@ -230,9 +298,24 @@ impl<F: Fn(VarId) -> bool> Form<'_, F> {
             return Some(());
         }
         let node = sys.through_syms(t);
+        if let Some(w) = sys.writes(node) {
+            let outer = if w.negated {
+                outer.times(&-Rat::one())
+            } else {
+                outer
+            };
+            self.coefficients
+                .entry(Unknown::Part(w.division, w.part))
+                .or_default()
+                .push(outer);
+            return Some(());
+        }
         match &sys.term(node).kind {
             TermKind::Ref(NameRef::Var(v)) => {
-                self.coefficients.entry(*v).or_default().push(outer);
+                self.coefficients
+                    .entry(Unknown::Var(*v))
+                    .or_default()
+                    .push(outer);
                 Some(())
             }
             TermKind::Op(Op::Add, args) => {
@@ -289,18 +372,20 @@ impl<F: Fn(VarId) -> bool> Form<'_, F> {
 pub const MAX_EXPANDED_POWER: i32 = 64;
 
 /// Coefficients and terms as rational functions of the parameters and bound
-/// variables they read (`spec/levels.md`, L2, Rank).
+/// unknowns they read (`spec/levels.md`, L2, Rank).
 ///
 /// A constant term is its value, and so, under parameter values
 /// ([`Coefficients::with_params`]), is a term known at instantiate. A
-/// parameter, and a bound variable, is a symbol. Through `+`, `-`, `neg`, `*`
-/// and `/` a term is the rational function of its arguments, and through `^`
-/// with a constant integer exponent of at most [`MAX_EXPANDED_POWER`] the power
-/// of its base (`spec/levels.md`, L5, Coefficients). Any other term is an
-/// atom, one symbol for every term that prints the same, through syms: a power
-/// with another exponent, and every other operator. A term has no value as a
-/// rational function when a value it reads has none, when it divides by 0 as
-/// a rational function, or when it raises 0 to a negative power.
+/// parameter, a bound variable, and the quotient or remainder that a term of
+/// an opened division gives (negated for a `ceil`), is a symbol. Through `+`,
+/// `-`, `neg`, `*` and `/` a term is the rational function of its arguments,
+/// and through `^` with a constant integer exponent of at most
+/// [`MAX_EXPANDED_POWER`] the power of its base (`spec/levels.md`, L5,
+/// Coefficients). Any other term is an atom, one symbol for every term that
+/// prints the same, through syms: a power with another exponent, and every
+/// other operator. A term has no value as a rational function when a value it
+/// reads has none, when it divides by 0 as a rational function, or when it
+/// raises 0 to a negative power.
 ///
 /// ```
 /// use dimsolve::{
@@ -402,7 +487,7 @@ impl<'a> Coefficients<'a> {
     ) -> BindingTime {
         match s {
             Symbol::Param(_) => BindingTime::Parameter,
-            Symbol::Var(_) => BindingTime::Call,
+            Symbol::Var(_) | Symbol::Part(..) => BindingTime::Call,
             Symbol::Atom(name) => self.atoms.get(name).copied().unwrap_or(BindingTime::Call),
         }
     }
@@ -417,6 +502,10 @@ impl<'a> Coefficients<'a> {
         let t = sys.through_syms(t);
         if sys.term(t).bt <= self.known {
             return self.values.term(t).value.map(RatFunc::constant);
+        }
+        if let Some(w) = sys.writes(t) {
+            let part = RatFunc::symbol(Symbol::Part(w.division, w.part));
+            return Some(if w.negated { part.neg() } else { part });
         }
         Some(match &sys.term(t).kind {
             TermKind::Num(n) => RatFunc::constant(n.clone()),
@@ -467,6 +556,9 @@ impl<'a> Coefficients<'a> {
             for f in &p.factors {
                 x = x.mul(&self.term(*f)?);
             }
+            for (d, part) in &p.parts {
+                x = x.mul(&RatFunc::symbol(Symbol::Part(*d, *part)));
+            }
             for d in &p.divisors {
                 x = x.div(&self.term(*d)?)?;
             }
@@ -481,7 +573,7 @@ impl<'a> Coefficients<'a> {
     pub fn rows(
         &mut self,
         forms: &[&Affine],
-        unknowns: &[VarId],
+        unknowns: &[Unknown],
     ) -> Option<Vec<Vec<RatFunc>>> {
         forms
             .iter()
@@ -531,7 +623,10 @@ fn expanded(
 ///     },
 ///     read::read_case,
 ///     resolve::resolve_case,
-///     system::VarId,
+///     system::{
+///         Unknown,
+///         VarId,
+///     },
 /// };
 ///
 /// let case = read_case(
@@ -542,13 +637,13 @@ fn expanded(
 /// let sys = resolve_case(&case).unwrap().system;
 /// let forms: Vec<_> = sys.equations().into_iter().map(|e| affine_form(&sys, e, |_| true).unwrap()).collect();
 /// let forms: Vec<_> = forms.iter().collect();
-/// let unknowns = [VarId(0), VarId(1), VarId(2)];
+/// let unknowns = [Unknown::Var(VarId(0)), Unknown::Var(VarId(1)), Unknown::Var(VarId(2))];
 /// assert_eq!(basis(&mut Coefficients::new(&sys), &forms, &unknowns), [0, 2]);
 /// ```
 pub fn basis(
     c: &mut Coefficients<'_>,
     forms: &[&Affine],
-    unknowns: &[VarId],
+    unknowns: &[Unknown],
 ) -> Vec<usize> {
     let rows = c
         .rows(forms, unknowns)
@@ -570,8 +665,8 @@ pub fn basis(
 pub struct Block {
     /// Its equations, in path order.
     pub equations: Vec<Equation>,
-    /// Its unknowns, in variable order.
-    pub unknowns: Vec<VarId>,
+    /// Its unknowns, in unknown order.
+    pub unknowns: Vec<Unknown>,
     /// Each equation's affine form, in the order of [`equations`](Block::equations).
     pub forms: Vec<Affine>,
     /// The stage at which whether it is singular is decided: that of its
@@ -599,6 +694,7 @@ impl Block {
     ///     resolve::resolve_case,
     ///     system::{
     ///         BindingTime,
+    ///         Unknown,
     ///         VarId,
     ///     },
     /// };
@@ -611,7 +707,7 @@ impl Block {
     /// let sys = resolve_case(&case).unwrap().system;
     /// let eqs = sys.equations();
     /// let form = |i: usize| affine_form(&sys, eqs[i], |_| true).unwrap();
-    /// let hw = [VarId(0), VarId(1)];
+    /// let hw = [Unknown::Var(VarId(0)), Unknown::Var(VarId(1))];
     /// // Singular where k is -1: a block condition.
     /// let b = Block::new(&sys, vec![(eqs[0], form(0)), (eqs[1], form(1))], hw.to_vec());
     /// assert_eq!(b.stage, BindingTime::Parameter);
@@ -624,7 +720,7 @@ impl Block {
     pub fn new(
         sys: &System,
         mut equations: Vec<(Equation, Affine)>,
-        mut unknowns: Vec<VarId>,
+        mut unknowns: Vec<Unknown>,
     ) -> Block {
         equations.sort_by(|a, b| sys.equation_at(a.0).cmp(sys.equation_at(b.0)));
         unknowns.sort();
@@ -653,9 +749,9 @@ impl Block {
         }
     }
 
-    /// The variables its equations read, but for its own unknowns: each that
-    /// occurs in one, counting through syms, whatever its coefficient
-    /// (`spec/levels.md`, L2). In variable order.
+    /// The unknowns its equations read, but for its own: each that occurs in
+    /// one, counting through syms, whatever its coefficient
+    /// (`spec/levels.md`, L2). In unknown order.
     ///
     /// ```
     /// use dimsolve::{
@@ -665,7 +761,10 @@ impl Block {
     ///     },
     ///     read::read_case,
     ///     resolve::resolve_case,
-    ///     system::VarId,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
     /// };
     ///
     /// let case = read_case(
@@ -675,13 +774,13 @@ impl Block {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let eqs = sys.equations();
-    /// let unbound = |v: VarId| v != VarId(0);
+    /// let unbound = |v: Unknown| v != Unknown::Var(VarId(0));
     /// let b = Block::new(
     ///     &sys,
     ///     (0..2).map(|i| (eqs[i], affine_form(&sys, eqs[i], unbound).unwrap())).collect(),
-    ///     vec![VarId(1), VarId(2)],
+    ///     vec![Unknown::Var(VarId(1)), Unknown::Var(VarId(2))],
     /// );
-    /// assert_eq!(b.reads(&sys), [VarId(0)]);
+    /// assert_eq!(b.reads(&sys), [Unknown::Var(VarId(0))]);
     ///
     /// // A variable with a coefficient of 0 is read.
     /// let case = read_case(
@@ -691,17 +790,17 @@ impl Block {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let eq = sys.equations()[0];
-    /// let b = Block::new(&sys, vec![(eq, affine_form(&sys, eq, |_| true).unwrap())], vec![VarId(1)]);
-    /// assert_eq!(b.reads(&sys), [VarId(0)]);
+    /// let b = Block::new(&sys, vec![(eq, affine_form(&sys, eq, |_| true).unwrap())], vec![Unknown::Var(VarId(1))]);
+    /// assert_eq!(b.reads(&sys), [Unknown::Var(VarId(0))]);
     /// ```
     pub fn reads(
         &self,
         sys: &System,
-    ) -> Vec<VarId> {
-        let mut out: Vec<VarId> = self
+    ) -> Vec<Unknown> {
+        let mut out: Vec<Unknown> = self
             .equations
             .iter()
-            .flat_map(|e| sys.equation_vars(*e))
+            .flat_map(|e| sys.equation_unknowns(*e))
             .filter(|v| !self.unknowns.contains(v))
             .collect();
         out.sort();
@@ -727,6 +826,7 @@ mod tests {
     use crate::{
         read::read_case,
         resolve::resolve_case,
+        system::VarId,
     };
 
     fn system(text: &str) -> System {
@@ -735,7 +835,7 @@ mod tests {
 
     fn forms(
         sys: &System,
-        unbound: impl Fn(VarId) -> bool + Copy,
+        unbound: impl Fn(Unknown) -> bool + Copy,
     ) -> Vec<Option<Affine>> {
         sys.equations()
             .into_iter()
@@ -751,25 +851,26 @@ mod tests {
               accepts: {a: [(+ h (neg w) (- 3 h)), (* 3 (+ h w) 2), (/ (+ h w) b), (/ b h), (* h w),
                             (max h 1), (^ h 2), (* s w), (+ s s), (div h 2)]}}",
         );
-        let unbound = |v: VarId| v != VarId(2);
+        let unbound = |v: Unknown| v != Unknown::Var(VarId(2));
         let affine: Vec<bool> = forms(&sys, unbound).iter().map(Option::is_some).collect();
         // Path order: a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8],
-        // a[9].
+        // a[9]. (div h 2) reads its quotient, not h: an unknown, of
+        // coefficient 1.
         assert_eq!(
             affine,
             [
-                true, true, true, false, false, false, false, false, true, false
+                true, true, true, false, false, false, false, false, true, true
             ]
         );
         // With w bound, the product is affine in h, and so is s times w.
-        let affine: Vec<bool> = forms(&sys, |v| v == VarId(0))
+        let affine: Vec<bool> = forms(&sys, |v| v == Unknown::Var(VarId(0)))
             .iter()
             .map(Option::is_some)
             .collect();
         assert_eq!(
             affine,
             [
-                true, true, true, false, true, false, false, true, true, false
+                true, true, true, false, true, false, false, true, true, true
             ]
         );
     }
@@ -789,14 +890,16 @@ instances: {}",
         let k = RatFunc::symbol(Symbol::Param(crate::system::ParamId(0)));
         let three = RatFunc::constant(Rat::from(3));
         assert!(
-            c.sum(f.coefficient(VarId(0)))
+            c.sum(f.coefficient(Unknown::Var(VarId(0))))
                 .unwrap()
                 .sub(&k)
                 .sub(&three)
                 .is_zero()
         );
         assert_eq!(
-            c.sum(f.coefficient(VarId(1))).unwrap().as_constant(),
+            c.sum(f.coefficient(Unknown::Var(VarId(1))))
+                .unwrap()
+                .as_constant(),
             Some(Rat::from(-1))
         );
         assert!(f.given.is_none());
@@ -808,7 +911,7 @@ instances: {}",
         let sys = system(
             "contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [(+ t (/ t d)), (+ d 1)]}}",
         );
-        let f = affine_form(&sys, sys.equations()[0], |v| v == VarId(1)).unwrap();
+        let f = affine_form(&sys, sys.equations()[0], |v| v == Unknown::Var(VarId(1))).unwrap();
         assert_eq!(f.divisors.len(), 1);
         assert_eq!(
             sys.term(f.divisors[0]).at.to_string(),
@@ -816,7 +919,7 @@ instances: {}",
         );
         let mut c = Coefficients::new(&sys);
         // 1 + 1/d is not 0, nor a constant.
-        let coef = c.sum(f.coefficient(VarId(1))).unwrap();
+        let coef = c.sum(f.coefficient(Unknown::Var(VarId(1)))).unwrap();
         assert!(!coef.is_zero());
         assert_eq!(coef.as_constant(), None);
     }
@@ -832,12 +935,33 @@ instances: {}",
         let fs: Vec<&Affine> = fs.iter().collect();
         let mut c = Coefficients::new(&sys);
         // a[1] is k times a[0]; a[3] is 0; a[4] adds nothing once a[2] is in.
-        assert_eq!(basis(&mut c, &fs, &[VarId(0), VarId(1)]), [0, 2]);
+        assert_eq!(
+            basis(
+                &mut c,
+                &fs,
+                &[Unknown::Var(VarId(0)), Unknown::Var(VarId(1))]
+            ),
+            [0, 2]
+        );
         // In another order the basis differs, and the rank doesn't.
         let rev: Vec<&Affine> = fs.iter().rev().copied().collect();
-        assert_eq!(basis(&mut c, &rev, &[VarId(0), VarId(1)]), [0, 2]);
+        assert_eq!(
+            basis(
+                &mut c,
+                &rev,
+                &[Unknown::Var(VarId(0)), Unknown::Var(VarId(1))]
+            ),
+            [0, 2]
+        );
         let mixed: Vec<&Affine> = [fs[1], fs[4], fs[0]].into();
-        assert_eq!(basis(&mut c, &mixed, &[VarId(0), VarId(1)]), [0, 1]);
+        assert_eq!(
+            basis(
+                &mut c,
+                &mixed,
+                &[Unknown::Var(VarId(0)), Unknown::Var(VarId(1))]
+            ),
+            [0, 1]
+        );
     }
 
     #[test]
@@ -848,7 +972,7 @@ instances: {}",
 instances: {}",
         );
         let eqs = sys.equations();
-        let unbound = |v: VarId| v != VarId(0);
+        let unbound = |v: Unknown| v != Unknown::Var(VarId(0));
         let block = |i: usize, j: usize| {
             Block::new(
                 &sys,
@@ -856,7 +980,7 @@ instances: {}",
                     .into_iter()
                     .map(|e| (eqs[e], affine_form(&sys, eqs[e], unbound).unwrap()))
                     .collect(),
-                vec![VarId(1), VarId(2)],
+                vec![Unknown::Var(VarId(1)), Unknown::Var(VarId(2))],
             )
         };
         let constant = block(0, 1);
@@ -871,7 +995,7 @@ instances: {}",
         );
         let call = block(1, 3);
         assert_eq!((call.stage, call.condition), (BindingTime::Call, false));
-        assert_eq!(call.reads(&sys), [VarId(0)]);
+        assert_eq!(call.reads(&sys), [Unknown::Var(VarId(0))]);
     }
 
     #[test]
@@ -886,7 +1010,7 @@ instances: {}",
 instances: {}",
         );
         let eqs = sys.equations();
-        let unbound = |v: VarId| v != VarId(0);
+        let unbound = |v: Unknown| v != Unknown::Var(VarId(0));
         let stage = |i: usize| {
             let b = Block::new(
                 &sys,
@@ -894,7 +1018,7 @@ instances: {}",
                     .into_iter()
                     .map(|e| (eqs[e], affine_form(&sys, eqs[e], unbound).unwrap()))
                     .collect(),
-                vec![VarId(1), VarId(2)],
+                vec![Unknown::Var(VarId(1)), Unknown::Var(VarId(2))],
             );
             (b.stage, b.condition)
         };
@@ -934,7 +1058,7 @@ instances: {}",
             let Ok(case) = read_case(&text) else { return Ok(()) };
             let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
             let sys = resolved.system;
-            let unknowns: Vec<VarId> = (0..sys.vars.len()).map(VarId).collect();
+            let unknowns: Vec<Unknown> = (0..sys.vars.len()).map(|i| Unknown::Var(VarId(i))).collect();
             let fs: Vec<Affine> = forms(&sys, |_| true).into_iter().flatten().collect();
             let mut order: Vec<&Affine> = fs.iter().collect();
             let mut state = seed | 1;

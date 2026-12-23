@@ -57,14 +57,84 @@ pub struct DimRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RuleId(pub usize);
 
-/// An equation the determination may define a variable from: an accepted dim,
-/// whose given value is its expression's, or an equality rule.
+/// An equation the determination may define an unknown from: an accepted dim,
+/// whose given value is its expression's; an equality rule; or, from L3, an
+/// opened division's defining equation, `e = c·k + m`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Equation {
     /// An accepted dim.
     Dim(DimRef),
     /// A rule; an equation only when its relation is `=`.
     Rule(RuleId),
+    /// An opened division's defining equation: its dividend is its divisor
+    /// times its quotient, plus its remainder.
+    Defining(DivId),
+}
+
+/// An opened division's index in [`System::divisions`], which is in path order
+/// of the divisions' first terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DivId(pub usize);
+
+/// One of the two results of a division (`spec/levels.md`, L3): dividing `e`
+/// by `c` gives a quotient `k` and a remainder `m`, with `e = c·k + m`, `k` an
+/// integer and `0 ≤ m < c`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Part {
+    /// The quotient: what `div` and `floor` give, and `ceil` negated.
+    Quotient,
+    /// The remainder: what `mod` gives.
+    Remainder,
+}
+
+/// An unknown of the determination: a variable, or, from L3, an opened
+/// division's quotient or remainder.
+///
+/// The order is the order a block lists its unknowns in: variables first,
+/// then quotients and remainders by their division's path, a quotient before
+/// the remainder of its division.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Unknown {
+    /// A `for_some` variable.
+    Var(VarId),
+    /// An opened division's quotient or remainder.
+    Part(DivId, Part),
+}
+
+/// An opened division (`spec/levels.md`, L3): the terms `div`, `mod`, `floor`
+/// and `ceil` whose dividends print the same, and whose divisors do too, when
+/// the dividend reads a variable and the divisor reads none. `(floor e)` is the
+/// division of `e` by 1, and `(ceil e)` the negation of the quotient of
+/// `(neg e)` by 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Division {
+    /// The path of its first term in path order.
+    pub at: Path,
+    /// The path of its defining equation: its first term's first argument.
+    pub defining_at: Path,
+    /// Its first term's first argument: the dividend, or, when
+    /// [`negated`](Division::negated), the dividend's negation.
+    pub dividend: TermId,
+    /// Whether the first term is a `ceil`, whose dividend is the negation of
+    /// its argument.
+    pub negated: bool,
+    /// The divisor, the first term's second argument; `None` for 1, the
+    /// divisor of `floor` and `ceil`.
+    pub divisor: Option<TermId>,
+    /// Its terms, in path order.
+    pub terms: Vec<TermId>,
+}
+
+/// What a term of an opened division gives: its division's quotient or
+/// remainder, negated for a `ceil`'s quotient.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Writes {
+    /// The division.
+    pub division: DivId,
+    /// The part the term gives.
+    pub part: Part,
+    /// Whether the term is the part's negation: a `ceil`.
+    pub negated: bool,
 }
 
 /// The earliest point at which a node's value is known (`spec/stages.md`,
@@ -313,6 +383,11 @@ pub struct System {
     /// constant one is checked at resolve, and a call-time one as invoke
     /// evaluates it.
     pub bounds: Vec<BoundCheck>,
+    /// The opened divisions, in path order of their first terms.
+    pub divisions: Vec<Division>,
+    /// What each term of an opened division gives, by term; `None` for every
+    /// other term.
+    pub writes: Vec<Option<Writes>>,
 }
 
 impl System {
@@ -397,7 +472,7 @@ impl System {
         }
     }
 
-    /// An equation's path: the dim's, or the rule's.
+    /// An equation's path: the dim's, the rule's, or a defining equation's.
     pub fn equation_at(
         &self,
         eq: Equation,
@@ -405,12 +480,14 @@ impl System {
         match eq {
             Equation::Dim(d) => &self.accepts[d.shape.0].dims[d.index].at,
             Equation::Rule(r) => &self.rules[r.0].relation.at,
+            Equation::Defining(d) => &self.divisions[d.0].defining_at,
         }
     }
 
-    /// The terms an equation's sides are written as: an accepted dim's
-    /// expression alone, since its other side is a given value; or a rule's
-    /// two sides.
+    /// The written terms of an equation's sides: an accepted dim's expression
+    /// alone, since its other side is a given value; a rule's two sides; or a
+    /// defining equation's dividend, as its division writes it, since its
+    /// other side is the quotient and the remainder.
     pub fn equation_terms(
         &self,
         eq: Equation,
@@ -421,34 +498,259 @@ impl System {
                 let rel = &self.rules[r.0].relation;
                 vec![rel.lhs, rel.rhs]
             }
+            Equation::Defining(d) => vec![self.divisions[d.0].dividend],
         }
     }
 
-    /// Every variable an equation reads, through syms, in variable order, each
-    /// once.
-    pub fn equation_vars(
-        &self,
-        eq: Equation,
-    ) -> Vec<VarId> {
-        let mut out: Vec<VarId> = self
-            .equation_terms(eq)
-            .into_iter()
-            .flat_map(|t| self.vars_read(t))
-            .collect();
-        out.sort();
-        out.dedup();
-        out
-    }
-
-    /// The equations of the system, in path order: every accepted dim, and
-    /// every rule whose relation is `=`. A comparison rule is a check, never
-    /// an equation.
+    /// Every unknown an equation reads, through syms, in unknown order, each
+    /// once ([`unknowns_read`](System::unknowns_read)): a defining equation
+    /// reads its dividend's, and its quotient and remainder.
     ///
     /// ```
     /// use dimsolve::{
     ///     read::read_case,
     ///     resolve::resolve_case,
-    ///     system::VarId,
+    ///     system::{
+    ///         DivId,
+    ///         Equation,
+    ///         Part,
+    ///         Unknown,
+    ///         VarId,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ (div h 4) w)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let k = Unknown::Part(DivId(0), Part::Quotient);
+    /// let m = Unknown::Part(DivId(0), Part::Remainder);
+    /// assert_eq!(sys.equation_unknowns(sys.equations()[0]), [Unknown::Var(VarId(1)), k]);
+    /// assert_eq!(sys.equation_unknowns(Equation::Defining(DivId(0))), [Unknown::Var(VarId(0)), k, m]);
+    /// ```
+    pub fn equation_unknowns(
+        &self,
+        eq: Equation,
+    ) -> Vec<Unknown> {
+        let mut out: Vec<Unknown> = self
+            .equation_terms(eq)
+            .into_iter()
+            .flat_map(|t| self.unknowns_read(t))
+            .collect();
+        if let Equation::Defining(d) = eq {
+            out.push(Unknown::Part(d, Part::Quotient));
+            out.push(Unknown::Part(d, Part::Remainder));
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// What a term gives when it is a term of an opened division: its
+    /// division's quotient or remainder.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         DivId,
+    ///         Part,
+    ///         Writes,
+    ///     },
+    /// };
+    ///
+    /// // (ceil h) is the negation of the quotient of (neg h) by 1, and
+    /// // (mod (neg h) 1) is that division's remainder; (div h w) is not
+    /// // opened, since its divisor reads a variable.
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}},
+    ///                 accepts: {a: [(ceil h), (mod (neg h) 1), (div h w), w]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let dims: Vec<_> = sys.accepts[0]
+    ///     .dims
+    ///     .iter()
+    ///     .map(|d| sys.writes(d.term))
+    ///     .collect();
+    /// assert_eq!(
+    ///     dims,
+    ///     [
+    ///         Some(Writes {
+    ///             division: DivId(0),
+    ///             part: Part::Quotient,
+    ///             negated: true
+    ///         }),
+    ///         Some(Writes {
+    ///             division: DivId(0),
+    ///             part: Part::Remainder,
+    ///             negated: false
+    ///         }),
+    ///         None,
+    ///         None,
+    ///     ]
+    /// );
+    /// assert_eq!(sys.divisions.len(), 1);
+    /// assert_eq!(sys.divisions[0].at.to_string(), "contract.accepts.a[0]");
+    /// ```
+    pub fn writes(
+        &self,
+        id: TermId,
+    ) -> Option<Writes> {
+        self.writes.get(id.0).copied().flatten()
+    }
+
+    /// The defining equations of the opened divisions, in path order of their
+    /// divisions.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [(mod h 4), (div h 4), (floor (/ h 3))]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let at: Vec<String> = sys
+    ///     .defining_equations()
+    ///     .into_iter()
+    ///     .map(|e| sys.equation_at(e).to_string())
+    ///     .collect();
+    /// // Each at its division's first term's first argument.
+    /// assert_eq!(at, ["contract.accepts.a[0]/0", "contract.accepts.a[2]/0"]);
+    /// ```
+    pub fn defining_equations(&self) -> Vec<Equation> {
+        (0..self.divisions.len())
+            .map(|d| Equation::Defining(DivId(d)))
+            .collect()
+    }
+
+    /// Every unknown a term reads, counting through syms, as L3 reads it
+    /// (`spec/levels.md`, L3, Opening): a term of an opened division reads its
+    /// quotient or its remainder, not its dividend. In unknown order, each
+    /// once.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         DivId,
+    ///         Part,
+    ///         Unknown,
+    ///         VarId,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ (mod h 4) h)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// assert_eq!(
+    ///     sys.unknowns_read(sys.accepts[0].dims[0].term),
+    ///     [Unknown::Var(VarId(0)), Unknown::Part(DivId(0), Part::Remainder)]
+    /// );
+    /// // Read through its dividend, it reads h alone.
+    /// assert_eq!(sys.vars_read(sys.accepts[0].dims[0].term), [VarId(0)]);
+    /// ```
+    pub fn unknowns_read(
+        &self,
+        id: TermId,
+    ) -> Vec<Unknown> {
+        let mut out = Vec::new();
+        self.collect_unknowns(id, &mut out);
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    fn collect_unknowns(
+        &self,
+        id: TermId,
+        out: &mut Vec<Unknown>,
+    ) {
+        if let Some(w) = self.writes(id) {
+            out.push(Unknown::Part(w.division, w.part));
+            return;
+        }
+        match &self.term(id).kind {
+            TermKind::Num(_) | TermKind::Ref(NameRef::Param(_)) => {}
+            TermKind::Ref(NameRef::Var(v)) => out.push(Unknown::Var(*v)),
+            TermKind::Ref(NameRef::Sym(s)) => self.collect_unknowns(self.syms[s.0].def, out),
+            TermKind::Op(_, args) => {
+                for a in args {
+                    self.collect_unknowns(*a, out);
+                }
+            }
+            TermKind::If(r, t, e) => {
+                for a in [r.lhs, r.rhs, *t, *e] {
+                    self.collect_unknowns(a, out);
+                }
+            }
+        }
+    }
+
+    /// How many times a term reads an unknown, as
+    /// [`unknowns_read`](System::unknowns_read) reads: a sym counts its
+    /// definition's reads each time it is named, and a term of an opened
+    /// division counts once for its part.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: (* h 2)}, accepts: {a: [(+ s h (div h 2))]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// assert_eq!(sys.occurrences(sys.accepts[0].dims[0].term, Unknown::Var(VarId(0))), 2);
+    /// ```
+    pub fn occurrences(
+        &self,
+        id: TermId,
+        u: Unknown,
+    ) -> usize {
+        if let Some(w) = self.writes(id) {
+            return usize::from(u == Unknown::Part(w.division, w.part));
+        }
+        match &self.term(id).kind {
+            TermKind::Num(_) | TermKind::Ref(NameRef::Param(_)) => 0,
+            TermKind::Ref(NameRef::Var(x)) => usize::from(u == Unknown::Var(*x)),
+            TermKind::Ref(NameRef::Sym(s)) => self.occurrences(self.syms[s.0].def, u),
+            TermKind::Op(_, args) => args.iter().map(|a| self.occurrences(*a, u)).sum(),
+            TermKind::If(r, t, e) => [r.lhs, r.rhs, *t, *e]
+                .iter()
+                .map(|a| self.occurrences(*a, u))
+                .sum(),
+        }
+    }
+
+    /// The written equations of the system, in path order: every accepted dim,
+    /// and every rule whose relation is `=`. A comparison rule is a check,
+    /// never an equation. The defining equations, which join them from L3, are
+    /// [`defining_equations`](System::defining_equations).
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
     /// };
     ///
     /// let case = read_case(
@@ -461,7 +763,7 @@ impl System {
     /// let at: Vec<String> = eqs.iter().map(|e| sys.equation_at(*e).to_string()).collect();
     /// assert_eq!(at, ["contract.accepts.a[0]", "contract.accepts.x[0]", "contract.accepts.x[1]", "contract.rules.r"]);
     /// assert_eq!(sys.equation_terms(eqs[3]).len(), 2);
-    /// assert_eq!(sys.equation_vars(eqs[3]), [VarId(0), VarId(1)]);
+    /// assert_eq!(sys.equation_unknowns(eqs[3]), [Unknown::Var(VarId(0)), Unknown::Var(VarId(1))]);
     /// ```
     pub fn equations(&self) -> Vec<Equation> {
         let dims = self.accepts.iter().enumerate().flat_map(|(s, shape)| {
@@ -508,42 +810,9 @@ impl System {
         id
     }
 
-    /// How many times a term reads a variable, counting through syms: a sym
-    /// counts its definition's reads each time it is named.
-    ///
-    /// ```
-    /// use dimsolve::{
-    ///     read::read_case,
-    ///     resolve::resolve_case,
-    ///     system::VarId,
-    /// };
-    ///
-    /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, let: {s: (* h 2)}, accepts: {a: [(+ s h)]}}",
-    /// )
-    /// .unwrap();
-    /// let sys = resolve_case(&case).unwrap().system;
-    /// assert_eq!(sys.occurrences(sys.accepts[0].dims[0].term, VarId(0)), 2);
-    /// ```
-    pub fn occurrences(
-        &self,
-        id: TermId,
-        v: VarId,
-    ) -> usize {
-        match &self.term(id).kind {
-            TermKind::Num(_) | TermKind::Ref(NameRef::Param(_)) => 0,
-            TermKind::Ref(NameRef::Var(x)) => usize::from(*x == v),
-            TermKind::Ref(NameRef::Sym(s)) => self.occurrences(self.syms[s.0].def, v),
-            TermKind::Op(_, args) => args.iter().map(|a| self.occurrences(*a, v)).sum(),
-            TermKind::If(r, t, e) => [r.lhs, r.rhs, *t, *e]
-                .iter()
-                .map(|a| self.occurrences(*a, v))
-                .sum(),
-        }
-    }
-
     /// Every variable a term reads, directly or through syms, in variable
-    /// order, each once.
+    /// order, each once: a term of an opened division reads its dividend's, as
+    /// forward evaluation reads them.
     pub fn vars_read(
         &self,
         id: TermId,

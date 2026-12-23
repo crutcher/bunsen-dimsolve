@@ -385,9 +385,12 @@ pub fn factorable(
     block.forms.iter().all(|f| {
         f.coefficients
             .iter()
-            .flat_map(|(_, products)| products.iter().flat_map(|p| p.terms()))
-            .chain(f.divisors.iter().copied())
-            .all(|t| sys.term(t).bt.is_parameter_time())
+            .all(|(_, products)| products.iter().all(|p| p.parts.is_empty()))
+            && f.coefficients
+                .iter()
+                .flat_map(|(_, products)| products.iter().flat_map(|p| p.terms()))
+                .chain(f.divisors.iter().copied())
+                .all(|t| sys.term(t).bt.is_parameter_time())
     })
 }
 
@@ -631,7 +634,10 @@ instances: {}
         assert_eq!(section.factor.len(), 1);
         assert_eq!(
             section.factor[0].unknowns,
-            [crate::system::VarId(1), crate::system::VarId(2)]
+            [
+                crate::system::Unknown::Var(crate::system::VarId(1)),
+                crate::system::Unknown::Var(crate::system::VarId(2))
+            ]
         );
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
             panic!()
@@ -1020,10 +1026,13 @@ contract:
                 let past = rejection.failures().unwrap_or_default().iter().any(|f| {
                     f.check == Check::Bound
                         && blocks.iter().any(|b| {
-                            b.unknowns.iter().any(|u| sys.vars[u.0].at == f.at)
-                                || b.paths(sys)
-                                    .iter()
-                                    .any(|p| f.at.to_string().starts_with(&p.to_string()))
+                            b.unknowns.iter().any(|u| match u {
+                                crate::system::Unknown::Var(v) => sys.vars[v.0].at == f.at,
+                                crate::system::Unknown::Part(d, _) => sys.divisions[d.0].at == f.at,
+                            }) || b
+                                .paths(sys)
+                                .iter()
+                                .any(|p| f.at.to_string().starts_with(&p.to_string()))
                         })
                 });
                 if past {
@@ -1035,6 +1044,10 @@ contract:
 
     fn l2() -> Profile {
         Profile::of_level(crate::profile::Level::L2)
+    }
+
+    fn l3() -> Profile {
+        Profile::of_level(crate::profile::Level::L3)
     }
 
     /// The cases of the conformance corpus, by path.
@@ -1073,7 +1086,7 @@ contract:
         let mut coverage = Coverage::default();
         for path in cases {
             let text = std::fs::read_to_string(&path).unwrap();
-            if let Err(e) = every_strategy_agrees(&text, &l2(), &mut coverage) {
+            if let Err(e) = every_strategy_agrees(&text, &l3(), &mut coverage) {
                 panic!("{}: {e}", path.display());
             }
         }
@@ -1107,6 +1120,26 @@ contract:
         eprintln!("coverage: {coverage:?}");
     }
 
+    /// The laws' coverage at L3: of a fixed sample of division cases, enough
+    /// calls are rejected and accepted, and enough reach a factored block,
+    /// for the laws over the generator to say something there.
+    #[test]
+    fn the_laws_cover_divisions() {
+        let mut runner = TestRunner::deterministic();
+        let mut coverage = Coverage::default();
+        for _ in 0..1500 {
+            let text = crate::testing::wide_quasi()
+                .new_tree(&mut runner)
+                .unwrap()
+                .current();
+            every_strategy_agrees(&text, &l3(), &mut coverage).unwrap();
+        }
+        assert!(coverage.factored >= 100, "{coverage:?}");
+        assert!(coverage.rejected >= 100, "{coverage:?}");
+        assert!(coverage.accepted >= 30, "{coverage:?}");
+        eprintln!("coverage: {coverage:?}");
+    }
+
     proptest! {
         /// Every strategy gives the same outcomes, alone and under `select:
         /// all`: each instance's, and each call's, with the same witness and
@@ -1117,9 +1150,11 @@ contract:
                 crate::testing::case(),
                 crate::testing::triangular(),
                 crate::testing::wide_blocks(),
+                crate::testing::wide_quasi(),
             ],
         ) {
             every_strategy_agrees(&text, &l2(), &mut Coverage::default())?;
+            every_strategy_agrees(&text, &l3(), &mut Coverage::default())?;
         }
 
         /// A `fast-reject` rejection has no failures, and run again through
@@ -1127,12 +1162,12 @@ contract:
         /// exactly.
         #[test]
         fn a_fast_rejection_is_bare_and_its_rerun_is_the_reference_report(
-            text in crate::testing::wide_blocks(),
+            text in prop_oneof![crate::testing::wide_blocks(), crate::testing::wide_quasi()],
         ) {
             let Ok(case) = read_case(&text) else { return Ok(()) };
             let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
             let compile = |target| {
-                ProcessTemplate::compile(case.contract.clone(), resolved.system.clone(), &l2(), target)
+                ProcessTemplate::compile(case.contract.clone(), resolved.system.clone(), &l3(), target)
             };
             let fast = compile(alone(Strategy::FastReject));
             let reference = compile(TargetConfig::default());

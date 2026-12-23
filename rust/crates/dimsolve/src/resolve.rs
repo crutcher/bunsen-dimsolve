@@ -52,12 +52,15 @@ use crate::{
         BoundCheck,
         Declared,
         Dim,
+        DivId,
+        Division,
         Guard,
         GuardSide,
         NameRef,
         Operand,
         Param,
         ParamId,
+        Part,
         Relation,
         Requirement,
         Rule,
@@ -70,6 +73,7 @@ use crate::{
         TermKind,
         VarId,
         Variable,
+        Writes,
     },
 };
 
@@ -282,10 +286,13 @@ pub fn resolve_case(case: &Case) -> Result<ResolvedCase, Problems> {
         implied: Vec::new(),
         call: Vec::new(),
         bounds: Vec::new(),
+        divisions: Vec::new(),
+        writes: Vec::new(),
     };
     requirements(&mut system, &b.poisoned, &mut b.problems);
     bounds(&mut system, &b.poisoned, &mut b.problems);
     constant_rules(&mut system, &mut b.problems);
+    open_divisions(&mut system);
     let (instances, invocations) = givens(case, &system, &mut b.problems);
 
     if b.problems.is_empty() {
@@ -817,6 +824,75 @@ fn constant_rules(
     sys.requires.retain(|d| d.bt != BindingTime::Constant);
 }
 
+/// Finds the opened divisions (`spec/levels.md`, L3, Divisions and Opening):
+/// each `div`, `mod`, `floor` and `ceil` whose dividend reads a variable, and
+/// whose divisor reads none, grouped by the printed forms of their dividends
+/// and divisors. `(floor e)` divides `e` by 1, and `(ceil e)` divides
+/// `(neg e)` by 1. Each division is at its first term in path order, and the
+/// divisions are in path order.
+fn open_divisions(sys: &mut System) {
+    let mut groups: BTreeMap<(String, String), Vec<TermId>> = BTreeMap::new();
+    for (i, term) in sys.terms.iter().enumerate() {
+        let TermKind::Op(op, args) = &term.kind else {
+            continue;
+        };
+        let (dividend, divisor) = match op {
+            Op::Quot | Op::Rem => (sys.print(args[0]).to_string(), Some(args[1])),
+            Op::Floor => (sys.print(args[0]).to_string(), None),
+            Op::Ceil => (format!("(neg {})", sys.print(args[0])), None),
+            _ => continue,
+        };
+        if sys.vars_read(args[0]).is_empty()
+            || divisor.is_some_and(|c| !sys.vars_read(c).is_empty())
+        {
+            continue;
+        }
+        let divisor = divisor.map_or_else(|| "1".to_string(), |c| sys.print(c).to_string());
+        groups
+            .entry((dividend, divisor))
+            .or_default()
+            .push(TermId(i));
+    }
+    let mut divisions: Vec<Division> = groups
+        .into_values()
+        .map(|mut terms| {
+            terms.sort_by(|a, b| sys.term(*a).at.cmp(&sys.term(*b).at));
+            let first = sys.term(terms[0]);
+            let TermKind::Op(op, args) = &first.kind else {
+                unreachable!("a division's terms apply an operator")
+            };
+            Division {
+                at: first.at.clone(),
+                defining_at: first.at.arg(0),
+                dividend: args[0],
+                negated: *op == Op::Ceil,
+                divisor: args.get(1).copied(),
+                terms,
+            }
+        })
+        .collect();
+    divisions.sort_by(|a, b| a.at.cmp(&b.at));
+    let mut writes = vec![None; sys.terms.len()];
+    for (d, division) in divisions.iter().enumerate() {
+        for t in &division.terms {
+            let TermKind::Op(op, _) = sys.term(*t).kind else {
+                unreachable!("a division's terms apply an operator")
+            };
+            writes[t.0] = Some(Writes {
+                division: DivId(d),
+                part: if op == Op::Rem {
+                    Part::Remainder
+                } else {
+                    Part::Quotient
+                },
+                negated: op == Op::Ceil,
+            });
+        }
+    }
+    sys.divisions = divisions;
+    sys.writes = writes;
+}
+
 fn guard_of(
     r: &Relation,
     negated: bool,
@@ -996,6 +1072,52 @@ mod tests {
 
     fn resolved(text: &str) -> ResolvedCase {
         resolve_case(&read_case(text).expect("the case reads")).expect("the case resolves")
+    }
+
+    #[test]
+    fn divisions_are_grouped_by_their_printed_dividends_and_divisors() {
+        let sys = resolved(
+            "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+              accepts: {a: [(div h 4), (mod h  4), (div (+ h 0) 4), (floor h), (div h 1), (ceil h),
+                            (div h w), (div k 2), (mod h k)]}}
+instances: {i: {k: 2}}",
+        )
+        .system;
+        let divisions: Vec<(String, Vec<String>)> = sys
+            .divisions
+            .iter()
+            .map(|d| {
+                (
+                    d.at.to_string(),
+                    d.terms
+                        .iter()
+                        .map(|t| sys.term(*t).at.to_string())
+                        .collect(),
+                )
+            })
+            .collect();
+        let a = |i: usize| format!("contract.accepts.a[{i}]");
+        // (div h 4) and (mod h 4) share one division, as do (floor h) and
+        // (div h 1); (ceil h) divides (neg h); (div h w) and (div k 2) are not
+        // opened; a parameter divisor is opened.
+        assert_eq!(
+            divisions,
+            [
+                (a(0), vec![a(0), a(1)]),
+                (a(2), vec![a(2)]),
+                (a(3), vec![a(3), a(4)]),
+                (a(5), vec![a(5)]),
+                (a(8), vec![a(8)]),
+            ]
+        );
+        assert!(sys.divisions[3].negated && sys.divisions[3].divisor.is_none());
+        assert_eq!(
+            sys.divisions[0].defining_at.to_string(),
+            "contract.accepts.a[0]/0"
+        );
+        for i in [6, 7] {
+            assert_eq!(sys.writes(sys.accepts[0].dims[i].term), None);
+        }
     }
 
     fn requirement_lines(

@@ -17,6 +17,7 @@ use crate::{
     system::{
         Requirement,
         System,
+        Unknown,
     },
 };
 
@@ -82,7 +83,7 @@ pub struct Item {
 pub struct BlockItem {
     /// The paths of its equations, in path order.
     pub block: Vec<Path>,
-    /// The variables it binds, by name, sorted.
+    /// The variables it binds, by name, sorted: no quotient or remainder.
     pub variables: Vec<String>,
 }
 
@@ -95,7 +96,10 @@ impl BlockItem {
         let mut variables: Vec<String> = block
             .unknowns
             .iter()
-            .map(|v| sys.vars[v.0].name.clone())
+            .filter_map(|u| match u {
+                Unknown::Var(v) => Some(sys.vars[v.0].name.clone()),
+                Unknown::Part(..) => None,
+            })
             .collect();
         variables.sort();
         BlockItem {

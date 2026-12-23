@@ -34,19 +34,24 @@ use std::{
 use crate::{
     rational::Rat,
     system::{
+        DivId,
         ParamId,
+        Part,
         VarId,
     },
 };
 
-/// A symbol a coefficient reads: a parameter, a bound variable, or an atom,
-/// named by its printed form.
+/// A symbol a coefficient reads: a parameter, a bound variable, a bound
+/// quotient or remainder, or an atom, named by its printed form.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Symbol {
     /// A parameter.
     Param(ParamId),
     /// A variable bound before the block.
     Var(VarId),
+    /// An opened division's quotient or remainder, bound before the block:
+    /// what every term of the division reads (`spec/levels.md`, L3).
+    Part(DivId, Part),
     /// A term that is not a rational function of what it reads, by its
     /// printed form.
     Atom(String),
@@ -566,6 +571,8 @@ impl fmt::Display for Poly {
                     let name = match s {
                         Symbol::Param(p) => format!("p{}", p.0),
                         Symbol::Var(v) => format!("v{}", v.0),
+                        Symbol::Part(d, Part::Quotient) => format!("k{}", d.0),
+                        Symbol::Part(d, Part::Remainder) => format!("m{}", d.0),
                         Symbol::Atom(a) => a.clone(),
                     };
                     factors.push(if *e == 1 { name } else { format!("{name}^{e}") });

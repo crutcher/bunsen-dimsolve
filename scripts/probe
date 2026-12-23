@@ -28,7 +28,7 @@ LEVELS = ["L0", "L1", "L2", "L3", "L4", "L5"]
 # conformance/README.md's table of runners gives them. Keep the two in step.
 IMPLEMENTATIONS = {
     "haskell": {"level": "L5", "latent": True, "guarantees": {"diagnostics", "pruning", "stages"}},
-    "rust": {"level": "L2", "latent": False, "guarantees": {"diagnostics", "pruning"}},
+    "rust": {"level": "L3", "latent": False, "guarantees": {"diagnostics", "pruning"}},
     "typescript": {"level": "L2", "latent": False, "guarantees": {"diagnostics", "pruning", "stages"}},
 }
 
