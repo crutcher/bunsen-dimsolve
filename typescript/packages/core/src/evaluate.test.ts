@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Applied, apply, applyOperator } from "./evaluate.js";
-import { BOUND, Rat } from "./rational.js";
+import { type Applied, apply, applyOperator, boundedFold } from "./evaluate.js";
+import { BOUND, EXPONENT_LIMIT, Rat } from "./rational.js";
 import type { ArithOperator } from "./system.js";
 import { arbRat } from "./testing/arbitraries.js";
 
@@ -48,11 +48,44 @@ describe("apply", () => {
     expect(applyOperator("*", [Rat.of(BOUND), Rat.of(2n)])).toBeUndefined();
   });
 
-  it("checks only the reduced result, not an operator's partial results", () => {
+  it("takes a + or a * from the left, and checks each partial result, not an operation's own arithmetic", () => {
+    // spec/stages.md, Values past the bound: (* n n (/ 1 n)) with n = 2³⁰ is past the bound, (* (/ 1 n) n n) is not.
     const big = Rat.of(2n ** 30n);
-    expect(show(apply("*", [big, big, Rat.of(1n, 2n ** 30n)]))).toBe(String(2n ** 30n));
-    expect(show(apply("+", [Rat.of(BOUND), Rat.of(BOUND), Rat.of(-BOUND)]))).toBe(String(BOUND));
+    const inv = Rat.of(1n, 2n ** 30n);
+    expect(apply("*", [big, big, inv])).toEqual({ kind: "bound", reads: 2 });
+    expect(show(apply("*", [inv, big, big]))).toBe(String(2n ** 30n));
+    expect(apply("+", [Rat.of(BOUND), Rat.of(BOUND), Rat.of(-BOUND)])).toEqual({ kind: "bound", reads: 2 });
+    expect(show(apply("+", [Rat.of(BOUND), Rat.of(-BOUND), Rat.of(BOUND)]))).toBe(String(BOUND));
+    expect(apply("+", [Rat.ONE, Rat.ONE, Rat.of(BOUND)])).toEqual({ kind: "bound", reads: 3 });
+    // A binary operation's own arithmetic is not a value: BOUND · 1/BOUND is 1.
     expect(show(apply("*", [Rat.of(BOUND), Rat.of(1n, BOUND)]))).toBe("1");
+    expect(EXPONENT_LIMIT).toBe(52n);
+  });
+
+  it("gives a fold the value of the binary fold, past the bound exactly where some partial result is", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom<"+" | "*">("+", "*"),
+        fc.array(arbBounded, { minLength: 2, maxLength: 5 }),
+        (op, args) => {
+          // The binary fold: (+ a b c) as (+ (+ a b) c), each node applied, and the first past the bound.
+          let acc: Applied = { kind: "value", value: args[0] as Rat };
+          let reads = 0;
+          for (const [i, x] of args.entries()) {
+            if (i === 0 || acc.kind !== "value") continue;
+            acc = apply(op, [acc.value, x]);
+            reads = i + 1;
+          }
+          const fold = boundedFold(op, args);
+          expect(apply(op, args)).toEqual(fold);
+          if (acc.kind === "value") expect(fold).toEqual(acc);
+          else expect(fold).toEqual({ kind: "bound", reads });
+          const partials = args.slice(1).map((_, i) => exact(op, args.slice(0, i + 2)) as Rat);
+          expect(fold.kind === "bound").toBe(partials.some((p) => !p.isBounded()));
+        },
+      ),
+      { numRuns: 2000 },
+    );
   });
 
   it("decides a power from sizes before computing it", () => {
@@ -69,7 +102,7 @@ describe("apply", () => {
     expect(Date.now() - start).toBeLessThan(1000);
   });
 
-  it("agrees with exact arithmetic within the bound, and is past the bound exactly where the exact value is", async () => {
+  it("agrees with exact arithmetic within the bound, and is past the bound exactly where the exact value or a partial is", async () => {
     const arbCall = fc.oneof(
       fc
         .tuple(fc.constantFrom<ArithOperator>("+", "*"), fc.array(arbBounded, { minLength: 2, maxLength: 3 }))
@@ -88,7 +121,10 @@ describe("apply", () => {
         const want = exact(op, args);
         expect(want).toBeDefined();
         if (want === undefined) return;
-        if (want.isBounded()) expect(r.kind === "value" && r.value.equals(want)).toBe(true);
+        // A + or a * is past the bound where a partial result is, too (the fold law, below).
+        const partial =
+          (op === "+" || op === "*") && args.length > 2 && !(exact(op, args.slice(0, 2)) as Rat).isBounded();
+        if (want.isBounded() && !partial) expect(r.kind === "value" && r.value.equals(want)).toBe(true);
         else expect(r.kind).toBe("bound");
       }),
       { numRuns: 2000 },

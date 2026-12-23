@@ -37,7 +37,7 @@ import { type OpenedDivision, type OpenedSystem, openSystem, syntheticOwner } fr
 import { multiply, solve } from "./elimination.js";
 import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
-import { invertStep, requirementAt, stepRequirements } from "./invert.js";
+import { invertBounded, requirementAt, stepRequirements } from "./invert.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import { Rat } from "./rational.js";
@@ -291,7 +291,8 @@ class Run {
    * A variable's value from its defining equation: the value its side must take, then each step of the way down
    * to it (invert.ts). It reads the other side and every other operand on the way. A step whose requirements fail
    * reports each that reads only clean values, and the variable has no value; so does a value past the bound, at
-   * its node: the step's child, or the variable's `for_some` entry.
+   * its node: the step's child, or the variable's `for_some` entry; and so does a partial result of a `+` or a `*`
+   * past the bound on the way, at the operator's node.
    */
   private inverted(b: Binding): Val {
     let cur =
@@ -310,8 +311,14 @@ class Run {
       if (failed) return TAINTED;
       const values = others.map((o) => o.value);
       if (values.some((x) => x === undefined)) return TAINTED;
-      const value = invertStep(step.node.op, step.index, cur.value, values as Rat[]);
-      if (value === undefined) return TAINTED;
+      const inverted = invertBounded(step.node.op, step.index, cur.value, values as Rat[]);
+      if (inverted.kind === "bound") {
+        // A partial result past the bound, at its operator's node.
+        this.fail(!inverted.reads.some((j) => others[j]?.tainted), "bound", this.boundAt(step.node.at), undefined);
+        return TAINTED;
+      }
+      if (inverted.kind === "none") return TAINTED;
+      const value = inverted.value;
       const tainted = others.some((o) => o.tainted);
       if (!value.isBounded()) {
         const next = steps[k + 1]?.node.at;
@@ -486,8 +493,10 @@ class Run {
         const applied = apply(t.op, vs);
         if (applied.kind === "operand") return TAINTED;
         if (applied.kind === "bound") {
-          // A value past the bound is no value: on the boundary when the operands it is computed from are clean.
-          this.fail(!tainted, "bound", this.boundAt(t.at), undefined);
+          // A value past the bound, the result or a partial one, is no value: on the boundary when the operands it is
+          // computed from are clean.
+          const reads = args.slice(0, applied.reads);
+          this.fail(!reads.some((a) => a.tainted), "bound", this.boundAt(t.at), undefined);
           return TAINTED;
         }
         return { value: applied.value, tainted };

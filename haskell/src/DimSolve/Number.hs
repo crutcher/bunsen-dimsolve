@@ -10,7 +10,9 @@ Every value is __bounded__: reduced, its numerator and its denominator are
 each at most 'maxMagnitude', 2⁵³ − 1, in magnitude ('isBounded'). A number
 written past the bound is refused at read, and a node whose value would be
 past it has none ("DimSolve.Eval"). 'boundedPower' decides a power from sizes,
-so that no stage computes a power too large to hold.
+so that no stage computes a power too large to hold, by the bound's
+'exponentLimit'. 'boundedFold' takes an operator with more than two arguments
+from the left, each partial result bounded as the result is.
 
 A value is written as a __number atom__:
 
@@ -35,9 +37,11 @@ module DimSolve.Number (
 
     -- * The bound
     maxMagnitude,
+    exponentLimit,
     isBounded,
     bounded,
     boundedPower,
+    boundedFold,
 
     -- * Integrality
     isIntegral,
@@ -110,6 +114,18 @@ integers.
 maxMagnitude :: Integer
 maxMagnitude = 2 ^ (53 :: Int) - 1
 
+{- | The bound's __exponent limit__ (@spec/format.md@, Numbers): the largest
+@n@ with 2ⁿ bounded, derived from 'maxMagnitude', so it moves with the bound.
+A rational other than 0, 1 and -1 has, reduced, a numerator or a denominator
+of magnitude at least 2, so its power with an exponent past the limit in
+magnitude is past the bound.
+
+>>> exponentLimit
+52
+-}
+exponentLimit :: Integer
+exponentLimit = toInteger (length (takeWhile (<= maxMagnitude) (iterate (* 2) 2)))
+
 {- | Whether a value is bounded: reduced, its numerator and its denominator are
 each at most 'maxMagnitude' in magnitude. A 'Rational' is always reduced, so a
 number atom is checked once reduced: @18014398509481982/2@ is bounded, and
@@ -139,8 +155,8 @@ bounded q
 {- | A value to an integer power, @a^k@, when it is bounded, for a bounded base
 that is not 0 when the exponent is negative. It is decided from sizes before
 any large power is computed: with @a@ reduced as @n/d@, @a^k@ is @nᵏ/dᵏ@,
-reduced, so for any base but 0, 1 and -1, an exponent beyond 53 in magnitude
-is past the bound.
+reduced, so for any base but 0, 1 and -1, an exponent past the
+'exponentLimit' in magnitude is past the bound.
 
 >>> boundedPower 2 52
 Just (4503599627370496 % 1)
@@ -155,8 +171,26 @@ boundedPower :: Rational -> Integer -> Maybe Rational
 boundedPower a k
     | a == 0 = if k < 0 then Nothing else Just (if k == 0 then 1 else 0)
     | abs a == 1 = Just (if even k then 1 else a)
-    | abs k > 53 = Nothing
+    | abs k > exponentLimit = Nothing
     | otherwise = bounded (a ^^ k)
+
+{- | An operator with more than two arguments, taken from the left, when every
+partial result and the result are bounded (@spec/format.md@, Operators): for
+@+@, @(a + b) + c@, whose partial result @a + b@ is a value of the node, as
+its result is. The arguments are values already, and are not checked again.
+None for no arguments.
+
+>>> boundedFold (+) [9007199254740991, -1, 1]
+Just (9007199254740991 % 1)
+>>> boundedFold (+) [9007199254740991, 1, -1]
+Nothing
+>>> boundedFold (*) [1 / 1073741824, 1073741824, 1073741824]
+Just (1073741824 % 1)
+-}
+boundedFold :: (Rational -> Rational -> Rational) -> [Rational] -> Maybe Rational
+boundedFold f = \case
+    [] -> Nothing
+    x : xs -> foldl (\acc y -> acc >>= bounded . (`f` y)) (Just x) xs
 
 {- | Whether a value is an integer: a member of ℤ.
 

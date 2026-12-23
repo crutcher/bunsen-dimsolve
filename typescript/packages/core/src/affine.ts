@@ -22,7 +22,7 @@
 import type { Block, Equation } from "./determine.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
 import { RatFunc } from "./poly.js";
-import { Rat } from "./rational.js";
+import { EXPONENT_LIMIT, Rat } from "./rational.js";
 import {
   type BindingTime,
   laterTime,
@@ -423,16 +423,15 @@ export function numeric(leaf: (t: Term) => Rat | undefined): LinearOps<Rat> {
   };
 }
 
-/** The largest constant exponent a power in a coefficient is multiplied out for; a greater one is one symbol. */
-const MAX_PRODUCT_EXPONENT = 64n;
-
 /**
  * Converts terms that hold no unknown to rational functions of what they read (spec/levels.md, L2: Rank; L5:
  * Coefficients). A term that reads only constants is its value, as at resolve: `(max 1 2)` is 2. A parameter or a
  * variable is a symbol, by its name; a sym is its definition; `+`, `-`, `neg`, `*`
  * and `/` are the field's operations; a power whose exponent is a constant integer is a product of its base with
- * itself, or the reciprocal of one, and `(^ b 0)` is 1. Any other term is one symbol, the same for terms written the
- * same way: its printed form.
+ * itself, or the reciprocal of one, and `(^ b 0)` is 1. A power whose constant exponent is past the bound's exponent
+ * limit in magnitude ({@link EXPONENT_LIMIT}) is its base when the exponent is odd and its base squared when it is
+ * even: its value wherever it is bounded (spec/levels.md, L5: Coefficients), so `(^ k -71)` is `k`. Any other term is
+ * one symbol, the same for terms written the same way: its printed form.
  */
 export class Symbolic {
   private readonly system: Pick<System, "syms">;
@@ -528,7 +527,10 @@ export class Symbolic {
           case "^": {
             const exponent = t.args[1] as Term;
             const k = this.times.term(exponent) === "constant" ? this.constants.term(exponent) : undefined;
-            if (!k?.isInteger() || k.num > MAX_PRODUCT_EXPONENT || -k.num > MAX_PRODUCT_EXPONENT) return opaque();
+            if (!k?.isInteger()) return opaque();
+            // Past the exponent limit, a power is bounded only where its base is 0, 1 or −1, and there it is its
+            // base when the exponent is odd, and its base squared when it is even, whatever the exponent's sign.
+            if (k.num > EXPONENT_LIMIT || -k.num > EXPONENT_LIMIT) return k.num % 2n === 0n ? a.mul(a) : a;
             return a.pow(Number(k.num)) ?? opaque();
           }
           default:

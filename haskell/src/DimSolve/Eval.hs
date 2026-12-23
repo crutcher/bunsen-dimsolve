@@ -12,9 +12,11 @@ leave ℚ, and on a value past the bound (@spec/format.md@, Numbers).
 'applyOperator' is the one place where an operator's value is computed, at
 every stage, so it is the one place where a computed value is checked against
 the bound ("DimSolve.Number".'bounded'): a value past it is no value, as an
-operand outside its membership gives none. The partial results of an operator
-with more than two arguments are not values, and are never checked; a power is
-decided from sizes before it is computed ('boundedPower').
+operand outside its membership gives none. A @+@ or a @*@ with more than two
+arguments is taken from the left, and each of its partial results is a value
+of the node, checked as its result is ('boundedFold'); a power is decided from
+sizes before it is computed ('boundedPower'). No other step on the way to a
+value is checked: an operation's own arithmetic is not a value.
 
 'evalExpr' evaluates @if@ lazily: only the branch its condition picks.
 
@@ -28,6 +30,7 @@ Left [1,1]
 module DimSolve.Eval (
     -- * Operators and relations
     applyOperator,
+    invertFold,
     holds,
     OperatorError (..),
 
@@ -41,7 +44,7 @@ module DimSolve.Eval (
 import Data.Ratio (numerator)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, member)
-import DimSolve.Number (bounded, boundedPower, floorDiv, floorMod)
+import DimSolve.Number (bounded, boundedFold, boundedPower, floorDiv, floorMod, isBounded)
 import DimSolve.Operand (OperandRule (..), operandRules)
 
 {- $setup
@@ -75,13 +78,13 @@ Right (1 % 1)
 >>> [i | Left (OutsideOperand i _) <- [applyOperator Div [7, -2], applyOperator Pow [0, -1], applyOperator Pow [4, 1/2]]]
 [1,0,1]
 
-A value past the bound is none, however large, and the partial sums of an
-operator with more arguments are not values:
+A value past the bound is none, however large, and so is a partial result
+past it, taken from the left, though the result is within it:
 
 >>> map (applyOperator Pow) [[9, 387420489], [2, 53]]
 [Left ResultPastBound,Left ResultPastBound]
->>> applyOperator Add [9007199254740991, 1, -1]
-Right (9007199254740991 % 1)
+>>> map (applyOperator Add) [[9007199254740991, 1, -1], [9007199254740991, -1, 1]]
+[Left ResultPastBound,Right (9007199254740991 % 1)]
 -}
 applyOperator :: Operator -> [Rational] -> Either OperatorError Rational
 applyOperator op args = case filter broken (operandRules op) of
@@ -89,8 +92,8 @@ applyOperator op args = case filter broken (operandRules op) of
     [] -> value >>= maybe (Left ResultPastBound) Right . bounded
   where
     value = case (op, args) of
-        (Add, _ : _ : _) -> Right (sum args)
-        (Mul, _ : _ : _) -> Right (product args)
+        (Add, _ : _ : _) -> folded (+)
+        (Mul, _ : _ : _) -> folded (*)
         (Sub, [a, b]) -> Right (a - b)
         (Neg, [a]) -> Right (negate a)
         (Quot, [a, b]) -> Right (a / b)
@@ -108,8 +111,47 @@ applyOperator op args = case filter broken (operandRules op) of
     applies = \case
         Nothing -> True
         Just (j, rel, q) -> maybe False (\v -> holds rel v q) (index j args)
+    folded f = maybe (Left ResultPastBound) Right (boundedFold f args)
     -- The divisor is above 0, so the quotient is defined.
     byPositive f a b = maybe (Left WrongArgumentCount) Right (f a b)
+
+{- | The value of one argument of a @+@ or a @*@, given the operator's value,
+the argument's index, and the other arguments' values in order: the way down
+an inversion takes (@spec/stages.md@, Values past the bound). It goes through
+the partial results between the top and the argument, from the last argument
+back: when @(+ x a b)@ must be @v@, the partial @x + a@ is @v − b@, and then
+@x@ is @v − b − a@. The partial results to the argument's left are taken
+forward, from the left, as 'applyOperator' takes them. None when a partial
+result is past the bound, or, for @*@, another argument is 0, which an
+inversion's needs refuse first. The argument's own value is not checked here:
+it is the operand's, which its inversion checks.
+
+>>> invertFold Add 0 5 [-9007199254740991, 9007199254740991]
+Just (5 % 1)
+>>> invertFold Add 0 5 [9007199254740991, -9007199254740991]
+Nothing
+>>> invertFold Mul 2 6 [1 / 2, 3, 2]
+Just (2 % 1)
+
+Wherever it gives a value, 'applyOperator' gives the operator's value back
+for it:
+
+>>> applyOperator Mul [1 / 2, 3, 2, 2]
+Right (6 % 1)
+-}
+invertFold :: Operator -> Int -> Rational -> [Rational] -> Maybe Rational
+invertFold op i v xs = do
+    (f, undo) <- case op of
+        Add -> Just ((+), (-))
+        Mul | all (/= 0) xs -> Just ((*), (/))
+        _ -> Nothing
+    let (before, after) = splitAt i xs
+        -- The operator's value, then each partial result on the way down, then, at index 0, the argument.
+        downs = scanl undo v (reverse after)
+        partials = drop 1 (if null before then init downs else downs)
+        top = last downs
+    left <- traverse (boundedFold f) (if null before then Nothing else Just before)
+    if all isBounded partials then Just (maybe top (undo top) left) else Nothing
 
 {- | Whether a relation holds between two values.
 

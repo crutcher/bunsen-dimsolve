@@ -1,0 +1,26 @@
+# Read's output for power-call.yaml.
+contract:
+  for_some:
+    m: {domain: int}
+    p: {domain: rat}
+    q: {domain: rat}
+  accepts:
+    d: [m]
+    b: ["(+ p (* (^ (- m 2) 71) q))", "(- p q)"]
+invocations:
+  zero:
+    shapes:
+      d: [2]
+      b: [5, 1]
+  one:
+    shapes:
+      d: [3]
+      b: [5, 1]
+  minus_one:
+    shapes:
+      d: [1]
+      b: [5, 1]
+  two:
+    shapes:
+      d: [4]
+      b: [5, 1]

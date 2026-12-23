@@ -59,6 +59,10 @@ bound). A value that isn't is **past the bound**.
   bounded, and `1/9007199254740992` is not. A YAML integer past it breaks a rule of reading YAML: `yaml`.
 - A computed value past the bound is a `bound` failure at its node, at the stage that computes it: a problem at
   resolve, a refusal at instantiate, or a rejection at invoke.
+- The bound's **exponent limit** is the largest `n` with 2ⁿ bounded: 52. A rational other than 0, 1 and −1 has,
+  reduced, a numerator or a denominator of magnitude at least 2, so its power with an exponent past the limit in
+  magnitude is past the bound. [`levels.md`](levels.md) uses it for powers in coefficients (L5, Coefficients), and
+  it moves with the bound.
 
 In a YAML position that takes a number, write either:
 
@@ -149,7 +153,9 @@ their spelling and their arity:
 | `^` | 2 | Power | L5 |
 
 `+` and `*` are the group sum and the group product. `(+ a b c)` is one node with three arguments, not a chain of
-binary nodes. There is no empty or one-argument form.
+binary nodes. There is no empty or one-argument form. Its value is taken from the left: `(+ a b c)` is `(a + b) + c`,
+and its **partial results**, here `a + b`, are values of the node, bounded as its result is
+([`stages.md`](stages.md), Values past the bound).
 
 **Short forms of `if`.** An `if` may leave out its branches: `(if p e)` is `(if p e 0)`, and `(if p)` is
 `(if p 1 0)`. A missing else branch is 0, and a missing then branch is 1, so `(if p)` is 1 when `p` holds and 0

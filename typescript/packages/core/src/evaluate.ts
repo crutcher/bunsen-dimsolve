@@ -11,7 +11,7 @@
  * @module
  */
 import { Membership } from "./membership.js";
-import { Rat } from "./rational.js";
+import { EXPONENT_LIMIT, Rat } from "./rational.js";
 import type { Relation } from "./syntax.js";
 import type { ArithOperator, BindingTime, Rel, System, Term } from "./system.js";
 import { laterTime } from "./system.js";
@@ -73,19 +73,43 @@ function floorDiv(e: Rat, c: Rat): Rat {
 export type Applied =
   | { readonly kind: "value"; readonly value: Rat }
   | { readonly kind: "operand"; readonly index: number }
-  | { readonly kind: "bound" };
-
-const PAST_BOUND: Applied = { kind: "bound" };
+  /**
+   * The value, or a partial result of a `+` or a `*` taken from the left, is past the bound. `reads` is the number
+   * of operands, from the first, that the first value past the bound is computed from: all of them for the result.
+   */
+  | { readonly kind: "bound"; readonly reads: number };
 
 /**
  * Whether `base ^ exponent` is past the bound, decided from sizes alone, before computing it, where the exponent is
- * large. A power with an exponent of magnitude above 53 is bounded only when its base is -1, 0 or 1: any other base
- * has a numerator or a denominator of magnitude at least 2, and 2⁵⁴ is past the bound.
+ * large. A power with an exponent past the exponent limit in magnitude is bounded only when its base is -1, 0 or 1
+ * (spec/format.md, Numbers).
  */
 function powerPastBound(base: Rat, exponent: bigint): boolean {
   const k = exponent < 0n ? -exponent : exponent;
-  if (k <= 53n) return false;
+  if (k <= EXPONENT_LIMIT) return false;
   return !(base.den === 1n && base.num >= -1n && base.num <= 1n);
+}
+
+/**
+ * A `+` or a `*` taken from the left (spec/format.md, Operators): `(+ a b c)` is `(a + b) + c`, and each partial
+ * result, here `a + b`, is a value, bounded as the result is. Gives the result, or the first value past the bound,
+ * with the number of operands it reads.
+ *
+ * @example
+ * ```ts
+ * const n = Rat.of(2n ** 30n);
+ * boundedFold("*", [n, n, Rat.ONE.div(n) as Rat]); // { kind: "bound", reads: 2 }: n·n is past the bound
+ * boundedFold("*", [Rat.ONE.div(n) as Rat, n, n]); // { kind: "value", value: 2^30 }
+ * ```
+ */
+export function boundedFold(op: "+" | "*", args: readonly Rat[]): Applied {
+  let acc = args[0] as Rat;
+  for (const [i, x] of args.entries()) {
+    if (i === 0) continue;
+    acc = op === "+" ? acc.add(x) : acc.mul(x);
+    if (!acc.isBounded()) return { kind: "bound", reads: i + 1 };
+  }
+  return { kind: "value", value: acc };
 }
 
 /** An operator's value on operands that meet its requirements, unbounded. */
@@ -123,23 +147,27 @@ function compute(op: ArithOperator, args: readonly Rat[]): Rat {
 
 /**
  * Applies an operator to its operands' values, each bounded: its value, the first operand that fails its
- * requirement, or that its value is past the bound. Only the operator's reduced result is a value, so the partial
- * results of an operator with more than two arguments are not checked. A power is decided from sizes before it is
- * computed, so `(^ 9 (^ 9 9))` is past the bound at once.
+ * requirement, or that its value is past the bound. A `+` or a `*` is taken from the left, and each partial result
+ * is a value, bounded as the result is ({@link boundedFold}). Nothing else on the way to a value is one: an
+ * operation's own arithmetic is not, so `(* 2/3 3/2)` is 1. A power is decided from sizes before it is computed, so
+ * `(^ 9 (^ 9 9))` is past the bound at once; its partial powers are bounded when it is.
  *
  * @example
  * ```ts
- * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "bound" }
- * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n), Rat.of(1n, 2n ** 30n)]); // { kind: "value", value: 2^30 }
+ * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "bound", reads: 2 }
+ * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n), Rat.of(1n, 2n ** 30n)]); // { kind: "bound", reads: 2 }
+ * apply("*", [Rat.of(1n, 2n ** 30n), Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "value", value: 2^30 }
  * apply("/", [Rat.ONE, Rat.ZERO]); // { kind: "operand", index: 1 }
  * ```
  */
 export function apply(op: ArithOperator, args: readonly Rat[]): Applied {
   const failed = failedOperand(op, args);
   if (failed !== undefined) return { kind: "operand", index: failed };
-  if (op === "^" && powerPastBound(args[0] as Rat, (args[1] as Rat).num)) return PAST_BOUND;
+  if (op === "+" || op === "*") return boundedFold(op, args);
+  const all: Applied = { kind: "bound", reads: args.length };
+  if (op === "^" && powerPastBound(args[0] as Rat, (args[1] as Rat).num)) return all;
   const value = compute(op, args);
-  return value.isBounded() ? { kind: "value", value } : PAST_BOUND;
+  return value.isBounded() ? { kind: "value", value } : all;
 }
 
 /**

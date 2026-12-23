@@ -223,6 +223,19 @@ contract:
     ]);
   });
 
+  it("fails a partial result past the bound on the way down at its operator, and the unknown has no value", () => {
+    // conformance/l1/partial-inversion.yaml: a[1]'s partial h + w is 5 + w; b[1]'s partial (-v) + g is 5 - v.
+    const text = `
+contract:
+  for_some: {h: {domain: int}, g: {domain: int}, w: {domain: int}, v: {domain: int}}
+  rules: {seen: (!= h 5)}
+  accepts: {a: [w, (+ h w (- 0 w))], b: [v, (+ (- 0 v) g v)]}
+`;
+    const big = 9007199254740991n;
+    expect(run(instance1(text), { a: [big, 5n], b: [big, 5n] })).toEqual(["bound contract.accepts.a[1]"]);
+    expect(run(instance1(text), { a: [1n, 4n], b: [big, 5n] })).toEqual(["h=4", "g=5", "w=1", "v=9007199254740991"]);
+  });
+
   it("agrees with forward evaluation of the witness it gives, for any contract L1 solves", async () => {
     await fc.assert(
       fc.property(arbL1CaseText, (text) => {

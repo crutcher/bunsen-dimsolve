@@ -1,0 +1,29 @@
+# A power past the exponent limit (52) in a coefficient is its base when its
+# exponent is odd, and its base squared when it is even: exact wherever the
+# power is bounded, at the bases 0, 1 and -1. a's coefficients of w are
+# (^ k 70), which is k², and (* (^ k 35) (^ k 35)), which is k⁷⁰, each factor
+# within the limit: two rows, a block whose determinant k⁷⁰ - k² is 0 at every
+# k where (^ k 70) is bounded, so zero, one and minus_one leave h and w free;
+# at k = 2, (^ k 70) is past the bound, and two is refused at instantiate.
+# b's (^ k 71) is k, so b is singular at k = -1. c's (^ t (^ 9 9)) is t, and
+# its determinant is found at once.
+contract:
+  params:
+    k: {domain: int}
+    t: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+    p: {domain: rat}
+    q: {domain: rat}
+    r: {domain: rat}
+    s: {domain: rat}
+  accepts:
+    a: [(+ h (* (^ k 70) w)), (+ h (* (* (^ k 35) (^ k 35)) w))]
+    b: [(+ p (* (^ k 71) q)), (- p q)]
+    c: [(+ r (* (^ t (^ 9 9)) s)), (- r s)]
+instances:
+  zero: {k: 0, t: 0}
+  one: {k: 1, t: 1}
+  minus_one: {k: -1, t: -1}
+  two: {k: 2, t: 1}

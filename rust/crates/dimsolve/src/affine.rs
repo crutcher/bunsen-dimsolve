@@ -26,6 +26,9 @@ use std::collections::{
     BTreeSet,
 };
 
+use num_bigint::BigInt;
+use num_integer::Integer;
+
 use crate::{
     eval::Evaluator,
     poly::{
@@ -34,7 +37,10 @@ use crate::{
         determinant,
         rank,
     },
-    rational::Rat,
+    rational::{
+        EXPONENT_LIMIT,
+        Rat,
+    },
     sexp::{
         Op,
         Rel,
@@ -367,9 +373,29 @@ impl<F: Fn(Unknown) -> bool> Form<'_, F> {
     }
 }
 
-/// The greatest constant power a coefficient expands into a product; a power
-/// with a greater exponent is a symbol of its own.
-pub const MAX_EXPANDED_POWER: i32 = 64;
+/// The exponent a power with the constant integer exponent `e` has in a
+/// coefficient (`spec/levels.md`, L5, Coefficients): `e` itself, within the
+/// bound's exponent limit ([`EXPONENT_LIMIT`]) in magnitude; past it, 1 when
+/// `e` is odd and 2 when it is even, whatever its sign. A power past the limit
+/// is bounded only where its base is 0, 1 or −1, and there the reduced power
+/// is its value.
+///
+/// ```
+/// use dimsolve::affine::reduced_exponent;
+/// use num_bigint::BigInt;
+///
+/// assert_eq!(reduced_exponent(&BigInt::from(52)), 52);
+/// assert_eq!(reduced_exponent(&BigInt::from(-3)), -3);
+/// assert_eq!(reduced_exponent(&BigInt::from(70)), 2);
+/// assert_eq!(reduced_exponent(&BigInt::from(-71)), 1);
+/// ```
+pub fn reduced_exponent(e: &BigInt) -> i32 {
+    match i32::try_from(e) {
+        Ok(n) if n.unsigned_abs() <= EXPONENT_LIMIT => n,
+        _ if e.is_odd() => 1,
+        _ => 2,
+    }
+}
 
 /// Coefficients and terms as rational functions of the parameters and bound
 /// unknowns they read (`spec/levels.md`, L2, Rank).
@@ -379,13 +405,15 @@ pub const MAX_EXPANDED_POWER: i32 = 64;
 /// parameter, a bound variable, and the quotient or remainder that a term of
 /// an opened division gives (negated for a `ceil`), is a symbol. Through `+`,
 /// `-`, `neg`, `*` and `/` a term is the rational function of its arguments,
-/// and through `^` with a constant integer exponent of at most
-/// [`MAX_EXPANDED_POWER`] the power of its base (`spec/levels.md`, L5,
-/// Coefficients). Any other term is an atom, one symbol for every term that
-/// prints the same, through syms: a power with another exponent, and every
-/// other operator. A term has no value as a rational function when a value it
-/// reads has none, when it divides by 0 as a rational function, or when it
-/// raises 0 to a negative power.
+/// and through `^` with a constant integer exponent the power of its base
+/// (`spec/levels.md`, L5, Coefficients). A power whose exponent `e` is past the
+/// bound's exponent limit in magnitude ([`EXPONENT_LIMIT`]) is its base when
+/// `e` is odd, and its base squared when `e` is even, whatever `e`'s sign: the
+/// power's value wherever it is bounded. Any other term is an atom, one symbol
+/// for every term that prints the same, through syms: a power with another
+/// exponent, and every other operator. A term has no value as a rational
+/// function when a value it reads has none, when it divides by 0 as a rational
+/// function, or when it raises 0 to a negative power.
 ///
 /// ```
 /// use dimsolve::{
@@ -532,11 +560,9 @@ impl<'a> Coefficients<'a> {
                 let exponent = (sys.term(args[1]).bt <= self.known)
                     .then(|| self.values.term(args[1]).value)
                     .flatten()
-                    .and_then(|e| e.to_yaml_int())
-                    .and_then(|e| i32::try_from(e).ok())
-                    .filter(|e| e.abs() <= MAX_EXPANDED_POWER);
+                    .and_then(|e| e.to_integer());
                 match exponent {
-                    Some(e) => self.term(args[0])?.pow(e)?,
+                    Some(e) => self.term(args[0])?.pow(reduced_exponent(&e))?,
                     None => self.atom(t),
                 }
             }
@@ -841,6 +867,51 @@ mod tests {
             .into_iter()
             .map(|e| affine_form(sys, e, unbound))
             .collect()
+    }
+
+    #[test]
+    fn a_power_past_the_exponent_limit_is_its_base_or_its_square() {
+        let sys = system(
+            "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [(^ k 70), (^ k -71), (^ k 52), (^ k -2), (^ k 53)]}}
+instances: {i: {k: 1}}",
+        );
+        let mut c = Coefficients::new(&sys);
+        let k = RatFunc::symbol(Symbol::Param(crate::system::ParamId(0)));
+        let got: Vec<RatFunc> = sys.yields[0]
+            .dims
+            .iter()
+            .map(|d| c.term(d.term).unwrap())
+            .collect();
+        assert_eq!(
+            got,
+            [
+                k.pow(2).unwrap(),
+                k.clone(),
+                k.pow(52).unwrap(),
+                k.pow(-2).unwrap(),
+                k.clone()
+            ]
+        );
+    }
+
+    proptest::proptest! {
+        /// The reduction of a power in a coefficient is exact where the power
+        /// is bounded: for every base and integer exponent, a bounded power
+        /// is its base to the reduced exponent.
+        #[test]
+        fn the_power_reduction_is_exact_where_bounded(
+            n in -6i64..7,
+            d in 1i64..4,
+            e in proptest::prop_oneof![-60i64..61, proptest::num::i64::ANY],
+        ) {
+            let base = Rat::ratio(BigInt::from(n), BigInt::from(d)).unwrap();
+            let exponent = BigInt::from(e);
+            if let Some(Ok(value)) = base.bounded_pow(&Rat::from(e)) {
+                let reduced = reduced_exponent(&exponent);
+                let expected = RatFunc::constant(base.clone()).pow(reduced).unwrap();
+                proptest::prop_assert_eq!(expected.as_constant(), Some(value));
+            }
+        }
     }
 
     #[test]

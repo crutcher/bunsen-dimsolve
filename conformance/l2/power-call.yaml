@@ -1,0 +1,19 @@
+# A power past the exponent limit in a block's coefficient, over a base read
+# at the call. (^ (- m 2) 71) is m - 2 in the coefficient, so the block's
+# determinant is 1 - m, a block condition at the call: where the base is 0 or
+# 1, the block is solved with the power's value; where it is -1, m = 1, it is
+# singular, determinacy at b[0]; where it is 2, the node (^ (- m 2) 71) is past
+# the bound, `bound` at its term, and the block, which reads it, has no values.
+contract:
+  for_some:
+    m: {domain: int}
+    p: {domain: rat}
+    q: {domain: rat}
+  accepts:
+    d: [m]
+    b: [(+ p (* (^ (- m 2) 71) q)), (- p q)]
+invocations:
+  zero: {shapes: {d: [2], b: [5, 1]}}
+  one: {shapes: {d: [3], b: [5, 1]}}
+  minus_one: {shapes: {d: [1], b: [5, 1]}}
+  two: {shapes: {d: [4], b: [5, 1]}}

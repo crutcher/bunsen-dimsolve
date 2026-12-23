@@ -1,0 +1,20 @@
+# Read's output for partial-inversion.yaml.
+contract:
+  for_some:
+    h: {domain: int}
+    g: {domain: int}
+    w: {domain: int}
+    v: {domain: int}
+  rules: {seen: "(!= h 5)"}
+  accepts:
+    a: [w, "(+ h w (- 0 w))"]
+    b: [v, "(+ (- 0 v) g v)"]
+invocations:
+  past:
+    shapes:
+      a: [9007199254740991, 5]
+      b: [9007199254740991, 5]
+  fits:
+    shapes:
+      a: [1, 4]
+      b: [9007199254740991, 5]

@@ -25,6 +25,22 @@ function gcd(a: bigint, b: bigint): bigint {
  */
 export const BOUND: bigint = 2n ** 53n - 1n;
 
+/**
+ * The bound's exponent limit (spec/format.md, Numbers): the largest `n` with 2ⁿ bounded, derived from
+ * {@link BOUND}, so that it moves with it. A rational other than 0, 1 and −1 has, reduced, a numerator or a
+ * denominator of magnitude at least 2, so its power with an exponent past the limit in magnitude is past the bound.
+ *
+ * @example
+ * ```ts
+ * EXPONENT_LIMIT; // 52n
+ * ```
+ */
+export const EXPONENT_LIMIT: bigint = (() => {
+  let n = 0n;
+  while (2n ** (n + 1n) <= BOUND) n++;
+  return n;
+})();
+
 /** The number-atom grammar of spec/format.md: `'-'? natural ('/' positive)?`. */
 const NUMBER_ATOM = /^(-?)(0|[1-9][0-9]*)(?:\/([1-9][0-9]*))?$/;
 

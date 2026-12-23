@@ -1,0 +1,21 @@
+# Read's output for power-limit.yaml.
+contract:
+  params:
+    k: {domain: int}
+    t: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+    p: {domain: rat}
+    q: {domain: rat}
+    r: {domain: rat}
+    s: {domain: rat}
+  accepts:
+    a: ["(+ h (* (^ k 70) w))", "(+ h (* (* (^ k 35) (^ k 35)) w))"]
+    b: ["(+ p (* (^ k 71) q))", "(- p q)"]
+    c: ["(+ r (* (^ t (^ 9 9)) s))", "(- r s)"]
+instances:
+  zero: {k: 0, t: 0}
+  one: {k: 1, t: 1}
+  minus_one: {k: -1, t: -1}
+  two: {k: 2, t: 1}

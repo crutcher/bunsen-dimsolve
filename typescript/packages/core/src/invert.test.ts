@@ -1,9 +1,17 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { openSystem } from "./divisions.js";
-import { applyOperator } from "./evaluate.js";
-import { findWay, invertStep, occurrences, requirementAt, stepRequirements, valuesDown } from "./invert.js";
-import { Rat } from "./rational.js";
+import { apply, applyOperator } from "./evaluate.js";
+import {
+  findWay,
+  invertBounded,
+  invertStep,
+  occurrences,
+  requirementAt,
+  stepRequirements,
+  valuesDown,
+} from "./invert.js";
+import { BOUND, Rat } from "./rational.js";
 import { type ArithOperator, type BindingTime, type OpTerm, partKey, type System, type Term } from "./system.js";
 import { arbRat } from "./testing/arbitraries.js";
 import { resolvedCase } from "./testing/cases.js";
@@ -127,6 +135,51 @@ describe("invertStep", () => {
       }),
       { seed: 7 },
     );
+  });
+
+  it("goes down through a fold's partial results, and agrees with forward evaluation, partials and all", async () => {
+    // Small values, so that values meet, and ones near the bound, so that partials pass it.
+    const big = Rat.of(BOUND);
+    const value = fc.oneof(
+      arbRat,
+      fc.constantFrom(big, big.neg(), Rat.of(2n ** 30n), Rat.of(1n, 2n ** 30n), Rat.of(2n ** 52n)),
+      fc.bigInt({ min: -BOUND, max: BOUND }).map((n) => Rat.of(n)),
+    );
+    const arbFold = fc
+      .tuple(fc.constantFrom<"+" | "*">("+", "*"), fc.array(value, { minLength: 3, maxLength: 5 }), value)
+      .chain(([op, args, v]) =>
+        fc.tuple(fc.constant(op), fc.constant(args), fc.nat({ max: args.length - 1 }), fc.constant(v)),
+      );
+    await fc.assert(
+      fc.property(arbFold, ([op, args, index, v]) => {
+        const others = args.filter((_, j) => j !== index);
+        fc.pre(op === "+" || others.every((a) => !a.isZero()));
+        // The exact value the argument must take, with no bound.
+        const x = others.reduce((acc, a) => (op === "+" ? acc.sub(a) : (acc.div(a) as Rat)), v);
+        const r = invertBounded(op, index, v, args);
+        const withX = args.map((a, j) => (j === index ? x : a));
+        if (r.kind === "value") {
+          expect(r.value.equals(x)).toBe(true);
+          // Where the argument's own value is bounded, forward evaluation gives back v, every partial within.
+          if (x.isBounded()) expect(apply(op, withX)).toEqual({ kind: "value", value: v });
+        } else {
+          expect(r.kind).toBe("bound");
+          // A partial past the bound: forward evaluation passes the bound too, at a partial other than x itself.
+          if (x.isBounded()) expect(apply(op, withX).kind).toBe("bound");
+          if (r.kind === "bound") expect(r.reads.length).toBeGreaterThan(0);
+        }
+      }),
+      { numRuns: 2000 },
+    );
+  });
+
+  it("checks the partials between the top and the unknown, and those to its left, forward", () => {
+    const big = Rat.of(BOUND);
+    // spec/stages.md: when (+ x a b) must be v, x + a is v − b; in (+ a b x), a + b is checked first.
+    expect(invertBounded("+", 0, r(5n), [r(0n), big, big.neg()])).toEqual({ kind: "bound", reads: [0, 2] });
+    expect(invertBounded("+", 1, r(5n), [big.neg(), r(0n), big])).toEqual({ kind: "value", value: r(5n) });
+    expect(invertBounded("+", 2, r(5n), [big, big, r(0n)])).toEqual({ kind: "bound", reads: [0, 1] });
+    expect(invertBounded("*", 0, r(6n), [r(0n), r(2n), r(0n)])).toEqual({ kind: "none" });
   });
 });
 
