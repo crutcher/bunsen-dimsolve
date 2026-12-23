@@ -5,7 +5,8 @@
 //! every result has its case, and every case has a result. [`Corpus::run`] runs
 //! each result at its own profile, compares it with the implementation's result
 //! under the implementation's guarantees, and skips each result beyond the
-//! implementation's profile, with the reason.
+//! implementation's profile, with the reason. [`Corpus::run_under`] does the
+//! same under a target config: the strategies the compile may use.
 
 use std::{
     collections::{
@@ -35,8 +36,9 @@ use dimsolve::{
     },
     result::{
         guarantees,
-        try_run_case,
+        try_run_case_under,
     },
+    strategy::TargetConfig,
     yaml,
 };
 
@@ -107,6 +109,8 @@ pub struct Corpus {
 /// A run's report: each result's verdict, and the corpus's problems.
 #[derive(Clone, Debug, Default)]
 pub struct Report {
+    /// The target config the cases were compiled under.
+    pub target: TargetConfig,
     /// Each result's path and verdict.
     pub verdicts: Vec<(PathBuf, Verdict)>,
     /// What is wrong with the corpus.
@@ -175,8 +179,9 @@ impl fmt::Display for Report {
         let guarantees: Vec<&str> = guarantees().iter().map(|g: &Guarantee| g.name()).collect();
         writeln!(
             f,
-            "\nprofile {}; compared under the guarantees: {}",
+            "\nprofile {}; {}; compared under the guarantees: {}",
             implemented_profile(),
+            self.target,
             if guarantees.is_empty() {
                 "none (outcomes only)".to_string()
             } else {
@@ -268,15 +273,29 @@ impl Corpus {
         Ok(corpus)
     }
 
-    /// Runs every result at its own profile.
+    /// Runs every result at its own profile, under the default target config:
+    /// the reference strategy alone.
     ///
     /// # Errors
     ///
     /// An I/O error when a case can't be read.
     pub fn run(&self) -> io::Result<Report> {
+        self.run_under(&TargetConfig::default())
+    }
+
+    /// Runs every result at its own profile, under a target config.
+    ///
+    /// # Errors
+    ///
+    /// An I/O error when a case can't be read.
+    pub fn run_under(
+        &self,
+        target: &TargetConfig,
+    ) -> io::Result<Report> {
         let mine = implemented_profile();
         let guarantees = guarantees();
         let mut report = Report {
+            target: target.clone(),
             malformed: self.malformed.clone(),
             ..Report::default()
         };
@@ -290,7 +309,7 @@ impl Corpus {
                 continue;
             }
             let text = fs::read_to_string(&r.case)?;
-            let verdict = match try_run_case(&text, profile) {
+            let verdict = match try_run_case_under(&text, profile, target) {
                 Ok(actual) => {
                     let diffs = compare(
                         &expected.without_skipped(&guarantees),

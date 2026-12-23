@@ -23,7 +23,10 @@
 //!
 //! Resolve evaluates constant terms with it, instantiate parameter-time terms,
 //! and invoke everything, with the values of the accepted dims and the
-//! variables' definitions as its [`CallInputs`].
+//! variables' definitions as its [`CallInputs`]. A strategy's plan may also
+//! give it blocks factored at instantiate
+//! ([`Evaluator::with_factored`]), and may have it stop at the first failed
+//! check, with no report ([`Evaluator::stopping_at_first_failure`]).
 
 use std::{
     collections::{
@@ -52,6 +55,7 @@ use crate::{
         Rat,
     },
     sexp::Op,
+    strategy::Factorization,
     system::{
         DimRef,
         Equation,
@@ -280,6 +284,12 @@ pub struct Evaluator<'a> {
     /// first equation.
     forwarded: BTreeSet<Equation>,
     failures: Vec<Failure>,
+    /// The blocks factored ahead of the call, by first equation.
+    factored: Option<&'a BTreeMap<Equation, Factorization>>,
+    /// Whether to stop at the first failed check, keeping no failures.
+    stopping: bool,
+    /// Whether a check has failed, when stopping.
+    stopped: bool,
 }
 
 impl<'a> Evaluator<'a> {
@@ -305,6 +315,9 @@ impl<'a> Evaluator<'a> {
             blocks: BTreeMap::new(),
             forwarded: BTreeSet::new(),
             failures: Vec::new(),
+            factored: None,
+            stopping: false,
+            stopped: false,
         }
     }
 
@@ -345,6 +358,53 @@ impl<'a> Evaluator<'a> {
         ev
     }
 
+    /// The same evaluator, with blocks factored ahead of the call, by first
+    /// equation (`crate::strategy`, `factored`). Such a block's coefficients
+    /// and divisors read only constants and parameters, which instantiate has
+    /// checked: solving it evaluates only what its equations read at the
+    /// call, its rests and given dims, and substitutes their values into its
+    /// factorization. Its values and failures are elimination's.
+    pub fn with_factored(
+        mut self,
+        factored: &'a BTreeMap<Equation, Factorization>,
+    ) -> Evaluator<'a> {
+        self.factored = Some(factored);
+        self
+    }
+
+    /// The same evaluator, stopping at the first failed check
+    /// (`crate::strategy`, `fast-reject`): it keeps no failure, and works out
+    /// no boundary. Once a check fails, [`failed`](Evaluator::failed) is
+    /// true, and every value asked for after it has none.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     eval::Evaluator,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case("contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [(/ 1 t), t]}}
+    /// instances: {}")
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let params = [0.into()];
+    /// let mut ev = Evaluator::with_params(&sys, &params).stopping_at_first_failure();
+    /// assert_eq!(ev.term(sys.yields[0].dims[0].term).value, None);
+    /// assert!(ev.failed());
+    /// assert!(ev.failures().is_empty());
+    /// assert_eq!(ev.term(sys.yields[0].dims[1].term).value, None);
+    /// ```
+    pub fn stopping_at_first_failure(mut self) -> Evaluator<'a> {
+        self.stopping = true;
+        self
+    }
+
+    /// Whether a check has failed so far.
+    pub fn failed(&self) -> bool {
+        self.stopped || !self.failures.is_empty()
+    }
+
     /// The failures found so far, in the order found.
     pub fn failures(&self) -> &[Failure] {
         &self.failures
@@ -358,6 +418,10 @@ impl<'a> Evaluator<'a> {
         value: Option<Rat>,
         reported: bool,
     ) {
+        if self.stopping {
+            self.stopped = true;
+            return;
+        }
         self.failures.push(Failure {
             check,
             at,
@@ -392,6 +456,9 @@ impl<'a> Evaluator<'a> {
         &mut self,
         id: TermId,
     ) -> Val {
+        if self.stopped {
+            return Val::none();
+        }
         if let Some(v) = &self.terms[id.0] {
             return v.clone();
         }
@@ -497,6 +564,9 @@ impl<'a> Evaluator<'a> {
         &mut self,
         dim: DimRef,
     ) -> Val {
+        if self.stopped {
+            return Val::none();
+        }
         if let Some(v) = &self.givens[dim.shape.0][dim.index] {
             return v.clone();
         }
@@ -517,6 +587,9 @@ impl<'a> Evaluator<'a> {
         &mut self,
         v: VarId,
     ) -> Val {
+        if self.stopped {
+            return Val::none();
+        }
         if let Some(val) = &self.vars[v.0] {
             return val.clone();
         }
@@ -728,6 +801,12 @@ impl<'a> Evaluator<'a> {
     /// failure at its first equation in path order, with no value, and its
     /// unknowns have none. A solve is done once, for all its unknowns.
     ///
+    /// A block factored ahead of the call
+    /// ([`with_factored`](Evaluator::with_factored)) evaluates no divisor and
+    /// no coefficient, since they read only constants and parameters, and
+    /// substitutes the values of the rest into its factorization instead of
+    /// eliminating: the same values, the same taint and the same failures.
+    ///
     /// ```
     /// use dimsolve::{
     ///     determine::{
@@ -784,28 +863,18 @@ impl<'a> Evaluator<'a> {
             tainted |= val.tainted;
             defined &= val.value.is_some();
         }
-        let mut divisors: Vec<TermId> = block
-            .forms
-            .iter()
-            .flat_map(|f| f.divisors.iter().copied())
-            .collect();
-        divisors.sort_by(|a, b| sys.term(*a).at.cmp(&sys.term(*b).at));
-        divisors.dedup();
-        for d in divisors {
-            let v = self.term(d);
-            tainted |= v.tainted;
-            match &v.value {
-                None => defined = false,
-                Some(q) if q.is_zero() => {
-                    let at = sys.term(d).at.clone();
-                    self.fail(Check::Membership, at, Some(Rat::zero()), !v.tainted);
-                    defined = false;
-                }
-                Some(_) => {}
+        // A factored block's divisors and coefficients read only constants
+        // and parameters, checked at instantiate: they are clean, and have
+        // values.
+        let factored = self.factored.and_then(|f| f.get(&block.equations[0]));
+        let matrix = match factored {
+            Some(_) => None,
+            None => {
+                let (matrix, divisors_tainted) = self.eliminated_coefficients(block, &mut defined);
+                tainted |= divisors_tainted;
+                Some(matrix)
             }
-        }
-        let (matrix, read_tainted) = self.block_coefficients(block);
-        tainted |= read_tainted;
+        };
         let mut rhs = Vec::new();
         for f in &block.forms {
             let rest = self.sum(&f.rest);
@@ -821,10 +890,15 @@ impl<'a> Evaluator<'a> {
             });
         }
         let none = vec![Val::none(); block.unknowns.len()];
-        let (Some(matrix), Some(rhs), true) = (matrix, rhs.into_iter().collect(), defined) else {
+        let (Some(rhs), true) = (rhs.into_iter().collect::<Option<Vec<Rat>>>(), defined) else {
             return none;
         };
-        match poly::solve(matrix, rhs) {
+        let solved = match (factored, matrix) {
+            (Some(f), _) => Some(f.solve(&rhs)),
+            (None, Some(Some(matrix))) => poly::solve(matrix, rhs),
+            (None, _) => return none,
+        };
+        match solved {
             Some(xs) => xs
                 .into_iter()
                 .map(|x| Val {
@@ -838,6 +912,42 @@ impl<'a> Evaluator<'a> {
                 none
             }
         }
+    }
+
+    /// The coefficients of a block solved by elimination at the call: each
+    /// divisor of a `/` over an unknown, in path order, whose requirement it
+    /// checks itself (a divisor of 0 leaves `defined` false), then the
+    /// coefficient matrix, as [`block_coefficients`](Evaluator::block_coefficients).
+    /// Also whether any of them is tainted.
+    fn eliminated_coefficients(
+        &mut self,
+        block: &Block,
+        defined: &mut bool,
+    ) -> (Option<Vec<Vec<Rat>>>, bool) {
+        let sys = self.sys;
+        let mut tainted = false;
+        let mut divisors: Vec<TermId> = block
+            .forms
+            .iter()
+            .flat_map(|f| f.divisors.iter().copied())
+            .collect();
+        divisors.sort_by(|a, b| sys.term(*a).at.cmp(&sys.term(*b).at));
+        divisors.dedup();
+        for d in divisors {
+            let v = self.term(d);
+            tainted |= v.tainted;
+            match &v.value {
+                None => *defined = false,
+                Some(q) if q.is_zero() => {
+                    let at = sys.term(d).at.clone();
+                    self.fail(Check::Membership, at, Some(Rat::zero()), !v.tainted);
+                    *defined = false;
+                }
+                Some(_) => {}
+            }
+        }
+        let (matrix, read_tainted) = self.block_coefficients(block);
+        (matrix, tainted || read_tainted)
     }
 
     /// A block's coefficients' values, a row for each equation and a column

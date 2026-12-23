@@ -28,7 +28,10 @@
 //! - [`dm`]: the Dulmage–Mendelsohn decomposition of equations and unknowns.
 //! - [`determine`]: stage 3, the reference determination, at L0, L1 and L2.
 //! - [`template`]: the signature, the complete template, and prune's marks.
-//! - [`process`]: the caller's operations: compile, instantiate and invoke.
+//! - [`strategy`]: target configs, this implementation's strategies, and blocks
+//!   factored at instantiate.
+//! - [`process`]: the caller's operations: compile, instantiate and invoke,
+//!   with each strategy's sections.
 //! - [`doc`]: result documents, written, read back and compared by structure.
 //! - [`result`]: a case's result, every stage run in turn.
 
@@ -50,6 +53,7 @@ pub mod read;
 pub mod resolve;
 pub mod result;
 pub mod sexp;
+pub mod strategy;
 pub mod system;
 pub mod template;
 #[cfg(test)]

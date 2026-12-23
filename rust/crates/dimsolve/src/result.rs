@@ -22,12 +22,13 @@ use crate::{
         ProcessInvocation,
         ProcessTemplate,
         Refusal,
-        TargetConfig,
+        Rejection,
     },
     profile::Profile,
     rational::Rat,
     read::read_case,
     resolve::resolve_case,
+    strategy::TargetConfig,
     template::{
         CompleteTemplate,
         Determinacy,
@@ -46,7 +47,8 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
     .into()
 }
 
-/// Runs a case at a profile, and gives its result document.
+/// Runs a case at a profile, under the default target config, the reference
+/// strategy alone, and gives its result document.
 ///
 /// # Errors
 ///
@@ -84,6 +86,45 @@ pub fn try_run_case(
     text: &str,
     profile: &Profile,
 ) -> Result<Doc, Unsupported> {
+    try_run_case_under(text, profile, &TargetConfig::default())
+}
+
+/// Runs a case at a profile, under a target config, and gives its result
+/// document. Each invocation runs the plan of the template's first section;
+/// a bare rejection is run again through the reference strategy
+/// ([`crate::process::ProcessInstance::try_invoke`]), so the result is the
+/// same under every target config.
+///
+/// # Errors
+///
+/// [`Unsupported`] when the case is valid and the profile is beyond this
+/// implementation's.
+///
+/// ```
+/// use dimsolve::{
+///     determine::implemented_profile,
+///     result::{
+///         try_run_case,
+///         try_run_case_under,
+///     },
+///     strategy::TargetConfig,
+/// };
+///
+/// let text = "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+///                        accepts: {a: [(+ h (* k w)), (- h w)]}}
+/// instances: {i: {k: 2}}
+/// invocations: {ok: {instance: i, shapes: {a: [6, 3]}}, apart: {instance: i, shapes: {a: [7, 3]}}}";
+/// let profile = implemented_profile();
+/// let fast = TargetConfig::try_parse("fast-reject", "first").unwrap();
+/// let reference = try_run_case(text, &profile).unwrap();
+/// assert_eq!(try_run_case_under(text, &profile, &fast).unwrap(), reference);
+/// assert!(reference.to_yaml().contains("check: membership"));
+/// ```
+pub fn try_run_case_under(
+    text: &str,
+    profile: &Profile,
+    target: &TargetConfig,
+) -> Result<Doc, Unsupported> {
     let mut doc = vec![("profile".to_string(), profile_doc(profile))];
     let case = match read_case(text) {
         Ok(case) => case,
@@ -97,7 +138,7 @@ pub fn try_run_case(
         case.contract.clone(),
         resolved.system.clone(),
         profile,
-        TargetConfig::default(),
+        target.clone(),
     )?;
     let sys = template.system();
     doc.push(("outcome".into(), Doc::str("valid")));
@@ -328,13 +369,18 @@ fn invocation_doc(outcome: Option<InvocationOutcome>) -> Doc {
                 ),
             ),
         ]),
-        Some(InvocationOutcome::Rejected(failures)) => Doc::map([
+        Some(InvocationOutcome::Rejected(Rejection::Reported(failures))) => Doc::map([
             ("outcome", Doc::str("rejected")),
             (
                 "failures",
                 Doc::List(failures.iter().map(failure_doc).collect()),
             ),
         ]),
+        // A rejection with no report has no failures (`spec/format.md`, An
+        // invocation's outcome).
+        Some(InvocationOutcome::Rejected(Rejection::Bare)) => {
+            Doc::map([("outcome", Doc::str("rejected"))])
+        }
     }
 }
 
