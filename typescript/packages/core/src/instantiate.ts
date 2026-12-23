@@ -9,9 +9,9 @@
  * checked at resolve, and is not checked again. The first check that fails is the refusal. A check whose terms have
  * no value is passed over: an implied rule or a bound inside them fails, and is reported.
  *
- * Then the determination's inversions (determine.ts) are settled on the values: when a determinacy condition fails,
- * the instance is undetermined, with the variables whose defining equation needs it free, and those defined from
- * them, directly or not; else, when a quotient whose divisor is solved for must take the value 0 under these values,
+ * Then the determination's inversions and blocks (determine.ts) are settled on the values: when a determinacy
+ * condition fails, or a block condition's block is singular, the instance is undetermined, with the variables whose
+ * defining equation or block needs it free, and those defined from them, directly or not; else, when a quotient whose divisor is solved for must take the value 0 under these values,
  * no input can be accepted, and the instance is vacuous, at the first such quotient in path order.
  *
  * @module
@@ -127,7 +127,7 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
   const system = template.system;
   const bindings = d.reference.bindings;
 
-  // Every determinacy condition, none left out by pruning.
+  // Every determinacy condition, none left out by pruning: the requirements of inversions, and the block conditions.
   const free = new Set(
     bindings
       .filter((b) =>
@@ -138,10 +138,33 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
       )
       .map((b) => b.variable),
   );
+  for (const k of d.reference.blocks) {
+    if (!k.condition) continue;
+    // The block is singular where its determinant's numerator is 0. That numerator reads parameters alone; a term
+    // with no value fails an implied rule or a bound, which refused the instance before this.
+    const det = k.numerator.evaluate((x) => {
+      const t = k.symbols.get(x);
+      return t === undefined ? undefined : ev.term(t);
+    });
+    if (det?.isZero()) for (const v of k.unknowns) free.add(v);
+  }
   if (free.size > 0) {
-    // And the variables defined from them, directly or not: bindings are in round order, so one pass will do.
-    for (const b of bindings) {
-      if ([...equationReads(system, b.equation)].some((v) => v !== b.variable && free.has(v))) free.add(b.variable);
+    // And the variables defined from them, directly or not.
+    const definers = [
+      ...bindings.map((b) => ({ defines: [b.variable], reads: [...equationReads(system, b.equation)] })),
+      ...d.reference.blocks.map((k) => ({
+        defines: k.unknowns,
+        reads: k.equations.flatMap((e) => [...equationReads(system, e)]).filter((v) => !k.scope.includes(v)),
+      })),
+    ];
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const x of definers) {
+        if (x.defines.every((v) => free.has(v)) || !x.reads.some((v) => free.has(v) && !x.defines.includes(v)))
+          continue;
+        for (const v of x.defines) free.add(v);
+        grew = true;
+      }
     }
     return { outcome: "undetermined", free: [...free].sort(compareText) };
   }

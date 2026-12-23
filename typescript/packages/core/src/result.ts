@@ -19,7 +19,7 @@ import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
 import { type ResolvedCase, resolveCase } from "./resolve.js";
 import { printRel } from "./system.js";
-import { compile, type TemplateItem } from "./template.js";
+import { compile, type DeterminacyItem, type TemplateItem } from "./template.js";
 import { MAX_INTEGER } from "./yaml.js";
 
 /** A result document's data: words and paths as strings, numbers as rationals, lists and maps in order. */
@@ -56,6 +56,11 @@ function itemData(i: TemplateItem): ResultMap {
   };
 }
 
+function determinacyData(i: DeterminacyItem): ResultMap {
+  if (i.kind === "requirement") return itemData(i);
+  return { block: i.block.equations.map((e) => e.at), variables: [...i.block.unknowns] };
+}
+
 function determinationData(d: Determination): ResultMap {
   switch (d.outcome) {
     case "solvable":
@@ -68,6 +73,15 @@ function determinationData(d: Determination): ResultMap {
               at: b.at,
               round: Rat.of(BigInt(b.round)),
             })),
+            ...(d.reference.blocks.length > 0
+              ? {
+                  blocks: d.reference.blocks.map((b) => ({
+                    block: b.equations.map((e) => e.at),
+                    unknowns: [...b.unknowns],
+                    round: Rat.of(BigInt(b.round)),
+                  })),
+                }
+              : {}),
             checks: [...d.reference.checks],
           },
         ],
@@ -169,7 +183,7 @@ export function runResolved(r: ResolvedCase, profile: Profile): ResultMap {
   const params: Record<string, ResultData> = {};
   for (const p of t.signature.params) params[p.name] = membershipData(p.membership);
   const template: Record<string, ResultData> = { implied: t.template.implied.map(itemData) };
-  if (t.template.determinacy !== undefined) template.determinacy = t.template.determinacy.map(itemData);
+  if (t.template.determinacy !== undefined) template.determinacy = t.template.determinacy.map(determinacyData);
   template.call = t.template.call.map(itemData);
 
   const out: Record<string, ResultData> = {

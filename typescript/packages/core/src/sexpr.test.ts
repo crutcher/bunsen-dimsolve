@@ -29,8 +29,8 @@ describe("parseExpr", () => {
     expect(codes("(if (< a b))")).toEqual([]);
   });
 
-  it("gives back a printed expression: parse(print(e)) prints as e", () => {
-    fc.assert(
+  it("gives back a printed expression: parse(print(e)) prints as e", async () => {
+    await fc.assert(
       fc.property(arbExpr, (e) => {
         const text = printExpr(e);
         const r = parseExpr(text, "");

@@ -4,13 +4,13 @@
  * what pruning leaves out marked.
  *
  * Pruning applies exactly the cover rule (spec/stages.md, prune), so this implementation guarantees `pruning`. The
- * determinacy conditions are those of the reference determination's inversions (determine.ts): none at L0, which
- * inverts nothing. This implementation keeps no strategy section: the reference determination is its plan, and
+ * determinacy conditions are those of the reference determination's inversions, and its block conditions
+ * (determine.ts): none at L0, which inverts nothing. Pruning leaves out no block condition. This implementation keeps no strategy section: the reference determination is its plan, and
  * invoke runs it.
  *
  * @module
  */
-import { type Determination, determine } from "./determine.js";
+import { type Block, type Determination, determine, firstPath } from "./determine.js";
 import type { Membership } from "./membership.js";
 import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
@@ -37,18 +37,39 @@ export interface Signature {
 
 /** A requirement of the complete template, marked when pruning leaves it out. */
 export interface TemplateItem {
+  /** What the item is: a requirement. */
+  readonly kind: "requirement";
   /** The requirement. */
   readonly requirement: Requirement;
   /** Whether the cover rule leaves it out. */
   readonly pruned: boolean;
 }
 
+/** A block condition of the complete template (spec/levels.md, L2): a block over parameters, which must be nonsingular. */
+export interface BlockConditionItem {
+  /** What the item is: a block condition. */
+  readonly kind: "block";
+  /** The block. */
+  readonly block: Block;
+}
+
+/** A determinacy condition of the complete template: an inversion's requirement, or a block condition. */
+export type DeterminacyItem = TemplateItem | BlockConditionItem;
+
+/** The path a determinacy condition is ordered by: a requirement's `at`, or a block's first equation's path. */
+export function determinacyAt(i: DeterminacyItem): string {
+  return i.kind === "block" ? firstPath(i.block) : i.requirement.at;
+}
+
 /** The complete template (spec/stages.md, The complete template), with prune's marks. */
 export interface CompleteTemplate {
   /** The implied rules, checked at instantiate. */
   readonly implied: readonly TemplateItem[];
-  /** The determinacy conditions, present only when the determination is `solvable`. */
-  readonly determinacy: readonly TemplateItem[] | undefined;
+  /**
+   * The determinacy conditions, requirements and block conditions, ordered by `at`, a block by its first equation's
+   * path; present only when the determination is `solvable`.
+   */
+  readonly determinacy: readonly DeterminacyItem[] | undefined;
   /** The call requirements, checked at invoke. */
   readonly call: readonly TemplateItem[];
 }
@@ -130,13 +151,13 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
       const c = asCover(requirement);
       const pruned = kept.some((k) => covers(k, c));
       if (!pruned) kept.push(c);
-      return { requirement, pruned };
+      return { kind: "requirement", requirement, pruned } as const;
     }),
   );
 }
 
 /**
- * Compiles a resolved contract at a profile within L1: its signature, determination and complete template.
+ * Compiles a resolved contract at a profile within L2: its signature, determination and complete template.
  *
  * @example
  * ```ts
@@ -151,11 +172,16 @@ export function compile(resolved: ResolvedCase, profile: Profile): ProcessTempla
   const solvable = determination.outcome === "solvable";
   const determinacy = determination.outcome === "solvable" ? determination.reference.conditions : [];
   const [implied = [], det = [], call = []] = prune(system, [system.implied, determinacy, system.call]);
+  const blocks: BlockConditionItem[] =
+    determination.outcome === "solvable"
+      ? determination.reference.blocks.filter((b) => b.condition).map((block) => ({ kind: "block", block }))
+      : [];
+  const conditions = [...det, ...blocks].sort((a, b) => compareText(determinacyAt(a), determinacyAt(b)));
   return {
     profile,
     system,
     signature: signatureOf(system),
     determination,
-    template: { implied, determinacy: solvable ? det : undefined, call },
+    template: { implied, determinacy: solvable ? conditions : undefined, call },
   };
 }
