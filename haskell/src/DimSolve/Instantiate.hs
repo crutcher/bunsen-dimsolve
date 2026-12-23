@@ -339,7 +339,9 @@ instantiateCase i (SolveCase s choices schedule _) values
                     [ blockUnknowns b
                     | b <- scheduleBlocks schedule
                     , blockTime s b == ParameterTime
-                    , maybe True isZero (substRatFun (known . Of) (reduced (blockDeterminant s b)))
+                    , -- A determinant with no value here, under a divisor of 0 whose requirement waits for the call,
+                    -- is passed over, as a check with no value is: the divisor fails at the call.
+                    maybe False isZero (substRatFun (known . Of) (reduced (blockDeterminant s b)))
                     ]
             )
     -- The unknowns left free: those whose inversion or block needs a condition that fails, and those

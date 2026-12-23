@@ -1,0 +1,82 @@
+# Resolve's output for guarded-block.yaml.
+outcome: valid
+system:
+  params:
+    d: {domain: int}
+  variables:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts: {m: 1, a: 2}
+  syms: []
+  terms:
+    "contract.accepts.a[0]":
+      apply: if
+      relation: [">", n, 1]
+      args:
+        - {term: "contract.accepts.a[0]/1"}
+        - {term: "contract.accepts.a[0]/2"}
+      time: call
+    "contract.accepts.a[0]/1":
+      apply: +
+      args:
+        - h
+        - {term: "contract.accepts.a[0]/1/1"}
+      time: call
+    "contract.accepts.a[0]/1/1":
+      apply: "*"
+      args:
+        - {term: "contract.accepts.a[0]/1/1/0"}
+        - w
+      time: call
+    "contract.accepts.a[0]/1/1/0":
+      apply: /
+      args: [1, d]
+      time: parameter
+    "contract.accepts.a[0]/2":
+      apply: +
+      args: [h, w]
+      time: call
+    "contract.accepts.a[1]":
+      apply: "-"
+      args: [h, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
+    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
+    - {at: "contract.accepts.m[0]", left: {given: "contract.accepts.m[0]"}, right: n}
+  divisions: []
+  checks:
+    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "contract.accepts.m[0]", of: {given: "contract.accepts.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: contract.for_some.w, of: w, membership: {domain: rat}}
+  requirements:
+    - at: "contract.accepts.a[0]/1/1/0/1"
+      of: d
+      membership: {domain: rat, ne: 0}
+      when:
+        - [">", n, 1]
+      time: call
+  instances:
+    zero: {d: 0}
+    two: {d: 2}
+  invocations:
+    small:
+      instance: zero
+      shapes:
+        m: [1]
+        a: [4, 2]
+    big:
+      instance: zero
+      shapes:
+        m: [2]
+        a: [4, 2]
+    fits:
+      instance: two
+      shapes:
+        m: [2]
+        a: [4, 2]
