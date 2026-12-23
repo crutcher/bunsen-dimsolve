@@ -13,6 +13,8 @@ corpus only pins what they give on these inputs.
 | Path | What |
 |----|----|
 | `<topic>/<case>.yaml` | A case: a whole case document ([`format.md`](../spec/format.md)). It starts with a comment saying what it pins. |
+| `<topic>/<case>.read.yaml` | Read's output for the case: its tree, in normal form, or read's problems ([`format.md`](../spec/format.md#stage-files)). |
+| `<topic>/<case>.resolve.yaml` | Resolve's output for the case: its system, or resolve's problems. Absent when read has problems. |
 | `<topic>/<case>.<label>.result.yaml` | An expected result of the case: one for each profile it is pinned at. It starts with a comment naming its case and profile. |
 
 A case's results sit in the same directory as the case. A case may have several: the profile that solves it, and
@@ -53,18 +55,21 @@ A runner finds every case and every result under `conformance/`, and checks each
 - **A result runs at its own profile.** The runner solves the case at the result's `profile`, and compares the two
   as [`format.md`](../spec/format.md#comparing-results) says: by structure, never by message, and only the parts
   that its implementation guarantees: always the outcomes; the reports with `diagnostics`; pruning's marks with
-  `pruning` ([`stages.md`](../spec/stages.md), Outcomes and reports).
+  `pruning`; the determination's cases with `stages` ([`stages.md`](../spec/stages.md), Outcomes and reports).
   Levels are cumulative, so an implementation can run at any profile up to its own. It gives a lower profile's
   outcomes there, including `beyond_profile`, not its own.
+- **With `stages`, by stages.** The runner also checks each case's stage files: it reads the case and compares the
+  tree; resolves the tree it loads from `<case>.read.yaml` and compares the system; and runs each result from the
+  system it loads from `<case>.resolve.yaml` ([`format.md`](../spec/format.md#stage-files)).
 - **Skips are explicit.** A result whose profile is beyond the implementation's is skipped, with the reason, and the
   runner gives the count. It is never passed quietly. The runner also says which guarantees it compared under.
 - **The corpus is checked too.** Each result's label must match its profile, every result must have its case, and
-  every case must have a result. A runner fails on any of these, and reports it as a malformed corpus, which is a
-  different failure from a wrong result.
-- **Bless mode** writes a result from the implementation's: it rewrites each result file that differs from what the
-  implementation gives at its profile, and writes a new one when asked for a case at a profile. A file that matches
-  is left as it is, comments and all. A change of outcome then shows up as a diff in review: read it against the
-  spec, fix whichever is wrong, and run every other runner on the result.
+  every case must have a result, a `<case>.read.yaml`, and, when the tree is valid, a `<case>.resolve.yaml`. A runner
+  fails on any of these, and reports it as a malformed corpus, which is a different failure from a wrong result.
+- **Bless mode** writes a result, and a case's stage files, from the implementation's: it rewrites each result file
+  that differs from what the implementation gives at its profile, and writes a new one when asked for a case at a
+  profile. A file that matches is left as it is, comments and all. A change of outcome then shows up as a diff in
+  review: read it against the spec, fix whichever is wrong, and run every other runner on the result.
 
 Runners today:
 
