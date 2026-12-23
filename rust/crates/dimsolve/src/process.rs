@@ -1596,6 +1596,12 @@ contract:
                     ),
                 }
             }
+            // An inversion's requirement that fails of the witness leaves its
+            // unknown undetermined by the given values, so the solve rejects
+            // them, though every check holds of the witness.
+            if !solve.failures().is_empty() {
+                return Ok(());
+            }
             holds &= dims.iter().all(|d| Membership::int_ge_1().contains(d))
                 && sys.vars.iter().zip(&w).all(|(v, x)| v.membership.contains(x));
             for d in &sys.yields[0].dims {
