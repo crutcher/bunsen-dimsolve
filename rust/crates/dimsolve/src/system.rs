@@ -57,6 +57,16 @@ pub struct DimRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RuleId(pub usize);
 
+/// An equation the determination may define a variable from: an accepted dim,
+/// whose given value is its expression's, or an equality rule.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Equation {
+    /// An accepted dim.
+    Dim(DimRef),
+    /// A rule; an equation only when its relation is `=`.
+    Rule(RuleId),
+}
+
 /// The earliest point at which a node's value is known (`spec/stages.md`,
 /// Binding times).
 ///
@@ -384,6 +394,151 @@ impl System {
         match self.term(id).kind {
             TermKind::Ref(NameRef::Var(v)) => Some(v),
             _ => None,
+        }
+    }
+
+    /// An equation's path: the dim's, or the rule's.
+    pub fn equation_at(
+        &self,
+        eq: Equation,
+    ) -> &Path {
+        match eq {
+            Equation::Dim(d) => &self.accepts[d.shape.0].dims[d.index].at,
+            Equation::Rule(r) => &self.rules[r.0].relation.at,
+        }
+    }
+
+    /// The terms an equation's sides are written as: an accepted dim's
+    /// expression alone, since its other side is a given value; or a rule's
+    /// two sides.
+    pub fn equation_terms(
+        &self,
+        eq: Equation,
+    ) -> Vec<TermId> {
+        match eq {
+            Equation::Dim(d) => vec![self.accepts[d.shape.0].dims[d.index].term],
+            Equation::Rule(r) => {
+                let rel = &self.rules[r.0].relation;
+                vec![rel.lhs, rel.rhs]
+            }
+        }
+    }
+
+    /// Every variable an equation reads, through syms, in variable order, each
+    /// once.
+    pub fn equation_vars(
+        &self,
+        eq: Equation,
+    ) -> Vec<VarId> {
+        let mut out: Vec<VarId> = self
+            .equation_terms(eq)
+            .into_iter()
+            .flat_map(|t| self.vars_read(t))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// The equations of the system, in path order: every accepted dim, and
+    /// every rule whose relation is `=`. A comparison rule is a check, never
+    /// an equation.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::VarId,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: (= w (* 2 h)), c: (< h w)},
+    ///                 accepts: {x: [h, h], a: [w]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let eqs = sys.equations();
+    /// let at: Vec<String> = eqs.iter().map(|e| sys.equation_at(*e).to_string()).collect();
+    /// assert_eq!(at, ["contract.accepts.a[0]", "contract.accepts.x[0]", "contract.accepts.x[1]", "contract.rules.r"]);
+    /// assert_eq!(sys.equation_terms(eqs[3]).len(), 2);
+    /// assert_eq!(sys.equation_vars(eqs[3]), [VarId(0), VarId(1)]);
+    /// ```
+    pub fn equations(&self) -> Vec<Equation> {
+        let dims = self.accepts.iter().enumerate().flat_map(|(s, shape)| {
+            (0..shape.dims.len()).map(move |index| {
+                Equation::Dim(DimRef {
+                    shape: ShapeId(s),
+                    index,
+                })
+            })
+        });
+        let rules = (0..self.rules.len())
+            .filter(|r| self.rules[*r].relation.rel == Rel::Eq)
+            .map(|r| Equation::Rule(RuleId(r)));
+        let mut out: Vec<Equation> = dims.chain(rules).collect();
+        out.sort_by(|a, b| self.equation_at(*a).cmp(self.equation_at(*b)));
+        out
+    }
+
+    /// The term a term stands for, through syms: a sym's name stands for its
+    /// definition, followed until the term is not a sym's name.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: (* h 2), t: s}, accepts: {a: [t]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let dim = sys.accepts[0].dims[0].term;
+    /// assert_eq!(sys.print(sys.through_syms(dim)).to_string(), "(* h 2)");
+    /// ```
+    pub fn through_syms(
+        &self,
+        id: TermId,
+    ) -> TermId {
+        let mut id = id;
+        while let TermKind::Ref(NameRef::Sym(s)) = self.term(id).kind {
+            id = self.syms[s.0].def;
+        }
+        id
+    }
+
+    /// How many times a term reads a variable, counting through syms: a sym
+    /// counts its definition's reads each time it is named.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::VarId,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: (* h 2)}, accepts: {a: [(+ s h)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// assert_eq!(sys.occurrences(sys.accepts[0].dims[0].term, VarId(0)), 2);
+    /// ```
+    pub fn occurrences(
+        &self,
+        id: TermId,
+        v: VarId,
+    ) -> usize {
+        match &self.term(id).kind {
+            TermKind::Num(_) | TermKind::Ref(NameRef::Param(_)) => 0,
+            TermKind::Ref(NameRef::Var(x)) => usize::from(*x == v),
+            TermKind::Ref(NameRef::Sym(s)) => self.occurrences(self.syms[s.0].def, v),
+            TermKind::Op(_, args) => args.iter().map(|a| self.occurrences(*a, v)).sum(),
+            TermKind::If(r, t, e) => [r.lhs, r.rhs, *t, *e]
+                .iter()
+                .map(|a| self.occurrences(*a, v))
+                .sum(),
         }
     }
 

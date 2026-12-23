@@ -2,8 +2,9 @@
 //!
 //! The **complete template** (`spec/stages.md`) is what the contract requires,
 //! written out in full: the implied rules, checked at instantiate; the
-//! determinacy conditions, when the determination is solvable (none at L0); and
-//! the call requirements, checked at invoke. [`prune`] marks the items the
+//! determinacy conditions of the reference's inversions, when the determination
+//! is solvable (none at L0), checked at instantiate too; and the call
+//! requirements, checked at invoke. [`prune`] marks the items the
 //! cover rule leaves out: what is left is the pruned template. The marks never
 //! change which checks run, or what they report.
 
@@ -119,7 +120,17 @@ impl CompleteTemplate {
         determination: &Determination,
     ) -> CompleteTemplate {
         let determinacy: Option<Vec<Requirement>> = match determination {
-            Determination::Solvable(_) => Some(Vec::new()),
+            Determination::Solvable(r) => {
+                let mut list: Vec<Requirement> = r
+                    .conditions(sys)
+                    .into_iter()
+                    .map(|c| c.requirement)
+                    .collect();
+                // One requirement on an operand, though two inversions may
+                // step past it through a sym they share.
+                list.dedup_by(|a, b| a.at == b.at);
+                Some(list)
+            }
             _ => None,
         };
         prune(sys, &sys.implied, determinacy.as_deref(), &sys.call)
@@ -333,7 +344,42 @@ instances: {}
 
     #[test]
     fn no_determinacy_list_beyond_profile() {
-        let (_, t) = template("contract: {for_some: {h: {domain: int}}, accepts: {a: [(* 2 h)]}}");
+        let (_, t) = template("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h h)]}}");
         assert_eq!(t.determinacy, None);
+    }
+
+    #[test]
+    fn determinacy_conditions_are_published_and_pruned() {
+        // format.md's example: tile's membership covers both conditions.
+        let text = |tile: &str| {
+            format!(
+                "
+contract:
+  params: {{tile: {{domain: {tile}}}}}
+  for_some: {{b: {{domain: int, ge: 1}}, h_win: {{domain: int, ge: 1}}, w_win: {{domain: int, ge: 1}}, c: {{domain: int, ge: 1}}}}
+  accepts: {{a: [b, (+ (* h_win tile) 2), (+ (* w_win tile) 2), c]}}
+  yields: {{b: [b, h_win, w_win, (* c 8)]}}
+instances: {{}}
+"
+            )
+        };
+        let (_, t) = template(&text("int_ge_1"));
+        assert_eq!(
+            lines(t.determinacy.as_deref().unwrap()),
+            [
+                "contract.accepts.a[1]/0/1 {domain: rat, ne: 0} [] pruned",
+                "contract.accepts.a[2]/0/1 {domain: rat, ne: 0} [] pruned",
+            ]
+        );
+        // With tile an int, nothing covers the first, and the first covers the
+        // second.
+        let (_, t) = template(&text("int"));
+        assert_eq!(
+            lines(t.determinacy.as_deref().unwrap()),
+            [
+                "contract.accepts.a[1]/0/1 {domain: rat, ne: 0} []",
+                "contract.accepts.a[2]/0/1 {domain: rat, ne: 0} [] pruned",
+            ]
+        );
     }
 }

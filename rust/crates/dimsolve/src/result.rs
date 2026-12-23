@@ -67,7 +67,7 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
 /// assert_eq!(
 ///     result.to_yaml(),
 ///     "\
-/// profile: {level: L0, extensions: []}
+/// profile: {level: L1, extensions: []}
 /// outcome: valid
 /// signature: {params: {}, rules: [], requires: []}
 /// determination: {outcome: solvable}
@@ -139,7 +139,9 @@ pub fn try_run_case(
                 InstanceOutcome::Instantiated(i) => i.invoke(&ProcessInvocation {
                     shapes: inv.shapes.clone(),
                 }),
-                InstanceOutcome::Refused(_) => None,
+                InstanceOutcome::Refused(_)
+                | InstanceOutcome::Undetermined { .. }
+                | InstanceOutcome::Vacuous { .. } => None,
             };
             (inv.name.clone(), invocation_doc(outcome))
         });
@@ -272,6 +274,14 @@ fn instance_doc(outcome: &InstanceOutcome<'_>) -> Doc {
             ("check", Doc::str("bound")),
             ("at", Doc::str(at.to_string())),
         ]),
+        InstanceOutcome::Undetermined { free } => Doc::map([
+            ("outcome", Doc::str("undetermined")),
+            ("free", names_doc(free)),
+        ]),
+        InstanceOutcome::Vacuous { at } => Doc::map([
+            ("outcome", Doc::str("vacuous")),
+            ("at", Doc::str(at.to_string())),
+        ]),
     }
 }
 
@@ -334,7 +344,7 @@ mod tests {
     fn an_invalid_case_gives_its_problems() {
         let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
         let want = expect(
-            "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
+            "profile: {level: L1, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
     }
@@ -342,7 +352,7 @@ mod tests {
     #[test]
     fn a_case_with_no_invocations_has_no_invocations_in_its_result() {
         let want = expect(
-            "profile: {level: L0, extensions: []}\noutcome: valid\n\
+            "profile: {level: L1, extensions: []}\noutcome: valid\n\
              signature: {params: {}, rules: [], requires: []}\n\
              determination: {outcome: solvable}\n\
              template: {implied: [], determinacy: [], call: []}",
@@ -367,7 +377,7 @@ invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x
         );
         let want = expect(
             "
-profile: {level: L0, extensions: []}
+profile: {level: L1, extensions: []}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [r], requires: []}
 determination: {outcome: solvable}
@@ -382,5 +392,42 @@ invocations:
 ",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
+    }
+
+    fn without_profile(doc: Doc) -> Doc {
+        match doc {
+            Doc::Map(entries) => Doc::Map(
+                entries
+                    .into_iter()
+                    .filter(|(k, _)| k != "profile")
+                    .collect(),
+            ),
+            other => other,
+        }
+    }
+
+    proptest::proptest! {
+        /// L1 gives every contract that L0 solves the same outcomes as L0,
+        /// and the same reports: the same result, but for its profile.
+        #[test]
+        fn l1_gives_every_l0_solvable_contract_the_outcomes_of_l0(
+            text in crate::testing::case(),
+        ) {
+            let at_l0 = run_case(&text, &Profile::of_level(crate::profile::Level::L0));
+            let solvable = at_l0
+                .get("determination")
+                .and_then(|d| d.get("outcome"))
+                .and_then(Doc::as_str)
+                == Some("solvable");
+            if solvable {
+                let at_l1 = run_case(&text, &Profile::of_level(crate::profile::Level::L1));
+                proptest::prop_assert_eq!(
+                    crate::doc::compare(&without_profile(at_l0), &without_profile(at_l1)),
+                    Vec::<String>::new(),
+                    "{}",
+                    text
+                );
+            }
+        }
     }
 }

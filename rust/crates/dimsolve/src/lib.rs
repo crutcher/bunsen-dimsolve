@@ -21,7 +21,8 @@
 //! - [`system`]: the purified system: terms, binding times and requirements.
 //! - [`eval`]: forward evaluation, with taint.
 //! - [`resolve`]: stage 2, from the tree to the system.
-//! - [`determine`]: stage 3, the reference determination at L0.
+//! - [`invert`]: how an equation defines an unknown by inversion, at L1.
+//! - [`determine`]: stage 3, the reference determination, at L0 and L1.
 //! - [`template`]: the signature, the complete template, and prune's marks.
 //! - [`process`]: the caller's operations: compile, instantiate and invoke.
 //! - [`doc`]: result documents, written, read back and compared by structure.
@@ -31,6 +32,7 @@ pub mod case;
 pub mod determine;
 pub mod doc;
 pub mod eval;
+pub mod invert;
 pub mod membership;
 pub mod path;
 pub mod problem;
@@ -43,4 +45,6 @@ pub mod result;
 pub mod sexp;
 pub mod system;
 pub mod template;
+#[cfg(test)]
+mod testing;
 pub mod yaml;

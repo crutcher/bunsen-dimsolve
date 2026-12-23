@@ -78,7 +78,7 @@ Runners today:
 | Language | Profile | Guarantees | Check | Bless |
 |----|----|----|----|----|
 | Haskell, the reference ([`haskell/`](../haskell)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
-| Rust ([`rust/`](../rust)) | `L0` | `diagnostics`, `pruning` | `cargo run --bin dimsolve -- conformance ../conformance`, from `rust/`; also a test of `cargo test` | none |
+| Rust ([`rust/`](../rust)) | `L0` to `L1` | `diagnostics`, `pruning` | `cargo run --bin dimsolve -- conformance ../conformance`, from `rust/`; also a test of `cargo test` | none |
 | TypeScript ([`typescript/`](../typescript)) | `L0` | `diagnostics`, `pruning`, `stages` | `pnpm conformance`, from `typescript/`; also a test of `pnpm test` | none |
 
 ## Adding a Case

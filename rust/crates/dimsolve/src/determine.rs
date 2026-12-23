@@ -1,11 +1,13 @@
-//! Stage 3, determine: the reference determination, at L0.
+//! Stage 3, determine: the reference determination, at L0 and L1.
 //!
 //! Determine decides, from structure alone, whether the contract is within the
 //! profile, and which equation defines each variable (`spec/stages.md`,
-//! determine; `spec/levels.md`, L0). At L0 a variable is bound only by a direct
-//! read, in round 0, or by an equality rule with the variable alone on one side
-//! and only bound values on the other, in the rounds after. Every other
-//! equation is a check.
+//! determine; `spec/levels.md`, L0 and L1). At L0 a variable is bound only by a
+//! direct read, in round 0, or by an equality rule with the variable alone on
+//! one side and only bound values on the other, in the rounds after. L1 adds
+//! rounds of inversion ([`crate::invert`]): when L0's rounds stall, one round
+//! binds each variable still unbound that an equation defines, and L0's rounds
+//! run again. Every equation that defines no variable is a check.
 //!
 //! A level cuts only the determination (`spec/levels.md`, What a level cuts):
 //! every operator and relation, whatever its level, may appear wherever forward
@@ -13,11 +15,18 @@
 //! one over bound values alone is a check. So `x: [h, w, (max h w)]` is solved
 //! at L0, with `x₂` a check.
 //!
-//! An L0 implementation can't tell an undetermined contract from one that needs
-//! inversion, so a variable the rounds leave unbound makes the determination
-//! beyond profile (`spec/format.md`, The determination's outcome). It needs the
-//! level of a term the rounds are stuck on, when an equation that defines no
-//! variable reads an unbound one through a term above L0, and L1 otherwise.
+//! When the rounds leave a variable unbound, the determination is beyond
+//! profile when an equation that defines no variable reads an unbound one
+//! through a term above the level: it needs that term's level. Otherwise, at
+//! L0, which can't tell an undetermined contract from one that needs
+//! inversion, it needs L1 (`spec/format.md`, The determination's outcome). At
+//! L1 it is `undetermined` when the Dulmage–Mendelsohn decomposition of what is
+//! left has an under-determined part, whose variables are `free`; and beyond
+//! profile, needing L2, when it has none.
+//!
+//! An inversion is admitted on the assumption that its equation is one-to-one
+//! in the unknown. Where that depends on parameter values, the reference
+//! publishes it as a determinacy [`Condition`].
 
 use std::fmt;
 
@@ -26,6 +35,7 @@ use crate::{
         Side,
         VarDef,
     },
+    invert::try_define,
     path::Path,
     profile::{
         Extension,
@@ -35,8 +45,9 @@ use crate::{
     sexp::Rel,
     system::{
         DimRef,
+        Equation,
+        Requirement,
         RuleId,
-        ShapeId,
         System,
         TermId,
         TermKind,
@@ -44,9 +55,18 @@ use crate::{
     },
 };
 
-/// The profile this implementation determines at: L0, with no extensions.
+/// The profile this implementation determines at: L1, with no extensions.
+///
+/// ```
+/// use dimsolve::{
+///     determine::implemented_profile,
+///     profile::Level,
+/// };
+///
+/// assert_eq!(implemented_profile().level(), Level::L1);
+/// ```
 pub fn implemented_profile() -> Profile {
-    Profile::of_level(Level::L0)
+    Profile::of_level(Level::L1)
 }
 
 /// The determination's outcome.
@@ -95,6 +115,67 @@ pub struct Reference {
     pub dim_checks: Vec<DimRef>,
     /// The rules that define no variable: checks, in path order.
     pub rule_checks: Vec<RuleId>,
+}
+
+/// A determinacy condition: a requirement over parameters that an inversion
+/// needs to be one-to-one in its unknown, checked at instantiate.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Condition {
+    /// The variable whose defining equation needs it.
+    pub unknown: VarId,
+    /// The requirement: `rat_ne_0` on an operand, with no guards at L1.
+    pub requirement: Requirement,
+}
+
+impl Reference {
+    /// The determinacy conditions of the defining equations, in the order of
+    /// `at`.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {tile: {domain: int}}, for_some: {h: {domain: int}}, accepts: {a: [(* h tile)]}}\ninstances: {}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let at: Vec<String> = r.conditions(&sys).iter().map(|c| c.requirement.at.to_string()).collect();
+    /// assert_eq!(at, ["contract.accepts.a[0]/1"]);
+    /// ```
+    pub fn conditions(
+        &self,
+        sys: &System,
+    ) -> Vec<Condition> {
+        let mut out: Vec<Condition> = self
+            .defs
+            .iter()
+            .filter_map(|d| match d {
+                VarDef::Inverse(inv) => Some(inv),
+                _ => None,
+            })
+            .flat_map(|inv| {
+                inv.conditions(sys)
+                    .into_iter()
+                    .map(|requirement| Condition {
+                        unknown: inv.unknown,
+                        requirement,
+                    })
+            })
+            .collect();
+        out.sort_by(|a, b| a.requirement.at.cmp(&b.requirement.at));
+        out
+    }
 }
 
 /// A profile this implementation doesn't determine at.
@@ -158,7 +239,7 @@ pub fn try_determine(
             at: Some(at),
         });
     }
-    Ok(l0_rounds(sys))
+    Ok(rounds(sys, profile.level()))
 }
 
 /// Determines a system at a profile; the panicking half of [`try_determine`].
@@ -234,69 +315,106 @@ fn stuck_level(
     stuck
 }
 
-/// L0's rounds: round 0 reads variables from accepted dims that are the
-/// variable alone; each later round binds each variable still unbound that an
-/// equality rule can bind from the variables bound in earlier rounds, from
-/// the first such rule in path order.
-fn l0_rounds(sys: &System) -> Determination {
-    let mut defs: Vec<Option<VarDef>> = vec![None; sys.vars.len()];
-    let mut round_of: Vec<Option<usize>> = vec![None; sys.vars.len()];
+/// The reference determination's rounds at a level (`spec/levels.md`, L0 and
+/// L1).
+///
+/// Round 0 reads each variable from the first accepted dim, in path order,
+/// that is the variable alone. Then L0's rounds run until one binds nothing:
+/// each binds each variable still unbound that an equality rule can bind from
+/// the variables bound in earlier rounds, from the first such rule in path
+/// order. From L1, one round of inversion then binds each variable still
+/// unbound that some equation defines from the variables bound in earlier
+/// rounds, from the first such equation in path order; and L0's rounds run
+/// again, and so on, until a round of inversion binds nothing.
+fn rounds(
+    sys: &System,
+    level: Level,
+) -> Determination {
+    let n = sys.vars.len();
+    let mut defs: Vec<Option<VarDef>> = vec![None; n];
+    let mut round_of: Vec<Option<usize>> = vec![None; n];
     let mut rounds: Vec<Vec<VarId>> = Vec::new();
+    let equations = sys.equations();
+    let mut used = vec![false; equations.len()];
 
     // Round 0: direct reads, in path order.
-    let mut dims: Vec<DimRef> = sys
-        .accepts
-        .iter()
-        .enumerate()
-        .flat_map(|(s, shape)| {
-            (0..shape.dims.len()).map(move |index| DimRef {
-                shape: ShapeId(s),
-                index,
-            })
-        })
-        .collect();
-    dims.sort_by(|a, b| dim_at(sys, *a).cmp(dim_at(sys, *b)));
     let mut round0 = Vec::new();
-    let mut dim_checks = Vec::new();
-    for d in &dims {
-        let term = sys.accepts[d.shape.0].dims[d.index].term;
-        match sys.lone_var(term) {
-            Some(v) if defs[v.0].is_none() => {
-                defs[v.0] = Some(VarDef::Dim(*d));
-                round_of[v.0] = Some(0);
-                round0.push(v);
-            }
-            _ => dim_checks.push(*d),
+    for (i, eq) in equations.iter().enumerate() {
+        let Equation::Dim(d) = *eq else {
+            continue;
+        };
+        if let Some(v) = sys.lone_var(sys.accepts[d.shape.0].dims[d.index].term)
+            && defs[v.0].is_none()
+        {
+            defs[v.0] = Some(VarDef::Dim(d));
+            round_of[v.0] = Some(0);
+            used[i] = true;
+            round0.push(v);
         }
     }
     rounds.push(round0);
 
-    // The later rounds: equality rules, in path order.
-    let mut rules: Vec<RuleId> = (0..sys.rules.len()).map(RuleId).collect();
-    rules.sort_by(|a, b| sys.rules[a.0].relation.at.cmp(&sys.rules[b.0].relation.at));
-    let mut used = vec![false; sys.rules.len()];
     loop {
-        let k = rounds.len();
-        let mut this_round = Vec::new();
-        for r in &rules {
-            let rel = &sys.rules[r.0].relation;
-            if used[r.0] || rel.rel != Rel::Eq {
-                continue;
-            }
-            for (alone, side, other) in
-                [(Side::Lhs, rel.lhs, rel.rhs), (Side::Rhs, rel.rhs, rel.lhs)]
-            {
-                let Some(v) = sys.lone_var(side) else {
+        // L0's rounds: equality rules with a variable alone on one side.
+        loop {
+            let k = rounds.len();
+            let mut this_round = Vec::new();
+            for (i, eq) in equations.iter().enumerate() {
+                let Equation::Rule(r) = *eq else {
                     continue;
                 };
-                let earlier = |x: VarId| round_of[x.0].is_some_and(|rd| rd < k);
-                if defs[v.0].is_none() && sys.vars_read(other).into_iter().all(earlier) {
-                    defs[v.0] = Some(VarDef::Rule { rule: *r, alone });
-                    round_of[v.0] = Some(k);
-                    used[r.0] = true;
-                    this_round.push(v);
-                    break;
+                if used[i] {
+                    continue;
                 }
+                let rel = &sys.rules[r.0].relation;
+                for (alone, side, other) in
+                    [(Side::Lhs, rel.lhs, rel.rhs), (Side::Rhs, rel.rhs, rel.lhs)]
+                {
+                    let Some(v) = sys.lone_var(side) else {
+                        continue;
+                    };
+                    let earlier = |x: VarId| round_of[x.0].is_some_and(|rd| rd < k);
+                    if defs[v.0].is_none() && sys.vars_read(other).into_iter().all(earlier) {
+                        defs[v.0] = Some(VarDef::Rule { rule: r, alone });
+                        round_of[v.0] = Some(k);
+                        used[i] = true;
+                        this_round.push(v);
+                        break;
+                    }
+                }
+            }
+            if this_round.is_empty() {
+                break;
+            }
+            rounds.push(this_round);
+        }
+        if level < Level::L1 {
+            break;
+        }
+        // One round of inversion.
+        let k = rounds.len();
+        let mut this_round = Vec::new();
+        for (i, eq) in equations.iter().enumerate() {
+            if used[i] {
+                continue;
+            }
+            let earlier = |x: VarId| round_of[x.0].is_some_and(|rd| rd < k);
+            let unbound: Vec<VarId> = sys
+                .equation_vars(*eq)
+                .into_iter()
+                .filter(|v| !earlier(*v))
+                .collect();
+            let [v] = unbound[..] else {
+                continue;
+            };
+            if defs[v.0].is_some() {
+                continue;
+            }
+            if let Some(inv) = try_define(sys, *eq, v, earlier) {
+                defs[v.0] = Some(VarDef::Inverse(inv));
+                round_of[v.0] = Some(k);
+                used[i] = true;
+                this_round.push(v);
             }
         }
         if this_round.is_empty() {
@@ -305,7 +423,28 @@ fn l0_rounds(sys: &System) -> Determination {
         rounds.push(this_round);
     }
 
-    let rule_checks: Vec<RuleId> = rules.into_iter().filter(|r| !used[r.0]).collect();
+    let dim_checks: Vec<DimRef> = equations
+        .iter()
+        .zip(&used)
+        .filter_map(|(eq, u)| match eq {
+            Equation::Dim(d) if !u => Some(*d),
+            _ => None,
+        })
+        .collect();
+    let used_rules: Vec<RuleId> = equations
+        .iter()
+        .zip(&used)
+        .filter_map(|(eq, u)| match eq {
+            Equation::Rule(r) if *u => Some(*r),
+            _ => None,
+        })
+        .collect();
+    let mut rule_checks: Vec<RuleId> = (0..sys.rules.len())
+        .map(RuleId)
+        .filter(|r| !used_rules.contains(r))
+        .collect();
+    rule_checks.sort_by(|a, b| sys.rules[a.0].relation.at.cmp(&sys.rules[b.0].relation.at));
+
     let unbound: Vec<bool> = sys
         .vars
         .iter()
@@ -320,16 +459,37 @@ fn l0_rounds(sys: &System) -> Determination {
         .map(|(v, _)| &v.at)
         .min();
     if let Some(at) = first_unbound {
-        return stuck_above(sys, Level::L0, &unbound, &dim_checks, &rule_checks).map_or_else(
-            || Determination::BeyondProfile {
-                needs: Profile::of_level(Level::L1),
-                at: Some(at.clone()),
-            },
-            |(needs, at)| Determination::BeyondProfile {
+        if let Some((needs, at)) = stuck_above(sys, level, &unbound, &dim_checks, &rule_checks) {
+            return Determination::BeyondProfile {
                 needs: Profile::of_level(needs),
                 at: Some(at),
-            },
-        );
+            };
+        }
+        // An L0 implementation can't tell an undetermined contract from one
+        // that needs inversion.
+        let next = match level {
+            Level::L0 => Level::L1,
+            _ => {
+                let left: Vec<Equation> = equations
+                    .iter()
+                    .zip(&used)
+                    .filter(|(_, u)| !**u)
+                    .map(|(eq, _)| *eq)
+                    .collect();
+                let free = under_determined(sys, &unbound, &left);
+                if !free.is_empty() {
+                    let mut free: Vec<String> =
+                        free.iter().map(|v| sys.vars[v.0].name.clone()).collect();
+                    free.sort();
+                    return Determination::Undetermined { free };
+                }
+                Level::L2
+            }
+        };
+        return Determination::BeyondProfile {
+            needs: Profile::of_level(next),
+            at: Some(at.clone()),
+        };
     }
     Determination::Solvable(Reference {
         defs: defs
@@ -340,6 +500,85 @@ fn l0_rounds(sys: &System) -> Determination {
         dim_checks,
         rule_checks,
     })
+}
+
+/// The variables of the under-determined part of the Dulmage–Mendelsohn
+/// decomposition of the equations that define none and the variables left
+/// unbound, with an edge wherever an equation reads a variable
+/// (`spec/levels.md`, L1): every variable reached by an alternating path from
+/// a variable that a maximum matching leaves unmatched. The part does not
+/// depend on which maximum matching is taken. In variable order.
+fn under_determined(
+    sys: &System,
+    unbound: &[bool],
+    equations: &[Equation],
+) -> Vec<VarId> {
+    let reads: Vec<Vec<VarId>> = equations
+        .iter()
+        .map(|eq| {
+            sys.equation_vars(*eq)
+                .into_iter()
+                .filter(|v| unbound[v.0])
+                .collect()
+        })
+        .collect();
+    // A maximum matching, by augmenting paths from each equation in turn.
+    let mut var_match: Vec<Option<usize>> = vec![None; unbound.len()];
+    fn augment(
+        e: usize,
+        reads: &[Vec<VarId>],
+        seen: &mut [bool],
+        var_match: &mut [Option<usize>],
+    ) -> bool {
+        for v in &reads[e] {
+            if seen[v.0] {
+                continue;
+            }
+            seen[v.0] = true;
+            if var_match[v.0].is_none_or(|f| augment(f, reads, seen, var_match)) {
+                var_match[v.0] = Some(e);
+                return true;
+            }
+        }
+        false
+    }
+    for e in 0..equations.len() {
+        let mut seen = vec![false; unbound.len()];
+        augment(e, &reads, &mut seen, &mut var_match);
+    }
+    let mut eq_match: Vec<Option<VarId>> = vec![None; equations.len()];
+    for (v, e) in var_match.iter().enumerate() {
+        if let Some(e) = e {
+            eq_match[*e] = Some(VarId(v));
+        }
+    }
+    // Alternating paths from the unmatched variables: a variable to each
+    // equation that reads it, and an equation to its matched variable.
+    let mut reached = vec![false; unbound.len()];
+    let mut queue: Vec<VarId> = (0..unbound.len())
+        .filter(|v| unbound[*v] && var_match[*v].is_none())
+        .map(VarId)
+        .collect();
+    for v in &queue {
+        reached[v.0] = true;
+    }
+    while let Some(v) = queue.pop() {
+        for (e, vs) in reads.iter().enumerate() {
+            if !vs.contains(&v) {
+                continue;
+            }
+            if let Some(w) = eq_match[e]
+                && !reached[w.0]
+            {
+                reached[w.0] = true;
+                queue.push(w);
+            }
+        }
+    }
+    (0..unbound.len())
+        .filter(|v| reached[*v])
+        .map(VarId)
+        .collect()
 }
 
 /// The first equation in path order, of the accepted dims and the equality
@@ -372,29 +611,32 @@ fn stuck_above(
         .min_by(|a, b| a.1.cmp(&b.1))
 }
 
-fn dim_at(
-    sys: &System,
-    d: DimRef,
-) -> &Path {
-    &sys.accepts[d.shape.0].dims[d.index].at
-}
-
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
     use crate::{
         read::read_case,
         resolve::resolve_case,
+        system::ShapeId,
     };
+
+    fn l0() -> Profile {
+        Profile::of_level(Level::L0)
+    }
 
     fn determination(text: &str) -> Determination {
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
-        determine(&sys, &implemented_profile())
+        determine(&sys, &l0())
     }
 
-    fn rounds(text: &str) -> Vec<Vec<String>> {
+    fn rounds_at(
+        text: &str,
+        profile: &Profile,
+    ) -> Vec<Vec<String>> {
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
-        match determine(&sys, &implemented_profile()) {
+        match determine(&sys, profile) {
             Determination::Solvable(r) => r
                 .rounds
                 .iter()
@@ -402,6 +644,10 @@ mod tests {
                 .collect(),
             other => panic!("{other:?}"),
         }
+    }
+
+    fn rounds(text: &str) -> Vec<Vec<String>> {
+        rounds_at(text, &l0())
     }
 
     #[test]
@@ -434,7 +680,7 @@ contract:
         )
         .unwrap()
         .system;
-        let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+        let Determination::Solvable(r) = determine(&sys, &l0()) else {
             panic!()
         };
         assert_eq!(
@@ -493,7 +739,7 @@ contract:
   yields: {y: [(abs (- h w)), (ceil (/ h 3))]}
 ";
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
-        let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+        let Determination::Solvable(r) = determine(&sys, &l0()) else {
             panic!()
         };
         assert_eq!(r.rounds.len(), 1);
@@ -551,11 +797,252 @@ contract:
         );
     }
 
+    fn l1() -> Profile {
+        Profile::of_level(Level::L1)
+    }
+
+    fn at_l1(text: &str) -> Determination {
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        determine(&sys, &l1())
+    }
+
+    #[test]
+    fn l0_rounds_come_before_inversion() {
+        // levels.md's example: twice binds x in an L0 round, though a[1] comes
+        // first in path order and could be inverted for it.
+        let text = "contract: {for_some: {b: {domain: int}, x: {domain: int}}, rules: {twice: (= x (* 2 b))}, accepts: {a: [b, (+ x b)]}}";
+        assert_eq!(rounds_at(text, &l1()), [vec!["b"], vec!["x"]]);
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        let Determination::Solvable(r) = determine(&sys, &l1()) else {
+            panic!()
+        };
+        assert_eq!(r.dim_checks.len(), 1);
+        assert_eq!(r.dim_checks[0].index, 1);
+        assert!(matches!(r.defs[1], VarDef::Rule { .. }));
+    }
+
+    #[test]
+    fn rounds_alternate_and_bind_from_earlier_rounds() {
+        // inversion.yaml: b by a[0]; n by after, an L0 round; h and d by
+        // inversion; s by inversion once d is bound, a round later.
+        let text = "
+contract:
+  params: {tile: {domain: int}, pad: {domain: int, ge: 0}}
+  for_some: {b: {domain: int, ge: 1}, h: {domain: int, ge: 1}, d: {domain: int, ge: 0}, n: {domain: int}, s: {domain: rat}}
+  rules: {after: (= n (+ b 1))}
+  accepts: {a: [b, (+ (* h tile) (* 2 pad)), (+ d 1)], x: [(- n 1)], p: [(* s d)]}
+instances: {}
+";
+        assert_eq!(
+            rounds_at(text, &l1()),
+            [vec!["b"], vec!["n"], vec!["h", "d"], vec!["s"]]
+        );
+        // At L0 it is beyond profile, needing L1.
+        assert!(matches!(
+            determination(text),
+            Determination::BeyondProfile { needs, .. } if needs.level() == Level::L1
+        ));
+        // With no direct read, round 0 binds nothing, and the first round of
+        // inversion is round 1.
+        let text = "contract: {for_some: {h: {domain: rat}, n: {domain: rat}}, rules: {after: (= n (+ h 1))}, accepts: {a: [(* h 2)]}}";
+        assert_eq!(rounds_at(text, &l1()), [vec![], vec!["h"], vec!["n"]]);
+    }
+
+    #[test]
+    fn the_first_defining_equation_in_path_order_defines() {
+        let text = "contract: {for_some: {h: {domain: rat}}, rules: {r: (= 4 (* 2 h))}, accepts: {b: [(+ h 1)], a: [(- h 1)]}}";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        let Determination::Solvable(r) = determine(&sys, &l1()) else {
+            panic!()
+        };
+        assert_eq!(
+            sys.equation_at(r.defs[0].equation()).to_string(),
+            "contract.accepts.a[0]"
+        );
+        assert_eq!(r.dim_checks.len(), 1);
+        assert_eq!(r.rule_checks.len(), 1);
+    }
+
+    #[test]
+    fn undetermined_names_the_under_determined_part() {
+        // h and w occur only in their sum; z is defined from h by a rule.
+        let text = "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}, rules: {same: (= z h)}, accepts: {a: [b, (+ h w)]}}";
+        assert_eq!(
+            at_l1(text),
+            Determination::Undetermined {
+                free: vec!["h".into(), "w".into(), "z".into()]
+            }
+        );
+        // A variable read by no equation at all.
+        let text = "contract: {for_some: {b: {domain: int}, g: {domain: int}}, accepts: {a: [b]}}";
+        assert_eq!(
+            at_l1(text),
+            Determination::Undetermined {
+                free: vec!["g".into()]
+            }
+        );
+        // With an under-determined part and a block, it is undetermined, with
+        // the part's variables alone.
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}, z: {domain: int}}, accepts: {a: [(+ h w), (- h w), (+ u v z)]}}";
+        assert_eq!(
+            at_l1(text),
+            Determination::Undetermined {
+                free: vec!["u".into(), "v".into(), "z".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn beyond_l1() {
+        let needs = |text: &str| match at_l1(text) {
+            Determination::BeyondProfile { needs, .. } => needs.level(),
+            other => panic!("{other:?}"),
+        };
+        // A block of two equations.
+        assert_eq!(
+            needs(
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+            ),
+            Level::L2
+        );
+        // An unknown that occurs twice in its equation.
+        assert_eq!(
+            needs("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h h 1)]}}"),
+            Level::L2
+        );
+        // A quotient that must be 0: the rule never defines q.
+        assert_eq!(
+            needs(
+                "contract: {for_some: {q: {domain: rat}}, rules: {r: (= (/ 6 q) 0)}, yields: {y: [1]}}"
+            ),
+            Level::L2
+        );
+        // Stuck on a term above L1, before the under-determined part.
+        assert_eq!(
+            needs(
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [(max h w)]}}"
+            ),
+            Level::L4
+        );
+    }
+
+    #[test]
+    fn a_contract_l0_solves_gets_the_same_determination_at_l1() {
+        let text = "
+contract:
+  for_some: {b: {domain: int}, c: {domain: int}, n: {domain: int}, w: {domain: int}}
+  let: {twice_n: (* 2 n)}
+  rules: {wide: (= twice_n w), half: (= (+ b c) n), same: (= w (* 2 (+ b c)))}
+  accepts: {x: [b, c, (+ b c)]}
+";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        assert_eq!(determine(&sys, &l0()), determine(&sys, &l1()));
+    }
+
+    /// What a round binds after the rounds before it, as the spec states it
+    /// (`spec/levels.md`, L0 and L1): when an L0 round binds something, its
+    /// rules, each variable from the first rule in path order with it alone
+    /// on one side and only earlier variables on the other; and otherwise a
+    /// round of inversion, each variable from the first equation in path order
+    /// that defines it from earlier variables.
+    fn next_round(
+        sys: &System,
+        defs: &[Option<VarDef>],
+    ) -> Vec<(VarId, Equation)> {
+        let used: Vec<Equation> = defs.iter().flatten().map(VarDef::equation).collect();
+        let earlier = |v: VarId| defs[v.0].is_some();
+        let mut out: Vec<(VarId, Equation)> = Vec::new();
+        for eq in sys.equations() {
+            let Equation::Rule(r) = eq else { continue };
+            if used.contains(&eq) {
+                continue;
+            }
+            let rel = &sys.rules[r.0].relation;
+            for (side, other) in [(rel.lhs, rel.rhs), (rel.rhs, rel.lhs)] {
+                if let Some(v) = sys.lone_var(side)
+                    && !earlier(v)
+                    && !out.iter().any(|(w, _)| *w == v)
+                    && sys.vars_read(other).into_iter().all(earlier)
+                {
+                    out.push((v, eq));
+                    break;
+                }
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+        for eq in sys.equations() {
+            if used.contains(&eq) {
+                continue;
+            }
+            let unbound: Vec<VarId> = sys
+                .equation_vars(eq)
+                .into_iter()
+                .filter(|v| !earlier(*v))
+                .collect();
+            if let [v] = unbound[..]
+                && !out.iter().any(|(w, _)| *w == v)
+                && try_define(sys, eq, v, earlier).is_some()
+            {
+                out.push((v, eq));
+            }
+        }
+        out
+    }
+
+    proptest! {
+        /// The order of the defining equations follows the reference
+        /// determination: round 0 reads directly, L0's rounds come first, and
+        /// each round of inversion only when an L0 round would bind nothing;
+        /// each variable is defined from the first such equation in path
+        /// order, from variables of earlier rounds alone; and the rounds stop
+        /// only when neither binds anything.
+        #[test]
+        fn the_order_of_definitions_follows_the_reference(text in crate::testing::case()) {
+            let Ok(case) = read_case(&text) else { return Ok(()) };
+            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
+            let sys = resolved.system;
+            let Determination::Solvable(r) = determine(&sys, &l1()) else { return Ok(()) };
+            let mut defs: Vec<Option<VarDef>> = vec![None; sys.vars.len()];
+            for d in r.rounds[0].iter() {
+                prop_assert!(matches!(r.defs[d.0], VarDef::Dim(_)));
+                defs[d.0] = Some(r.defs[d.0].clone());
+            }
+            for round in &r.rounds[1..] {
+                let expected = next_round(&sys, &defs);
+                let got: Vec<(VarId, Equation)> =
+                    round.iter().map(|v| (*v, r.defs[v.0].equation())).collect();
+                prop_assert_eq!(&got, &expected, "{}", text);
+                for v in round {
+                    prop_assert!(r.defs[v.0].reads(&sys).iter().all(|w| defs[w.0].is_some()));
+                }
+                for v in round {
+                    defs[v.0] = Some(r.defs[v.0].clone());
+                }
+            }
+            prop_assert!(next_round(&sys, &defs).is_empty());
+        }
+
+        /// A contract that L0 solves gets the same determination at L1.
+        #[test]
+        fn l1_determines_every_l0_solvable_contract_as_l0(text in crate::testing::case()) {
+            let Ok(case) = read_case(&text) else { return Ok(()) };
+            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
+            let sys = resolved.system;
+            let at_l0 = determine(&sys, &l0());
+            if matches!(at_l0, Determination::Solvable(_)) {
+                prop_assert_eq!(determine(&sys, &l1()), at_l0);
+            }
+        }
+    }
+
     #[test]
     fn higher_profiles_are_unsupported() {
         let sys = resolve_case(&read_case("contract: {for_some: {}, yields: {y: [1]}}").unwrap())
             .unwrap()
             .system;
-        assert!(try_determine(&sys, &Profile::of_level(Level::L1)).is_err());
+        assert!(try_determine(&sys, &Profile::of_level(Level::L2)).is_err());
+        assert!(try_determine(&sys, &Profile::of_level(Level::L1)).is_ok());
     }
 }

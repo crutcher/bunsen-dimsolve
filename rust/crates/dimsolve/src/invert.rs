@@ -1,0 +1,487 @@
+//! Triangular inversion: how an equation defines an unknown at L1.
+//!
+//! An equation **defines** an unknown when the unknown occurs in it once,
+//! counting through syms; every other variable it reads is bound; and each
+//! operator on the way down from the equation's side to the unknown can be
+//! inverted for it (`spec/levels.md`, L1). [`try_define`] finds that way down,
+//! as an [`Inversion`]: the equation, the value its side must take (its
+//! [`Target`]), and each [`Descent`] step.
+//!
+//! Each step inverts `+`, `-` and `neg` always; `*` when every other factor is
+//! nonzero; `/` with the unknown in the numerator when the divisor is nonzero,
+//! and with the unknown in the divisor when the numerator is nonzero, and the
+//! value the quotient must take is nonzero too. Each "nonzero" is decided at
+//! the binding time of what it reads (`spec/stages.md`, rule 1):
+//!
+//! - **constant:** a zero means the equation never defines the unknown, so
+//!   [`try_define`] gives `None`;
+//! - **parameter:** an other factor or a numerator is a determinacy condition,
+//!   [`Inversion::conditions`], checked at instantiate; a quotient's value
+//!   makes the instance vacuous ([`crate::process`]);
+//! - **call:** the evaluator checks it as it inverts
+//!   ([`Evaluator::invert`](crate::eval::Evaluator::invert)).
+//!
+//! The divisor of `/` is the operator's own requirement: over parameters an
+//! implied rule, at a call a call requirement, both from resolve. It is never
+//! a determinacy condition.
+
+use crate::{
+    eval::Evaluator,
+    membership::Membership,
+    rational::Rat,
+    sexp::{
+        Op,
+        Rel,
+    },
+    system::{
+        BindingTime,
+        DimRef,
+        Equation,
+        NameRef,
+        Operand,
+        Requirement,
+        System,
+        TermId,
+        TermKind,
+        VarId,
+    },
+};
+
+/// The value an inverted side must take: a given dim's, or the rule's other
+/// side's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Target {
+    /// The given value of an accepted dim.
+    Given(DimRef),
+    /// The other side of an equality rule.
+    Term(TermId),
+}
+
+/// One step on the way down: an operator's term, through syms, and which of
+/// its arguments holds the unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Descent {
+    /// The operator's term: `+`, `-`, `neg`, `*` or `/`.
+    pub term: TermId,
+    /// The index of the argument the unknown is in.
+    pub arg: usize,
+}
+
+/// How an equation defines its unknown: the value its side must take, and the
+/// steps down from the side to the unknown.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Inversion {
+    /// The equation.
+    pub equation: Equation,
+    /// The unknown it defines.
+    pub unknown: VarId,
+    /// The value its side must take.
+    pub target: Target,
+    /// The steps, from the side down to the unknown, each through syms. None
+    /// when the side is the unknown itself.
+    pub steps: Vec<Descent>,
+}
+
+/// The value one step gives the argument holding the unknown, from the value
+/// the step's term must take and the other arguments' values, in order.
+/// `None` where a division by zero leaves it none.
+///
+/// ```
+/// use dimsolve::{
+///     invert::step_value,
+///     rational::Rat,
+///     sexp::Op,
+/// };
+///
+/// let r = Rat::from;
+/// // (- 10 u) = 4 gives u = 6.
+/// assert_eq!(step_value(Op::Sub, 1, &r(4), &[r(10)]), Some(r(6)));
+/// // (* u 3 2) = 12 gives u = 2.
+/// assert_eq!(step_value(Op::Mul, 0, &r(12), &[r(3), r(2)]), Some(r(2)));
+/// // (/ 6 u) = 3 gives u = 2; (/ 6 u) = 0 gives none.
+/// assert_eq!(step_value(Op::Div, 1, &r(3), &[r(6)]), Some(r(2)));
+/// assert_eq!(step_value(Op::Div, 1, &r(0), &[r(6)]), None);
+/// ```
+pub fn step_value(
+    op: Op,
+    arg: usize,
+    target: &Rat,
+    others: &[Rat],
+) -> Option<Rat> {
+    match (op, arg) {
+        (Op::Add, _) => Some(others.iter().fold(target.clone(), |acc, o| acc - o.clone())),
+        (Op::Sub, 0) => Some(target.clone() + others[0].clone()),
+        (Op::Sub, _) => Some(others[0].clone() - target.clone()),
+        (Op::Neg, _) => Some(-target.clone()),
+        (Op::Mul, _) => {
+            let product = others.iter().fold(Rat::one(), |acc, o| acc * o.clone());
+            target.checked_div(&product)
+        }
+        (Op::Div, 0) => (!others[0].is_zero()).then(|| target.clone() * others[0].clone()),
+        (Op::Div, _) => others[0].checked_div(target),
+        _ => None,
+    }
+}
+
+/// Whether an operator can be inverted at L1: those L0 introduces.
+fn invertible(op: Op) -> bool {
+    matches!(op, Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Div)
+}
+
+/// The operands one step requires nonzero, apart from the quotient: the other
+/// factors of `*`, the divisor of `/` with the unknown in the numerator, or
+/// the numerator with the unknown in the divisor.
+pub(crate) fn nonzero_operands(
+    sys: &System,
+    step: Descent,
+) -> Vec<TermId> {
+    let TermKind::Op(op, args) = &sys.term(step.term).kind else {
+        return vec![];
+    };
+    match op {
+        Op::Mul | Op::Div => args
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != step.arg)
+            .map(|(_, a)| *a)
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// Whether a step has the unknown in a divisor, so the value its quotient must
+/// take must be nonzero.
+pub(crate) fn in_divisor(
+    sys: &System,
+    step: Descent,
+) -> bool {
+    matches!(sys.term(step.term).kind, TermKind::Op(Op::Div, _)) && step.arg == 1
+}
+
+/// Finds how an equation defines an unknown, when it does: the unknown occurs
+/// in it once, counting through syms; every other variable it reads is bound;
+/// and each operator on the way down can be inverted, with no requirement
+/// failing of a constant.
+///
+/// ```
+/// use dimsolve::{
+///     invert::try_define,
+///     read::read_case,
+///     resolve::resolve_case,
+///     system::{
+///         Equation,
+///         VarId,
+///     },
+/// };
+///
+/// let case = read_case(
+///     "contract: {params: {tile: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+///                 accepts: {a: [(+ (* h tile) 2), (* w 0), (+ h h)]}}\ninstances: {}",
+/// )
+/// .unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let eqs = sys.equations();
+/// let inv = try_define(&sys, eqs[0], VarId(0), |_| true).unwrap();
+/// assert_eq!(inv.steps.len(), 2);
+/// assert_eq!(inv.conditions(&sys)[0].at.to_string(), "contract.accepts.a[0]/0/1");
+/// // A constant other factor of 0: never defines w.
+/// assert!(try_define(&sys, eqs[1], VarId(1), |_| true).is_none());
+/// // h occurs twice.
+/// assert!(try_define(&sys, eqs[2], VarId(0), |_| true).is_none());
+/// // w is not bound.
+/// assert!(try_define(&sys, eqs[0], VarId(0), |v| v != VarId(1)).is_some());
+/// ```
+pub fn try_define(
+    sys: &System,
+    equation: Equation,
+    unknown: VarId,
+    bound: impl Fn(VarId) -> bool,
+) -> Option<Inversion> {
+    let (side, target) = match equation {
+        Equation::Dim(d) => (sys.accepts[d.shape.0].dims[d.index].term, Target::Given(d)),
+        Equation::Rule(r) => {
+            let rel = &sys.rules[r.0].relation;
+            if rel.rel != Rel::Eq {
+                return None;
+            }
+            if sys.occurrences(rel.lhs, unknown) > 0 {
+                (rel.lhs, Target::Term(rel.rhs))
+            } else {
+                (rel.rhs, Target::Term(rel.lhs))
+            }
+        }
+    };
+    let total: usize = sys
+        .equation_terms(equation)
+        .into_iter()
+        .map(|t| sys.occurrences(t, unknown))
+        .sum();
+    if total != 1 {
+        return None;
+    }
+    if !sys
+        .equation_vars(equation)
+        .into_iter()
+        .all(|v| v == unknown || bound(v))
+    {
+        return None;
+    }
+    // The constant evaluator decides the requirements over constants, and the
+    // target's value while it is constant.
+    let mut consts = Evaluator::constant(sys);
+    let mut target_const: Option<Rat> = match target {
+        Target::Term(t) if sys.term(t).bt == BindingTime::Constant => consts.term(t).value,
+        _ => None,
+    };
+    let mut steps = Vec::new();
+    let mut node = sys.through_syms(side);
+    loop {
+        match &sys.term(node).kind {
+            TermKind::Ref(NameRef::Var(v)) if *v == unknown => break,
+            TermKind::Op(op, args) if invertible(*op) => {
+                let arg = args.iter().position(|a| sys.occurrences(*a, unknown) > 0)?;
+                let step = Descent { term: node, arg };
+                let constant_zero = |consts: &mut Evaluator<'_>, t: TermId| {
+                    sys.term(t).bt == BindingTime::Constant
+                        && consts.term(t).value.is_some_and(|q| q.is_zero())
+                };
+                if nonzero_operands(sys, step)
+                    .into_iter()
+                    .any(|o| constant_zero(&mut consts, o))
+                {
+                    return None;
+                }
+                if in_divisor(sys, step) && target_const.as_ref().is_some_and(Rat::is_zero) {
+                    return None;
+                }
+                let others: Option<Vec<Rat>> = args
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| *i != arg)
+                    .map(|(_, a)| {
+                        (sys.term(*a).bt == BindingTime::Constant)
+                            .then(|| consts.term(*a).value)
+                            .flatten()
+                    })
+                    .collect();
+                target_const = match (target_const, others) {
+                    (Some(t), Some(xs)) => step_value(*op, arg, &t, &xs),
+                    _ => None,
+                };
+                steps.push(step);
+                node = sys.through_syms(args[arg]);
+            }
+            _ => return None,
+        }
+    }
+    Some(Inversion {
+        equation,
+        unknown,
+        target,
+        steps,
+    })
+}
+
+impl Inversion {
+    /// The inversion's determinacy conditions: `rat_ne_0` on each other factor
+    /// and each numerator on the way down whose binding time is parameter, in
+    /// the order of the steps. A constant one holds, or the equation would not
+    /// define the unknown; a call-time one is checked at invoke.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     invert::try_define,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::VarId,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {k: {domain: int}, m: {domain: int}}, for_some: {q: {domain: rat}},
+    ///                 accepts: {a: [(* 2 (/ k q) m)]}}
+    /// instances: {}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let inv = try_define(&sys, sys.equations()[0], VarId(0), |_| true).unwrap();
+    /// let at: Vec<String> = inv.conditions(&sys).iter().map(|r| r.at.to_string()).collect();
+    /// // m, the other parameter factor, then k, the numerator above q.
+    /// assert_eq!(at, ["contract.accepts.a[0]/2", "contract.accepts.a[0]/1/0"]);
+    /// ```
+    pub fn conditions(
+        &self,
+        sys: &System,
+    ) -> Vec<Requirement> {
+        self.steps
+            .iter()
+            .filter(|s| {
+                matches!(sys.term(s.term).kind, TermKind::Op(Op::Mul, _)) || in_divisor(sys, **s)
+            })
+            .flat_map(|s| nonzero_operands(sys, *s))
+            .filter(|o| sys.term(*o).bt == BindingTime::Parameter)
+            .map(|o| Requirement {
+                at: sys.term(o).at.clone(),
+                operand: Operand::Term(o),
+                membership: Membership::rat_ne_0(),
+                guards: vec![],
+                bt: BindingTime::Parameter,
+            })
+            .collect()
+    }
+
+    /// The variables the inversion reads, besides its unknown: every other
+    /// variable of its equation.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     invert::try_define,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::VarId,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {d: {domain: int}, s: {domain: rat}}, accepts: {a: [d, (* s d)]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let inv = try_define(&sys, sys.equations()[1], VarId(1), |_| true).unwrap();
+    /// assert_eq!(inv.reads(&sys), [VarId(0)]);
+    /// // d, bound at the call, is checked there: no determinacy condition.
+    /// assert!(inv.conditions(&sys).is_empty());
+    /// ```
+    pub fn reads(
+        &self,
+        sys: &System,
+    ) -> Vec<VarId> {
+        sys.equation_vars(self.equation)
+            .into_iter()
+            .filter(|v| *v != self.unknown)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        read::read_case,
+        resolve::resolve_case,
+    };
+
+    fn system(text: &str) -> System {
+        resolve_case(&read_case(text).unwrap()).unwrap().system
+    }
+
+    /// Whether the first equation defines the first variable, with every
+    /// other variable bound; and its conditions' paths.
+    fn defines(text: &str) -> Option<Vec<String>> {
+        let sys = system(text);
+        let eq = sys.equations()[0];
+        try_define(&sys, eq, VarId(0), |_| true).map(|inv| {
+            inv.conditions(&sys)
+                .iter()
+                .map(|r| r.at.to_string())
+                .collect()
+        })
+    }
+
+    fn contract(
+        params: &str,
+        dim: &str,
+    ) -> String {
+        format!(
+            "contract: {{params: {{{params}}}, for_some: {{u: {{domain: rat}}, w: {{domain: rat}}}}, accepts: {{a: [{dim}]}}}}\ninstances: {{}}"
+        )
+    }
+
+    #[test]
+    fn sums_differences_and_negations_always_invert() {
+        for dim in [
+            "(+ u 1 w)",
+            "(- u w)",
+            "(- w u)",
+            "(neg u)",
+            "(+ (neg (- 3 u)) w)",
+        ] {
+            assert_eq!(defines(&contract("", dim)), Some(vec![]), "{dim}");
+        }
+    }
+
+    #[test]
+    fn a_product_inverts_when_every_other_factor_is_nonzero() {
+        // A constant factor: decided at determine.
+        assert_eq!(defines(&contract("", "(* 2 u)")), Some(vec![]));
+        assert_eq!(defines(&contract("", "(* 0 u)")), None);
+        assert_eq!(defines(&contract("", "(* (- 2 2) u)")), None);
+        // A parameter factor: a determinacy condition at its operand.
+        assert_eq!(
+            defines(&contract("k: {domain: int}", "(* u k 3)")),
+            Some(vec!["contract.accepts.a[0]/1".to_string()])
+        );
+        // A call-time factor: checked at invoke, no condition.
+        assert_eq!(defines(&contract("", "(* u w)")), Some(vec![]));
+    }
+
+    #[test]
+    fn a_quotient_inverts_for_its_numerator_and_its_divisor() {
+        // The divisor is the operator's own requirement: never a condition.
+        assert_eq!(
+            defines(&contract("k: {domain: int}", "(/ u k)")),
+            Some(vec![])
+        );
+        // With the unknown in the divisor, the numerator is a requirement.
+        assert_eq!(
+            defines(&contract("k: {domain: int}", "(/ k u)")),
+            Some(vec!["contract.accepts.a[0]/0".to_string()])
+        );
+        assert_eq!(defines(&contract("", "(/ 0 u)")), None);
+        assert_eq!(defines(&contract("", "(/ w u)")), Some(vec![]));
+    }
+
+    #[test]
+    fn a_constant_quotient_of_zero_never_defines_its_divisor() {
+        let rule = |rhs: &str| {
+            format!(
+                "contract: {{for_some: {{u: {{domain: rat}}}}, rules: {{r: (= (/ 6 u) {rhs})}}, yields: {{y: [1]}}}}"
+            )
+        };
+        assert_eq!(defines(&rule("3")), Some(vec![]));
+        assert_eq!(defines(&rule("0")), None);
+        assert_eq!(defines(&rule("(- 2 2)")), None);
+        // (+ (/ 6 u) 1) = 1: the quotient must be 0.
+        let text = "contract: {for_some: {u: {domain: rat}}, rules: {r: (= 1 (+ (/ 6 u) 1))}, yields: {y: [1]}}";
+        assert_eq!(defines(text), None);
+    }
+
+    #[test]
+    fn operators_above_l0_and_repeats_are_not_inverted() {
+        for dim in [
+            "(max u 2)",
+            "(div u 2)",
+            "(^ u 2)",
+            "(+ u u)",
+            "(* u (if (> w 1) u 1))",
+        ] {
+            assert_eq!(defines(&contract("", dim)), None, "{dim}");
+        }
+        // A sym counts each time it is named.
+        let text =
+            "contract: {for_some: {u: {domain: rat}}, let: {s: (* 2 u)}, accepts: {a: [(+ s s)]}}";
+        assert_eq!(defines(text), None);
+    }
+
+    #[test]
+    fn the_way_down_goes_through_syms() {
+        let text = "contract: {params: {k: {domain: int}}, for_some: {u: {domain: rat}}, let: {s: (* u k)}, accepts: {a: [(+ s 1)]}}\ninstances: {}";
+        assert_eq!(defines(text), Some(vec!["contract.let.s/1".to_string()]));
+    }
+
+    #[test]
+    fn every_other_variable_must_be_bound() {
+        let sys = system(&contract("", "(+ u w)"));
+        let eq = sys.equations()[0];
+        assert!(try_define(&sys, eq, VarId(0), |v| v == VarId(1)).is_some());
+        assert!(try_define(&sys, eq, VarId(0), |_| false).is_none());
+    }
+}
