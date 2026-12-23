@@ -8,6 +8,7 @@ system:
     b: {domain: int, ge: 1}
     n: {domain: int, ge: 1}
     w: {domain: int}
+  accepts: {x: 3}
   syms:
     - {name: half, be: {term: contract.let.half.be}, membership: {domain: int}, time: call}
     - {name: step, be: {term: contract.let.step}, time: parameter}

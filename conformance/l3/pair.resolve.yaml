@@ -5,6 +5,7 @@ system:
     tile: {domain: int, ge: 1}
   variables:
     h: {domain: int, ge: 1}
+  accepts: {a: 2}
   syms: []
   terms:
     "contract.accepts.a[0]":

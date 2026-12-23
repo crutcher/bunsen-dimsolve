@@ -7,6 +7,7 @@ system:
   variables:
     h: {domain: int}
     w: {domain: int}
+  accepts: {a: 2, b: 2}
   syms: []
   terms:
     "contract.accepts.a[0]":
@@ -82,9 +83,19 @@ system:
     - {at: contract.for_some.h, of: h, membership: {domain: int}}
     - {at: contract.for_some.w, of: w, membership: {domain: int}}
   requirements:
-    - {at: "contract.accepts.b[0]/0/0/0", of: t, membership: {domain: rat, ne: 0}, when: ["(< k 0)"], time: parameter}
+    - at: "contract.accepts.b[0]/0/0/0"
+      of: t
+      membership: {domain: rat, ne: 0}
+      when:
+        - [<, k, 0]
+      time: parameter
     - {at: "contract.accepts.b[0]/0/0/1", of: k, membership: {domain: int}, time: parameter}
-    - {at: "contract.accepts.b[1]/0/0/0", of: t, membership: {domain: rat, ne: 0}, when: ["(< k 0)"], time: parameter}
+    - at: "contract.accepts.b[1]/0/0/0"
+      of: t
+      membership: {domain: rat, ne: 0}
+      when:
+        - [<, k, 0]
+      time: parameter
     - {at: "contract.accepts.b[1]/0/0/1", of: k, membership: {domain: int}, time: parameter}
   instances:
     cube: {t: 2, k: 3}

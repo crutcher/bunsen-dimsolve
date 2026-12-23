@@ -34,7 +34,13 @@ import DimSolve.Membership (Membership)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan (Determination (..), Published, determinacy, existenceRules)
 import DimSolve.Resolve (Required (..), Resolved (..))
-import DimSolve.Signature (ImpliedRule (..), callRequirements, coversRequirement, discoveredRules)
+import DimSolve.Signature (
+    ImpliedRule (..),
+    callRequirements,
+    coversRequirement,
+    discoveredRules,
+    impliedWhen,
+ )
 
 {- $setup
 >>> import DimSolve.Expr (Expr (..), mkName)

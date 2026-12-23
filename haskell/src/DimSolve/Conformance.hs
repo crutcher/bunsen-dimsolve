@@ -68,7 +68,7 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import DimSolve.Compare (Difference, compareResults)
+import DimSolve.Compare (Difference, compareStageFiles)
 import DimSolve.Plan (Solver, solverProfile)
 import DimSolve.Profile
 import DimSolve.Resolve (Resolved)
@@ -286,7 +286,8 @@ checkLabelled label check expected = case expectedSettings expected of
             Right (Result.Skipped q) -> Beyond q
 
 {- | Checks a case's tree file: read's output for the case's text, compared by
-structure with the file's text, under the guarantees.
+structure with the file's text, the keys of each map in order, under the
+guarantees.
 
 >>> checkTree [minBound ..] "contract: {for_some: {}, yields: {y: [1]}}" "# A comment.\ncontract: {for_some: {}, yields: {y: [\"1\"]}}"
 Passed
@@ -295,11 +296,11 @@ checkTree :: [Guarantee] -> ByteString -> ByteString -> Verdict
 checkTree guarantees text = compareStage guarantees "tree" (readOut text)
 
 {- | Checks a case's system file: resolve's output for the tree the tree file
-holds, compared by structure with the system file's text, under the
-guarantees.
+holds, compared by structure with the system file's text, the keys of each map
+in order, under the guarantees.
 
 >>> checkSystem [minBound ..] "contract: {for_some: {}, yields: {y: [1]}}" "{outcome: invalid, problems: []}"
-Differs [Difference {differenceAt = "outcome", differenceExpected = "invalid", differenceActual = "valid"},Difference {differenceAt = "problems", differenceExpected = "a list of 0", differenceActual = "nothing"},Difference {differenceAt = "system", differenceExpected = "nothing", differenceActual = "a map of 9"}]
+Differs [Difference {differenceAt = "outcome", differenceExpected = "invalid", differenceActual = "valid"},Difference {differenceAt = "problems", differenceExpected = "a list of 0", differenceActual = "nothing"},Difference {differenceAt = "system", differenceExpected = "nothing", differenceActual = "a map of 10"}]
 -}
 checkSystem :: [Guarantee] -> ByteString -> ByteString -> Verdict
 checkSystem guarantees treeText expected = case loadTree treeText of
@@ -307,12 +308,12 @@ checkSystem guarantees treeText expected = case loadTree treeText of
     Right (StagedProblems _) -> MalformedResult "the tree file holds problems, so the case has no system"
     Right (Staged c) -> compareStage guarantees "system" (resolveOut c) expected
 
--- | A stage's output, compared with a stage file's text.
+-- | A stage's output, compared with a stage file's text, as a stage file is compared.
 compareStage :: [Guarantee] -> Text -> Result.Out -> ByteString -> Verdict
 compareStage guarantees what actual expectedText = case (readYaml expectedText, readYaml (encodeUtf8 (renderOut actual))) of
     (Left e, _) -> MalformedResult ("the " <> what <> " file is not YAML: " <> T.pack (show e))
     (_, Left e) -> MalformedResult ("the " <> what <> " written is not YAML: " <> T.pack (show e))
-    (Right expected, Right got) -> case compareResults guarantees expected got of
+    (Right expected, Right got) -> case compareStageFiles guarantees expected got of
         [] -> Passed
         ds -> Differs ds
 

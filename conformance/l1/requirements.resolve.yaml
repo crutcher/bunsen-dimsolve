@@ -10,6 +10,7 @@ system:
     n: {domain: rat}
     s: {domain: rat}
     q: {domain: rat}
+  accepts: {a: 2}
   syms: []
   terms:
     "contract.accepts.a[0]":

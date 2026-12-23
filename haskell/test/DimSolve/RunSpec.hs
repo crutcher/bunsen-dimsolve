@@ -270,7 +270,7 @@ outcomesWith l ls = case resolve =<< readCase (B.concat [encode l' <> "\n" | l' 
     Right r ->
         [ (nameText n, maybe ["not run"] renderOutcome (outcomeWith l r values (invocationGivenShapes i)))
         | (n, i) <- resolvedInvocations r
-        , let values = maybe Map.empty Map.fromList (invocationInstanceOf i >>= (`lookup` resolvedInstances r))
+        , let values = maybe Map.empty Map.fromList (invocationInstanceOf i >>= (`lookup` concat (resolvedInstances r)))
         ]
   where
     encode = B.pack . map (fromIntegral . fromEnum) . T.unpack

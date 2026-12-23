@@ -2,19 +2,22 @@
 module DimSolve.StagesSpec (tests) where
 
 import Data.ByteString qualified as B
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
-import DimSolve.Compare (compareResults, renderDifference)
+import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Expr
 import DimSolve.Membership (Written (..), onlyDomain)
+import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
+import DimSolve.Path (renderPath)
 import DimSolve.Plan (Determination (..), SolverLevel (..), atLevel, determineWith, solvers)
 import DimSolve.PlanSpec (Planned (..), genDivided, genPiecewise, genPlannedWith, genPowered)
 import DimSolve.Resolve (Resolved, resolve)
 import DimSolve.Result (resultOut, solveCase, solveResolved, stagedOut)
+import DimSolve.Signature (ImpliedRule (..), callRequirements, discoveredRules)
 import DimSolve.Stages
 import DimSolve.Syntax
 import DimSolve.SyntaxSpec (genCase)
@@ -83,8 +86,10 @@ name = either (error . show) id . mkName
 
 {- | A contract that some level solves, from the generators of
 "DimSolve.PlanSpec", with more around it: a yielded shape, a comparison rule,
-a declared requirement under a guard, a sym with a membership, the accepted
-shapes in either order, and an invocation.
+a declared requirement under a guard, whose side may be a compound term, a
+sym with a membership, a requirement under an @if@'s guard or a @^@'s, the
+accepted shapes in either order, @params: {}@ and @instances: {}@ when there
+are no parameters, and an invocation.
 -}
 genStaged :: Gen (Text, Case)
 genStaged = do
@@ -108,22 +113,40 @@ decorate (Case c instances _) = do
     withSym <- elements [False, True]
     reversed <- elements [False, True]
     withInvocation <- elements [False, True]
+    compoundWhen <- elements [False, True]
+    guardedDim <-
+        elements
+            [ Nothing
+            , -- The divisor v, under the guard [>, {term: g[0]/0/0}, 0].
+              Just
+                ( Apply
+                    If
+                    [Compare Gt (Apply Add [Ref v, Number 1]) (Number 0), Apply Quot [Number 6, Ref v], Number 1]
+                )
+            , -- The base, under the guard [<, {term: g[0]/1}, 0].
+              Just (Apply Pow [Apply Add [Ref v, Number 1], Apply Sub [Ref v, Ref v]])
+            ]
+    emptyInstances <- elements [False, True]
     let accepts = (if reversed then reverse else id) (contractAccepts c)
         rat = onlyDomain "rat"
+        instances' = if emptyInstances && isNothing instances then Just [] else instances
+        declared
+            | compoundWhen =
+                Declared (Apply Quot [Number 6, Ref v]) [Compare Gt (Apply Mul [Ref v, Number 2]) (Number 0)] rat
+            | otherwise =
+                Declared (Apply Add [Ref v, Number 1]) [Compare Gt (Ref v) (Number 0)] rat{writtenNe = Just 0}
         contract' =
             c
-                { contractLet =
+                { contractParams = if isJust instances' then Just (concat (contractParams c)) else contractParams c
+                , contractLet =
                     contractLet c
                         <> [(name "doubled", Definition (Apply Mul [Ref v, Number 2]) (Just rat)) | withSym]
                 , contractRules = contractRules c <> [(name "small", Compare Lt (Ref v) (Number 100)) | withRule]
-                , contractRequires =
-                    [ ( name "shifted"
-                      , Declared (Apply Add [Ref v, Number 1]) [Compare Gt (Ref v) (Number 0)] rat{writtenNe = Just 0}
-                      )
-                    | withRequires
-                    ]
+                , contractRequires = [(name "shifted", declared) | withRequires]
                 , contractAccepts = accepts
-                , contractYields = [(name "y", [Ref v, Apply Add [Ref v, Number 1]]) | withYields]
+                , contractYields =
+                    [(name "y", [Ref v, Apply Add [Ref v, Number 1]]) | withYields]
+                        <> [(name "g", [d]) | Just d <- [guardedDim]]
                 }
     shapes <-
         traverse (\(x, dims) -> (x,) <$> vectorOf (length dims) (fromInteger <$> chooseInt' (1, 6))) accepts
@@ -133,9 +156,9 @@ decorate (Case c instances _) = do
         invocations =
             [ (name "call", Invocation instanceName shapes)
             | withInvocation
-            , isJust instanceName || null (concat instances)
+            , isJust instanceName || isNothing instances'
             ]
-    pure (Case contract' instances invocations)
+    pure (Case contract' instances' invocations)
   where
     chooseInt' (lo, hi) = toInteger <$> chooseInt (lo, hi)
 
@@ -154,6 +177,7 @@ systemLoads = forAll genStaged $ \(kind, c) ->
     let r = resolvedOf c
         text = renderOut (resolveOut c)
         contract' = caseContract c
+        guards = guardsOf r
      in checkCoverage
             . cover 15 (kind == "L0") "L0"
             . cover 15 (kind == "L3") "L3"
@@ -162,6 +186,13 @@ systemLoads = forAll genStaged $ \(kind, c) ->
             . cover 30 (not (null (caseInvocations c))) "an invocation"
             . cover 30 (not (null (contractRequires contract'))) "a declared requirement"
             . cover 8 (length (contractAccepts contract') > 1) "two accepted shapes"
+            . cover 10 (caseInstances c == Just []) "instances: {}"
+            . cover 10 (any ifGuard guards) "a requirement under an if's guard, a side a term"
+            . cover 10 (any powerGuard guards) "a requirement under a ^'s guard, a side a term"
+            . cover
+                10
+                (any compoundSide (concat [declaredWhen q | (_, q) <- contractRequires contract']))
+                "a declared guard's side a term"
             . tabulate "solvable at L5" [show (isSolvable r)]
             . counterexample (T.unpack text)
             $ case loadSystem (encodeUtf8 text) of
@@ -171,14 +202,25 @@ systemLoads = forAll genStaged $ \(kind, c) ->
     isSolvable r = case determineWith (last solvers) (purify r) of
         Solvable _ -> True
         _ -> False
+    guardsOf r = concatMap impliedGuards (discoveredRules r <> callRequirements r)
+    ifGuard = \case
+        Guard _ (SideAt at (Apply _ _)) _ -> "/0/0" `T.isSuffixOf` renderPath at
+        _ -> False
+    powerGuard = \case
+        Guard Lt (SideAt _ (Apply _ _)) (SideNumber 0) -> True
+        _ -> False
+    compoundSide = \case
+        Compare _ (Apply _ _) _ -> True
+        Compare _ _ (Apply _ _) -> True
+        _ -> False
 
 -- * Fixed examples
 
--- | The differences between an output and an expected one, given as YAML text.
+-- | The differences between an output and an expected one, given as YAML text, as a stage file is compared.
 differences :: Out -> B.ByteString -> [Text]
 differences actual expected =
     either (\e -> [T.pack (show e)]) (map renderDifference) $
-        compareResults [minBound ..] <$> readYaml expected <*> readYaml (encodeUtf8 (renderOut actual))
+        compareStageFiles [minBound ..] <$> readYaml expected <*> readYaml (encodeUtf8 (renderOut actual))
 
 caseOf :: B.ByteString -> Case
 caseOf = either (error . show . map renderDiagnostic) id . readCase
@@ -194,6 +236,7 @@ systemExample =
             , "system:"
             , "  params: {tile: {domain: int, ge: 1}}"
             , "  variables: {h: {domain: int, ge: 1}}"
+            , "  accepts: {x: 1}"
             , "  syms: []"
             , "  terms:"
             , "    \"contract.accepts.x[0]\": {apply: +, args: [{term: \"contract.accepts.x[0]/0\"}, 2], time: call}"
@@ -209,6 +252,8 @@ systemExample =
             , "  requirements:"
             , "    - {at: \"contract.yields.y[0]\", of: {term: \"contract.yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
             , "    - {at: \"contract.yields.y[0]/1\", of: tile, membership: {domain: rat, gt: 0}, time: parameter}"
+            , "  instances:"
+            , "    t32: {tile: 32}"
             ]
         )
         @?= []
@@ -221,8 +266,84 @@ systemExample =
             , "  for_some: {h: {domain: int, ge: 1}}"
             , "  accepts: {x: [(+ (* h tile) 2)]}"
             , "  yields: {y: [(div 64 tile)]}"
-            , "instances: {}"
+            , "instances:"
+            , "  t32: {tile: 32}"
             ]
+
+-- | A case with a guard of each kind: a declared requirement's, an @if@'s and a @^@'s, each with a side a term.
+guarded :: B.ByteString
+guarded =
+    B.intercalate
+        "\n"
+        [ "contract:"
+        , "  params: {t: {domain: rat}}"
+        , "  for_some: {h: {domain: int}}"
+        , "  requires: {q: {term: (/ 1 h), domain: rat, when: [(> (* h 2) 0)]}}"
+        , "  accepts: {x: [h]}"
+        , "  yields: {y: [(if (> (+ t 1) 0) (/ 6 t) 1), (^ h (- h h))]}"
+        , "instances: {i: {t: 1}}"
+        ]
+
+-- | A key of a system's map.
+systemKey :: Text -> Out -> Out
+systemKey k = \case
+    OMap [("outcome", _), ("system", OMap kvs)] -> OMap [(k, v) | (k', v) <- kvs, k' == k]
+    o -> error ("not a system: " <> show o)
+
+-- | Each guard is a relation over operands: a compound side is its term, at its place.
+guardsAsRelations :: Assertion
+guardsAsRelations = do
+    let system = resolveOut (caseOf guarded)
+    differences
+        (systemKey "checks" system)
+        ( B.intercalate
+            "\n"
+            [ "checks:"
+            , "  - {at: \"contract.accepts.x[0]\", of: {given: \"contract.accepts.x[0]\"}, membership: {domain: int, ge: 1}}"
+            , "  - {at: contract.for_some.h, of: h, membership: {domain: int}}"
+            , "  - {at: contract.requires.q, of: {term: contract.requires.q.term}, membership: {domain: rat}, when: [[\">\", {term: \"contract.requires.q.when[0]/0\"}, 0]]}"
+            ]
+        )
+        @?= []
+    differences
+        (systemKey "requirements" system)
+        ( B.intercalate
+            "\n"
+            [ "requirements:"
+            , "  - {at: contract.requires.q.term/1, of: h, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"contract.requires.q.when[0]/0\"}, 0]], time: call}"
+            , "  - {at: \"contract.yields.y[0]\", of: {term: \"contract.yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
+            , "  - {at: \"contract.yields.y[0]/1/1\", of: t, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"contract.yields.y[0]/0/0\"}, 0]], time: parameter}"
+            , "  - {at: \"contract.yields.y[1]\", of: {term: \"contract.yields.y[1]\"}, membership: {domain: int, ge: 1}, time: call}"
+            , "  - {at: \"contract.yields.y[1]/0\", of: h, membership: {domain: rat, ne: 0}, when: [[<, {term: \"contract.yields.y[1]/1\"}, 0]], time: call}"
+            , "  - {at: \"contract.yields.y[1]/1\", of: {term: \"contract.yields.y[1]/1\"}, membership: {domain: int}, time: call}"
+            ]
+        )
+        @?= []
+    differences
+        (systemKey "terms" system)
+        ( B.intercalate
+            "\n"
+            [ "terms:"
+            , "  contract.requires.q.term: {apply: /, args: [1, h], time: call}"
+            , "  \"contract.requires.q.when[0]/0\": {apply: \"*\", args: [h, 2], time: call}"
+            , "  \"contract.yields.y[0]\": {apply: if, relation: [\">\", {term: \"contract.yields.y[0]/0/0\"}, 0], args: [{term: \"contract.yields.y[0]/1\"}, 1], time: parameter}"
+            , "  \"contract.yields.y[0]/0/0\": {apply: +, args: [t, 1], time: parameter}"
+            , "  \"contract.yields.y[0]/1\": {apply: /, args: [6, t], time: parameter}"
+            , "  \"contract.yields.y[1]\": {apply: ^, args: [h, {term: \"contract.yields.y[1]/1\"}], time: call}"
+            , "  \"contract.yields.y[1]/1\": {apply: \"-\", args: [h, h], time: call}"
+            ]
+        )
+        @?= []
+    case loadSystem (encodeUtf8 (renderOut system)) of
+        Right (Staged r) -> systemOut r @?= systemOut (resolvedOf (caseOf guarded))
+        other -> assertFailure (show other)
+
+-- | A case's system, printed, loaded and printed again.
+reprinted :: B.ByteString -> Either Text Text
+reprinted text = case loadSystem (encodeUtf8 (renderOut (resolveOut (caseOf text)))) of
+    Right (Staged r) -> Right (renderOut (OMap [("outcome", OText "valid"), ("system", systemOut r)]))
+    Right (StagedProblems _) -> Left "problems"
+    Left why -> Left why
 
 -- | @l0/rounds@, the spec's example of the reference determination.
 rounds :: B.ByteString
@@ -315,6 +436,53 @@ tests =
                 refusedWith
                     "the file isn't a system that resolve gives: no term at"
                     (loadChanged (T.replace "be: {term: contract.let.twice_n}" "be: {term: contract.let.nothing}"))
+            , testCase "guards are relations over operands, and load as them" guardsAsRelations
+            , testCase "a guard written as text doesn't load" $
+                refusedWith
+                    "the file isn't a system that resolve gives: a guard is not a list"
+                    ( loadSystem
+                        ( encodeUtf8
+                            ( T.replace
+                                "\n        - [\">\", {term: \"contract.requires.q.when[0]/0\"}, 0]"
+                                " [\"(> (* h 2) 0)\"]"
+                                (renderOut (resolveOut (caseOf guarded)))
+                            )
+                        )
+                    )
+            , testCase "instances: {} stays, and an accepted shape with no dims loads from accepts" $ do
+                let text = "contract: {params: {}, for_some: {}, accepts: {x: []}, yields: {y: [1]}}\ninstances: {}"
+                    printed = renderOut (resolveOut (caseOf text))
+                ["  accepts: {x: 0}" `elem` T.lines printed, "  instances: {}" `elem` T.lines printed]
+                    @?= [True, True]
+                reprinted text @?= Right printed
+            , testCase
+                "no invocations key without invocations, and an invocation's shapes are {} when it gives none"
+                $ do
+                    let none = renderOut (resolveOut (caseOf "contract: {for_some: {}, yields: {y: [1]}}\ninvocations: {}"))
+                        text = "contract: {for_some: {}, yields: {y: [1]}}\ninvocations: {k: {}}"
+                        printed = renderOut (resolveOut (caseOf text))
+                    [any ("invocations" `T.isInfixOf`) (T.lines none), "    k: {shapes: {}}" `elem` T.lines printed]
+                        @?= [False, True]
+                    reprinted text @?= Right printed
+            , testCase "the accepted shapes are in the order written" $
+                systemKey
+                    "accepts"
+                    (resolveOut (caseOf "contract: {for_some: {b: {domain: int}}, accepts: {z: [b], a: [b, 2]}}"))
+                    @?= OMap [("accepts", OMap [("z", ONumber 1), ("a", ONumber 2)])]
+            , testCase "an accepted shape's count that isn't its equations' doesn't load" $
+                refusedWith
+                    "the file isn't a system that resolve gives: the equations at the dims of x"
+                    (loadChanged (T.replace "accepts: {x: 3}" "accepts: {x: 2}"))
+            , testCase "an equation at a shape that accepts doesn't list doesn't load" $
+                refusedWith
+                    "the file isn't a system that resolve gives: an equation is at a dim of x"
+                    (loadChanged (T.replace "accepts: {x: 3}" "accepts: {z: 3}"))
+            , testCase "the order of the system's keys is compared too" $
+                refusedWith
+                    "the file isn't a system that resolve gives: (root): expected keys"
+                    ( loadChanged
+                        (T.replace "  accepts: {x: 3}\n" "  accepts: {x: 3}\n  params: {}\n" . T.replace "  params: {}\n" "")
+                    )
             , testCase "a system whose case has problems" $
                 refusedWith
                     "the file isn't a system that resolve gives: its case has problems: contract.let.twice_n/1: unknown_name"

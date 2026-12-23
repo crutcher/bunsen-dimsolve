@@ -21,6 +21,14 @@ differencesUnder guarantees e a =
         (map renderDifference)
         (compareResults guarantees <$> readYaml e <*> readYaml a)
 
+-- | The differences between two stage files, given as YAML text, under some guarantees.
+stageDifferences :: [Guarantee] -> B.ByteString -> B.ByteString -> [Text]
+stageDifferences guarantees e a =
+    either
+        (const ["unreadable"])
+        (map renderDifference)
+        (compareStageFiles guarantees <$> readYaml e <*> readYaml a)
+
 -- | The tests.
 tests :: TestTree
 tests =
@@ -36,6 +44,47 @@ tests =
                 @?= ["a: expected 1, got nothing", "b: expected 1 item, got 2 items", "c: expected nothing, got 3"]
         , testCase "x_ keys are skipped" $
             differences "{a: 1, x_mine: 2}" "{a: 1, x_yours: [3]}" @?= []
+        , testCase
+            "x_ keys are skipped only in a map whose keys the format fixes, never in one keyed by names"
+            $ do
+                differences
+                    "{invocations: {k: {outcome: not_run, x_why: here}}}"
+                    "{invocations: {k: {outcome: not_run}}}"
+                    @?= []
+                differences "{signature: {params: {x_t: {domain: int}}, x_note: a}}" "{signature: {params: {}}}"
+                    @?= ["signature.params.x_t: expected a map of 1, got nothing"]
+                differences "{instances: {x_i: {outcome: instantiated}}}" "{instances: {}}"
+                    @?= ["instances.x_i: expected a map of 1, got nothing"]
+                differences "{invocations: {x_k: {outcome: not_run}}}" "{invocations: {}}"
+                    @?= ["invocations.x_k: expected a map of 1, got nothing"]
+                differences
+                    "{invocations: {k: {outcome: accepted, witness: {x_w: 1}, shapes: {x_s: [1]}}}}"
+                    "{invocations: {k: {outcome: accepted, witness: {}, shapes: {}}}}"
+                    @?= [ "invocations.k.witness.x_w: expected 1, got nothing"
+                        , "invocations.k.shapes.x_s: expected a list of 1, got nothing"
+                        ]
+                differences
+                    "{invocations: {k: {outcome: rejected, failures: [], forced: {x_w: 1}, inadmissible: []}}}"
+                    "{invocations: {k: {outcome: rejected, failures: [], forced: {}, inadmissible: []}}}"
+                    @?= ["invocations.k.forced.x_w: expected 1, got nothing"]
+        , testCase "a stage file: the keys of each map in order, and no key skipped" $ do
+            let stage = stageDifferences [minBound ..]
+            stage "{a: 1, b: {c: 2, d: 3}}" "{a: 1, b: {c: 2, d: 3}}" @?= []
+            stage "{a: 1, b: {c: 2, d: 3}}" "{a: 1, b: {d: 3, c: 2}}"
+                @?= ["b: expected keys c, d, got keys d, c"]
+            stage "{a: 1, b: 2, c: 3}" "{c: 3, a: 1}"
+                @?= ["b: expected 2, got nothing", "(root): expected keys a, c, got keys c, a"]
+            stage "{system: {x_mine: 1}}" "{system: {}}" @?= ["system.x_mine: expected 1, got nothing"]
+            stage
+                "{determination: {outcome: beyond_profile}}"
+                "{determination: {outcome: beyond_profile, needs: {level: L1}}}"
+                @?= ["determination.needs: expected nothing, got a map of 1"]
+        , testCase "a stage file's problems are compared only under diagnostics" $ do
+            let problems = "{outcome: invalid, problems: [{at: x, code: syntax}]}"
+            stageDifferences [PruningGuarantee, StagesGuarantee] problems "{outcome: invalid, problems: []}"
+                @?= []
+            stageDifferences [minBound ..] problems "{outcome: invalid, problems: []}"
+                @?= ["problems: expected 1 item, got 0 items"]
         , testCase "what is for information only is skipped, and the template is not" $ do
             differences
                 "{determination: {outcome: beyond_profile}}"

@@ -149,6 +149,23 @@ tests =
         , testCase "a short if guards its one branch" $
             rendered (Apply If [Compare Lt (ref "a") (Number 1), Apply Quot [Number 1, ref "b"]])
                 @?= [([1, 1], ["(< a 1)"])]
+        , testCase "each guard keeps where its sides are written: an if's condition's, and a ^'s exponent" $ do
+            let cond = Compare Lt (Apply Add [ref "a", Number 1]) (ref "c")
+                power = Apply Pow [ref "b", Apply Neg [ref "a"]]
+            [(requirementAt q, requirementGuards q) | q <- requirements (Apply If [cond, Number 0, power])]
+                @?= [
+                        ( [2, 0]
+                        ,
+                            [ Guard Ge (SideAt [0, 0] (Apply Add [ref "a", Number 1])) (SideAt [0, 1] (ref "c"))
+                            , Guard Lt (SideAt [2, 1] (Apply Neg [ref "a"])) (SideNumber 0)
+                            ]
+                        )
+                    , ([2, 1], [Guard Ge (SideAt [0, 0] (Apply Add [ref "a", Number 1])) (SideAt [0, 1] (ref "c"))])
+                    ]
+        , testCase "a relation as a guard, its sides at /0 and /1 of its place" $ do
+            relationGuard (\step -> [3] <> step) (Compare Ne (ref "a") (Number 2))
+                @?= Just (Guard Ne (SideAt [3, 0] (ref "a")) (SideAt [3, 1] (Number 2)))
+            relationGuard id (ref "a") @?= Nothing
         , testCase "an if whose first argument is not a relation gives its branches none" $
             rendered (Apply If [ref "a", Apply Quot [Number 1, ref "b"], Number 2]) @?= []
         ]

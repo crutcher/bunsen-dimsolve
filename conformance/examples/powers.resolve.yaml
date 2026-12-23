@@ -5,6 +5,7 @@ system:
   variables:
     h: {domain: int, ge: 1}
     n: {domain: int}
+  accepts: {a: 2}
   syms: []
   terms:
     "contract.accepts.a[0]":

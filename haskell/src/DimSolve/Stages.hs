@@ -35,6 +35,7 @@ system:
   params: {}
   variables:
     h: {domain: int, ge: 1}
+  accepts: {x: 1}
   syms: []
   terms:
     "contract.accepts.x[0]":
@@ -85,11 +86,12 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Text.Read (decimal)
-import DimSolve.Compare (compareResults, renderDifference)
+import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.Membership (Membership (..), Written (..))
 import DimSolve.Number (parseNumber)
+import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
 import DimSolve.Path (DocPath, Path, docRoot, inDocument, renderPath, (./))
 import DimSolve.Plan (
@@ -102,7 +104,7 @@ import DimSolve.Plan (
     unknownAt,
  )
 import DimSolve.Resolve
-import DimSolve.SExpr (readSExpr, renderSExpr)
+import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (ImpliedRule (..), Time (..), callRequirements, discoveredRules)
 import DimSolve.Syntax
 import DimSolve.System hiding (Node)
@@ -274,10 +276,12 @@ resolveOut c = case resolve c of
     Right r -> OMap [("outcome", OText "valid"), ("system", systemOut r)]
 
 {- | A resolved case's system (@spec/format.md@, The system): its
-parameters, variables and syms; its written terms, by path; its yields,
-equations, opened divisions and checks; the requirements that resolve doesn't
-decide; and its given values. Every node is named by its name or its written
-path.
+parameters and variables; its accepted shapes, each with its number of dims;
+its syms; its written terms, by path; its yields, equations, opened divisions
+and checks; the requirements that resolve doesn't decide; and its given
+values, @instances@ whenever the case writes the key. Every node is named by
+its name or its written path, and every guard is a relation over operands,
+@[rel, a, b]@.
 
 >>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4)]}, yields: {y: [(mod h 4)]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
@@ -302,6 +306,7 @@ systemOut r =
     OMap $
         [ ("params", names membershipOut (resolvedParams r))
         , ("variables", names variableOut (resolvedVariables r))
+        , ("accepts", names (ONumber . fromIntegral . length) (resolvedAccepts r))
         , ("syms", OList (map symOut (resolvedSyms r)))
         , ("terms", OMap [(renderPath (definedAt d), termOut d) | d <- written])
         ,
@@ -322,7 +327,7 @@ systemOut r =
                 )
             )
         ]
-            <> [("instances", names (names ONumber) is) | let is = resolvedInstances r, not (null is)]
+            <> [("instances", names (names ONumber) is) | Just is <- [resolvedInstances r]]
             <> [("invocations", names invocationOut ks) | let ks = resolvedInvocations r, not (null ks)]
   where
     s = purify r
@@ -388,13 +393,13 @@ systemOut r =
         RuleCheck n rel a b ->
             let at = inDocument (contract ./ "rules" ./ nameText n)
              in [(at, OMap [("at", pathOut at), ("relation", relationOut rel a b)])]
-        RequiredCheck n m o _ ->
+        RequiredCheck n m o guards ->
             let at = inDocument (contract ./ "requires" ./ nameText n)
              in [
                     ( at
                     , OMap
                         ( [("at", pathOut at), ("of", operand o), ("membership", membershipOut m)]
-                            <> whenOut (maybe [] requiredWhen (lookup n (resolvedRequires r)))
+                            <> [("when", OList [relationOut rel a b | (rel, a, b) <- guards]) | not (null guards)]
                         )
                     )
                 ]
@@ -406,13 +411,19 @@ systemOut r =
             , ("of", ofOut q)
             , ("membership", membershipOut (impliedMembership q))
             ]
-                <> whenOut (impliedWhen q)
+                <> [("when", OList (map guardOut (impliedGuards q))) | not (null (impliedGuards q))]
                 <> [("time", OText (timeName t))]
     ofOut q = case impliedOperand q of
         Ref n -> OText (nameText n)
         Number x -> ONumber x
         _ -> OMap [("term", pathOut (impliedAt q))]
-    whenOut ws = [("when", OList (map exprOut ws)) | not (null ws)]
+    -- A guard's side: a number or a name as itself, and a compound term at its path.
+    guardOut (Guard rel a b) = OList [OText (relationWord rel), sideOut a, sideOut b]
+    sideOut = \case
+        SideNumber q -> ONumber q
+        SideAt _ (Number q) -> ONumber q
+        SideAt _ (Ref n) -> OText (nameText n)
+        SideAt at _ -> OMap [("term", pathOut at)]
     invocationOut i =
         OMap $
             [("instance", OText (nameText n)) | Just n <- [invocationInstanceOf i]]
@@ -479,16 +490,17 @@ loadSystem text = do
         _ -> StagedProblems <$> problemsOf "system" node
 
 {- | The 'Resolved' case a system is resolve's output for. Each expression is
-rebuilt from its operands and the terms, and the rest from the parameters,
-variables, syms, yields, equations, checks and given values; the case they make
-is resolved, and the system it prints must be the one read, by structure
+rebuilt from its operands and the terms, a guard from its relation's
+operands, and the rest from the parameters, variables, accepted shapes, syms,
+yields, equations, checks and given values; the case they make is resolved, and
+the system it prints must be the one read, as a stage file is compared
 ("DimSolve.Compare"). Otherwise this gives why the file isn't a system that
 resolve gives.
 
 >>> let node = either (error . show) id . readYaml
->>> either id (const "resolved") (systemResolved (node "{params: {}, variables: {}, syms: [], terms: {}, yields: {y: [1]}, equations: [], divisions: [], checks: [], requirements: []}"))
+>>> either id (const "resolved") (systemResolved (node "{params: {}, variables: {}, accepts: {}, syms: [], terms: {}, yields: {y: [1]}, equations: [], divisions: [], checks: [], requirements: []}"))
 "resolved"
->>> either id (const "resolved") (systemResolved (node "{params: {}, variables: {}, syms: [], terms: {}, yields: {y: [1]}, equations: [], divisions: [], checks: [], requirements: [{at: x}]}"))
+>>> either id (const "resolved") (systemResolved (node "{params: {}, variables: {}, accepts: {}, syms: [], terms: {}, yields: {y: [1]}, equations: [], divisions: [], checks: [], requirements: [{at: x}]}"))
 "the file isn't a system that resolve gives: requirements: expected 1 item, got 0 items"
 -}
 systemResolved :: Node -> Either Text Resolved
@@ -500,7 +512,7 @@ systemResolved node = do
             (\e -> Left ("the system printed is not YAML: " <> T.pack (show e)))
             Right
             (readYaml (encodeUtf8 (renderOut (systemOut r))))
-    case compareResults [minBound ..] node printed of
+    case compareStageFiles [minBound ..] node printed of
         [] -> Right r
         ds -> Left (notResolves (T.intercalate "; " (map renderDifference ds)))
   where
@@ -614,13 +626,8 @@ termOf terms seen at n = do
     args <- field what "args" es >>= itemsOf (what <> ".args") >>= traverse (exprOf terms seen)
     if word == operatorWord If
         then do
-            relation <- field what "relation" es >>= itemsOf (what <> ".relation")
-            case relation of
-                [w, a, b] -> do
-                    rel <- textOf (what <> ".relation") w >>= relationOf
-                    c <- Compare rel <$> exprOf terms seen a <*> exprOf terms seen b
-                    pure (Apply If (c : args))
-                _ -> loadFail (what <> ".relation is not [rel, a, b]")
+            c <- field what "relation" es >>= relationExprOf (exprOf terms seen) (what <> ".relation")
+            pure (Apply If (c : args))
         else do
             op <- maybe (loadFail (what <> " applies no operator: " <> word)) pure (lookup word operators)
             pure (Apply op args)
@@ -635,12 +642,15 @@ relationOf w =
         pure
         (lookup w [(relationWord r, r) | r <- [minBound ..]])
 
--- | A guard, printed: a relation.
-guardOf :: Node -> Load Expr
-guardOf n = do
-    t <- textOf "a guard" n
-    sexpr <- either (const (loadFail ("a guard is not an S-expression: " <> t))) pure (readSExpr t)
-    either (const (loadFail ("a guard is not an expression: " <> t))) pure (readExpr sexpr)
+-- | A relation, @[rel, a, b]@, its sides rebuilt as expressions.
+relationExprOf :: (Node -> Load Expr) -> Text -> Node -> Load Expr
+relationExprOf expr what n = do
+    items <- itemsOf what n
+    case items of
+        [w, a, b] -> do
+            rel <- textOf what w >>= relationOf
+            Compare rel <$> expr a <*> expr b
+        _ -> loadFail (what <> " is not [rel, a, b]")
 
 -- | What an equation or a check gives the case: an accepted dim, a rule, or a declared requirement.
 data Part
@@ -660,6 +670,7 @@ caseOf node = do
             "the system"
             [ "params"
             , "variables"
+            , "accepts"
             , "syms"
             , "terms"
             , "yields"
@@ -676,6 +687,7 @@ caseOf node = do
     let expr = exprOf terms []
     params <- required "params" >>= namedOf "params" writtenOf
     variables <- required "variables" >>= namedOf "variables" writtenOf
+    shapes <- required "accepts" >>= namedOf "accepts" countOf
     syms <- required "syms" >>= itemsOf "syms" >>= traverse (sym expr)
     yields <- required "yields" >>= namedOf "yields" (\w n -> itemsOf w n >>= traverse expr)
     equations <- required "equations" >>= itemsOf "equations" >>= traverse (equation expr)
@@ -686,43 +698,39 @@ caseOf node = do
     invocations <- maybe (pure []) (namedOf "invocations" invocation) (lookup "invocations" es)
     let parts = equations <> checks
         dims = [(x, i, e) | AcceptedDim x i e <- parts]
-        shapes = firstEach [x | (x, _, _) <- dims]
-        givenOnly =
-            firstEach
-                [ x
-                | (_, Invocation _ given) <- invocations
-                , (x, _) <- given
-                , x `notElem` shapes
-                , isNothing (lookup x yields)
-                ]
+    case [x | (x, _, _) <- dims, isNothing (lookup x shapes)] of
+        x : _ -> loadFail ("an equation is at a dim of " <> nameText x <> ", which accepts doesn't list")
+        [] -> pure ()
     accepts <-
         traverse
-            ( \x -> do
+            ( \(x, count) -> do
                 let ds = sortOn fst [(i, e) | (x', i, e) <- dims, x' == x]
-                unless (map fst ds == [0 .. length ds - 1]) $
-                    loadFail ("the accepted dims of " <> nameText x <> " are not numbered from 0")
+                unless (map fst ds == [0 .. count - 1]) $
+                    loadFail ("the equations at the dims of " <> nameText x <> " are not one for each of its dims")
                 pure (x, map snd ds)
             )
             shapes
-    let hasParams = not (null params) || isJust' instances
     pure
         Case
             { caseContract =
                 Contract
-                    { contractParams = if hasParams then Just params else Nothing
+                    { contractParams = if isJust' instances || not (null params) then Just params else Nothing
                     , contractForSome = variables
                     , contractLet = syms
                     , contractRules = sortOn (nameText . fst) [(n, e) | RulePart n e <- parts]
                     , contractRequires = sortOn (nameText . fst) [(n, d) | RequiresPart n d <- parts]
-                    , contractAccepts = accepts <> [(x, []) | x <- givenOnly]
+                    , contractAccepts = accepts
                     , contractYields = yields
                     }
-            , caseInstances = if hasParams then Just (concat instances) else Nothing
+            , caseInstances = instances
             , caseInvocations = invocations
             }
   where
     isJust' = maybe False (const True)
-    firstEach = foldr (\x acc -> x : filter (/= x) acc) []
+    countOf what n = do
+        q <- numberOf what n
+        unless (q >= 0 && q == fromInteger (round q)) (loadFail (what <> " is not a number of dims"))
+        pure (round q :: Int)
     sym expr n = do
         es <- recordOf "a sym" ["name", "be", "membership", "time"] n
         name' <- field "a sym" "name" es >>= textOf "a sym's name" >>= nameOf
@@ -752,16 +760,16 @@ caseOf node = do
         at <- field "a check" "at" es >>= textOf "a check's at"
         case (namedBelow "contract.rules." at, namedBelow "contract.requires." at) of
             (Just rule, _) -> do
-                relation <- field "a check" "relation" es >>= itemsOf "a check's relation"
-                case relation of
-                    [w, a, b] -> do
-                        rel <- textOf "a check's relation" w >>= relationOf
-                        Just <$> (RulePart <$> nameOf rule <*> (Compare rel <$> expr a <*> expr b))
-                    _ -> loadFail ("the relation at " <> at <> " is not [rel, a, b]")
+                relation <- field "a check" "relation" es >>= relationExprOf expr ("the relation at " <> at)
+                Just <$> (RulePart <$> nameOf rule <*> pure relation)
             (_, Just declared) -> do
                 term <- field "a check" "of" es >>= expr
                 m <- field "a check" "membership" es >>= writtenOf ("the membership at " <> at)
-                guards <- maybe (pure []) (itemsOf "a check's when" >=> traverse guardOf) (lookup "when" es)
+                guards <-
+                    maybe
+                        (pure [])
+                        (itemsOf "a check's when" >=> traverse (relationExprOf expr "a guard"))
+                        (lookup "when" es)
                 Just <$> (RequiresPart <$> nameOf declared <*> pure (Declared term guards m))
             _ -> pure Nothing
     invocation what n = do

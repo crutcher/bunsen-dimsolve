@@ -12,6 +12,7 @@ import DimSolve.Expr
 import DimSolve.Instantiate
 import DimSolve.Membership (Membership (..), member, toWritten)
 import DimSolve.MembershipSpec (genMembership)
+import DimSolve.Operand (guardExpr)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Resolve
@@ -139,7 +140,7 @@ sufficient = forAll genInstance $ \(r, values) ->
                                 <> [ valued e == Right ()
                                    | (_, outer, e) <- expressions r
                                    , bindingTime r e <= ParameterTime
-                                   , holdsAll outer
+                                   , holdsAll (map guardExpr outer)
                                    ]
                             )
                             === True
@@ -182,7 +183,7 @@ refusals text = case resolve =<< readCase text of
     Left ds -> error (show (map renderDiagnostic ds))
     Right r ->
         [ (nameText n, renderRefusal <$> refusal r (Map.fromList vs))
-        | (n, vs) <- resolvedInstances r
+        | (n, vs) <- concat (resolvedInstances r)
         ]
 
 -- | Each instance's outcome at L1, as text.
@@ -200,7 +201,7 @@ settledAt l text = case resolve =<< readCase text of
                     [ ( nameText n
                       , either renderUnsettled (const "instantiated") (instantiate r cases (Map.fromList vs))
                       )
-                    | (n, vs) <- resolvedInstances r
+                    | (n, vs) <- concat (resolvedInstances r)
                     ]
                 _ -> error "not solvable"
 

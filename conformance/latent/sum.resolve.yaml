@@ -5,6 +5,7 @@ system:
   variables:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
+  accepts: {t: 1}
   syms:
     - {name: s, be: {term: contract.let.s}, time: call}
   terms:

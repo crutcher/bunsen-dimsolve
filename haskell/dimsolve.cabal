@@ -116,6 +116,7 @@ test-suite spec
     , containers
     , dimsolve
     , bytestring
+    , directory
     , filepath
     , tasty             >=1.4  && <1.6
     , tasty-hunit       >=0.10 && <0.11

@@ -14,6 +14,11 @@ forward evaluation evaluates it ('requirements', @spec/stages.md@, resolve).
 Resolve checks a constant one ("DimSolve.Resolve"), the signature publishes
 one that is parameter-time ("DimSolve.Signature"), and invoke checks the rest.
 
+A 'Guard' keeps where each of its sides is written, so that a system file
+can name each side as an operand (@spec/format.md@, The system): an @if@'s
+condition's sides at @\/0\/0@ and @\/0\/1@ of the @if@, and the exponent of
+@^@ at @\/1@, beside the 0 that the base's guard compares it with.
+
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply If [Compare Gt t (Number 0), Number 0, Apply Quot [Number 1, t]]
 >>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
@@ -27,8 +32,16 @@ module DimSolve.Operand (
     ratGt0,
     integers,
 
+    -- * Guards
+    Guard (..),
+    Side (..),
+    guardExpr,
+    sideExpr,
+    relationGuard,
+
     -- * Requirements
     Requirement (..),
+    requirementWhen,
     requirements,
 ) where
 
@@ -79,6 +92,59 @@ operandRules = \case
   where
     always i m = OperandRule i m Nothing
 
+{- | A guard: a relation between two sides, each with where it is written.
+@at@ is the kind of place: a term path in one expression, @[Int]@, or a
+'DimSolve.Path.Path' in the document.
+
+>>> let a = Ref (either (error . show) id (mkName "a"))
+>>> renderSExpr (exprSExpr (guardExpr (Guard Lt (SideAt [0, 0] a) (SideNumber 0))))
+"(< a 0)"
+-}
+data Guard at = Guard
+    { guardRelation :: Relation
+    -- ^ The relation.
+    , guardLeft :: Side at
+    -- ^ Its left side.
+    , guardRight :: Side at
+    -- ^ Its right side.
+    }
+    deriving stock (Eq, Show, Functor)
+
+-- | A side of a guard.
+data Side at
+    = -- | An expression, and where it is written.
+      SideAt at Expr
+    | -- | A number that an operator's guard gives, written nowhere: the 0 that the base of @^@ is guarded by.
+      SideNumber Rational
+    deriving stock (Eq, Show, Functor)
+
+-- | A guard as a relation.
+guardExpr :: Guard at -> Expr
+guardExpr (Guard rel a b) = Compare rel (sideExpr a) (sideExpr b)
+
+{- | A side's expression.
+
+>>> sideExpr (SideNumber 0 :: Side [Int])
+Number (0 % 1)
+-}
+sideExpr :: Side at -> Expr
+sideExpr = \case
+    SideAt _ e -> e
+    SideNumber q -> Number q
+
+{- | A relation written at a place as a guard, its sides at @\/0@ and @\/1@ of
+it, given how to step from the place; 'Nothing' for an expression that is
+not a relation.
+
+>>> let a = Ref (either (error . show) id (mkName "a"))
+>>> relationGuard (\step -> [2] <> step) (Compare Gt a (Number 1))
+Just (Guard {guardRelation = Gt, guardLeft = SideAt [2,0] (Ref (Name "a")), guardRight = SideAt [2,1] (Number (1 % 1))})
+-}
+relationGuard :: ([Int] -> at) -> Expr -> Maybe (Guard at)
+relationGuard place = \case
+    Compare rel a b -> Just (Guard rel (SideAt (place [0]) a) (SideAt (place [1]) b))
+    _ -> Nothing
+
 {- | An operand's requirement, in an expression: the membership its operator
 puts on it, where forward evaluation reaches it.
 -}
@@ -89,33 +155,41 @@ data Requirement = Requirement
     -- ^ The operand, as written.
     , requirementMembership :: Membership
     -- ^ The membership its value must be in.
-    , requirementWhen :: [Expr]
+    , requirementGuards :: [Guard [Int]]
     -- ^ Its guards, outermost first: relations that hold where evaluation reaches it.
     }
     deriving stock (Eq, Show)
 
+-- | A requirement's guards, as relations, outermost first.
+requirementWhen :: Requirement -> [Expr]
+requirementWhen = map guardExpr . requirementGuards
+
 {- | The requirements of an expression, each operator's before those inside its
 operands, in the order written. Each @if@ guards its then branch by its
-condition, and its else branch by its condition 'negated'; the base of @^@ is
-last guarded by @(< k 0)@, with @k@ its exponent as written. An @if@ whose
-first argument is not a relation, which resolve refuses, gives its branches no
-requirements: it has no guard to give them.
+condition, and its else branch by its condition 'negated', each side at its
+place in the condition; the base of @^@ is last guarded by @(< k 0)@, with @k@
+its exponent as written, at its place. An @if@ whose first argument is not a
+relation, which resolve refuses, gives its branches no requirements: it has no
+guard to give them.
 
 >>> let k = Ref (either (error . show) id (mkName "k"))
 >>> let e = Apply Pow [Apply Quot [Number 1, k], k]
 >>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
 [([0],["(< k 0)"]),([1],[]),([0,1],[])]
+>>> map requirementGuards (take 1 (requirements e))
+[[Guard {guardRelation = Lt, guardLeft = SideAt [1] (Ref (Name "k")), guardRight = SideNumber (0 % 1)}]]
 -}
 requirements :: Expr -> [Requirement]
 requirements = go [] []
   where
     go path guards = \case
         Apply If (Compare rel a b : branches) ->
-            go (path <> [0]) guards (Compare rel a b)
-                <> concat
-                    [ go (path <> [i]) (guards <> [guard]) branch
-                    | (i, guard, branch) <- zip3 [1, 2] [Compare rel a b, Compare (negated rel) a b] branches
-                    ]
+            let condition r = Guard r (SideAt (path <> [0, 0]) a) (SideAt (path <> [0, 1]) b)
+             in go (path <> [0]) guards (Compare rel a b)
+                    <> concat
+                        [ go (path <> [i]) (guards <> [guard]) branch
+                        | (i, guard, branch) <- zip3 [1, 2] [condition rel, condition (negated rel)] branches
+                        ]
         Apply If (cond : _) -> go (path <> [0]) guards cond
         Apply op args ->
             [ Requirement (path <> [i]) a m (guards <> guardOf g args)
@@ -125,7 +199,12 @@ requirements = go [] []
                 <> concat [go (path <> [i]) guards a | (i, a) <- zip [0 ..] args]
         Compare _ a b -> go (path <> [0]) guards a <> go (path <> [1]) guards b
         _ -> []
-    guardOf g args = [Compare rel k (Number q) | Just (j, rel, q) <- [g], Just k <- [index j args]]
+      where
+        guardOf g args =
+            [ Guard rel (SideAt (path <> [j]) k) (SideNumber q)
+            | Just (j, rel, q) <- [g]
+            , Just k <- [index j args]
+            ]
 
 -- | A list's element at an index, if it has one.
 index :: Int -> [a] -> Maybe a

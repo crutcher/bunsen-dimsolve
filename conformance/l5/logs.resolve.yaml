@@ -6,6 +6,7 @@ system:
     n: {domain: int}
     m: {domain: int}
     k: {domain: int, ge: 0}
+  accepts: {x: 3}
   syms: []
   terms:
     "contract.accepts.x[0]":

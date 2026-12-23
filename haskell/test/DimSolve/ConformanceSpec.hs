@@ -1,14 +1,19 @@
 -- | Tests of "DimSolve.Conformance", and the conformance corpus run as a test.
 module DimSolve.ConformanceSpec (tests) where
 
+import Control.Exception (bracket_)
+import Data.ByteString qualified as B
 import Data.List (isSuffixOf, sort)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (Difference (..), renderDifference)
 import DimSolve.Conformance
+import DimSolve.Plan (SolverLevel (..), atLevel)
 import DimSolve.Profile
-import System.FilePath (dropExtension)
+import System.Directory (createDirectoryIfMissing, getTemporaryDirectory, removePathForcibly)
+import System.FilePath (dropExtension, (</>))
 import Test.Tasty (TestTree, testGroup)
-import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
+import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
     Property,
@@ -73,6 +78,36 @@ partitions = forAll (sublistOf candidates) $ \files ->
         , "b/x.yaml"
         ]
 
+-- | Runs a check on a corpus of the files given, by name and text, in a directory of its own.
+withCorpus :: String -> [(FilePath, B.ByteString)] -> (FilePath -> Assertion) -> Assertion
+withCorpus name files check = do
+    tmp <- getTemporaryDirectory
+    let dir = tmp </> ("dimsolve-conformance-spec-" <> name)
+    bracket_ (removePathForcibly dir >> createDirectoryIfMissing True dir) (removePathForcibly dir) $ do
+        mapM_ (\(f, text) -> B.writeFile (dir </> f) text) files
+        check dir
+
+{- | A case whose tree holds problems, with its tree and its result, and a
+system file beside them: a malformed corpus, whatever the guarantees.
+-}
+straySystem :: Assertion
+straySystem = withCorpus "stray" files $ \dir ->
+    mapM_
+        ( \guarantees -> do
+            (malformed, checks) <- checkCorpus guarantees dir
+            malformed @?= [StraySystem (dir </> "bad.resolve.yaml")]
+            [v | FileCheck ResultFile _ v <- checks] @?= [Passed]
+        )
+        [[minBound ..], [DiagnosticsGuarantee]]
+  where
+    text = "contract: {for_some: {}, accepts: {a: [(+ 1)]}}\n"
+    files =
+        [ ("bad.yaml", text)
+        , ("bad.read.yaml", encodeUtf8 (blessedTree "bad.yaml" text))
+        , ("bad.resolve.yaml", "outcome: invalid\nproblems: []\n")
+        , ("bad.L0.result.yaml", encodeUtf8 (blessed "bad.yaml" (atLevel SolveL0) text))
+        ]
+
 -- | The tests.
 tests :: TestTree
 tests =
@@ -99,6 +134,7 @@ tests =
                 @?= ( [NoCase "a/y.read.yaml", NoTree "a/z.yaml"]
                     , [("a/x.yaml", [("a/x.L0.result.yaml", "L0")]), ("a/z.yaml", [("a/z.L1.result.yaml", "L1")])]
                     )
+        , testCase "a system file beside a tree that holds problems is a malformed corpus" straySystem
         , testCase "a label must be a profile, written in order" $
             map parseLabel ["L1-latent", "L3-latent-monomial", "L1-no-prune", "l2"]
                 @?= [Nothing, Nothing, Nothing, Nothing]

@@ -245,7 +245,7 @@ tests =
                     Right r -> do
                         map (kindOf r . unsafeName) ["tile", "gh", "margin", "x"]
                             @?= [Just Parameter, Just Variable, Just LetSym, Nothing]
-                        let given = lookup (unsafeName "odd_tile") (resolvedInstances r)
+                        let given = lookup (unsafeName "odd_tile") (concat (resolvedInstances r))
                         map (nameText . fst) <$> given
                             @?= Just ["tile", "pad", "stride", "levels", "scale", "offset", "r"]
                         map (nameText . fst) (resolvedInvocations r)

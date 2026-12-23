@@ -8,6 +8,7 @@ system:
     gw: {domain: int, ge: 1, latent: true}
     gd: {domain: int, ge: 1, latent: true}
     ge: {domain: int, ge: 1, latent: true}
+  accepts: {t: 2}
   syms: []
   terms:
     "contract.accepts.t[1]":

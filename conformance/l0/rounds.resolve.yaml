@@ -7,6 +7,7 @@ system:
     c: {domain: int, ge: 1}
     n: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
+  accepts: {x: 3}
   syms:
     - {name: twice_n, be: {term: contract.let.twice_n}, time: call}
   terms:

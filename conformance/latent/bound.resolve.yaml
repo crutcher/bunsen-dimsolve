@@ -6,6 +6,7 @@ system:
     b: {domain: int}
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
+  accepts: {t: 3}
   syms: []
   terms:
     "contract.accepts.t[1]":
