@@ -292,7 +292,8 @@ bounds). Parameters, variables and syms all take one. For example, `{domain: int
 - **Expansion.** Resolve replaces a named class by what it is short for, and keeps the other keys written beside
   it: `{domain: int_ge_1, le: 64}` is `{domain: int, ge: 1, le: 64}`. No later stage sees a name. A key the class
   already sets, or that key's pair (`ge` and `gt`, `le` and `lt`), may not be written beside it.
-- **Printing.** A result always writes a membership expanded. An implementation may print one with a name for a
+- **Printing.** A result always writes a membership expanded, with `rem` left out when it is 0, since that is its
+  default. An implementation may print one with a name for a
   reader, in messages or docs: it takes the first class in the table whose keys and values the membership holds,
   and writes the rest beside it. Expanding what it prints gives back the same membership.
 
@@ -650,6 +651,13 @@ Read and resolve are each a conformance operation of their own, run from the pre
 | `<case>.resolve.yaml` | Resolve's output: `{outcome: valid, system}`, with [the system](#the-system), or `{outcome: invalid, problems}` with resolve's problems. Absent when read has problems. |
 
 Each starts with a comment naming its case. A result's `problems` are read's, or else resolve's, as these give them.
+A `<case>.resolve.yaml` beside a `<case>.read.yaml` that holds problems is a malformed corpus, as a missing stage
+file is.
+
+**Comparing a stage file** follows [Comparing results](#comparing-results), with two differences: the keys of every
+map are compared in order too, since normal form fixes their order and a `let`'s order is part of its meaning; and no
+key is skipped as an implementation's own, since a stage file has none. Its `problems` are compared only under
+`diagnostics`, as a result's are.
 
 **Running a case by stages.** Under the `stages` guarantee, a runner, for each case:
 
@@ -697,20 +705,31 @@ implementation's own. An **operand** is:
 - an opened division's quotient or remainder: `{quotient: P}` or `{remainder: P}`, with `P` the division's path.
 
 A **binding time** is `constant`, `parameter` or `call` ([`stages.md`](stages.md), Binding times). A relation is
-`[rel, a, b]`, with `rel` written as in an expression, and `a` and `b` operands.
+`[rel, a, b]`, with `rel` written as in an expression, and `a` and `b` operands. A **guard** is a relation
+([`stages.md`](stages.md), resolve): a declared requirement's `when` item; an `if`'s condition, its term's
+`relation`, for the then branch, or that relation negated, for the else branch; or `[<, k, 0]` for the base of `^`,
+with `k` the exponent's operand. A list of guards is outermost first, as a template writes them.
+
+**Where an operand is written** follows from its place, so the file needs no path for a name or a number: an
+accepted dim's expression is at the dim's path; an equality rule's sides at `/0` and `/1` of the rule; a term's
+arguments at `/0`, `/1`, … of its path; an `if`'s condition's sides at `/0/0` and `/0/1`, and its branches at `/1`
+and `/2`; a sym's definition at its `let` entry, or at the entry's `be` when it has a membership, since then it is
+written as a map; a declared requirement's term at its `term`, and its `when` item `i` at `when[i]`, with its sides
+at `/0` and `/1`.
 
 | Key | Holds |
 |----|----|
 | `params` | A map from each parameter to its membership, expanded. |
 | `variables` | A map from each variable to its membership, expanded, with `latent: true` when it is latent. |
+| `accepts` | A map from each accepted shape to its number of dims, in the order written. |
 | `syms` | Each sym, in `let` order, as `{name, be, membership, time}`: its definition, an operand; its declared membership, expanded, present only when it has one; and its binding time. A declared membership is among the `requirements` too, unless resolve decides it. |
-| `terms` | A map from the path of each compound term, an operator applied, to the term: `{apply, args, time}`, with `apply` the operator as written and `args` its operands in order. An `if` is `{apply: if, relation, args, time}`, with its branches written out ([Operators](#operators)). A term of an opened division takes the value of its quotient or remainder ([`levels.md`](levels.md), L3), given as `value`, after `args`. Written in path order. |
+| `terms` | A map from the path of each compound term, an operator applied, a declared requirement's guards' among them, to the term: `{apply, args, time}`, with `apply` the operator as written and `args` its operands in order. An `if` is `{apply: if, relation, args, time}`, with its branches written out ([Operators](#operators)). A term of an opened division takes the value of its quotient or remainder ([`levels.md`](levels.md), L3), given as `value`, after `args`. Written in path order. |
 | `yields` | A map from each yielded shape to the operands of its dims, in order. |
 | `equations` | Each equation, as `{at, left, right}`: an accepted dim, at its path, with `{given: at}` on the left and its expression's operand on the right; an equality rule, at its path, with its two sides. Ordered by `at`. A rule or a declared requirement over constants alone is checked by resolve, and is in neither `equations` nor `checks`. |
-| `divisions` | Each opened division, once, as `{at, dividend, divisor}`, at the path of its first term in path order ([`levels.md`](levels.md), L3): the first term's argument, as written, and its divisor, 1 for `floor` and `ceil`. A `ceil`'s division is of the argument's negation. Its defining equation, its range checks and the terms they need follow from it, and are not written. Ordered by `at`. |
-| `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of `{given: at}`, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards printed, present only when it has some. |
-| `requirements` | Every requirement that resolve doesn't decide itself, as `{at, of, membership, when, time}`: its operand, its membership expanded, its guards printed, outermost first, as a template writes them, present only when it has some, and the binding time it is checked at, `parameter` (an implied rule) or `call`. These are the operators' requirements, a sym's declared membership and a yielded dim's ([`stages.md`](stages.md), resolve). Ordered by `at`. |
-| `instances`, `invocations` | The given values, as resolved: each instance's parameter values, and each invocation's instance and shapes, with numbers reduced. Present only when the case has them. |
+| `divisions` | Each opened division, once, as `{at, dividend, divisor}`, at the path of its first term in path order ([`levels.md`](levels.md), L3): the first term's argument, as written, and its divisor, 1 for `floor` and `ceil`. A `ceil`'s division is of the argument's negation: the term at `at` is a `ceil`, which tells it from a `floor`'s. Its defining equation, its range checks and the terms they need follow from it, and are not written. Ordered by `at`. |
+| `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of `{given: at}`, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards, present only when it has some. |
+| `requirements` | Every requirement that resolve doesn't decide itself, as `{at, of, membership, when, time}`: its operand, its membership expanded, its guards, present only when it has some, and the binding time it is checked at, `parameter` (an implied rule) or `call`. These are the operators' requirements, a sym's declared membership and a yielded dim's ([`stages.md`](stages.md), resolve). Ordered by `at`. |
+| `instances`, `invocations` | The given values, as resolved: each instance's parameter values, and each invocation's `instance`, when it names one, and `shapes`, `{}` when it gives none, with numbers reduced. `instances` is present whenever the case writes it, as in the tree; `invocations`, only when the case has at least one. |
 
 For example, the case
 
@@ -731,6 +750,7 @@ outcome: valid
 system:
   params: {tile: {domain: int, ge: 1}}
   variables: {h: {domain: int, ge: 1}}
+  accepts: {x: 1}
   syms: []
   terms:
     "contract.accepts.x[0]": {apply: +, args: [{term: "contract.accepts.x[0]/0"}, 2], time: call}
@@ -763,7 +783,9 @@ Two results are compared by structure:
 - everything else exactly.
 
 Fields that this page marks as for information only are skipped. An implementation may add its own messages or
-detail under keys starting with `x_`. They are skipped too.
+detail under keys starting with `x_`, in a map whose keys this page fixes. They are skipped too. A map keyed by
+names or paths, such as a witness, a shape map or an instance's values, has no such key, since a name may start
+with `x_`.
 
 **Guarantees.** A result in the corpus holds the reference's outcomes and reports. A runner compares the parts its
 implementation guarantees ([`stages.md`](stages.md), Outcomes and reports), and skips the others:

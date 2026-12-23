@@ -103,7 +103,9 @@ inversion.
   ([`format.md`](format.md)): `x[10]` comes before `x[2]`, and a shape named `a` before one named `x`, whatever
   the order they are written in.
 
-  An accepted dim or an equality rule that binds no variable is a check. For example, with
+  An accepted dim or an equality rule that binds no variable is a check, and so is the defining equation of an
+  opened division ([L3](#l3-quasi-affine)) whose quotient and remainder are bound with its dividend, as they are at
+  L0. A `let` definition always defines its sym, and is never a check. For example, with
   `accepts: {x: [b, b, n]}` and `rules: {wide: (= w (* 2 n))}`, round 0 binds `b := x₀` and `n := x₂`, and round 1
   binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with one failure:
   `equality` at `contract.accepts.x[1]`, with the value `2`.

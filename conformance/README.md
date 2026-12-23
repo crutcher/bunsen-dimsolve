@@ -64,7 +64,8 @@ A runner finds every case and every result under `conformance/`, and checks each
 - **Skips are explicit.** A result whose profile is beyond the implementation's is skipped, with the reason, and the
   runner gives the count. It is never passed quietly. The runner also says which guarantees it compared under.
 - **The corpus is checked too.** Each result's label must match its profile, every result must have its case, and
-  every case must have a result, a `<case>.read.yaml`, and, when the tree is valid, a `<case>.resolve.yaml`. A runner
+  every case must have a result, a `<case>.read.yaml`, and, when the tree is valid, a `<case>.resolve.yaml`, and
+none when it isn't; every stage file must have its case. A runner
   fails on any of these, and reports it as a malformed corpus, which is a different failure from a wrong result.
 - **Bless mode** writes a result, and a case's stage files, from the implementation's: it rewrites each result file
   that differs from what the implementation gives at its profile, and writes a new one when asked for a case at a
