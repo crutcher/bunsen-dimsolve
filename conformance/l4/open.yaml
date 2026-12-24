@@ -1,8 +1,8 @@
-# A case left under-determined: where (< h 1), (max h 1) is 1, and binds
+# A case left under-determined: where ($lt h 1), ($max h 1) is 1, and binds
 # nothing. Only bounds tell that h's membership leaves that case no value, so
 # L4 is beyond its profile, needing propagate.
 contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    x: [(max h 1)]
+    x: [($max h 1)]

@@ -17,7 +17,7 @@ determination:
       checks: ["accepts.x[1]"]
 template:
   implied:
-    - {at: "let.step./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "let.step.$ratio[1]", membership: {domain: rat, ne: 0}}
     - {at: "yields.y[3]", membership: {domain: int, ge: 1}}
   determinacy: []
   call:
@@ -27,7 +27,7 @@ template:
     - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
-  flat: {outcome: refused, check: membership, at: "let.step./[1]", value: 0}
+  flat: {outcome: refused, check: membership, at: "let.step.$ratio[1]", value: 0}
 invocations:
   fits:
     outcome: accepted

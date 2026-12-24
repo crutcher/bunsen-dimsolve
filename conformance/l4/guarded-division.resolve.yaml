@@ -10,40 +10,40 @@ system:
   syms: []
   terms:
     "yields.y[0]":
-      apply: if
-      relation: [">", h, 3]
+      apply: $if
+      relation: [$gt, h, 3]
       args:
-        - {term: "yields.y[0].if[1]"}
+        - {term: "yields.y[0].$if[1]"}
         - 1
       time: call
-    "yields.y[0].if[1]":
-      apply: div
+    "yields.y[0].$if[1]":
+      apply: $div
       args: [h, t]
-      value: {quotient: "yields.y[0].if[1]"}
+      value: {quotient: "yields.y[0].$if[1]"}
       time: call
     "yields.y[1]":
-      apply: if
-      relation: [">", h, 5]
+      apply: $if
+      relation: [$gt, h, 5]
       args:
-        - {term: "yields.y[1].if[1]"}
+        - {term: "yields.y[1].$if[1]"}
         - 1
       time: call
-    "yields.y[1].if[1]":
-      apply: mod
+    "yields.y[1].$if[1]":
+      apply: $mod
       args: [h, t]
-      value: {remainder: "yields.y[0].if[1]"}
+      value: {remainder: "yields.y[0].$if[1]"}
       time: call
     "yields.z[0]":
-      apply: if
-      relation: [">", u, 1]
+      apply: $if
+      relation: [$gt, u, 1]
       args:
-        - {term: "yields.z[0].if[1]"}
+        - {term: "yields.z[0].$if[1]"}
         - 1
       time: call
-    "yields.z[0].if[1]":
-      apply: div
+    "yields.z[0].$if[1]":
+      apply: $div
       args: [h, t]
-      value: {quotient: "yields.y[0].if[1]"}
+      value: {quotient: "yields.y[0].$if[1]"}
       time: call
   yields:
     y:
@@ -54,31 +54,31 @@ system:
   equations:
     - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: h}
   divisions:
-    - {at: "yields.y[0].if[1]", dividend: h, divisor: t}
+    - {at: "yields.y[0].$if[1]", dividend: h, divisor: t}
   checks:
     - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
     - {at: for_some.h, of: h, membership: {domain: int}}
   requirements:
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "yields.y[0].if[1].div[1]"
+    - at: "yields.y[0].$if[1].$div[1]"
       of: t
       membership: {domain: rat, gt: 0}
       when:
-        - [">", h, 3]
+        - [$gt, h, 3]
       time: call
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "yields.y[1].if[1].mod[1]"
+    - at: "yields.y[1].$if[1].$mod[1]"
       of: t
       membership: {domain: rat, gt: 0}
       when:
-        - [">", h, 5]
+        - [$gt, h, 5]
       time: call
     - {at: "yields.z[0]", of: {term: "yields.z[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "yields.z[0].if[1].div[1]"
+    - at: "yields.z[0].$if[1].$div[1]"
       of: t
       membership: {domain: rat, gt: 0}
       when:
-        - [">", u, 1]
+        - [$gt, u, 1]
       time: parameter
   instances:
     zero: {t: 0, u: 0}

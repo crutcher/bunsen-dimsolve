@@ -9,9 +9,9 @@ contract:
     n: {domain: rat}
     s: {domain: rat}
     q: {domain: rat}
-  rules: {after: "(= n (+ h 1))", ratio: "(= (/ 6 q) k)"}
+  rules: {after: "($eq n ($add h 1))", ratio: "($eq ($ratio 6 q) k)"}
   accepts:
-    a: ["(* h tile)", "(* s scale)"]
+    a: ["($mul h tile)", "($mul s scale)"]
   yields:
     y: [n, q]
 instances:

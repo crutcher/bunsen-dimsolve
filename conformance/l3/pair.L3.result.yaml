@@ -12,12 +12,12 @@ determination:
     - bindings:
         - {unknown: {remainder: "accepts.a[0]"}, at: "accepts.a[0]", round: 1}
         - {unknown: {quotient: "accepts.a[0]"}, at: "accepts.a[1]", round: 1}
-        - {unknown: h, at: "accepts.a[0].mod[0]", round: 2}
+        - {unknown: h, at: "accepts.a[0].$mod[0]", round: 2}
       checks: []
 template:
   implied:
-    - {at: "accepts.a[0].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "accepts.a[1].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.a[0].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.a[1].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy: []
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}

@@ -11,15 +11,15 @@ system:
     - {name: tokens, be: {term: let.tokens}, time: call}
   terms:
     let.tokens:
-      apply: "*"
+      apply: $mul
       args: [gh, gw]
       time: call
-    "rules.fit.=[1]":
-      apply: "-"
+    "rules.fit.$eq[1]":
+      apply: $sub
       args: [b, 3]
       time: call
     "yields.z[0]":
-      apply: "*"
+      apply: $mul
       args: [2, tokens]
       time: call
   yields:
@@ -27,7 +27,7 @@ system:
       - {term: "yields.z[0]"}
   equations:
     - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: b}
-    - {at: rules.fit, left: tokens, right: {term: "rules.fit.=[1]"}}
+    - {at: rules.fit, left: tokens, right: {term: "rules.fit.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}

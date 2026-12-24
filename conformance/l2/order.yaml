@@ -8,7 +8,7 @@ contract:
     z: {domain: int}
     v: {domain: int}
   accepts:
-    a: [(+ z v), (+ h w), (- h w), (- z v)]
+    a: [($add z v), ($add h w), ($sub h w), ($sub z v)]
 
 invocations:
   halves: {shapes: {a: [3, 3, 2, 2]}}

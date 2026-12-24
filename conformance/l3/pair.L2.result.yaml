@@ -12,8 +12,8 @@ determination:
   at: "accepts.a[0]"
 template:
   implied:
-    - {at: "accepts.a[0].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "accepts.a[1].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.a[0].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.a[1].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:

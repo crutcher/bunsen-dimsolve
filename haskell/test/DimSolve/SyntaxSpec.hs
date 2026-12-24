@@ -284,7 +284,7 @@ tests =
                     \path _ -> Just (DList [], path, WrongKind)
             , testProperty "malformed expression text" $
                 injected isExpr $
-                    \path _ -> Just (DExpr "\"(+ a\"", path, Syntax)
+                    \path _ -> Just (DExpr "\"($add a\"", path, Syntax)
             , testProperty "a number position holding something else" $
                 injected isNumber $
                     \path _ -> Just (DNumber "abc", path, NotANumber)
@@ -296,7 +296,7 @@ tests =
                     \path _ -> Just (DNumber ("\"" <> pastAtom path <> "\""), path, Bound)
             , testProperty "an expression holding a number atom past the bound, at its term path" $
                 injectedWith isExpr $
-                    \path _ -> Just (DExpr ("\"(+ 1 " <> pastAtom path <> ")\""), inTerm path [TermStep "+" 1], Bound)
+                    \path _ -> Just (DExpr ("\"($add 1 " <> pastAtom path <> ")\""), inTerm path [TermStep "$add" 1], Bound)
             ]
         , testGroup
             "the bound"
@@ -310,8 +310,8 @@ tests =
                     )
                     ["$case.instances.i.u: bound", "for_some.c.le: bound"]
                 hasProblems
-                    (contractOf ["for_some: {}", "accepts: {a: [(* 2 9007199254740992), (neg 18014398509481982/2)]}"])
-                    ["accepts.a[0].*[1]: bound"]
+                    (contractOf ["for_some: {}", "accepts: {a: [($mul 2 9007199254740992), ($neg 18014398509481982/2)]}"])
+                    ["accepts.a[0].$mul[1]: bound"]
             , testCase "a YAML integer past the bound is yaml, not bound" $
                 hasProblems (withBase "instances: {i: {t: 9007199254740992}}") ["$case: yaml"]
             ]
@@ -353,10 +353,10 @@ tests =
                     ["accepts: missing_key"]
             , testCase "syntax" $ do
                 hasProblems
-                    (contractOf ["for_some: {}", "accepts: {a: [(+ a, 1.5, (+ a a-b), (f 1)]}"])
+                    (contractOf ["for_some: {}", "accepts: {a: [($add a, 1.5, ($add a a-b), (f 1)]}"])
                     [ "accepts.a[0]: syntax"
                     , "accepts.a[1]: syntax"
-                    , "accepts.a[2].+[1]: syntax"
+                    , "accepts.a[2].$add[1]: syntax"
                     , "accepts.a[3]: syntax"
                     ]
                 hasProblems
@@ -364,6 +364,33 @@ tests =
                         ["for_some: {2x: {domain: int}, 7: {domain: rat}}", "yields: {a: []}"]
                     )
                     ["for_some.2x: syntax", "for_some.7: syntax"]
+            , testCase "syntax: an operator or a relation is first in its list, and only there" $ do
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {}"
+                        , "accepts: {a: [$x, ($add a $x), ($add a $neg), ($foo a), (add a b), (foo $x), ($lt a $eq)]}"
+                        ]
+                    )
+                    [ "accepts.a[0]: syntax"
+                    , "accepts.a[1].$add[1]: syntax"
+                    , "accepts.a[2].$add[1]: syntax"
+                    , "accepts.a[3]: syntax"
+                    , "accepts.a[4]: syntax"
+                    , "accepts.a[5]: syntax"
+                    , "accepts.a[5].foo[0]: syntax"
+                    , "accepts.a[6].$lt[1]: syntax"
+                    ]
+                hasProblems
+                    (contractOf ["for_some: {$max: {domain: int}}", "yields: {a: [1]}"])
+                    ["for_some.$max: syntax"]
+            , testCase "an operator's word is a name" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {max: {domain: int}, div: {domain: int}, neg: {domain: int}}"
+                        , "accepts: {a: [($max max div), ($div div 2), ($neg neg)]}"
+                        ]
+                    )
+                    []
             , testCase "not_a_number" $
                 hasProblems
                     ( yaml
@@ -377,24 +404,24 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {yes: {domain: int}, true: {domain: int}}"
-                        , "accepts: {a: [true, (+ a div)]}"
+                        , "accepts: {a: [true, ($add a if)]}"
                         ]
                     )
                     [ "accepts.a[0]: reserved_name"
-                    , "accepts.a[1].+[1]: reserved_name"
+                    , "accepts.a[1].$add[1]: reserved_name"
                     , "for_some.true: reserved_name"
                     , "for_some.yes: reserved_name"
                     ]
             , testCase "arity" $
                 hasProblems
-                    (contractOf ["for_some: {}", "accepts: {a: [(neg a b), (< a)]}"])
+                    (contractOf ["for_some: {}", "accepts: {a: [($neg a b), ($lt a)]}"])
                     ["accepts.a[0]: arity", "accepts.a[1]: arity"]
             , testCase "resolve's problems are not read's" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: float, ge: 1, gt: 0}}"
                         , "let: {c: 1}"
-                        , "accepts: {a: [(= q c)]}"
+                        , "accepts: {a: [($eq q c)]}"
                         ]
                     )
                     []

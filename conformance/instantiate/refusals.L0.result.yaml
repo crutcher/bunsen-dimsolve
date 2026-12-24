@@ -16,7 +16,7 @@ determination:
       checks: ["accepts.a[1]", rules.fits]
 template:
   implied:
-    - {at: "accepts.a[1]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1].$ratio[1]", membership: {domain: rat, ne: 0}}
   determinacy: []
   call: []
 instances:
@@ -24,7 +24,7 @@ instances:
   negative: {outcome: refused, check: membership, at: $values.pad, value: -1}
   crowded: {outcome: refused, check: rule, at: rules.fits}
   ragged: {outcome: refused, check: membership, at: requires.whole, value: "3/2"}
-  zero: {outcome: refused, check: membership, at: "accepts.a[1]./[1]", value: 0}
+  zero: {outcome: refused, check: membership, at: "accepts.a[1].$ratio[1]", value: 0}
 invocations:
   fits:
     outcome: accepted

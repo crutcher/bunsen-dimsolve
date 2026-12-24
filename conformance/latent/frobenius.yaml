@@ -6,6 +6,6 @@ contract:
     h: {domain: int, ge: 1, latent: true}
     w: {domain: int, ge: 1, latent: true}
   let:
-    s: (+ (* 3 h) (* 5 w))
+    s: ($add ($mul 3 h) ($mul 5 w))
   accepts:
     t: [s]

@@ -10,32 +10,32 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
         - h
         - w
-        - {term: "accepts.a[0].+[2]"}
+        - {term: "accepts.a[0].$add[2]"}
       time: call
-    "accepts.a[0].+[2]":
-      apply: "-"
+    "accepts.a[0].$add[2]":
+      apply: $sub
       args:
-        - {term: "accepts.a[0].+[2].-[0]"}
-        - {term: "accepts.a[0].+[2].-[1]"}
+        - {term: "accepts.a[0].$add[2].$sub[0]"}
+        - {term: "accepts.a[0].$add[2].$sub[1]"}
       time: call
-    "accepts.a[0].+[2].-[0]":
-      apply: /
+    "accepts.a[0].$add[2].$sub[0]":
+      apply: $ratio
       args: [h, d]
       time: call
-    "accepts.a[0].+[2].-[1]":
-      apply: /
+    "accepts.a[0].$add[2].$sub[1]":
+      apply: $ratio
       args: [h, d]
       time: call
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args: [h, w]
       time: call
     "accepts.m[0]":
-      apply: +
+      apply: $add
       args: [d, 1]
       time: call
   yields: {}
@@ -52,8 +52,8 @@ system:
     - {at: for_some.h, of: h, membership: {domain: rat}}
     - {at: for_some.w, of: w, membership: {domain: rat}}
   requirements:
-    - {at: "accepts.a[0].+[2].-[0]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
-    - {at: "accepts.a[0].+[2].-[1]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.a[0].$add[2].$sub[0].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.a[0].$add[2].$sub[1].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
   invocations:
     zero:
       shapes:

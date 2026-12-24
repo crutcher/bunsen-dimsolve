@@ -18,11 +18,11 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.b[0].+[0]./[1]", membership: {domain: rat, ne: 0}}
-    - {at: "rules.fixed.=[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.b[0].$add[0].$ratio[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.fixed.$eq[0].$ratio[1]", membership: {domain: rat, ne: 0}}
 instances:
   two: {outcome: instantiated}
-  zero: {outcome: vacuous, at: "rules.fixed.=[0]"}
+  zero: {outcome: vacuous, at: "rules.fixed.$eq[0]"}
 invocations:
   fits:
     outcome: accepted
@@ -33,5 +33,5 @@ invocations:
   zero_quotient:
     outcome: rejected
     failures:
-      - {check: membership, at: "accepts.b[0].+[0]", value: 0}
+      - {check: membership, at: "accepts.b[0].$add[0]", value: 0}
   vacuous: {outcome: not_run}

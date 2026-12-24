@@ -43,7 +43,7 @@ envOf :: [Rational] -> Name -> Maybe Rational
 envOf vs n = lookup n (zip names vs)
 
 {- | An expression over 'names', with every operator that puts a membership on
-an operand, and @if@ over every relation. An exponent is a leaf, so that powers
+an operand, and @$if@ over every relation. An exponent is a leaf, so that powers
 stay small.
 -}
 genExpr :: Gen Expr
@@ -137,24 +137,24 @@ tests =
                     , (Mod, [(1, ratGt0, Nothing)])
                     , (Pow, [(0, ratNe0, Just (1, Lt, 0)), (1, integers, Nothing)])
                     ]
-        , testCase "an if guards each branch, by its condition or its negation" $ do
+        , testCase "an $if guards each branch, by its condition or its negation" $ do
             let branches = [Apply Quot [Number 1, ref "b"], Apply Mod [ref "a", ref "c"]]
             rendered (Apply If (Compare Lt (ref "a") (Number 1) : branches))
-                @?= [([1, 1], ["(< a 1)"]), ([2, 1], ["(>= a 1)"])]
-        , testCase "guards nest, outermost first, and the base of ^ is guarded last" $ do
+                @?= [([1, 1], ["($lt a 1)"]), ([2, 1], ["($ge a 1)"])]
+        , testCase "guards nest, outermost first, and the base of $pow is guarded last" $ do
             let power = Apply Pow [Apply Quot [Number 1, ref "b"], ref "a"]
             rendered (Apply If [Compare Eq (ref "a") (Number 0), Number 0, power])
-                @?= [ ([2, 0], ["(!= a 0)", "(< a 0)"])
-                    , ([2, 1], ["(!= a 0)"])
-                    , ([2, 0, 1], ["(!= a 0)"])
+                @?= [ ([2, 0], ["($ne a 0)", "($lt a 0)"])
+                    , ([2, 1], ["($ne a 0)"])
+                    , ([2, 0, 1], ["($ne a 0)"])
                     ]
-        , testCase "a condition's own operands are under the if's guards, not its own" $
+        , testCase "a condition's own operands are under the $if's guards, not its own" $
             rendered (Apply If [Compare Gt (Apply Quot [Number 1, ref "a"]) (Number 0), Number 1, Number 2])
                 @?= [([0, 0, 1], [])]
         , testCase "a short if guards its one branch" $
             rendered (Apply If [Compare Lt (ref "a") (Number 1), Apply Quot [Number 1, ref "b"]])
-                @?= [([1, 1], ["(< a 1)"])]
-        , testCase "each guard keeps where its sides are written: an if's condition's, and a ^'s exponent" $ do
+                @?= [([1, 1], ["($lt a 1)"])]
+        , testCase "each guard keeps where its sides are written: an $if's condition's, and a $pow's exponent" $ do
             let cond = Compare Lt (Apply Add [ref "a", Number 1]) (ref "c")
                 power = Apply Pow [ref "b", Apply Neg [ref "a"]]
                 indices = map stepIndex
@@ -173,14 +173,14 @@ tests =
                     , ([2, 1], [Guard Ge (SideAt [0, 0] (Apply Add [ref "a", Number 1])) (SideAt [0, 1] (ref "c"))])
                     ]
         , testCase "a relation as a guard, its sides at .rel[0] and .rel[1] of its place" $ do
-            relationGuard (\step -> [TermStep "max" 3] <> step) (Compare Ne (ref "a") (Number 2))
+            relationGuard (\step -> [TermStep "$max" 3] <> step) (Compare Ne (ref "a") (Number 2))
                 @?= Just
                     ( Guard
                         Ne
-                        (SideAt [TermStep "max" 3, TermStep "!=" 0] (ref "a"))
-                        (SideAt [TermStep "max" 3, TermStep "!=" 1] (Number 2))
+                        (SideAt [TermStep "$max" 3, TermStep "$ne" 0] (ref "a"))
+                        (SideAt [TermStep "$max" 3, TermStep "$ne" 1] (Number 2))
                     )
             relationGuard id (ref "a") @?= Nothing
-        , testCase "an if whose first argument is not a relation gives its branches none" $
+        , testCase "an $if whose first argument is not a relation gives its branches none" $
             rendered (Apply If [ref "a", Apply Quot [Number 1, ref "b"], Number 2]) @?= []
         ]

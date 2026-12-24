@@ -10,21 +10,21 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args: [h, h, 1]
       time: call
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args: [d, 1]
       time: call
     "accepts.a[2]":
-      apply: +
+      apply: $add
       args:
         - t
-        - {term: "accepts.a[2].+[1]"}
+        - {term: "accepts.a[2].$add[1]"}
       time: call
-    "accepts.a[2].+[1]":
-      apply: /
+    "accepts.a[2].$add[1]":
+      apply: $ratio
       args: [t, d]
       time: call
   yields: {}
@@ -41,7 +41,7 @@ system:
     - {at: for_some.h, of: h, membership: {domain: int}}
     - {at: for_some.t, of: t, membership: {domain: rat}}
   requirements:
-    - {at: "accepts.a[2].+[1]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.a[2].$add[1].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
   invocations:
     fits:
       shapes:

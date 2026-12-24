@@ -11,14 +11,14 @@ determination:
         - {unknown: b, at: "accepts.t[0]", round: 0}
       sealed:
         - {node: {term: "accepts.t[1]"}, at: "accepts.t[1]", round: 1}
-        - {node: {term: "rules.half.=[0]"}, at: rules.half, round: 2}
+        - {node: {term: "rules.half.$eq[0]"}, at: rules.half, round: 2}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
     - {at: "accepts.t[1]", membership: {domain: rat, gt: 0}}
-    - {at: "rules.half.=[0]", membership: {domain: int, ge: 1}}
+    - {at: "rules.half.$eq[0]", membership: {domain: int, ge: 1}}
 invocations:
   even:
     outcome: accepted
@@ -28,4 +28,4 @@ invocations:
   odd:
     outcome: rejected
     failures:
-      - {check: membership, at: "rules.half.=[0]", value: "7/2"}
+      - {check: membership, at: "rules.half.$eq[0]", value: "7/2"}

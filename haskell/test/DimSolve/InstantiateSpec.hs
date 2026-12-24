@@ -242,10 +242,10 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: rat}, u: {domain: int, ge: 1}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  rules: {big: (> t 2)}"
-                        , "  requires: {small: {term: (/ 1 t), domain: rat, le: 1/4}}"
-                        , "  accepts: {a: [h, (/ h t)]}"
-                        , "  yields: {y: [h, (/ 2 (- t 4))]}"
+                        , "  rules: {big: ($gt t 2)}"
+                        , "  requires: {small: {term: ($ratio 1 t), domain: rat, le: 1/4}}"
+                        , "  accepts: {a: [h, ($ratio h t)]}"
+                        , "  yields: {y: [h, ($ratio 2 ($sub t 4))]}"
                         , "instances:"
                         , "  all: {t: 0, u: 0}"
                         , "  rule: {t: 0, u: 1}"
@@ -257,7 +257,7 @@ tests =
                     @?= [ ("all", Just "membership at $values.u: 0")
                         , ("rule", Just "rule at rules.big")
                         , ("declared", Just "membership at requires.small: 1/3")
-                        , ("implied", Just "membership at yields.y[1]./[1]: 0")
+                        , ("implied", Just "membership at yields.y[1].$ratio[1]: 0")
                         , ("fine", Nothing)
                         ]
             , testCase "a check with no value is passed over, for the implied rule inside it" $
@@ -267,12 +267,12 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: rat}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  rules: {big: (> (/ 1 t) 0)}"
+                        , "  rules: {big: ($gt ($ratio 1 t) 0)}"
                         , "  accepts: {a: [h]}"
                         , "instances: {zero: {t: 0}, negative: {t: -1}}"
                         ]
                     )
-                    @?= [ ("zero", Just "membership at rules.big.>[0]./[1]: 0")
+                    @?= [ ("zero", Just "membership at rules.big.$gt[0].$ratio[1]: 0")
                         , ("negative", Just "rule at rules.big")
                         ]
             , testCase "bound: after the memberships and the rules, among the implied rules in path order" $
@@ -282,8 +282,8 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int, ge: 0}, u: {domain: rat}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  rules: {small: (< u 10)}"
-                        , "  accepts: {a: [h, (* h (^ 2 t))], b: [(* h (/ 1 u))], c: [(* h (^ 3 t))]}"
+                        , "  rules: {small: ($lt u 10)}"
+                        , "  accepts: {a: [h, ($mul h ($pow 2 t))], b: [($mul h ($ratio 1 u))], c: [($mul h ($pow 3 t))]}"
                         , "instances:"
                         , "  member: {t: -1, u: 0}"
                         , "  rule: {t: 60, u: 20}"
@@ -295,9 +295,9 @@ tests =
                     )
                     @?= [ ("member", Just "membership at $values.t: -1")
                         , ("rule", Just "rule at rules.small")
-                        , ("bound_first", Just "bound at accepts.a[1].*[1]")
-                        , ("implied_first", Just "membership at accepts.b[0].*[1]./[1]: 0")
-                        , ("bound_last", Just "bound at accepts.c[0].*[1]")
+                        , ("bound_first", Just "bound at accepts.a[1].$mul[1]")
+                        , ("implied_first", Just "membership at accepts.b[0].$mul[1].$ratio[1]: 0")
+                        , ("bound_last", Just "bound at accepts.c[0].$mul[1]")
                         , ("fine", Nothing)
                         ]
             , testCase "bound: what reads a term past the bound is passed over, a rule or an implied rule" $
@@ -307,13 +307,13 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  let: {s: {be: (+ (^ 2 t) 1), domain: int, le: 10}}"
-                        , "  rules: {r: (< (* (^ 2 t) 2) 5)}"
-                        , "  accepts: {a: [h, (/ h s)]}"
+                        , "  let: {s: {be: ($add ($pow 2 t) 1), domain: int, le: 10}}"
+                        , "  rules: {r: ($lt ($mul ($pow 2 t) 2) 5)}"
+                        , "  accepts: {a: [h, ($ratio h s)]}"
                         , "instances: {big: {t: 60}, small: {t: 1}}"
                         ]
                     )
-                    @?= [("big", Just "bound at let.s.be.+[0]"), ("small", Nothing)]
+                    @?= [("big", Just "bound at let.s.be.$add[0]"), ("small", Nothing)]
             , testCase "bound: checked where its guards are known, so at the call for a call-time guard" $
                 refusals
                     ( B.intercalate
@@ -321,12 +321,12 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  accepts: {a: [h, (if (> h 0) (^ 2 t) h), (if (< t 0) (^ 2 t) h), (if (> t 5) (^ 2 60) h)]}"
+                        , "  accepts: {a: [h, ($if ($gt h 0) ($pow 2 t) h), ($if ($lt t 0) ($pow 2 t) h), ($if ($gt t 5) ($pow 2 60) h)]}"
                         , "instances: {call: {t: 60}, constant: {t: 6}}"
                         ]
                     )
-                    @?= [ ("call", Just "bound at accepts.a[3].if[1]")
-                        , ("constant", Just "bound at accepts.a[3].if[1]")
+                    @?= [ ("call", Just "bound at accepts.a[3].$if[1]")
+                        , ("constant", Just "bound at accepts.a[3].$if[1]")
                         ]
             , localOption (mkTimeout 10000000)
                 $ testCase "bound: a power far past it is refused promptly"
@@ -336,11 +336,11 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  accepts: {a: [h, (+ h (^ 9 (^ t t)))]}"
+                        , "  accepts: {a: [h, ($add h ($pow 9 ($pow t t)))]}"
                         , "instances: {nine: {t: 9}, two: {t: 2}}"
                         ]
                     )
-                    @?= [("nine", Just "bound at accepts.a[1].+[1]"), ("two", Nothing)]
+                    @?= [("nine", Just "bound at accepts.a[1].$add[1]"), ("two", Nothing)]
             ]
         , testGroup
             "instances"
@@ -351,9 +351,9 @@ tests =
                             [ "contract:"
                             , "  params: {k: {domain: int, ge: 1}}"
                             , "  for_some: {h: {domain: int}}"
-                            , "  let: {twice: {be: (* 2 k), domain: int}}"
-                            , "  rules: {one: (= k 1)}"
-                            , "  requires: {small: {term: k, domain: int, le: 9}, tall: {term: (- h k), domain: int, ge: 0}}"
+                            , "  let: {twice: {be: ($mul 2 k), domain: int}}"
+                            , "  rules: {one: ($eq k 1)}"
+                            , "  requires: {small: {term: k, domain: int, le: 9}, tall: {term: ($sub h k), domain: int, ge: 0}}"
                             , "  accepts: {a: [h, k]}"
                             , "  yields: {y: [twice, h]}"
                             , "instances: {i: {k: 1}}"
@@ -381,14 +381,14 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: rat}, k: {domain: rat}}"
                         , "  for_some: {h: {domain: rat}, z: {domain: rat}, w: {domain: rat}}"
-                        , "  rules: {r: (= (/ 6 w) t)}"
-                        , "  accepts: {a: [(* h k), (+ z h)]}"
+                        , "  rules: {r: ($eq ($ratio 6 w) t)}"
+                        , "  accepts: {a: [($mul h k), ($add z h)]}"
                         , "instances: {base: {t: 2, k: 3}, still: {t: 2, k: 0}, empty: {t: 0, k: 3}}"
                         ]
                     )
                     @?= [ ("base", "instantiated")
                         , ("still", "undetermined: h, z")
-                        , ("empty", "vacuous at rules.r.=[0]")
+                        , ("empty", "vacuous at rules.r.$eq[0]")
                         ]
             ]
         , testGroup
@@ -401,8 +401,8 @@ tests =
                         [ "contract:"
                         , "  params: {k: {domain: rat}}"
                         , "  for_some: {h: {domain: rat}, w: {domain: rat}, z: {domain: rat}, b: {domain: rat}}"
-                        , "  rules: {r: (= z (* 2 h))}"
-                        , "  accepts: {a: [(+ h (* k w)), (- h w), b]}"
+                        , "  rules: {r: ($eq z ($mul 2 h))}"
+                        , "  accepts: {a: [($add h ($mul k w)), ($sub h w), b]}"
                         , "instances: {base: {k: 2}, flat: {k: -1}}"
                         ]
                     )

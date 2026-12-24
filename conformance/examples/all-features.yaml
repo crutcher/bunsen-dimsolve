@@ -19,33 +19,33 @@ contract:
     gh:    {domain: int, ge: 1, latent: true}      # only their product is observable
     gw:    {domain: int, ge: 1, latent: true}
   let:                                             # ordered: each uses only earlier syms
-    side:    (+ (* h_win tile) (* 2 pad))          # short form: expression only
-    width:   {be: (+ (* w_win tile) (* 2 pad)), domain: int, mod: 4, rem: 2}
-    area:    {be: (* h_win w_win), domain: int, ge: 1, le: 1048576}  # a whole number: never quoted
-    tokens:  (* gh gw)                             # determined, though gh and gw are latent
-    pooled:  (ceil (/ side stride))
-    up_h:    {be: (* side scale), domain: int}     # a rational scale must land on an integer
-    pyramid: {be: (^ 2 levels), domain: int, ge: 1, le: 64}
-    kept:    (floor (* r c))
-    shift:   (abs offset)
-    margin:  (+ pad (if (< offset 0) (neg offset)))  # short if: 0 when offset >= 0
-    inner:   (max 1 (- side (* 2 pad)))
+    side:    ($add ($mul h_win tile) ($mul 2 pad))          # short form: expression only
+    width:   {be: ($add ($mul w_win tile) ($mul 2 pad)), domain: int, mod: 4, rem: 2}
+    area:    {be: ($mul h_win w_win), domain: int, ge: 1, le: 1048576}  # a whole number: never quoted
+    tokens:  ($mul gh gw)                             # determined, though gh and gw are latent
+    pooled:  ($ceil ($ratio side stride))
+    up_h:    {be: ($mul side scale), domain: int}     # a rational scale must land on an integer
+    pyramid: {be: ($pow 2 levels), domain: int, ge: 1, le: 64}
+    kept:    ($floor ($mul r c))
+    shift:   ($abs offset)
+    margin:  ($add pad ($if ($lt offset 0) ($neg offset)))  # short if: 0 when offset >= 0
+    inner:   ($max 1 ($sub side ($mul 2 pad)))
   rules:
-    square:      (= h_win w_win)                   # equality: may determine w_win
-    square_area: (= area (^ h_win 2))              # equality, used as a check
-    edge:        (= (mod side tile) (* 2 pad))
-    whole:       (>= (div side tile) 1)
-    budget:      (<= (* area c) 1048576)
-    centred:     (> (+ offset 3) 0)                # parameters only: part of the signature
-    pad_fits:    (< (* 2 pad) tile)                # parameters only: part of the signature
+    square:      ($eq h_win w_win)                   # equality: may determine w_win
+    square_area: ($eq area ($pow h_win 2))              # equality, used as a check
+    edge:        ($eq ($mod side tile) ($mul 2 pad))
+    whole:       ($ge ($div side tile) 1)
+    budget:      ($le ($mul area c) 1048576)
+    centred:     ($gt ($add offset 3) 0)                # parameters only: part of the signature
+    pad_fits:    ($lt ($mul 2 pad) tile)                # parameters only: part of the signature
   requires:                                        # declared requirements: a term in a membership, under guards
-    margin_fits: {term: margin, domain: int, le: 4, when: [(< offset 0)]}
+    margin_fits: {term: margin, domain: int, le: 4, when: [($lt offset 0)]}
   accepts:
     x: [b, side, width, c]
     t: [b, tokens, c]
   yields:
-    y: [b, (min pooled 64), up_h, (/ c 8), pyramid, kept]
-    z: [b, tokens, (+ c shift), margin, inner]
+    y: [b, ($min pooled 64), up_h, ($ratio c 8), pyramid, kept]
+    z: [b, tokens, ($add c shift), margin, inner]
 
 instances:
   base:     {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}

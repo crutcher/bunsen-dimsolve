@@ -8,7 +8,7 @@ contract:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
   accepts:
-    t: [gh, (* gh gw), b]
+    t: [gh, ($mul gh gw), b]
 invocations:
   whole: {shapes: {t: [2, 6, 4]}}
   fraction: {shapes: {t: [4, 6, 4]}}

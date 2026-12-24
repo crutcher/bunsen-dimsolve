@@ -11,34 +11,34 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: if
-      relation: [">", n, 1]
+      apply: $if
+      relation: [$gt, n, 1]
       args:
-        - {term: "accepts.a[0].if[1]"}
-        - {term: "accepts.a[0].if[2]"}
+        - {term: "accepts.a[0].$if[1]"}
+        - {term: "accepts.a[0].$if[2]"}
       time: call
-    "accepts.a[0].if[1]":
-      apply: +
+    "accepts.a[0].$if[1]":
+      apply: $add
       args:
         - h
-        - {term: "accepts.a[0].if[1].+[1]"}
+        - {term: "accepts.a[0].$if[1].$add[1]"}
       time: call
-    "accepts.a[0].if[1].+[1]":
-      apply: "*"
+    "accepts.a[0].$if[1].$add[1]":
+      apply: $mul
       args:
-        - {term: "accepts.a[0].if[1].+[1].*[0]"}
+        - {term: "accepts.a[0].$if[1].$add[1].$mul[0]"}
         - w
       time: call
-    "accepts.a[0].if[1].+[1].*[0]":
-      apply: /
+    "accepts.a[0].$if[1].$add[1].$mul[0]":
+      apply: $ratio
       args: [1, d]
       time: parameter
-    "accepts.a[0].if[2]":
-      apply: +
+    "accepts.a[0].$if[2]":
+      apply: $add
       args: [h, w]
       time: call
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args: [h, w]
       time: call
   yields: {}
@@ -55,11 +55,11 @@ system:
     - {at: for_some.n, of: n, membership: {domain: int}}
     - {at: for_some.w, of: w, membership: {domain: rat}}
   requirements:
-    - at: "accepts.a[0].if[1].+[1].*[0]./[1]"
+    - at: "accepts.a[0].$if[1].$add[1].$mul[0].$ratio[1]"
       of: d
       membership: {domain: rat, ne: 0}
       when:
-        - [">", n, 1]
+        - [$gt, n, 1]
       time: call
   instances:
     zero: {d: 0}

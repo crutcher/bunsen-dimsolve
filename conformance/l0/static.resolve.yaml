@@ -8,7 +8,7 @@ system:
   syms: []
   terms:
     "accepts.x[1]":
-      apply: "*"
+      apply: $mul
       args: [b, 2]
       time: call
   yields: {}

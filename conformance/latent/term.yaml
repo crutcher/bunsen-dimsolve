@@ -1,7 +1,7 @@
-# A sealed term: (* gh gw) is written in the dim t[1], and sealed by it, so
+# A sealed term: ($mul gh gw) is written in the dim t[1], and sealed by it, so
 # its existence condition is at the dim's term path. gh is rational, so the
 # condition is {rat, gt: 0}. The rule half seals a second product,
-# (* gd ge), by a rational value: its variables are integers, so 7/2 has
+# ($mul gd ge), by a rational value: its variables are integers, so 7/2 has
 # none.
 contract:
   for_some:
@@ -11,9 +11,9 @@ contract:
     gd: {domain: int, ge: 1, latent: true}
     ge: {domain: int, ge: 1, latent: true}
   rules:
-    half: (= (* gd ge) (/ b 2))
+    half: ($eq ($mul gd ge) ($ratio b 2))
   accepts:
-    t: [b, (* gh gw)]
+    t: [b, ($mul gh gw)]
 invocations:
   even: {shapes: {t: [8, 5]}}
   odd: {shapes: {t: [7, 5]}}

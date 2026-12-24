@@ -8,22 +8,22 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: +
+      apply: $add
       args: [n, 1]
       time: call
     "accepts.y[0]":
-      apply: div
+      apply: $div
       args: [n, 2]
       value: {quotient: "accepts.y[0]"}
       time: call
     "yields.z[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "yields.z[0].+[0]"}
+        - {term: "yields.z[0].$add[0]"}
         - 1
       time: call
-    "yields.z[0].+[0]":
-      apply: mod
+    "yields.z[0].$add[0]":
+      apply: $mod
       args: [n, 2]
       value: {remainder: "accepts.y[0]"}
       time: call

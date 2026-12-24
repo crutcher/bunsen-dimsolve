@@ -5,4 +5,4 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: [n, "(- (+ h w) w)"]
+    a: [n, "($sub ($add h w) w)"]

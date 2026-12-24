@@ -3,7 +3,7 @@ contract:
   for_some:
     b: {domain: int, ge: 1}
   accepts:
-    x: [b, "(- b 5)"]
+    x: [b, "($sub b 5)"]
 invocations:
   fits_all:
     shapes:

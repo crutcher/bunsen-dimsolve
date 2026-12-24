@@ -11,8 +11,8 @@ determination:
         - {unknown: {quotient: "accepts.c[0]"}, at: "accepts.c[0]", round: 2}
         - {unknown: {remainder: "accepts.c[0]"}, at: "accepts.c[1]", round: 2}
         - {unknown: {quotient: "accepts.a[1]"}, at: rules.half, round: 2}
-        - {unknown: h, at: "accepts.a[1].mod[0]", round: 3}
-        - {unknown: g, at: "accepts.c[0].ceil[0]", round: 4}
+        - {unknown: h, at: "accepts.a[1].$mod[0]", round: 3}
+        - {unknown: g, at: "accepts.c[0].$ceil[0]", round: 4}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
@@ -25,8 +25,8 @@ invocations:
   odd:
     outcome: rejected
     failures:
-      - {check: membership, at: "rules.half.=[0]", value: "3/2"}
+      - {check: membership, at: "rules.half.$eq[0]", value: "3/2"}
   over:
     outcome: rejected
     failures:
-      - {check: membership, at: "accepts.c[1].+[0]", value: 1}
+      - {check: membership, at: "accepts.c[1].$add[0]", value: 1}

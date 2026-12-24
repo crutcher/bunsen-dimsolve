@@ -4,5 +4,5 @@ contract:
   for_some:
     b: {domain: int, ge: 1}
   accepts:
-    x: [b, (* b 2)]
+    x: [b, ($mul b 2)]
 invocations: {}

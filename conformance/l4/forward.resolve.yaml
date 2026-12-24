@@ -9,31 +9,31 @@ system:
   syms: []
   terms:
     "accepts.x[2]":
-      apply: max
+      apply: $max
       args: [h, w]
       time: call
     "accepts.x[3]":
-      apply: min
+      apply: $min
       args: [h, w]
       time: call
     "yields.y[0]":
-      apply: if
-      relation: [">", h, 4]
+      apply: $if
+      relation: [$gt, h, 4]
       args:
-        - {term: "yields.y[0].if[1]"}
+        - {term: "yields.y[0].$if[1]"}
         - 0
       time: call
-    "yields.y[0].if[1]":
-      apply: "-"
+    "yields.y[0].$if[1]":
+      apply: $sub
       args: [h, 4]
       time: call
     "yields.y[1]":
-      apply: abs
+      apply: $abs
       args:
-        - {term: "yields.y[1].abs[0]"}
+        - {term: "yields.y[1].$abs[0]"}
       time: call
-    "yields.y[1].abs[0]":
-      apply: "-"
+    "yields.y[1].$abs[0]":
+      apply: $sub
       args: [h, w]
       time: call
   yields:
@@ -53,7 +53,7 @@ system:
     - {at: "accepts.x[3]", of: {given: "$accept.x[3]"}, membership: {domain: int, ge: 1}}
     - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
     - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
-    - {at: rules.tall, relation: [">=", h, w]}
+    - {at: rules.tall, relation: [$ge, h, w]}
   requirements:
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}

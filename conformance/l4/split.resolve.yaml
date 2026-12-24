@@ -8,12 +8,12 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: abs
+      apply: $abs
       args:
-        - {term: "accepts.x[0].abs[0]"}
+        - {term: "accepts.x[0].$abs[0]"}
       time: call
-    "accepts.x[0].abs[0]":
-      apply: "-"
+    "accepts.x[0].$abs[0]":
+      apply: $sub
       args: [w, 4]
       time: call
   yields:

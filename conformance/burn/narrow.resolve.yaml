@@ -10,8 +10,8 @@ system:
   accepts: {x: 2}
   syms: []
   terms:
-    "rules.inside.<=[0]":
-      apply: +
+    "rules.inside.$le[0]":
+      apply: $add
       args: [start, length]
       time: parameter
   yields:
@@ -27,8 +27,8 @@ system:
     - {at: for_some.n, of: n, membership: {domain: int}}
     - at: rules.inside
       relation:
-        - <=
-        - {term: "rules.inside.<=[0]"}
+        - $le
+        - {term: "rules.inside.$le[0]"}
         - len
   requirements:
     - {at: "yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}

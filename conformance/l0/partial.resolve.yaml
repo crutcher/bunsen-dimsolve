@@ -9,36 +9,36 @@ system:
   syms: []
   terms:
     "yields.y[0]":
-      apply: "*"
+      apply: $mul
       args:
         - n
         - n
-        - {term: "yields.y[0].*[2]"}
+        - {term: "yields.y[0].$mul[2]"}
       time: call
-    "yields.y[0].*[2]":
-      apply: /
+    "yields.y[0].$mul[2]":
+      apply: $ratio
       args: [1, n]
       time: call
     "yields.y[1]":
-      apply: "*"
+      apply: $mul
       args:
-        - {term: "yields.y[1].*[0]"}
+        - {term: "yields.y[1].$mul[0]"}
         - n
         - n
       time: call
-    "yields.y[1].*[0]":
-      apply: /
+    "yields.y[1].$mul[0]":
+      apply: $ratio
       args: [1, n]
       time: call
     "yields.z[0]":
-      apply: +
+      apply: $add
       args:
         - m
         - m
-        - {term: "yields.z[0].+[2]"}
+        - {term: "yields.z[0].$add[2]"}
       time: parameter
-    "yields.z[0].+[2]":
-      apply: "-"
+    "yields.z[0].$add[2]":
+      apply: $sub
       args: [0, m]
       time: parameter
   yields:
@@ -55,9 +55,9 @@ system:
     - {at: for_some.n, of: n, membership: {domain: int}}
   requirements:
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "yields.y[0].*[2]./[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "yields.y[0].$mul[2].$ratio[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "yields.y[1].*[0]./[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "yields.y[1].$mul[0].$ratio[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
     - {at: "yields.z[0]", of: {term: "yields.z[0]"}, membership: {domain: int, ge: 1}, time: parameter}
   instances:
     fits: {m: 3}

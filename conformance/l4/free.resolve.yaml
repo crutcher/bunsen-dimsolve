@@ -9,7 +9,7 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: abs
+      apply: $abs
       args: [h]
       time: call
   yields: {}

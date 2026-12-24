@@ -9,6 +9,6 @@ contract:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
   accepts:
-    x: [(max h w)]
+    x: [($max h w)]
 invocations:
   one: {shapes: {x: [3]}}

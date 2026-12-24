@@ -6,11 +6,11 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
-  rules: {even: "(= 0 (mod w 2))"}
+  rules: {even: "($eq 0 ($mod w 2))"}
   accepts:
-    x: ["(div (* h s) tile)", "(mod (* h s) tile)", w]
+    x: ["($div ($mul h s) tile)", "($mod ($mul h s) tile)", w]
   yields:
-    y: ["(ceil (/ h 2))", "(floor (/ (* w 3) 4))"]
+    y: ["($ceil ($ratio h 2))", "($floor ($ratio ($mul w 3) 4))"]
 instances:
   base: {tile: 32, s: 1}
   flat: {tile: 32, s: 0}

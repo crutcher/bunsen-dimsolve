@@ -10,17 +10,17 @@ system:
     - {name: s, be: {term: let.s}, time: call}
   terms:
     let.s:
-      apply: +
+      apply: $add
       args:
-        - {term: "let.s.+[0]"}
-        - {term: "let.s.+[1]"}
+        - {term: "let.s.$add[0]"}
+        - {term: "let.s.$add[1]"}
       time: call
-    "let.s.+[0]":
-      apply: "*"
+    "let.s.$add[0]":
+      apply: $mul
       args: [3, h]
       time: call
-    "let.s.+[1]":
-      apply: "*"
+    "let.s.$add[1]":
+      apply: $mul
       args: [5, w]
       time: call
   yields: {}

@@ -11,28 +11,28 @@ system:
   syms: []
   terms:
     "accepts.a[1]":
-      apply: /
+      apply: $ratio
       args: [h, k]
       time: call
     requires.whole.term:
-      apply: /
+      apply: $ratio
       args: [tile, 8]
       time: parameter
-    "rules.fits.=[1]":
-      apply: "*"
+    "rules.fits.$eq[1]":
+      apply: $mul
       args:
         - 4
-        - {term: "rules.fits.=[1].*[1]"}
+        - {term: "rules.fits.$eq[1].$mul[1]"}
       time: parameter
-    "rules.fits.=[1].*[1]":
-      apply: +
+    "rules.fits.$eq[1].$mul[1]":
+      apply: $add
       args: [pad, 1]
       time: parameter
   yields: {}
   equations:
     - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: h}
     - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
-    - {at: rules.fits, left: tile, right: {term: "rules.fits.=[1]"}}
+    - {at: rules.fits, left: tile, right: {term: "rules.fits.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
@@ -40,7 +40,7 @@ system:
     - {at: for_some.h, of: h, membership: {domain: rat}}
     - {at: requires.whole, of: {term: requires.whole.term}, membership: {domain: int}}
   requirements:
-    - {at: "accepts.a[1]./[1]", of: k, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "accepts.a[1].$ratio[1]", of: k, membership: {domain: rat, ne: 0}, time: parameter}
   instances:
     base: {tile: 8, pad: 1, k: 2}
     negative: {tile: 0, pad: -1, k: 2}

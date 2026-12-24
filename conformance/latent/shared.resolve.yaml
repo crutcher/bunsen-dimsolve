@@ -12,11 +12,11 @@ system:
     - {name: c, be: {term: let.c}, time: call}
   terms:
     let.a:
-      apply: "*"
+      apply: $mul
       args: [gh, gw]
       time: call
     let.c:
-      apply: "*"
+      apply: $mul
       args: [gh, gd]
       time: call
   yields: {}

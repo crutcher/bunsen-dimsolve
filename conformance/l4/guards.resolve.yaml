@@ -9,17 +9,17 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: +
+      apply: $add
       args: [k, 5]
       time: call
-    "rules.r.=[1]":
-      apply: abs
+    "rules.r.$eq[1]":
+      apply: $abs
       args: [n]
       time: call
   yields: {}
   equations:
     - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
-    - {at: rules.r, left: k, right: {term: "rules.r.=[1]"}}
+    - {at: rules.r, left: k, right: {term: "rules.r.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}

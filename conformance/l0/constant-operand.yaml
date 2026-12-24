@@ -1,7 +1,7 @@
 # A requirement whose operand is a constant inside its membership holds
 # whatever any value is, and is in no list, at any binding time: the divisor
-# 2 gives no call requirement under the variable guard (> h 0), and no
-# implied rule under the parameter guard (> p 0). The template is empty. Each `if` is evaluated
+# 2 gives no call requirement under the variable guard ($gt h 0), and no
+# implied rule under the parameter guard ($gt p 0). The template is empty. Each `if` is evaluated
 # forward, so L0 solves it.
 contract:
   params:
@@ -9,7 +9,7 @@ contract:
   for_some:
     h: {domain: int}
   accepts:
-    x: [h, (if (> h 0) (/ 4 2) 1), (if (> p 0) (/ 4 2) 1)]
+    x: [h, ($if ($gt h 0) ($ratio 4 2) 1), ($if ($gt p 0) ($ratio 4 2) 1)]
 instances:
   i: {p: 1}
 invocations:

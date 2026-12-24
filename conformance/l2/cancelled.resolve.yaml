@@ -10,13 +10,13 @@ system:
   syms: []
   terms:
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args:
-        - {term: "accepts.a[1].-[0]"}
+        - {term: "accepts.a[1].$sub[0]"}
         - w
       time: call
-    "accepts.a[1].-[0]":
-      apply: +
+    "accepts.a[1].$sub[0]":
+      apply: $add
       args: [h, w]
       time: call
   yields: {}

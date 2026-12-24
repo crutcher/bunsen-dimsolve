@@ -13,11 +13,11 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.a[1].+[0]./[1]", membership: {domain: rat, ne: 0}}
-    - {at: "rules.r.=[1].-[0]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[1].$add[0].$ratio[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.r.$eq[1].$sub[0].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}
 invocations:
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "accepts.a[1].+[0]./[1]", value: 0}
-      - {check: membership, at: "rules.r.=[1].-[0]./[1]", value: 0}
+      - {check: membership, at: "accepts.a[1].$add[0].$ratio[1]", value: 0}
+      - {check: membership, at: "rules.r.$eq[1].$sub[0].$ratio[1]", value: 0}

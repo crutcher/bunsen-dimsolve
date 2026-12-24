@@ -8,7 +8,7 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: ^
+      apply: $pow
       args: [h, 2]
       time: call
   yields: {}

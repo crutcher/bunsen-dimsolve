@@ -12,10 +12,10 @@ contract:
     w: {domain: int}
     v: {domain: int}
   rules:
-    seen: (!= h 5)
+    seen: ($ne h 5)
   accepts:
-    a: [w, (+ h w (- 0 w))]
-    b: [v, (+ (- 0 v) g v)]
+    a: [w, ($add h w ($sub 0 w))]
+    b: [v, ($add ($sub 0 v) g v)]
 invocations:
   past: {shapes: {a: [9007199254740991, 5], b: [9007199254740991, 5]}}
   fits: {shapes: {a: [1, 4], b: [9007199254740991, 5]}}

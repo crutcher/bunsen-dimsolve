@@ -10,23 +10,23 @@ system:
   syms: []
   terms:
     "accepts.p[0]":
-      apply: +
+      apply: $add
       args:
         - s
-        - {term: "accepts.p[0].+[1]"}
+        - {term: "accepts.p[0].$add[1]"}
       time: call
-    "accepts.p[0].+[1]":
-      apply: "*"
+    "accepts.p[0].$add[1]":
+      apply: $mul
       args:
-        - {term: "accepts.p[0].+[1].*[0]"}
+        - {term: "accepts.p[0].$add[1].$mul[0]"}
         - t
       time: call
-    "accepts.p[0].+[1].*[0]":
-      apply: "-"
+    "accepts.p[0].$add[1].$mul[0]":
+      apply: $sub
       args: [n, 4]
       time: call
     "accepts.p[1]":
-      apply: +
+      apply: $add
       args: [s, t]
       time: call
   yields: {}

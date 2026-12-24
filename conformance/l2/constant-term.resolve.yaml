@@ -9,29 +9,29 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
         - h
-        - {term: "accepts.a[0].+[1]"}
+        - {term: "accepts.a[0].$add[1]"}
       time: call
-    "accepts.a[0].+[1]":
-      apply: "*"
+    "accepts.a[0].$add[1]":
+      apply: $mul
       args:
-        - {term: "accepts.a[0].+[1].*[0]"}
+        - {term: "accepts.a[0].$add[1].$mul[0]"}
         - w
       time: call
-    "accepts.a[0].+[1].*[0]":
-      apply: max
+    "accepts.a[0].$add[1].$mul[0]":
+      apply: $max
       args: [1, 2]
       time: constant
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
         - h
-        - {term: "accepts.a[1].+[1]"}
+        - {term: "accepts.a[1].$add[1]"}
       time: call
-    "accepts.a[1].+[1]":
-      apply: "*"
+    "accepts.a[1].$add[1]":
+      apply: $mul
       args: [2, w]
       time: call
   yields: {}

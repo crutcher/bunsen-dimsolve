@@ -8,35 +8,35 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[0].+[0]"}
-        - {term: "accepts.a[0].+[1]"}
+        - {term: "accepts.a[0].$add[0]"}
+        - {term: "accepts.a[0].$add[1]"}
       time: call
-    "accepts.a[0].+[0]":
-      apply: div
+    "accepts.a[0].$add[0]":
+      apply: $div
       args: [h, 4]
-      value: {quotient: "accepts.a[0].+[0]"}
+      value: {quotient: "accepts.a[0].$add[0]"}
       time: call
-    "accepts.a[0].+[1]":
-      apply: "*"
+    "accepts.a[0].$add[1]":
+      apply: $mul
       args: [2, h]
       time: call
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[1].+[0]"}
+        - {term: "accepts.a[1].$add[0]"}
         - h
       time: call
-    "accepts.a[1].+[0]":
-      apply: div
+    "accepts.a[1].$add[0]":
+      apply: $div
       args: [h, 4]
-      value: {quotient: "accepts.a[0].+[0]"}
+      value: {quotient: "accepts.a[0].$add[0]"}
       time: call
     "accepts.a[2]":
-      apply: mod
+      apply: $mod
       args: [h, 4]
-      value: {remainder: "accepts.a[0].+[0]"}
+      value: {remainder: "accepts.a[0].$add[0]"}
       time: call
   yields: {}
   equations:
@@ -44,7 +44,7 @@ system:
     - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
     - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
   divisions:
-    - {at: "accepts.a[0].+[0]", dividend: h, divisor: 4}
+    - {at: "accepts.a[0].$add[0]", dividend: h, divisor: 4}
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
     - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}

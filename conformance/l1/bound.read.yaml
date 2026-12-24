@@ -4,11 +4,11 @@ contract:
     h: {domain: rat}
     w: {domain: int, ge: 1}
   let:
-    sq: {be: "(* w w)", domain: int, le: 10}
+    sq: {be: "($mul w w)", domain: int, le: 10}
   accepts:
-    a: ["(/ h 3)", w]
+    a: ["($ratio h 3)", w]
   yields:
-    y: [h, sq, "(+ (* w w) 1)"]
+    y: [h, sq, "($add ($mul w w) 1)"]
 invocations:
   fits:
     shapes:

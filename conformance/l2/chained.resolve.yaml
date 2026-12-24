@@ -11,19 +11,19 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args: [h, w]
       time: call
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args: [h, w]
       time: call
     "accepts.a[2]":
-      apply: +
+      apply: $add
       args: [z, v, h]
       time: call
     "accepts.a[3]":
-      apply: "-"
+      apply: $sub
       args: [z, v]
       time: call
   yields: {}

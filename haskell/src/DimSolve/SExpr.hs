@@ -11,10 +11,10 @@ numbers or names is the read stage's work.
 The tokens are @(@, @)@, and __atoms__: maximal runs of any other characters,
 separated by whitespace.
 
->>> readSExpr "(+ (* h_win tile) 2)"
-Right (List [Atom "+",List [Atom "*",Atom "h_win",Atom "tile"],Atom "2"])
->>> renderSExpr <$> readSExpr "  (+\n (*  h_win tile)   2 ) "
-Right "(+ (* h_win tile) 2)"
+>>> readSExpr "($add ($mul h_win tile) 2)"
+Right (List [Atom "$add",List [Atom "$mul",Atom "h_win",Atom "tile"],Atom "2"])
+>>> renderSExpr <$> readSExpr "  ($add\n ($mul  h_win tile)   2 ) "
+Right "($add ($mul h_win tile) 2)"
 -}
 module DimSolve.SExpr (
     -- * Trees
@@ -100,12 +100,12 @@ tokens.
 Gives an 'SExprError' naming the first fault, as an 'SExprErrorKind' and the
 character offset of the token it is at.
 
->>> readSExpr "(+ a"
+>>> readSExpr "($add a"
 Left (SExprError {errorOffset = 0, errorKind = UnclosedList})
 >>> readSExpr "a b"
 Left (SExprError {errorOffset = 2, errorKind = TrailingText})
->>> readSExpr "(+ a ())"
-Left (SExprError {errorOffset = 5, errorKind = EmptyList})
+>>> readSExpr "($add a ())"
+Left (SExprError {errorOffset = 8, errorKind = EmptyList})
 -}
 readSExpr :: Text -> Either SExprError SExpr
 readSExpr text = case tokenize text of
@@ -135,8 +135,8 @@ readSExpr text = case tokenize text of
 list, and none inside its parentheses. For every tree 'readSExpr' can give,
 reading the result gives the tree back.
 
->>> renderSExpr (List [Atom "*", Atom "c", Atom "8"])
-"(* c 8)"
+>>> renderSExpr (List [Atom "$mul", Atom "c", Atom "8"])
+"($mul c 8)"
 -}
 renderSExpr :: SExpr -> Text
 renderSExpr = \case
@@ -147,9 +147,9 @@ renderSExpr = \case
 a term path (@spec/format.md@, Paths), counted from 0, with the operator, the
 list's first item, not counted. Gives 'Nothing' when a step leaves the tree.
 
->>> let e = either (error . show) id (readSExpr "(+ (* h_win tile) 2)")
+>>> let e = either (error . show) id (readSExpr "($add ($mul h_win tile) 2)")
 >>> renderSExpr <$> subTerm [0] e
-Just "(* h_win tile)"
+Just "($mul h_win tile)"
 >>> renderSExpr <$> subTerm [0, 1] e
 Just "tile"
 >>> subTerm [2] e

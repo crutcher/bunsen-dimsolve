@@ -3,8 +3,8 @@ Module      : DimSolve.Operand
 Description : The memberships operators put on their operands, and the requirements they give
 
 Some operators take only some values of an operand (@spec/format.md@,
-Operand memberships): the divisor of @/@ is never 0, the divisor of @div@ and
-@mod@ is above 0, the exponent of @^@ is an integer, and its base is not 0 when
+Operand memberships): the divisor of @$ratio@ is never 0, the divisor of @$div@ and
+@$mod@ is above 0, the exponent of @$pow@ is an integer, and its base is not 0 when
 the exponent is negative. 'operandRules' gives each operator's, and
 "DimSolve.Eval" gives an operator no value when one is broken.
 
@@ -15,21 +15,21 @@ Resolve checks a constant one ("DimSolve.Resolve"), the signature publishes
 one that is parameter-time ("DimSolve.Signature"), and invoke checks the rest.
 
 In the same way, each term that an operator computes is a 'Computed' term,
-under the guards of the @if@s that forward evaluation goes through to reach it
+under the guards of the @$if@s that forward evaluation goes through to reach it
 ('computedTerms'): its value must be within the bound (@spec/format.md@,
 Numbers), checked at resolve for a constant one, and at instantiate for one
 over parameters.
 
 A 'Guard' keeps where each of its sides is written, so that a system file
-can name each side as an operand (@spec/format.md@, The system): an @if@'s
-condition's sides at @.if[0].rel[0]@ and @.if[0].rel[1]@ of the @if@, with
-@rel@ its relation, and the exponent of @^@ at @.^[1]@, beside the 0 that the
+can name each side as an operand (@spec/format.md@, The system): an @$if@'s
+condition's sides at @.$if[0].rel[0]@ and @.$if[0].rel[1]@ of the @$if@, with
+@rel@ its relation, and the exponent of @$pow@ at @.$pow[1]@, beside the 0 that the
 base's guard compares it with.
 
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply If [Compare Gt t (Number 0), Number 0, Apply Quot [Number 1, t]]
 >>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
-[([TermStep {stepOp = "if", stepIndex = 2},TermStep {stepOp = "/", stepIndex = 1}],["(<= t 0)"])]
+[([TermStep {stepOp = "$if", stepIndex = 2},TermStep {stepOp = "$ratio", stepIndex = 1}],["($le t 0)"])]
 -}
 module DimSolve.Operand (
     -- * Operand memberships
@@ -114,8 +114,8 @@ operandRules = \case
 'DimSolve.Path.Path' in the document.
 
 >>> let a = Ref (either (error . show) id (mkName "a"))
->>> renderSExpr (exprSExpr (guardExpr (Guard Lt (SideAt [TermStep "if" 0, TermStep "<" 0] a) (SideNumber 0))))
-"(< a 0)"
+>>> renderSExpr (exprSExpr (guardExpr (Guard Lt (SideAt [TermStep "$if" 0, TermStep "$lt" 0] a) (SideNumber 0))))
+"($lt a 0)"
 -}
 data Guard at = Guard
     { guardRelation :: Relation
@@ -131,7 +131,7 @@ data Guard at = Guard
 data Side at
     = -- | An expression, and where it is written.
       SideAt at Expr
-    | -- | A number that an operator's guard gives, written nowhere: the 0 that the base of @^@ is guarded by.
+    | -- | A number that an operator's guard gives, written nowhere: the 0 that the base of @$pow@ is guarded by.
       SideNumber Rational
     deriving stock (Eq, Show, Functor)
 
@@ -155,7 +155,7 @@ that is not a relation.
 
 >>> let a = Ref (either (error . show) id (mkName "a"))
 >>> fmap guardLeft (relationGuard id (Compare Gt a (Number 1)))
-Just (SideAt [TermStep {stepOp = ">", stepIndex = 0}] (Ref (Name "a")))
+Just (SideAt [TermStep {stepOp = "$gt", stepIndex = 0}] (Ref (Name "a")))
 -}
 relationGuard :: ([TermStep] -> at) -> Expr -> Maybe (Guard at)
 relationGuard place = \case
@@ -174,7 +174,7 @@ relStep = TermStep . relationWord
 
 >>> let a = Ref (either (error . show) id (mkName "a"))
 >>> map fst (stepsInto (Apply Div [a, Number 2]))
-[TermStep {stepOp = "div", stepIndex = 0},TermStep {stepOp = "div", stepIndex = 1}]
+[TermStep {stepOp = "$div", stepIndex = 0},TermStep {stepOp = "$div", stepIndex = 1}]
 -}
 stepsInto :: Expr -> [(TermStep, Expr)]
 stepsInto = \case
@@ -202,17 +202,17 @@ requirementWhen :: Requirement -> [Expr]
 requirementWhen = map guardExpr . requirementGuards
 
 {- | The requirements of an expression, each operator's before those inside its
-operands, in the order written. Each @if@ guards its then branch by its
+operands, in the order written. Each @$if@ guards its then branch by its
 condition, and its else branch by its condition 'negated', each side at its
-place in the condition; the base of @^@ is last guarded by @(< k 0)@, with @k@
-its exponent as written, at its place. An @if@ whose first argument is not a
+place in the condition; the base of @$pow@ is last guarded by @($lt k 0)@, with @k@
+its exponent as written, at its place. An @$if@ whose first argument is not a
 relation, which resolve refuses, gives its branches no requirements: it has no
 guard to give them.
 
 >>> let k = Ref (either (error . show) id (mkName "k"))
 >>> let e = Apply Pow [Apply Quot [Number 1, k], k]
 >>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
-[([TermStep {stepOp = "^", stepIndex = 0}],["(< k 0)"]),([TermStep {stepOp = "^", stepIndex = 1}],[]),([TermStep {stepOp = "^", stepIndex = 0},TermStep {stepOp = "/", stepIndex = 1}],[])]
+[([TermStep {stepOp = "$pow", stepIndex = 0}],["($lt k 0)"]),([TermStep {stepOp = "$pow", stepIndex = 1}],[]),([TermStep {stepOp = "$pow", stepIndex = 0},TermStep {stepOp = "$ratio", stepIndex = 1}],[])]
 -}
 requirements :: Expr -> [Requirement]
 requirements = go [] []
@@ -250,9 +250,9 @@ data Computed = Computed
     { computedAt :: [TermStep]
     -- ^ The term's path in the expression.
     , computedTerm :: Expr
-    -- ^ The term, as written: an operator, never @if@, applied to its arguments.
+    -- ^ The term, as written: an operator, never @$if@, applied to its arguments.
     , computedGuards :: [Guard [TermStep]]
-    -- ^ Its guards, outermost first: the conditions of the @if@s whose branches it is in.
+    -- ^ Its guards, outermost first: the conditions of the @$if@s whose branches it is in.
     }
     deriving stock (Eq, Show)
 
@@ -262,14 +262,14 @@ computedWhen = map guardExpr . computedGuards
 
 {- | The terms of an expression that an operator computes, each before those
 inside it, in the order written, each with the guards under which forward
-evaluation reaches it: an @if@ guards its then branch by its condition, and its
-else branch by its condition 'negated', as for 'requirements'. An @if@ computes
+evaluation reaches it: an @$if@ guards its then branch by its condition, and its
+else branch by its condition 'negated', as for 'requirements'. An @$if@ computes
 nothing of its own: its value is its branch's.
 
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply Add [Number 1, Apply If [Compare Gt t (Number 0), Apply Pow [t, Number 2], Number 0]]
 >>> [(computedAt c, map (renderSExpr . exprSExpr) (computedWhen c)) | c <- computedTerms e]
-[([],[]),([TermStep {stepOp = "+", stepIndex = 1},TermStep {stepOp = "if", stepIndex = 1}],["(> t 0)"])]
+[([],[]),([TermStep {stepOp = "$add", stepIndex = 1},TermStep {stepOp = "$if", stepIndex = 1}],["($gt t 0)"])]
 -}
 computedTerms :: Expr -> [Computed]
 computedTerms = go [] []

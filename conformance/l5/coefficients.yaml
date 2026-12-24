@@ -1,5 +1,5 @@
 # Powers in a block's coefficients. A power with a constant exponent is a
-# product, so (^ t 2) and (* t t) give one row: a[1] adds no rank. A power
+# product, so ($pow t 2) and ($mul t t) give one row: a[1] adds no rank. A power
 # with another exponent is one symbol, the same for powers written the same
 # way: b[1] adds no rank either. a[0] and b[0] are a block, nonsingular
 # unless t^2 = t^k: where k is 2, h and w are left free.
@@ -11,8 +11,8 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: [(+ (* (^ t 2) h) w), (+ (* t t h) w)]
-    b: [(+ (* (^ t k) h) w), (+ (* (^ t k) h) w)]
+    a: [($add ($mul ($pow t 2) h) w), ($add ($mul t t h) w)]
+    b: [($add ($mul ($pow t k) h) w), ($add ($mul ($pow t k) h) w)]
 instances:
   cube: {t: 2, k: 3}
   square: {t: 2, k: 2}

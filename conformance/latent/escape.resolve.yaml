@@ -11,11 +11,11 @@ system:
     - {name: tokens, be: {term: let.tokens}, time: call}
   terms:
     let.tokens:
-      apply: "*"
+      apply: $mul
       args: [gh, gw]
       time: call
     "yields.z[0]":
-      apply: +
+      apply: $add
       args: [gh, h]
       time: call
   yields:

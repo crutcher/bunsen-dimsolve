@@ -9,6 +9,6 @@ contract:
     w: {domain: int}
     z: {domain: int}
   rules:
-    same: (= z h)
+    same: ($eq z h)
   accepts:
-    a: [b, (+ h w)]
+    a: [b, ($add h w)]

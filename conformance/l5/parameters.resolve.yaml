@@ -12,15 +12,15 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: ^
+      apply: $pow
       args: [h, k]
       time: call
     "accepts.x[1]":
-      apply: ^
+      apply: $pow
       args: [w, k]
       time: call
     "accepts.x[2]":
-      apply: ^
+      apply: $pow
       args: [c, n]
       time: call
   yields: {}
@@ -37,27 +37,27 @@ system:
     - {at: for_some.n, of: n, membership: {domain: int}}
     - {at: for_some.w, of: w, membership: {domain: int}}
   requirements:
-    - at: "accepts.x[0].^[0]"
+    - at: "accepts.x[0].$pow[0]"
       of: h
       membership: {domain: rat, ne: 0}
       when:
-        - [<, k, 0]
+        - [$lt, k, 0]
       time: call
-    - {at: "accepts.x[0].^[1]", of: k, membership: {domain: int}, time: parameter}
-    - at: "accepts.x[1].^[0]"
+    - {at: "accepts.x[0].$pow[1]", of: k, membership: {domain: int}, time: parameter}
+    - at: "accepts.x[1].$pow[0]"
       of: w
       membership: {domain: rat, ne: 0}
       when:
-        - [<, k, 0]
+        - [$lt, k, 0]
       time: call
-    - {at: "accepts.x[1].^[1]", of: k, membership: {domain: int}, time: parameter}
-    - at: "accepts.x[2].^[0]"
+    - {at: "accepts.x[1].$pow[1]", of: k, membership: {domain: int}, time: parameter}
+    - at: "accepts.x[2].$pow[0]"
       of: c
       membership: {domain: rat, ne: 0}
       when:
-        - [<, n, 0]
+        - [$lt, n, 0]
       time: call
-    - {at: "accepts.x[2].^[1]", of: n, membership: {domain: int}, time: call}
+    - {at: "accepts.x[2].$pow[1]", of: n, membership: {domain: int}, time: call}
   instances:
     odd: {k: 3, c: 2}
     even: {k: 2, c: 2}

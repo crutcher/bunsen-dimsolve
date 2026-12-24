@@ -1,0 +1,14 @@
+# The operator words are names: an operator is spelled with `$`, so `max` and
+# `div` are variables here and `abs` a sym, while `$max` is the operator.
+contract:
+  for_some:
+    max: {domain: int, ge: 1}
+    div: {domain: int, ge: 1}
+  let:
+    abs: ($add max div)
+  accepts:
+    x: [max, div]
+  yields:
+    y: [($max max div), abs]
+invocations:
+  pair: {shapes: {x: [3, 5]}}

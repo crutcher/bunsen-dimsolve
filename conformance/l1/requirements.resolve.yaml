@@ -14,19 +14,19 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: "*"
+      apply: $mul
       args: [h, tile]
       time: call
     "accepts.a[1]":
-      apply: "*"
+      apply: $mul
       args: [s, scale]
       time: call
-    "rules.after.=[1]":
-      apply: +
+    "rules.after.$eq[1]":
+      apply: $add
       args: [h, 1]
       time: call
-    "rules.ratio.=[0]":
-      apply: /
+    "rules.ratio.$eq[0]":
+      apply: $ratio
       args: [6, q]
       time: call
   yields:
@@ -34,8 +34,8 @@ system:
   equations:
     - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
     - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
-    - {at: rules.after, left: n, right: {term: "rules.after.=[1]"}}
-    - {at: rules.ratio, left: {term: "rules.ratio.=[0]"}, right: k}
+    - {at: rules.after, left: n, right: {term: "rules.after.$eq[1]"}}
+    - {at: rules.ratio, left: {term: "rules.ratio.$eq[0]"}, right: k}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
@@ -45,7 +45,7 @@ system:
     - {at: for_some.q, of: q, membership: {domain: rat}}
     - {at: for_some.s, of: s, membership: {domain: rat}}
   requirements:
-    - {at: "rules.ratio.=[0]./[1]", of: q, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.ratio.$eq[0].$ratio[1]", of: q, membership: {domain: rat, ne: 0}, time: call}
     - {at: "yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}
     - {at: "yields.y[1]", of: q, membership: {domain: int, ge: 1}, time: call}
   instances:

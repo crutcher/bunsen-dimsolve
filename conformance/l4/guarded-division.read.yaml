@@ -8,8 +8,8 @@ contract:
   accepts:
     x: [h]
   yields:
-    y: ["(if (> h 3) (div h t) 1)", "(if (> h 5) (mod h t) 1)"]
-    z: ["(if (> u 1) (div h t) 1)"]
+    y: ["($if ($gt h 3) ($div h t) 1)", "($if ($gt h 5) ($mod h t) 1)"]
+    z: ["($if ($gt u 1) ($div h t) 1)"]
 instances:
   zero: {t: 0, u: 0}
   zero_taken: {t: 0, u: 2}

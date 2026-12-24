@@ -12,25 +12,25 @@ system:
     - {name: twice_n, be: {term: let.twice_n}, time: call}
   terms:
     "accepts.x[2]":
-      apply: +
+      apply: $add
       args: [b, c]
       time: call
     let.twice_n:
-      apply: "*"
+      apply: $mul
       args: [2, n]
       time: call
-    "rules.half.=[0]":
-      apply: +
+    "rules.half.$eq[0]":
+      apply: $add
       args: [b, c]
       time: call
-    "rules.same.=[1]":
-      apply: "*"
+    "rules.same.$eq[1]":
+      apply: $mul
       args:
         - 2
-        - {term: "rules.same.=[1].*[1]"}
+        - {term: "rules.same.$eq[1].$mul[1]"}
       time: call
-    "rules.same.=[1].*[1]":
-      apply: +
+    "rules.same.$eq[1].$mul[1]":
+      apply: $add
       args: [b, c]
       time: call
   yields:
@@ -39,8 +39,8 @@ system:
     - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: b}
     - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: c}
     - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: {term: "accepts.x[2]"}}
-    - {at: rules.half, left: {term: "rules.half.=[0]"}, right: n}
-    - {at: rules.same, left: w, right: {term: "rules.same.=[1]"}}
+    - {at: rules.half, left: {term: "rules.half.$eq[0]"}, right: n}
+    - {at: rules.same, left: w, right: {term: "rules.same.$eq[1]"}}
     - {at: rules.wide, left: twice_n, right: w}
   divisions: []
   checks:

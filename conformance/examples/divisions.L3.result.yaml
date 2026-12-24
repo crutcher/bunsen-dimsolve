@@ -14,14 +14,14 @@ determination:
         - {unknown: w, at: "accepts.x[2]", round: 0}
         - {unknown: {quotient: "accepts.x[0]"}, at: "accepts.x[0]", round: 1}
         - {unknown: {remainder: "accepts.x[0]"}, at: "accepts.x[1]", round: 1}
-        - {unknown: h, at: "accepts.x[0].div[0]", round: 2}
-      checks: [rules.even, "rules.even.=[1].mod[0]", "yields.y[0].ceil[0]", "yields.y[1].floor[0]"]
+        - {unknown: h, at: "accepts.x[0].$div[0]", round: 2}
+      checks: [rules.even, "rules.even.$eq[1].$mod[0]", "yields.y[0].$ceil[0]", "yields.y[1].$floor[0]"]
 template:
   implied:                                       # tile > 0, twice, pruned by tile's membership
-    - {at: "accepts.x[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "accepts.x[1].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.x[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.x[1].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy:
-    - {at: "accepts.x[0].div[0].*[1]", membership: {domain: rat, ne: 0}}   # s, to solve h
+    - {at: "accepts.x[0].$div[0].$mul[1]", membership: {domain: rat, ne: 0}}   # s, to solve h
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}

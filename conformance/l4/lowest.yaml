@@ -5,9 +5,9 @@ contract:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
   accepts:
-    x: [(+ h 1), (max (* 2 w) (+ w h))]
+    x: [($add h 1), ($max ($mul 2 w) ($add w h))]
   yields:
-    y: [(min h w)]
+    y: [($min h w)]
 invocations:
-  wide: {shapes: {x: [4, 10]}}                  # w = 5 where (>= (* 2 w) (+ w h))
-  narrow: {shapes: {x: [4, 5]}}                 # w = 2 where (> (+ w h) (* 2 w))
+  wide: {shapes: {x: [4, 10]}}                  # w = 5 where ($ge ($mul 2 w) ($add w h))
+  narrow: {shapes: {x: [4, 5]}}                 # w = 2 where ($gt ($add w h) ($mul 2 w))

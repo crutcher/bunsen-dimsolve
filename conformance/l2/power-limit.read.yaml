@@ -11,9 +11,9 @@ contract:
     r: {domain: rat}
     s: {domain: rat}
   accepts:
-    a: ["(+ h (* (^ k 70) w))", "(+ h (* (* (^ k 35) (^ k 35)) w))"]
-    b: ["(+ p (* (^ k 71) q))", "(- p q)"]
-    c: ["(+ r (* (^ t (^ 9 9)) s))", "(- r s)"]
+    a: ["($add h ($mul ($pow k 70) w))", "($add h ($mul ($mul ($pow k 35) ($pow k 35)) w))"]
+    b: ["($add p ($mul ($pow k 71) q))", "($sub p q)"]
+    c: ["($add r ($mul ($pow t ($pow 9 9)) s))", "($sub r s)"]
 instances:
   zero: {k: 0, t: 0}
   one: {k: 1, t: 1}

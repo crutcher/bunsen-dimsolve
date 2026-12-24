@@ -1,7 +1,7 @@
 # A quotient must be an integer: r, bound from a dim, makes the quotient of the
 # rule half 3/2, which fails at the rule's div term. A ceil reads its
-# quotient negated: (ceil (/ g 2)) and (mod (neg (/ g 2)) 1) are one division,
-# of (neg (/ g 2)) by 1, whose remainder must lie in [0, 1), checked at the
+# quotient negated: ($ceil ($ratio g 2)) and ($mod ($neg ($ratio g 2)) 1) are one division,
+# of ($neg ($ratio g 2)) by 1, whose remainder must lie in [0, 1), checked at the
 # nested mod term.
 contract:
   for_some:
@@ -9,10 +9,10 @@ contract:
     r: {domain: rat}
     g: {domain: int}
   rules:
-    half: (= (div h 4) r)
+    half: ($eq ($div h 4) r)
   accepts:
-    a: [(* 2 r), (mod h 4)]
-    c: [(ceil (/ g 2)), (+ (mod (neg (/ g 2)) 1) 1)]
+    a: [($mul 2 r), ($mod h 4)]
+    c: [($ceil ($ratio g 2)), ($add ($mod ($neg ($ratio g 2)) 1) 1)]
 invocations:
   fits: {shapes: {a: [6, 1], c: [2, 1]}}
   odd:  {shapes: {a: [3, 1], c: [2, 1]}}

@@ -12,118 +12,118 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.x[0].+[0]"}
-        - {term: "accepts.x[0].+[1]"}
+        - {term: "accepts.x[0].$add[0]"}
+        - {term: "accepts.x[0].$add[1]"}
       time: call
-    "accepts.x[0].+[0]":
-      apply: div
+    "accepts.x[0].$add[0]":
+      apply: $div
       args:
-        - {term: "accepts.x[0].+[0].div[0]"}
+        - {term: "accepts.x[0].$add[0].$div[0]"}
         - 3
-      value: {quotient: "accepts.x[0].+[0]"}
+      value: {quotient: "accepts.x[0].$add[0]"}
       time: call
-    "accepts.x[0].+[0].div[0]":
-      apply: +
+    "accepts.x[0].$add[0].$div[0]":
+      apply: $add
       args: [c, a]
       time: call
-    "accepts.x[0].+[1]":
-      apply: mod
+    "accepts.x[0].$add[1]":
+      apply: $mod
       args:
-        - {term: "accepts.x[0].+[1].mod[0]"}
+        - {term: "accepts.x[0].$add[1].$mod[0]"}
         - 3
-      value: {remainder: "accepts.x[0].+[0]"}
+      value: {remainder: "accepts.x[0].$add[0]"}
       time: call
-    "accepts.x[0].+[1].mod[0]":
-      apply: +
+    "accepts.x[0].$add[1].$mod[0]":
+      apply: $add
       args: [c, a]
       time: call
     "accepts.x[1]":
-      apply: +
+      apply: $add
       args:
         - b
-        - {term: "accepts.x[1].+[1]"}
+        - {term: "accepts.x[1].$add[1]"}
       time: call
-    "accepts.x[1].+[1]":
-      apply: floor
+    "accepts.x[1].$add[1]":
+      apply: $floor
       args:
-        - {term: "accepts.x[1].+[1].floor[0]"}
-      value: {quotient: "accepts.x[1].+[1]"}
+        - {term: "accepts.x[1].$add[1].$floor[0]"}
+      value: {quotient: "accepts.x[1].$add[1]"}
       time: call
-    "accepts.x[1].+[1].floor[0]":
-      apply: "*"
+    "accepts.x[1].$add[1].$floor[0]":
+      apply: $mul
       args: [s, b]
       time: call
     "accepts.x[2]":
-      apply: div
+      apply: $div
       args:
-        - {term: "accepts.x[2].div[0]"}
+        - {term: "accepts.x[2].$div[0]"}
         - 3
-      value: {quotient: "accepts.x[0].+[0]"}
+      value: {quotient: "accepts.x[0].$add[0]"}
       time: call
-    "accepts.x[2].div[0]":
-      apply: +
+    "accepts.x[2].$div[0]":
+      apply: $add
       args: [c, a]
       time: call
     "accepts.x[3]":
-      apply: mod
+      apply: $mod
       args:
-        - {term: "accepts.x[3].mod[0]"}
+        - {term: "accepts.x[3].$mod[0]"}
         - 1
       value: {remainder: "accepts.x[3]"}
       time: call
-    "accepts.x[3].mod[0]":
-      apply: neg
+    "accepts.x[3].$mod[0]":
+      apply: $neg
       args:
-        - {term: "accepts.x[3].mod[0].neg[0]"}
+        - {term: "accepts.x[3].$mod[0].$neg[0]"}
       time: call
-    "accepts.x[3].mod[0].neg[0]":
-      apply: /
+    "accepts.x[3].$mod[0].$neg[0]":
+      apply: $ratio
       args:
-        - {term: "accepts.x[3].mod[0].neg[0]./[0]"}
-        - {term: "accepts.x[3].mod[0].neg[0]./[1]"}
+        - {term: "accepts.x[3].$mod[0].$neg[0].$ratio[0]"}
+        - {term: "accepts.x[3].$mod[0].$neg[0].$ratio[1]"}
       time: call
-    "accepts.x[3].mod[0].neg[0]./[0]":
-      apply: "-"
+    "accepts.x[3].$mod[0].$neg[0].$ratio[0]":
+      apply: $sub
       args: [a, b]
       time: call
-    "accepts.x[3].mod[0].neg[0]./[1]":
-      apply: +
+    "accepts.x[3].$mod[0].$neg[0].$ratio[1]":
+      apply: $add
       args: [k, 1]
       time: parameter
-    "rules.r1.=[1]":
-      apply: ceil
+    "rules.r1.$eq[1]":
+      apply: $ceil
       args:
-        - {term: "rules.r1.=[1].ceil[0]"}
-      value: {quotient: "rules.r1.=[1]"}
+        - {term: "rules.r1.$eq[1].$ceil[0]"}
+      value: {quotient: "rules.r1.$eq[1]"}
       time: call
-    "rules.r1.=[1].ceil[0]":
-      apply: /
+    "rules.r1.$eq[1].$ceil[0]":
+      apply: $ratio
       args:
-        - {term: "rules.r1.=[1].ceil[0]./[0]"}
+        - {term: "rules.r1.$eq[1].$ceil[0].$ratio[0]"}
         - k
       time: call
-    "rules.r1.=[1].ceil[0]./[0]":
-      apply: "*"
+    "rules.r1.$eq[1].$ceil[0].$ratio[0]":
+      apply: $mul
       args: [2, c]
       time: call
     "yields.y[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "yields.y[0].+[0]"}
-        - {term: "yields.y[0].+[1]"}
+        - {term: "yields.y[0].$add[0]"}
+        - {term: "yields.y[0].$add[1]"}
         - 1
       time: call
-    "yields.y[0].+[0]":
-      apply: mod
+    "yields.y[0].$add[0]":
+      apply: $mod
       args: [a, 2]
-      value: {remainder: "yields.y[0].+[0]"}
+      value: {remainder: "yields.y[0].$add[0]"}
       time: call
-    "yields.y[0].+[1]":
-      apply: div
+    "yields.y[0].$add[1]":
+      apply: $div
       args: [b, 3]
-      value: {quotient: "yields.y[0].+[1]"}
+      value: {quotient: "yields.y[0].$add[1]"}
       time: call
   yields:
     y:
@@ -133,14 +133,14 @@ system:
     - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: {term: "accepts.x[1]"}}
     - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: {term: "accepts.x[2]"}}
     - {at: "accepts.x[3]", left: {given: "$accept.x[3]"}, right: {term: "accepts.x[3]"}}
-    - {at: rules.r1, left: a, right: {term: "rules.r1.=[1]"}}
+    - {at: rules.r1, left: a, right: {term: "rules.r1.$eq[1]"}}
   divisions:
-    - {at: "accepts.x[0].+[0]", dividend: {term: "accepts.x[0].+[0].div[0]"}, divisor: 3}
-    - {at: "accepts.x[1].+[1]", dividend: {term: "accepts.x[1].+[1].floor[0]"}, divisor: 1}
-    - {at: "accepts.x[3]", dividend: {term: "accepts.x[3].mod[0]"}, divisor: 1}
-    - {at: "rules.r1.=[1]", dividend: {term: "rules.r1.=[1].ceil[0]"}, divisor: 1}
-    - {at: "yields.y[0].+[0]", dividend: a, divisor: 2}
-    - {at: "yields.y[0].+[1]", dividend: b, divisor: 3}
+    - {at: "accepts.x[0].$add[0]", dividend: {term: "accepts.x[0].$add[0].$div[0]"}, divisor: 3}
+    - {at: "accepts.x[1].$add[1]", dividend: {term: "accepts.x[1].$add[1].$floor[0]"}, divisor: 1}
+    - {at: "accepts.x[3]", dividend: {term: "accepts.x[3].$mod[0]"}, divisor: 1}
+    - {at: "rules.r1.$eq[1]", dividend: {term: "rules.r1.$eq[1].$ceil[0]"}, divisor: 1}
+    - {at: "yields.y[0].$add[0]", dividend: a, divisor: 2}
+    - {at: "yields.y[0].$add[1]", dividend: b, divisor: 3}
   checks:
     - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
     - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
@@ -150,8 +150,8 @@ system:
     - {at: for_some.b, of: b, membership: {domain: int}}
     - {at: for_some.c, of: c, membership: {domain: int, ge: 1}}
   requirements:
-    - {at: "accepts.x[3].mod[0].neg[0]./[1]", of: {term: "accepts.x[3].mod[0].neg[0]./[1]"}, membership: {domain: rat, ne: 0}, time: parameter}
-    - {at: "rules.r1.=[1].ceil[0]./[1]", of: k, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "accepts.x[3].$mod[0].$neg[0].$ratio[1]", of: {term: "accepts.x[3].$mod[0].$neg[0].$ratio[1]"}, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "rules.r1.$eq[1].$ceil[0].$ratio[1]", of: k, membership: {domain: rat, ne: 0}, time: parameter}
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
   instances:
     i: {k: 3, s: 2}

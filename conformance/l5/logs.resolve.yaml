@@ -10,27 +10,27 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: ^
+      apply: $pow
       args: [2, n]
       time: call
     "accepts.x[1]":
-      apply: ^
+      apply: $pow
       args:
-        - {term: "accepts.x[1].^[0]"}
+        - {term: "accepts.x[1].$pow[0]"}
         - m
       time: call
-    "accepts.x[1].^[0]":
-      apply: /
+    "accepts.x[1].$pow[0]":
+      apply: $ratio
       args: [1, 2]
       time: constant
     "accepts.x[2]":
-      apply: ^
+      apply: $pow
       args:
         - 3
-        - {term: "accepts.x[2].^[1]"}
+        - {term: "accepts.x[2].$pow[1]"}
       time: call
-    "accepts.x[2].^[1]":
-      apply: +
+    "accepts.x[2].$pow[1]":
+      apply: $add
       args: [k, 1]
       time: call
   yields: {}
@@ -47,9 +47,9 @@ system:
     - {at: for_some.m, of: m, membership: {domain: int}}
     - {at: for_some.n, of: n, membership: {domain: int}}
   requirements:
-    - {at: "accepts.x[0].^[1]", of: n, membership: {domain: int}, time: call}
-    - {at: "accepts.x[1].^[1]", of: m, membership: {domain: int}, time: call}
-    - {at: "accepts.x[2].^[1]", of: {term: "accepts.x[2].^[1]"}, membership: {domain: int}, time: call}
+    - {at: "accepts.x[0].$pow[1]", of: n, membership: {domain: int}, time: call}
+    - {at: "accepts.x[1].$pow[1]", of: m, membership: {domain: int}, time: call}
+    - {at: "accepts.x[2].$pow[1]", of: {term: "accepts.x[2].$pow[1]"}, membership: {domain: int}, time: call}
   invocations:
     logs:
       shapes:

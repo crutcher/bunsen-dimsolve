@@ -7,6 +7,6 @@ contract:
   accepts:
     x: [a, b, c]
   yields:
-    y: [a, (* b c)]
+    y: [a, ($mul b c)]
 invocations:
   fits: {shapes: {x: [2, 3, 4]}}

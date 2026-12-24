@@ -165,19 +165,19 @@ tests =
                         systemOf
                             "{params: {tile: {domain: int}},\
                             \ for_some: {b: {domain: int}, h: {domain: int}},\
-                            \ accepts: {a: [b, (+ (* h tile) 2)]}}\ninstances: {}"
+                            \ accepts: {a: [b, ($add ($mul h tile) 2)]}}\ninstances: {}"
                 map equationRight (systemEquations system)
                     @?= [Of (VarNode (name "b")), Of (Term 1)]
                 map equationLeft (systemEquations system)
                     @?= [Of (GivenDim (name "a") 0), Of (GivenDim (name "a") 1)]
                 nodePath system (Term 0)
-                    @?= inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [TermStep "+" 0]
+                    @?= inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [TermStep "$add" 0]
                 nodeTime system (Term 0) @?= CallTime
             , testCase "rules: an equality is an equation, a comparison a check" $ do
                 let system =
                         systemOf
                             "{for_some: {w: {domain: int}, n: {domain: int}},\
-                            \ rules: {wide: (= w (* 2 n)), small: (< w 9), apart: (!= w n)},\
+                            \ rules: {wide: ($eq w ($mul 2 n)), small: ($lt w 9), apart: ($ne w n)},\
                             \ accepts: {x: [n]}}"
                 [o | Equation o _ _ _ <- systemEquations system]
                     @?= [DimEquation (name "x") 0, RuleEquation (name "wide")]
@@ -187,7 +187,7 @@ tests =
                 let system =
                         systemOf
                             "{for_some: {c: {domain: int}},\
-                            \ let: {s: {be: (* c 2), domain: int}, t: c},\
+                            \ let: {s: {be: ($mul c 2), domain: int}, t: c},\
                             \ accepts: {a: [c]}, yields: {y: [s]}}"
                 [n | MemberCheck n _ _ <- systemChecks system]
                     @?= [ VarNode (name "c")
@@ -198,35 +198,35 @@ tests =
             ]
         , testGroup
             "evaluation"
-            [ testCase "an if evaluates only the branch it picks" $ do
+            [ testCase "an $if evaluates only the branch it picks" $ do
                 let system =
                         systemOf
                             "{for_some: {c: {domain: int}},\
-                            \ yields: {y: [(if (< c 0) (/ 1 (- c c)) 7)]}}"
+                            \ yields: {y: [($if ($lt c 0) ($ratio 1 ($sub c c)) 7)]}}"
                     y = YieldedDim (name "y") 0
                 evaluate system (everyVariable 2) y @?= Right 7
                 evaluate system (everyVariable (-1)) y
-                    @?= Left (Faulted (inTerm yPath [TermStep "if" 1, TermStep "/" 1]) (OperandOutside ratNe0 0))
+                    @?= Left (Faulted (inTerm yPath [TermStep "$if" 1, TermStep "$ratio" 1]) (OperandOutside ratNe0 0))
             , testCase "a fault at the root is at its operand's path" $ do
-                let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(div c (- c 4))]}}"
+                let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [($div c ($sub c 4))]}}"
                 evaluate system (everyVariable 3) (YieldedDim (name "y") 0)
-                    @?= Left (Faulted (inTerm yPath [TermStep "div" 1]) (OperandOutside ratGt0 (-1)))
+                    @?= Left (Faulted (inTerm yPath [TermStep "$div" 1]) (OperandOutside ratGt0 (-1)))
             , testCase "a declared requirement is a check, with its guards" $ do
                 let system =
                         systemOf
                             "{for_some: {c: {domain: int}},\
-                            \ requires: {q: {term: (+ c 1), domain: int, when: [(> c 0), (< c 9)]}},\
+                            \ requires: {q: {term: ($add c 1), domain: int, when: [($gt c 0), ($lt c 9)]}},\
                             \ accepts: {a: [c]}}"
                 [(n, [rel | (rel, _, _) <- gs]) | RequiredCheck n _ _ gs <- systemChecks system]
                     @?= [(name "q", [Gt, Lt])]
             , testCase "an input with no value" $ do
-                let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(+ c 1)]}}"
+                let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [($add c 1)]}}"
                 evaluate system (const Nothing) (YieldedDim (name "y") 0)
                     @?= Left (NotGiven (VarNode (name "c")))
             , testCase "a sym is evaluated from its definition" $ do
                 let system =
                         systemOf
-                            "{for_some: {c: {domain: int}}, let: {s: (* c 3)}, yields: {y: [s]}}"
+                            "{for_some: {c: {domain: int}}, let: {s: ($mul c 3)}, yields: {y: [s]}}"
                 evaluate system (everyVariable 2) (YieldedDim (name "y") 0) @?= Right 6
                 evaluate system (everyVariable 2) (SymNode (name "s")) @?= Right 6
             ]

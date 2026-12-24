@@ -6,7 +6,7 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    x: ["(if (> pad 0) (+ h pad) (* s h))"]
+    x: ["($if ($gt pad 0) ($add h pad) ($mul s h))"]
 instances:
   padded: {pad: 2, s: 0}
   scaled: {pad: 0, s: 3}

@@ -13,7 +13,7 @@ contract:
     w: {domain: int}
     kh: {domain: int}
     kw: {domain: int}
-  let: {oh: "(- (+ (+ (* (- h 1) stride) (* dilation (- kh 1))) (+ 1 pad_out)) (* 2 pad))", ow: "(- (+ (+ (* (- w 1) stride) (* dilation (- kw 1))) (+ 1 pad_out)) (* 2 pad))"}
+  let: {oh: "($sub ($add ($add ($mul ($sub h 1) stride) ($mul dilation ($sub kh 1))) ($add 1 pad_out)) ($mul 2 pad))", ow: "($sub ($add ($add ($mul ($sub w 1) stride) ($mul dilation ($sub kw 1))) ($add 1 pad_out)) ($mul 2 pad))"}
   accepts:
     x: [b, c_in, h, w]
     weight: [c_in, c_out, kh, kw]

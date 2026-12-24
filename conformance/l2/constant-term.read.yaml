@@ -4,4 +4,4 @@ contract:
     h: {domain: rat}
     w: {domain: rat}
   accepts:
-    a: ["(+ h (* (max 1 2) w))", "(+ h (* 2 w))"]
+    a: ["($add h ($mul ($max 1 2) w))", "($add h ($mul 2 w))"]

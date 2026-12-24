@@ -13,10 +13,10 @@ determination:
     - bindings:
         - {unknown: n, at: "accepts.x[0]", round: 0}
         - {unknown: len, at: "accepts.x[1]", round: 0}
-      checks: ["yields.y[1].+[0].div[0]"]
+      checks: ["yields.y[1].$add[0].$div[0]"]
 template:
   implied:
-    - {at: "yields.y[1].+[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "yields.y[1].$add[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
     - {at: "yields.y[2]", membership: {domain: int, ge: 1}, pruned: true}
   determinacy: []
   call:

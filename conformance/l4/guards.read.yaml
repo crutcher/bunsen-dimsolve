@@ -3,9 +3,9 @@ contract:
   for_some:
     k: {domain: int}
     n: {domain: int}
-  rules: {r: "(= k (abs n))"}
+  rules: {r: "($eq k ($abs n))"}
   accepts:
-    x: ["(+ k 5)"]
+    x: ["($add k 5)"]
 invocations:
   below:
     shapes:

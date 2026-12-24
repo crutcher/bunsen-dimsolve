@@ -14,38 +14,38 @@ system:
     - {name: mix, be: {term: let.mix}, time: call}
   terms:
     let.cols:
-      apply: "-"
+      apply: $sub
       args:
         - 14
-        - {term: "let.cols.-[1]"}
+        - {term: "let.cols.$sub[1]"}
       time: call
-    "let.cols.-[1]":
-      apply: "*"
+    "let.cols.$sub[1]":
+      apply: $mul
       args: [3, w]
       time: call
     let.mix:
-      apply: +
+      apply: $add
       args:
-        - {term: "let.mix.+[0]"}
-        - {term: "let.mix.+[1]"}
+        - {term: "let.mix.$add[0]"}
+        - {term: "let.mix.$add[1]"}
         - 1
       time: call
-    "let.mix.+[0]":
-      apply: "*"
+    "let.mix.$add[0]":
+      apply: $mul
       args: [2, p]
       time: call
-    "let.mix.+[1]":
-      apply: "*"
+    "let.mix.$add[1]":
+      apply: $mul
       args: [6, q]
       time: call
     let.rows:
-      apply: +
+      apply: $add
       args:
-        - {term: "let.rows.+[0]"}
+        - {term: "let.rows.$add[0]"}
         - 1
       time: call
-    "let.rows.+[0]":
-      apply: "*"
+    "let.rows.$add[0]":
+      apply: $mul
       args: [2, h]
       time: call
   yields: {}

@@ -101,7 +101,7 @@ straySystem = withCorpus "stray" files $ \dir ->
         )
         [[minBound ..], [DiagnosticsGuarantee]]
   where
-    text = "contract: {for_some: {}, accepts: {a: [(+ 1)]}}\n"
+    text = "contract: {for_some: {}, accepts: {a: [($add 1)]}}\n"
     files =
         [ ("bad.yaml", text)
         , ("bad.read.yaml", encodeUtf8 (blessedTree "bad.yaml" text))

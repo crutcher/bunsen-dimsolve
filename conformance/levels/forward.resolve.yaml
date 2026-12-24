@@ -9,67 +9,67 @@ system:
   syms: []
   terms:
     "accepts.x[2]":
-      apply: div
+      apply: $div
       args: [h, 4]
       value: {quotient: "accepts.x[2]"}
       time: call
     "accepts.x[3]":
-      apply: max
+      apply: $max
       args: [h, w]
       time: call
     "accepts.x[4]":
-      apply: ^
+      apply: $pow
       args: [w, 2]
       time: call
     "accepts.x[5]":
-      apply: if
-      relation: [">", h, 4]
+      apply: $if
+      relation: [$gt, h, 4]
       args:
-        - {term: "accepts.x[5].if[1]"}
+        - {term: "accepts.x[5].$if[1]"}
         - 1
       time: call
-    "accepts.x[5].if[1]":
-      apply: "-"
+    "accepts.x[5].$if[1]":
+      apply: $sub
       args: [h, 4]
       time: call
-    "rules.even.=[1]":
-      apply: mod
+    "rules.even.$eq[1]":
+      apply: $mod
       args: [w, 2]
-      value: {remainder: "rules.even.=[1]"}
+      value: {remainder: "rules.even.$eq[1]"}
       time: call
     "yields.y[0]":
-      apply: ceil
+      apply: $ceil
       args:
-        - {term: "yields.y[0].ceil[0]"}
+        - {term: "yields.y[0].$ceil[0]"}
       value: {quotient: "yields.y[0]"}
       time: call
-    "yields.y[0].ceil[0]":
-      apply: /
+    "yields.y[0].$ceil[0]":
+      apply: $ratio
       args: [h, 3]
       time: call
     "yields.y[1]":
-      apply: abs
+      apply: $abs
       args:
-        - {term: "yields.y[1].abs[0]"}
+        - {term: "yields.y[1].$abs[0]"}
       time: call
-    "yields.y[1].abs[0]":
-      apply: "-"
+    "yields.y[1].$abs[0]":
+      apply: $sub
       args: [h, w]
       time: call
     "yields.y[2]":
-      apply: floor
+      apply: $floor
       args:
-        - {term: "yields.y[2].floor[0]"}
+        - {term: "yields.y[2].$floor[0]"}
       value: {quotient: "yields.y[2]"}
       time: call
-    "yields.y[2].floor[0]":
-      apply: /
+    "yields.y[2].$floor[0]":
+      apply: $ratio
       args:
-        - {term: "yields.y[2].floor[0]./[0]"}
+        - {term: "yields.y[2].$floor[0].$ratio[0]"}
         - 4
       time: call
-    "yields.y[2].floor[0]./[0]":
-      apply: "*"
+    "yields.y[2].$floor[0].$ratio[0]":
+      apply: $mul
       args: [w, 3]
       time: call
   yields:
@@ -84,12 +84,12 @@ system:
     - {at: "accepts.x[3]", left: {given: "$accept.x[3]"}, right: {term: "accepts.x[3]"}}
     - {at: "accepts.x[4]", left: {given: "$accept.x[4]"}, right: {term: "accepts.x[4]"}}
     - {at: "accepts.x[5]", left: {given: "$accept.x[5]"}, right: {term: "accepts.x[5]"}}
-    - {at: rules.even, left: 0, right: {term: "rules.even.=[1]"}}
+    - {at: rules.even, left: 0, right: {term: "rules.even.$eq[1]"}}
   divisions:
     - {at: "accepts.x[2]", dividend: h, divisor: 4}
-    - {at: "rules.even.=[1]", dividend: w, divisor: 2}
-    - {at: "yields.y[0]", dividend: {term: "yields.y[0].ceil[0]"}, divisor: 1}
-    - {at: "yields.y[2]", dividend: {term: "yields.y[2].floor[0]"}, divisor: 1}
+    - {at: "rules.even.$eq[1]", dividend: w, divisor: 2}
+    - {at: "yields.y[0]", dividend: {term: "yields.y[0].$ceil[0]"}, divisor: 1}
+    - {at: "yields.y[2]", dividend: {term: "yields.y[2].$floor[0]"}, divisor: 1}
   checks:
     - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
     - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
@@ -99,7 +99,7 @@ system:
     - {at: "accepts.x[5]", of: {given: "$accept.x[5]"}, membership: {domain: int, ge: 1}}
     - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
     - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
-    - {at: rules.tall, relation: [">=", h, w]}
+    - {at: rules.tall, relation: [$ge, h, w]}
   requirements:
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}

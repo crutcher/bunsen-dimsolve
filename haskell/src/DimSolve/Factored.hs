@@ -29,7 +29,7 @@ elimination. The factorization never fails at a call: the divisors in its
 coefficients are nonzero, and its coefficients nonsingular, at the
 instance's values.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}")
 >>> let s = purify r
 >>> let Solvable (SolveCase{caseSchedule = schedule} :| []) = determine SolveL2 s
 >>> let [b] = scheduleBlocks schedule
@@ -81,10 +81,10 @@ constant or parameter-time. The rests may read call-time values.
 
 >>> let systemOf text = purify (either (error . show) id (resolve =<< readCase text))
 >>> let blocksOf s = case determine SolveL2 s of Solvable (SolveCase{caseSchedule = g} :| _) -> scheduleBlocks g; _ -> []
->>> let byParameter = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}"
+>>> let byParameter = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}"
 >>> map (factorable byParameter) (blocksOf byParameter)
 [True]
->>> let byVariable = systemOf "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}, accepts: {a: [b, (+ h (* b w)), (- h w)]}}"
+>>> let byVariable = systemOf "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}, accepts: {a: [b, ($add h ($mul b w)), ($sub h w)]}}"
 >>> map (factorable byVariable) (blocksOf byVariable)
 [False]
 -}
@@ -121,7 +121,7 @@ nodes ("DimSolve.System".'evaluate'). None when the block is not
 in them is 0, or when they are singular: the block is then solved at each
 call by elimination, as the reference solves it.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (+ (* k h) w)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($add ($mul k h) w)]}}\ninstances: {}")
 >>> let s = purify r
 >>> let Solvable (SolveCase{caseSchedule = schedule} :| []) = determine SolveL2 s
 >>> let [b] = scheduleBlocks schedule
@@ -156,7 +156,7 @@ factor s known b
 inverse applied to their negations, each value past the bound left without
 one, as 'DimSolve.Plan.solveBlock' leaves it.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* 2 w)), (- h w)]}}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul 2 w)), ($sub h w)]}}")
 >>> let s = purify r
 >>> let Solvable (SolveCase{caseSchedule = schedule} :| []) = determine SolveL2 s
 >>> let [b] = scheduleBlocks schedule

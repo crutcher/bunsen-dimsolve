@@ -9,4 +9,4 @@ determination:
 template:
   implied: []
   call:
-    - {at: "accepts.a[1].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.a[1].$pow[1]", membership: {domain: int}, pruned: true}

@@ -6,8 +6,8 @@ contract:
     p: {domain: int}
     q: {domain: int}
   accepts:
-    a: ["(- (* 3 h) (* 2 w))", "(- (* 2 h) w)"]
-    b: ["(- (- (* 3 p) (* 2 p)) q)", "(+ p q)"]
+    a: ["($sub ($mul 3 h) ($mul 2 w))", "($sub ($mul 2 h) w)"]
+    b: ["($sub ($sub ($mul 3 p) ($mul 2 p)) q)", "($add p q)"]
 invocations:
   big:
     shapes:

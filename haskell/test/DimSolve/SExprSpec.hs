@@ -84,10 +84,10 @@ tests =
             , testCase "the spec's examples" $ do
                 readSExpr "b" @?= Right (Atom "b")
                 readSExpr "10" @?= Right (Atom "10")
-                readSExpr "(* c 8)" @?= Right (List [Atom "*", Atom "c", Atom "8"])
-                readSExpr "(<= (* area c) 1048576)"
+                readSExpr "($mul c 8)" @?= Right (List [Atom "$mul", Atom "c", Atom "8"])
+                readSExpr "($le ($mul area c) 1048576)"
                     @?= Right
-                        (List [Atom "<=", List [Atom "*", Atom "area", Atom "c"], Atom "1048576"])
+                        (List [Atom "$le", List [Atom "$mul", Atom "area", Atom "c"], Atom "1048576"])
             , testCase "an atom is any run of other characters" $
                 readSExpr "(a#b c:d)" @?= Right (List [Atom "a#b", Atom "c:d"])
             ]
@@ -96,10 +96,10 @@ tests =
             [ testCase "each kind, at its offset" $ do
                 readSExpr "" @?= Left (SExprError 0 EmptyText)
                 readSExpr "   " @?= Left (SExprError 3 EmptyText)
-                readSExpr "(+ a (b c)" @?= Left (SExprError 0 UnclosedList)
-                readSExpr "(+ a) )" @?= Left (SExprError 6 TrailingText)
+                readSExpr "($add a (b c)" @?= Left (SExprError 0 UnclosedList)
+                readSExpr "($add a) )" @?= Left (SExprError 9 TrailingText)
                 readSExpr ")" @?= Left (SExprError 0 UnexpectedClose)
-                readSExpr "(+ a ())" @?= Left (SExprError 5 EmptyList)
+                readSExpr "($add a ())" @?= Left (SExprError 8 EmptyList)
                 readSExpr "a b" @?= Left (SExprError 2 TrailingText)
             , testProperty "an unmatched ( is unclosed, at its own offset" $
                 forAll genSExpr $ \e ->
@@ -116,9 +116,9 @@ tests =
         , testGroup
             "term paths"
             [ testCase "the spec's example" $ do
-                let e = List [Atom "+", List [Atom "*", Atom "h_win", Atom "tile"], Atom "2"]
+                let e = List [Atom "$add", List [Atom "$mul", Atom "h_win", Atom "tile"], Atom "2"]
                 subTerm [] e @?= Just e
-                subTerm [0] e @?= Just (List [Atom "*", Atom "h_win", Atom "tile"])
+                subTerm [0] e @?= Just (List [Atom "$mul", Atom "h_win", Atom "tile"])
                 subTerm [0, 1] e @?= Just (Atom "tile")
                 subTerm [1] e @?= Just (Atom "2")
                 subTerm [2] e @?= Nothing

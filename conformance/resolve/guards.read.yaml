@@ -6,13 +6,13 @@ contract:
     h: {domain: int}
   requires:
     q:
-      term: "(/ 1 h)"
+      term: "($ratio 1 h)"
       domain: rat
-      when: ["(> (* h 2) 0)"]
+      when: ["($gt ($mul h 2) 0)"]
   accepts:
     x: [h]
   yields:
-    y: ["(if (> (+ t 1) 0) (/ 6 t) 1)", "(if (< (+ t 1) 0) 1 (/ 6 t))", "(^ h (- h h))"]
+    y: ["($if ($gt ($add t 1) 0) ($ratio 6 t) 1)", "($if ($lt ($add t 1) 0) 1 ($ratio 6 t))", "($pow h ($sub h h))"]
 instances:
   i: {t: 1}
 invocations:

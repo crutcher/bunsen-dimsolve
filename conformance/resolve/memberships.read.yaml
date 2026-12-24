@@ -11,6 +11,6 @@ contract:
   for_some:
     h: {domain: int}
   accepts:
-    a: ["(+ h p q r s t u v)"]
+    a: ["($add h p q r s t u v)"]
 instances:
   i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}

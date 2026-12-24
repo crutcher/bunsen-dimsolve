@@ -1,8 +1,8 @@
 # A + or a * of more than two arguments takes its value from the left, and each
 # partial result is a value of its node, bounded as its result is. With
-# n = 2³⁰, y[0] = (* n n (/ 1 n)) is past the bound at its term, at the call,
-# since n·n = 2⁶⁰ is, though its result is 2³⁰; y[1] = (* (/ 1 n) n n) is 2³⁰,
-# every partial within. At instantiate, z[0] = (+ m m (- 0 m)) is refused
+# n = 2³⁰, y[0] = ($mul n n ($ratio 1 n)) is past the bound at its term, at the call,
+# since n·n = 2⁶⁰ is, though its result is 2³⁰; y[1] = ($mul ($ratio 1 n) n n) is 2³⁰,
+# every partial within. At instantiate, z[0] = ($add m m ($sub 0 m)) is refused
 # where m + m is past the bound, though its result is m.
 contract:
   params:
@@ -12,8 +12,8 @@ contract:
   accepts:
     x: [n]
   yields:
-    y: [(* n n (/ 1 n)), (* (/ 1 n) n n)]
-    z: [(+ m m (- 0 m))]
+    y: [($mul n n ($ratio 1 n)), ($mul ($ratio 1 n) n n)]
+    z: [($add m m ($sub 0 m))]
 instances:
   fits: {m: 3}
   past: {m: 4503599627370496}

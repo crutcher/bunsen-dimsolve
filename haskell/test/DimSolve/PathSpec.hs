@@ -14,25 +14,24 @@ import Test.Tasty.QuickCheck (
     forAll,
     listOf,
     oneof,
-    suchThat,
     testProperty,
     (===),
     (==>),
  )
 
-{- | Any identifier, as names and the format's keys are, other than an operator
-word, which a name or a key never is.
+{- | Any identifier, as names and the format's keys are: none holds @$@, as
+every step's operator does, and an operator's word without its @$@ is one.
 -}
 genName :: Gen Text
 genName =
-    ( do
-        c <- elements ('_' : ['a' .. 'z'])
-        cs <- listOf (elements ('_' : ['a' .. 'z'] <> ['0' .. '9']))
-        pure (T.pack (c : take 8 cs))
-    )
-        `suchThat` (`notElem` words')
-  where
-    words' = map operatorWord [minBound ..]
+    oneof
+        [ do
+            c <- elements ('_' : ['a' .. 'z'])
+            cs <- listOf (elements ('_' : ['a' .. 'z'] <> ['0' .. '9']))
+            pure (T.pack (c : take 8 cs))
+        , elements
+            (map (T.drop 1 . operatorWord) [minBound ..] <> map (T.drop 1 . relationWord) [minBound ..])
+        ]
 
 -- | A step into a list: an operator's or a relation's.
 genStep :: Gen TermStep
@@ -64,11 +63,11 @@ tests =
             renderPath (inDocument (docRoot ./ "contract" ./ "for_some" ./ "h_win"))
                 @?= "for_some.h_win"
             renderPath
-                (inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [TermStep "+" 0, TermStep "*" 1])
-                @?= "accepts.a[1].+[0].*[1]"
+                (inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [TermStep "$add" 0, TermStep "$mul" 1])
+                @?= "accepts.a[1].$add[0].$mul[1]"
             renderPath
-                (inTerm (docRoot ./ "contract" ./ "yields" ./ "y" .! 0) [TermStep "if" 1, TermStep "div" 1])
-                @?= "yields.y[0].if[1].div[1]"
+                (inTerm (docRoot ./ "contract" ./ "yields" ./ "y" .! 0) [TermStep "$if" 1, TermStep "$div" 1])
+                @?= "yields.y[0].$if[1].$div[1]"
             renderPath (inValues "tile") @?= "$values.tile"
             renderPath (inAccept "x" 0) @?= "$accept.x[0]"
             renderPath (inDocument (docRoot ./ "contract" ./ "accepts")) @?= "accepts"

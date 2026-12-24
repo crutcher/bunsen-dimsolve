@@ -31,4 +31,4 @@ invocations:
   two:
     outcome: rejected
     failures:
-      - {check: bound, at: "accepts.b[0].+[1].*[0]"}
+      - {check: bound, at: "accepts.b[0].$add[1].$mul[0]"}

@@ -11,13 +11,13 @@ system:
   syms: []
   terms:
     "yields.y[1]":
-      apply: /
+      apply: $ratio
       args:
-        - {term: "yields.y[1]./[0]"}
+        - {term: "yields.y[1].$ratio[0]"}
         - d
       time: call
-    "yields.y[1]./[0]":
-      apply: "*"
+    "yields.y[1].$ratio[0]":
+      apply: $mul
       args: [a, b, c]
       time: call
   yields:
@@ -39,7 +39,7 @@ system:
   requirements:
     - {at: "yields.y[0]", of: d, membership: {domain: int, ge: 1}, time: parameter}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "yields.y[1]./[1]", of: d, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "yields.y[1].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: parameter}
   instances:
     rows: {d: 6}
   invocations:

@@ -1,15 +1,15 @@
 # The variables are solved first: n by inverting x[0], and then the division
 # of n by 2 is bound with it, computed forward, so y[0] is an equality check,
-# with the value of (div n 2), as at L2. The division's defining equation,
-# at y[0].div[0], holds.
+# with the value of ($div n 2), as at L2. The division's defining equation,
+# at y[0].$div[0], holds.
 contract:
   for_some:
     n: {domain: int, ge: 1}
   accepts:
-    x: [(+ n 1)]
-    y: [(div n 2)]
+    x: [($add n 1)]
+    y: [($div n 2)]
   yields:
-    z: [(+ (mod n 2) 1)]
+    z: [($add ($mod n 2) 1)]
 invocations:
   fits:  {shapes: {x: [8], y: [3]}}
   apart: {shapes: {x: [10], y: [3]}}

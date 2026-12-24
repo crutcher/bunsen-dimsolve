@@ -8,12 +8,12 @@ signature:
 determination:
   outcome: solvable
   cases:
-    - when: ["(>= n 0)"]
+    - when: ["($ge n 0)"]
       bindings:
         - {unknown: k, at: "accepts.x[0]", round: 1}
         - {unknown: n, at: rules.r, round: 2}
       checks: []
-    - when: ["(< n 0)"]
+    - when: ["($lt n 0)"]
       bindings:
         - {unknown: k, at: "accepts.x[0]", round: 1}
         - {unknown: n, at: rules.r, round: 2}
@@ -23,11 +23,11 @@ invocations:
   below:
     outcome: rejected
     failures:
-      - {check: rule, at: "rules.r.=[1]"}   # no case is taken: both cases' false guards, given once
+      - {check: rule, at: "rules.r.$eq[1]"}   # no case is taken: both cases' false guards, given once
   above:
     outcome: rejected
     failures:
-      - {check: determinacy, at: "rules.r.=[1]"}
+      - {check: determinacy, at: "rules.r.$eq[1]"}
   level:
     outcome: accepted
     witness: {k: 0, n: 0}

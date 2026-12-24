@@ -6,7 +6,7 @@ contract:
     x: {domain: int}
     y: {domain: int}
   accepts:
-    a: [x, y, "(+ x pad)"]
+    a: [x, y, "($add x pad)"]
 instances:
   i: {pad: 16}
 invocations:

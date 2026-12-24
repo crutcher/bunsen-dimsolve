@@ -9,7 +9,7 @@ system:
   syms: []
   terms:
     "yields.y[0]":
-      apply: div
+      apply: $div
       args: [h, 32]
       value: {quotient: "yields.y[0]"}
       time: call

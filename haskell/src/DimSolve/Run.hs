@@ -10,7 +10,7 @@ rejection.
 Each value is computed from the values it reads: a variable from its binding,
 inverting each operator on the way down to it ('descend'), or with the other
 variables of its block, by exact elimination ('solveBlock'); and a sym, a term
-or a yielded dim from its formula, with an @if@ evaluating only
+or a yielded dim from its formula, with an @$if@ evaluating only
 the branch its condition picks. Every written expression is evaluated: the
 syms, the rules, the declared requirements (a guard only where those before it
 hold, the term only where all do), and the dims.
@@ -41,7 +41,7 @@ ordered by @at@, then by @check@, then by @value@. When no failure is shared,
 it is rejected with a 'CasesReport': the variables the call forces, and those
 it leaves no clean value.
 
->>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 n))}, accepts: {x: [b, b, n]}}"
+>>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: ($eq w ($mul 2 n))}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let s = purify r
 >>> let Solvable cases = determine SolveL0 s
@@ -234,7 +234,7 @@ type BlockSolver = Int -> Block -> (Operand -> Maybe Rational) -> BlockSolution
 {- | The reference's block solver: each block by exact elimination at the
 call ('solveBlock').
 
->>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let Solvable cases = determine SolveL2 (purify r)
 >>> let Right (c :| []) = instantiate r cases Map.empty
@@ -249,7 +249,7 @@ referenceBlocks c _ b value = solveBlock (concreteSystem c) value b
 outcome is the one 'run' gives, whatever the solvers, since each gives the
 solution that 'solveBlock' gives; only how the blocks are solved differs.
 
->>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let Solvable cases = determine SolveL2 (purify r)
 >>> let Right concrete = instantiate r cases Map.empty
@@ -625,7 +625,7 @@ runCase r concrete solver given =
                         _ -> Nothing
 
     -- The defined nodes that forward evaluation evaluates: from every written expression, through the
-    -- formulas, with an if's branch only when its condition picks it.
+    -- formulas, with an $if's branch only when its condition picks it.
     reached :: Set Node
     reached = foldl visit Set.empty roots
       where

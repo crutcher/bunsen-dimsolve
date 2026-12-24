@@ -11,25 +11,25 @@ system:
   syms: []
   terms:
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
         - h
         - w
-        - {term: "accepts.a[1].+[2]"}
+        - {term: "accepts.a[1].$add[2]"}
       time: call
-    "accepts.a[1].+[2]":
-      apply: "-"
+    "accepts.a[1].$add[2]":
+      apply: $sub
       args: [0, w]
       time: call
     "accepts.b[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.b[1].+[0]"}
+        - {term: "accepts.b[1].$add[0]"}
         - g
         - v
       time: call
-    "accepts.b[1].+[0]":
-      apply: "-"
+    "accepts.b[1].$add[0]":
+      apply: $sub
       args: [0, v]
       time: call
   yields: {}
@@ -48,7 +48,7 @@ system:
     - {at: for_some.h, of: h, membership: {domain: int}}
     - {at: for_some.v, of: v, membership: {domain: int}}
     - {at: for_some.w, of: w, membership: {domain: int}}
-    - {at: rules.seen, relation: ["!=", h, 5]}
+    - {at: rules.seen, relation: [$ne, h, 5]}
   requirements: []
   invocations:
     past:

@@ -15,7 +15,7 @@ Prune leaves out of it what doesn't change the contract. Here, that is what
 the cover rule leaves out (@spec/stages.md@, prune), and each item is
 'Marked' with whether it does: the pruned template is the items not marked.
 
->>> let text = "contract: {params: {t: {domain: int_ge_1}}, for_some: {h: {domain: int_ge_1}}, accepts: {a: [(* h t)]}, yields: {y: [h, (- h 1)]}}\ninstances: {}"
+>>> let text = "contract: {params: {t: {domain: int_ge_1}}, for_some: {h: {domain: int_ge_1}}, accepts: {a: [($mul h t)]}, yields: {y: [h, ($sub h 1)]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let t = completeTemplate r (determine SolveL1 (purify r))
 >>> [(renderPath (impliedAt q), pruned) | Marked q pruned <- templateCall t]

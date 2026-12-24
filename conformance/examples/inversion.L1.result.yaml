@@ -20,7 +20,7 @@ determination:
 template:
   implied: []
   determinacy:
-    - {at: "accepts.a[1].+[0].*[1]", membership: {domain: rat, ne: 0}}   # tile, to solve h
+    - {at: "accepts.a[1].$add[0].$mul[1]", membership: {domain: rat, ne: 0}}   # tile, to solve h
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
@@ -44,7 +44,7 @@ invocations:
   empty:
     outcome: rejected
     failures:
-      - {check: membership, at: "accepts.p[0].*[1]", value: 0}       # d, the other factor
+      - {check: membership, at: "accepts.p[0].$mul[1]", value: 0}       # d, the other factor
   shifted:
     outcome: rejected
     failures:

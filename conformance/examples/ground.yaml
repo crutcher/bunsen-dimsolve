@@ -10,12 +10,12 @@ contract:
     n: {domain: int, ge: 1}
     w: {domain: int}
   let:
-    half: {be: (/ n 2), domain: int}           # call-time: n must be even
-    step: (/ tile scale)                       # parameter-time: scale is a divisor
+    half: {be: ($ratio n 2), domain: int}           # call-time: n must be even
+    step: ($ratio tile scale)                       # parameter-time: scale is a divisor
   rules:
-    wide: (= w (* n tile))                     # binds w, in round 1, from n
+    wide: ($eq w ($mul n tile))                     # binds w, in round 1, from n
   requires:
-    ordered: {term: (- n b), domain: int, ge: 0}
+    ordered: {term: ($sub n b), domain: int, ge: 0}
   accepts:
     x: [b, b, n]                               # x[1] is a check: b is read from x[0]
   yields:

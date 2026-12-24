@@ -15,7 +15,7 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.a[2].+[1]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[2].$add[1].$ratio[1]", membership: {domain: rat, ne: 0}}
 invocations:
   fits:
     outcome: accepted
@@ -29,4 +29,4 @@ invocations:
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "accepts.a[2].+[1]./[1]", value: 0}
+      - {check: membership, at: "accepts.a[2].$add[1].$ratio[1]", value: 0}

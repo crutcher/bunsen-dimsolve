@@ -18,9 +18,9 @@ template:
   determinacy: []
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[0].*[2]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "yields.y[0].$mul[2].$ratio[1]", membership: {domain: rat, ne: 0}}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[1].*[0]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "yields.y[1].$mul[0].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}
 instances:
   fits: {outcome: instantiated}
   past: {outcome: refused, check: bound, at: "yields.z[0]"}

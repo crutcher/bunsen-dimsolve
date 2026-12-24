@@ -6,7 +6,7 @@ contract:
     q: {domain: rat}
   accepts:
     d: [m]
-    b: ["(+ p (* (^ (- m 2) 71) q))", "(- p q)"]
+    b: ["($add p ($mul ($pow ($sub m 2) 71) q))", "($sub p q)"]
 invocations:
   zero:
     shapes:

@@ -4,9 +4,9 @@ contract:
     b: {domain: int, ge: 2}
     c: {domain: int, mod: 2}
   accepts:
-    x: [b, c, "(+ b 1)"]
+    x: [b, c, "($add b 1)"]
   yields:
-    y: ["(- b 1)"]
+    y: ["($sub b 1)"]
 invocations:
   fits:
     shapes:

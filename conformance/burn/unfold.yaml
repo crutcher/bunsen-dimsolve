@@ -12,7 +12,7 @@ contract:
   accepts:
     x: [n, len]
   yields:
-    y: [n, (+ (div (- len size) step) 1), size]
+    y: [n, ($add ($div ($sub len size) step) 1), size]
 instances:
   window: {size: 4, step: 2}
 invocations:

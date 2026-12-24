@@ -14,37 +14,37 @@ system:
   syms: []
   terms:
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[1].+[0]"}
-        - {term: "accepts.a[1].+[1]"}
+        - {term: "accepts.a[1].$add[0]"}
+        - {term: "accepts.a[1].$add[1]"}
       time: call
-    "accepts.a[1].+[0]":
-      apply: "*"
+    "accepts.a[1].$add[0]":
+      apply: $mul
       args: [h, tile]
       time: call
-    "accepts.a[1].+[1]":
-      apply: "*"
+    "accepts.a[1].$add[1]":
+      apply: $mul
       args: [2, pad]
       time: parameter
     "accepts.a[2]":
-      apply: +
+      apply: $add
       args: [d, 1]
       time: call
     "accepts.p[0]":
-      apply: "*"
+      apply: $mul
       args: [s, d]
       time: call
     "accepts.x[0]":
-      apply: "-"
+      apply: $sub
       args: [n, 1]
       time: call
-    "rules.after.=[1]":
-      apply: +
+    "rules.after.$eq[1]":
+      apply: $add
       args: [b, 1]
       time: call
     "yields.y[2]":
-      apply: "*"
+      apply: $mul
       args: [s, 2]
       time: call
   yields:
@@ -58,7 +58,7 @@ system:
     - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
     - {at: "accepts.p[0]", left: {given: "$accept.p[0]"}, right: {term: "accepts.p[0]"}}
     - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
-    - {at: rules.after, left: n, right: {term: "rules.after.=[1]"}}
+    - {at: rules.after, left: n, right: {term: "rules.after.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}

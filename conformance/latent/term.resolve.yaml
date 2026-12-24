@@ -12,22 +12,22 @@ system:
   syms: []
   terms:
     "accepts.t[1]":
-      apply: "*"
+      apply: $mul
       args: [gh, gw]
       time: call
-    "rules.half.=[0]":
-      apply: "*"
+    "rules.half.$eq[0]":
+      apply: $mul
       args: [gd, ge]
       time: call
-    "rules.half.=[1]":
-      apply: /
+    "rules.half.$eq[1]":
+      apply: $ratio
       args: [b, 2]
       time: call
   yields: {}
   equations:
     - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: b}
     - {at: "accepts.t[1]", left: {given: "$accept.t[1]"}, right: {term: "accepts.t[1]"}}
-    - {at: rules.half, left: {term: "rules.half.=[0]"}, right: {term: "rules.half.=[1]"}}
+    - {at: rules.half, left: {term: "rules.half.$eq[0]"}, right: {term: "rules.half.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}

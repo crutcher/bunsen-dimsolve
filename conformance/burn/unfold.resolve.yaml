@@ -11,20 +11,20 @@ system:
   syms: []
   terms:
     "yields.y[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "yields.y[1].+[0]"}
+        - {term: "yields.y[1].$add[0]"}
         - 1
       time: call
-    "yields.y[1].+[0]":
-      apply: div
+    "yields.y[1].$add[0]":
+      apply: $div
       args:
-        - {term: "yields.y[1].+[0].div[0]"}
+        - {term: "yields.y[1].$add[0].$div[0]"}
         - step
-      value: {quotient: "yields.y[1].+[0]"}
+      value: {quotient: "yields.y[1].$add[0]"}
       time: call
-    "yields.y[1].+[0].div[0]":
-      apply: "-"
+    "yields.y[1].$add[0].$div[0]":
+      apply: $sub
       args: [len, size]
       time: call
   yields:
@@ -36,7 +36,7 @@ system:
     - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: n}
     - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: len}
   divisions:
-    - {at: "yields.y[1].+[0]", dividend: {term: "yields.y[1].+[0].div[0]"}, divisor: step}
+    - {at: "yields.y[1].$add[0]", dividend: {term: "yields.y[1].$add[0].$div[0]"}, divisor: step}
   checks:
     - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
     - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
@@ -45,7 +45,7 @@ system:
   requirements:
     - {at: "yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "yields.y[1].+[0].div[1]", of: step, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[1].$add[0].$div[1]", of: step, membership: {domain: rat, gt: 0}, time: parameter}
     - {at: "yields.y[2]", of: size, membership: {domain: int, ge: 1}, time: parameter}
   instances:
     window: {size: 4, step: 2}

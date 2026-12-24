@@ -9,57 +9,57 @@ system:
   syms: []
   terms:
     requires.q.term:
-      apply: /
+      apply: $ratio
       args: [1, h]
       time: call
-    "requires.q.when[0].>[0]":
-      apply: "*"
+    "requires.q.when[0].$gt[0]":
+      apply: $mul
       args: [h, 2]
       time: call
     "yields.y[0]":
-      apply: if
+      apply: $if
       relation:
-        - ">"
-        - {term: "yields.y[0].if[0].>[0]"}
+        - $gt
+        - {term: "yields.y[0].$if[0].$gt[0]"}
         - 0
       args:
-        - {term: "yields.y[0].if[1]"}
+        - {term: "yields.y[0].$if[1]"}
         - 1
       time: parameter
-    "yields.y[0].if[0].>[0]":
-      apply: +
+    "yields.y[0].$if[0].$gt[0]":
+      apply: $add
       args: [t, 1]
       time: parameter
-    "yields.y[0].if[1]":
-      apply: /
+    "yields.y[0].$if[1]":
+      apply: $ratio
       args: [6, t]
       time: parameter
     "yields.y[1]":
-      apply: if
+      apply: $if
       relation:
-        - <
-        - {term: "yields.y[1].if[0].<[0]"}
+        - $lt
+        - {term: "yields.y[1].$if[0].$lt[0]"}
         - 0
       args:
         - 1
-        - {term: "yields.y[1].if[2]"}
+        - {term: "yields.y[1].$if[2]"}
       time: parameter
-    "yields.y[1].if[0].<[0]":
-      apply: +
+    "yields.y[1].$if[0].$lt[0]":
+      apply: $add
       args: [t, 1]
       time: parameter
-    "yields.y[1].if[2]":
-      apply: /
+    "yields.y[1].$if[2]":
+      apply: $ratio
       args: [6, t]
       time: parameter
     "yields.y[2]":
-      apply: ^
+      apply: $pow
       args:
         - h
-        - {term: "yields.y[2].^[1]"}
+        - {term: "yields.y[2].$pow[1]"}
       time: call
-    "yields.y[2].^[1]":
-      apply: "-"
+    "yields.y[2].$pow[1]":
+      apply: $sub
       args: [h, h]
       time: call
   yields:
@@ -77,36 +77,36 @@ system:
       of: {term: requires.q.term}
       membership: {domain: rat}
       when:
-        - [">", {term: "requires.q.when[0].>[0]"}, 0]
+        - [$gt, {term: "requires.q.when[0].$gt[0]"}, 0]
   requirements:
-    - at: "requires.q.term./[1]"
+    - at: "requires.q.term.$ratio[1]"
       of: h
       membership: {domain: rat, ne: 0}
       when:
-        - [">", {term: "requires.q.when[0].>[0]"}, 0]
+        - [$gt, {term: "requires.q.when[0].$gt[0]"}, 0]
       time: call
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
-    - at: "yields.y[0].if[1]./[1]"
+    - at: "yields.y[0].$if[1].$ratio[1]"
       of: t
       membership: {domain: rat, ne: 0}
       when:
-        - [">", {term: "yields.y[0].if[0].>[0]"}, 0]
+        - [$gt, {term: "yields.y[0].$if[0].$gt[0]"}, 0]
       time: parameter
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: parameter}
-    - at: "yields.y[1].if[2]./[1]"
+    - at: "yields.y[1].$if[2].$ratio[1]"
       of: t
       membership: {domain: rat, ne: 0}
       when:
-        - [">=", {term: "yields.y[1].if[0].<[0]"}, 0]
+        - [$ge, {term: "yields.y[1].$if[0].$lt[0]"}, 0]
       time: parameter
     - {at: "yields.y[2]", of: {term: "yields.y[2]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "yields.y[2].^[0]"
+    - at: "yields.y[2].$pow[0]"
       of: h
       membership: {domain: rat, ne: 0}
       when:
-        - [<, {term: "yields.y[2].^[1]"}, 0]
+        - [$lt, {term: "yields.y[2].$pow[1]"}, 0]
       time: call
-    - {at: "yields.y[2].^[1]", of: {term: "yields.y[2].^[1]"}, membership: {domain: int}, time: call}
+    - {at: "yields.y[2].$pow[1]", of: {term: "yields.y[2].$pow[1]"}, membership: {domain: int}, time: call}
   instances:
     i: {t: 1}
   invocations:

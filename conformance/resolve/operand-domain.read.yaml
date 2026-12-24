@@ -2,6 +2,6 @@
 contract:
   for_some:
     h: {domain: rat}
-  let: {none: "(- 3 3)"}
+  let: {none: "($sub 3 3)"}
   accepts:
-    a: ["(/ h (- 2 2))", "(/ h none)", "(+ h (if (< 1 0) (/ 1 0) 2))"]
+    a: ["($ratio h ($sub 2 2))", "($ratio h none)", "($add h ($if ($lt 1 0) ($ratio 1 0) 2))"]

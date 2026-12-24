@@ -14,31 +14,31 @@ system:
     - {name: s, be: {term: let.s}, time: parameter}
   terms:
     "accepts.a[0]":
-      apply: "*"
+      apply: $mul
       args: [s, h]
       time: call
     "accepts.a[1]":
-      apply: "*"
+      apply: $mul
       args: [s, w]
       time: call
     let.s:
-      apply: "*"
+      apply: $mul
       args: [c, 1]
       time: parameter
-    "rules.one.=[0]":
-      apply: /
+    "rules.one.$eq[0]":
+      apply: $ratio
       args: [6, u]
       time: call
-    "rules.two.=[0]":
-      apply: /
+    "rules.two.$eq[0]":
+      apply: $ratio
       args: [4, v]
       time: call
   yields: {}
   equations:
     - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
     - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
-    - {at: rules.one, left: {term: "rules.one.=[0]"}, right: k}
-    - {at: rules.two, left: {term: "rules.two.=[0]"}, right: k}
+    - {at: rules.one, left: {term: "rules.one.$eq[0]"}, right: k}
+    - {at: rules.two, left: {term: "rules.two.$eq[0]"}, right: k}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
@@ -48,8 +48,8 @@ system:
     - {at: for_some.v, of: v, membership: {domain: rat}}
     - {at: for_some.w, of: w, membership: {domain: rat}}
   requirements:
-    - {at: "rules.one.=[0]./[1]", of: u, membership: {domain: rat, ne: 0}, time: call}
-    - {at: "rules.two.=[0]./[1]", of: v, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.one.$eq[0].$ratio[1]", of: u, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.two.$eq[0].$ratio[1]", of: v, membership: {domain: rat, ne: 0}, time: call}
   instances:
     both: {c: 0, k: 0}
     vacuous: {c: 1, k: 0}

@@ -8,11 +8,11 @@ contract:
     n: {domain: int, ge: 1}
     w: {domain: int}
   let:
-    half: {be: "(/ n 2)", domain: int}
-    step: "(/ tile scale)"
-  rules: {wide: "(= w (* n tile))"}
+    half: {be: "($ratio n 2)", domain: int}
+    step: "($ratio tile scale)"
+  rules: {wide: "($eq w ($mul n tile))"}
   requires:
-    ordered: {term: "(- n b)", domain: int, ge: 0}
+    ordered: {term: "($sub n b)", domain: int, ge: 0}
   accepts:
     x: [b, b, n]
   yields:

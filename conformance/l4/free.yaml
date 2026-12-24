@@ -5,4 +5,4 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    x: [(abs h)]
+    x: [($abs h)]

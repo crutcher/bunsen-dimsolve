@@ -3,6 +3,6 @@ contract:
   for_some:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
-  let: {s: "(+ gh gw)"}
+  let: {s: "($add gh gw)"}
   accepts:
     t: [s]

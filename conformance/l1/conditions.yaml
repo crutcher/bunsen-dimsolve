@@ -1,5 +1,5 @@
-# Determinacy conditions and vacuity together. The sym s is a factor at a[0].*[0]
-# and at a[1].*[0]: a condition at each, the second covered by the first and so
+# Determinacy conditions and vacuity together. The sym s is a factor at a[0].$mul[0]
+# and at a[1].$mul[0]: a condition at each, the second covered by the first and so
 # marked pruned, and c = 0 frees both h and w.
 # The rules set two quotients to the parameter k.
 # - `both`: c = 0 and k = 0. Step 3 finds the instance undetermined, so it is
@@ -16,12 +16,12 @@ contract:
     u: {domain: rat}
     v: {domain: rat}
   let:
-    s: (* c 1)
+    s: ($mul c 1)
   rules:
-    one: (= (/ 6 u) k)
-    two: (= (/ 4 v) k)
+    one: ($eq ($ratio 6 u) k)
+    two: ($eq ($ratio 4 v) k)
   accepts:
-    a: [(* s h), (* s w)]
+    a: [($mul s h), ($mul s w)]
 instances:
   both: {c: 0, k: 0}
   vacuous: {c: 1, k: 0}

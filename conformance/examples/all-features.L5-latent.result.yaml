@@ -22,19 +22,19 @@ determination:
         - {unknown: w_win, at: "accepts.x[2]", round: 1}
       sealed:
         - {node: tokens, at: "accepts.t[1]", round: 2}
-      checks: ["accepts.x[0]", "accepts.x[3]", "let.kept.floor[0]", "let.pooled.ceil[0]", rules.edge, "rules.edge.=[0].mod[0]", rules.square, rules.square_area]
+      checks: ["accepts.x[0]", "accepts.x[3]", "let.kept.$floor[0]", "let.pooled.$ceil[0]", rules.edge, "rules.edge.$eq[0].$mod[0]", rules.square, rules.square_area]
 template:
   implied:                     # pruned: those a parameter's membership covers, and y[4], which pyramid's covers
-    - {at: "let.pooled.ceil[0]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "let.pooled.$ceil[0].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}
     - {at: let.pyramid, membership: {domain: int, ge: 1, le: 64}}   # a sym's declared membership
-    - {at: "let.pyramid.be.^[1]", membership: {domain: int}, pruned: true}
-    - {at: "rules.edge.=[0].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "rules.whole.>=[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "let.pyramid.be.$pow[1]", membership: {domain: int}, pruned: true}
+    - {at: "rules.edge.$eq[0].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "rules.whole.$ge[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
     - {at: "yields.y[4]", membership: {domain: int, ge: 1}, pruned: true}
     - {at: "yields.z[3]", membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
   determinacy:                 # tile ≠ 0, for h_win and w_win, is implied by tile's membership
-    - {at: "let.side.+[0].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
-    - {at: "let.width.be.+[0].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "let.side.$add[0].$mul[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "let.width.be.$add[0].$mul[1]", membership: {domain: rat, ne: 0}, pruned: true}
   call:                        # y[0] and z[0] are b, whose membership covers them
     - {at: let.area, membership: {domain: int, ge: 1, le: 1048576}}
     - {at: let.tokens, membership: {domain: int, ge: 1}}   # tokens' existence condition

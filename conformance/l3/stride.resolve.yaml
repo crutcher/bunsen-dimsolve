@@ -9,7 +9,7 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: div
+      apply: $div
       args: [h, 32]
       value: {quotient: "accepts.a[0]"}
       time: call
