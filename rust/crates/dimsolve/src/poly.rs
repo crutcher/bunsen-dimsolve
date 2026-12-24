@@ -7,8 +7,8 @@
 //! module is that arithmetic.
 //!
 //! - A [`Symbol`] is a parameter, a bound variable, or an **atom**: a term that
-//!   is not a rational function of what it reads, such as `($pow t k)` or
-//!   `($max k 2)`, named by its printed form, so that terms written the same
+//!   is not a rational function of what it reads, such as `[$pow, t, k]` or
+//!   `[$max, k, 2]`, named by its written form, so that terms written the same
 //!   way are one symbol.
 //! - A [`Monomial`] is a product of symbols, each to a positive power. Its
 //!   order is lexicographic, a monomial order, so a [`Poly`]'s leading term is
@@ -42,7 +42,7 @@ use crate::{
 };
 
 /// A symbol a coefficient reads: a parameter, a bound variable, a bound
-/// quotient or remainder, or an atom, named by its printed form.
+/// quotient or remainder, or an atom, named by its written form.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Symbol {
     /// A parameter.
@@ -53,7 +53,7 @@ pub enum Symbol {
     /// what every term of the division reads (`spec/levels.md`, L3).
     Part(DivId, Part),
     /// A term that is not a rational function of what it reads, by its
-    /// printed form.
+    /// written form.
     Atom(String),
 }
 

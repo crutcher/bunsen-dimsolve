@@ -12,6 +12,7 @@
 use crate::{
     affine::Block,
     determine::Determination,
+    expr::Expr,
     membership::Membership,
     path::Path,
     system::{
@@ -70,8 +71,8 @@ pub struct Item {
     pub at: Path,
     /// The membership its operand must be in.
     pub membership: Membership,
-    /// Its guards, printed, outermost first.
-    pub when: Vec<String>,
+    /// Its guards, each a relation, outermost first.
+    pub when: Vec<Expr>,
     /// Whether the cover rule leaves it out.
     pub pruned: bool,
 }
@@ -202,11 +203,11 @@ impl CompleteTemplate {
     }
 }
 
-/// A candidate for the cover rule: an operand printed, its guards printed, and
-/// its membership.
+/// A candidate for the cover rule: an operand and its guards, as written, and
+/// its membership. Expressions compare as their written forms do.
 struct Cover {
-    operand: String,
-    guards: Vec<String>,
+    operand: Expr,
+    guards: Vec<Expr>,
     membership: Membership,
 }
 
@@ -216,8 +217,8 @@ impl Cover {
         r: &Requirement,
     ) -> Cover {
         Cover {
-            operand: sys.print_operand(r.operand),
-            guards: r.guards.iter().map(|g| sys.print_guard(g)).collect(),
+            operand: sys.operand_expr(r.operand),
+            guards: r.guards.iter().map(|g| sys.guard_expr(g)).collect(),
             membership: r.membership.clone(),
         }
     }
@@ -249,22 +250,22 @@ pub fn prune(
     let mut kept: Vec<Cover> = Vec::new();
     for p in &sys.params {
         kept.push(Cover {
-            operand: p.name.clone(),
+            operand: Expr::Name(p.name.clone()),
             guards: vec![],
             membership: p.membership.clone(),
         });
     }
     for v in &sys.vars {
         kept.push(Cover {
-            operand: v.name.clone(),
+            operand: Expr::Name(v.name.clone()),
             guards: vec![],
             membership: v.membership.clone(),
         });
     }
     for d in &sys.requires {
         kept.push(Cover {
-            operand: sys.print(d.term).to_string(),
-            guards: d.when.iter().map(|r| sys.print_relation(r)).collect(),
+            operand: sys.expr(d.term),
+            guards: d.when.iter().map(|r| sys.relation_expr(r)).collect(),
             membership: d.membership.clone(),
         });
     }
@@ -334,11 +335,12 @@ mod tests {
         items
             .iter()
             .map(|i| {
+                let when: Vec<String> = i.when.iter().map(Expr::to_string).collect();
                 format!(
-                    "{} {} {:?}{}",
+                    "{} {} [{}]{}",
                     i.at,
                     i.membership,
-                    i.when,
+                    when.join(", "),
                     if i.pruned { " pruned" } else { "" }
                 )
             })
@@ -352,7 +354,7 @@ mod tests {
 contract:
   params: {t: {domain: rat}, k: {domain: rat}}
   for_some: {}
-  yields: {y: [($if ($lt k 0) ($ratio 1 t) ($pow t k))]}
+  yields: {y: [[$if, [$lt, k, 0], [$ratio, 1, t], [$pow, t, k]]]}
 instances: {i: {t: 1, k: 1}}
 ",
         );
@@ -360,9 +362,9 @@ instances: {i: {t: 1, k: 1}}
             lines(&t.implied),
             [
                 "yields.y[0] {domain: int, ge: 1} []",
-                "yields.y[0].$if[1].$ratio[1] {domain: rat, ne: 0} [\"($lt k 0)\"]",
-                "yields.y[0].$if[2].$pow[0] {domain: rat, ne: 0} [\"($ge k 0)\", \"($lt k 0)\"] pruned",
-                "yields.y[0].$if[2].$pow[1] {domain: int} [\"($ge k 0)\"]",
+                "yields.y[0].$if[1].$ratio[1] {domain: rat, ne: 0} [[$lt, k, 0]]",
+                "yields.y[0].$if[2].$pow[0] {domain: rat, ne: 0} [[$ge, k, 0], [$lt, k, 0]] pruned",
+                "yields.y[0].$if[2].$pow[1] {domain: int} [[$ge, k, 0]]",
             ]
         );
         // `$if`, `$lt` and `$pow` are above L0, and read only parameters: they
@@ -378,11 +380,11 @@ instances: {i: {t: 1, k: 1}}
 contract:
   params: {tile: {domain: int_ge_1}, d: {domain: int}}
   for_some: {n: {domain: int, ge: 1}}
-  let: {half: {be: ($ratio n 2), domain: int}, q: ($ratio 1 d)}
-  rules: {zz: ($eq tile 4), aa: ($eq d 2), wide: ($eq n tile)}
-  requires: {nz: {term: d, domain: rat, ne: 0}, ordered: {term: ($sub n 1), domain: int, ge: 0}}
+  let: {half: {be: [$ratio, n, 2], domain: int}, q: [$ratio, 1, d]}
+  rules: {zz: [$eq, tile, 4], aa: [$eq, d, 2], wide: [$eq, n, tile]}
+  requires: {nz: {term: d, domain: rat, ne: 0}, ordered: {term: [$sub, n, 1], domain: int, ge: 0}}
   accepts: {x: [n]}
-  yields: {y: [n, half, tile, ($sub n 1)]}
+  yields: {y: [n, half, tile, [$sub, n, 1]]}
 instances: {i: {tile: 4, d: 2}}
 ",
         );
@@ -415,9 +417,9 @@ instances: {i: {tile: 4, d: 2}}
 contract:
   params: {tile: {domain: int_ge_1}}
   for_some: {h: {domain: int_ge_1}}
-  rules: {one_is_less: ($lt 1 2), tile_fits: ($le tile 64)}
-  requires: {whole: {term: ($ratio 4 2), domain: int}, small: {term: ($mul tile 2), domain: int, le: 128}}
-  accepts: {x: [h, ($mul h tile)]}
+  rules: {one_is_less: [$lt, 1, 2], tile_fits: [$le, tile, 64]}
+  requires: {whole: {term: [$ratio, 4, 2], domain: int}, small: {term: [$mul, tile, 2], domain: int, le: 128}}
+  accepts: {x: [h, [$mul, h, tile]]}
 instances: {}
 ",
         );
@@ -428,7 +430,7 @@ instances: {}
     #[test]
     fn no_determinacy_list_beyond_profile() {
         let (_, t) = template(
-            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($mul h w), ($add h w)]}}",
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$mul, h, w], [$add, h, w]]}}",
         );
         assert_eq!(t.determinacy, None);
     }
@@ -443,8 +445,8 @@ instances: {}
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}, u: {domain: rat}}
-  rules: {sum: ($eq n ($add h w))}
-  accepts: {a: [($add h ($mul k w)), ($sub h w), ($add h w)], p: [($add s ($mul ($sub n 5) t)), ($sub s t)], b: [($mul u k)]}
+  rules: {sum: [$eq, n, [$add, h, w]]}
+  accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w], [$add, h, w]], p: [[$add, s, [$mul, [$sub, n, 5], t]], [$sub, s, t]], b: [[$mul, u, k]]}
 instances: {}
 ",
         );
@@ -479,8 +481,8 @@ instances: {}
 contract:
   params: {{tile: {{domain: {tile}}}}}
   for_some: {{b: {{domain: int, ge: 1}}, h_win: {{domain: int, ge: 1}}, w_win: {{domain: int, ge: 1}}, c: {{domain: int, ge: 1}}}}
-  accepts: {{a: [b, ($add ($mul h_win tile) 2), ($add ($mul w_win tile) 2), c]}}
-  yields: {{b: [b, h_win, w_win, ($mul c 8)]}}
+  accepts: {{a: [b, [$add, [$mul, h_win, tile], 2], [$add, [$mul, w_win, tile], 2], c]}}
+  yields: {{b: [b, h_win, w_win, [$mul, c, 8]]}}
 instances: {{}}
 "
             )

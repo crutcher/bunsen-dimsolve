@@ -41,6 +41,7 @@ use crate::{
         Block,
         Product,
     },
+    expr::Op,
     invert::{
         self,
         Descent,
@@ -55,7 +56,6 @@ use crate::{
         Rat,
         bounded_fold,
     },
-    sexp::Op,
     strategy::Factorization,
     system::{
         DimRef,
@@ -234,7 +234,7 @@ impl Def {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {r: ($eq n ($add b 1))}, accepts: {x: [b]}}",
+    ///     "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {r: [$eq, n, [$add, b, 1]]}, accepts: {x: [b]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -307,7 +307,7 @@ impl Defs {
     ///     },
     /// };
     ///
-    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, ($div h 4)]}}").unwrap();
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$div, h, 4]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
     /// assert_eq!(r.defs.get(Unknown::Part(DivId(0), Part::Quotient)), &Def::WithDividend(DivId(0)));
@@ -344,7 +344,7 @@ pub struct CallInputs<'a> {
 /// };
 ///
 /// let case = read_case(
-///     "contract: {for_some: {}, let: {s: ($ratio 6 4)}, yields: {y: [($add s 3/2)]}}",
+///     "contract: {for_some: {}, let: {s: [$ratio, 6, 4]}, yields: {y: [[$add, s, 3/2]]}}",
 /// )
 /// .unwrap();
 /// let resolved = resolve_case(&case).unwrap();
@@ -470,7 +470,7 @@ impl<'a> Evaluator<'a> {
     ///     resolve::resolve_case,
     /// };
     ///
-    /// let case = read_case("contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [($ratio 1 t), t]}}
+    /// let case = read_case("contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [[$ratio, 1, t], t]}}
     /// instances: {}")
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -576,7 +576,7 @@ impl<'a> Evaluator<'a> {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {params: {t: {domain: int}}, for_some: {}, yields: {y: [($add ($pow 9 ($pow 9 t)) 1)]}}
+    ///     "contract: {params: {t: {domain: int}}, for_some: {}, yields: {y: [[$add, [$pow, 9, [$pow, 9, t]], 1]]}}
     /// instances: {i: {t: 9}}",
     /// )
     /// .unwrap();
@@ -743,7 +743,7 @@ impl<'a> Evaluator<'a> {
     ///     system::{DivId, Part, Unknown, VarId},
     /// };
     ///
-    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4), ($mod h 4)]}}").unwrap();
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$mod, h, 4]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
     /// let givens = [vec![Rat::from(3), Rat::from(1)]];
@@ -799,7 +799,7 @@ impl<'a> Evaluator<'a> {
     ///     },
     /// };
     ///
-    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4), ($mod h 4)]}}").unwrap();
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$mod, h, 4]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
     /// let givens = [vec![Rat::from(3), Rat::from(5)]];
@@ -903,11 +903,11 @@ impl<'a> Evaluator<'a> {
     ///     system::{DivId, Part},
     /// };
     ///
-    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [($ceil ($ratio h 2))]}}").unwrap();
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [[$ceil, [$ratio, h, 2]]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let witness = [Rat::from(7)];
     /// let mut ev = Evaluator::with_witness(&sys, &[], &witness);
-    /// // ($ceil ($ratio 7 2)) is 4: the negation of ($floor ($neg 7/2)), whose dividend is −7/2.
+    /// // [$ceil, [$ratio, 7, 2]] is 4: the negation of [$floor, [$neg, 7/2]], whose dividend is −7/2.
     /// assert_eq!(ev.dividend(DivId(0)).value, Some(Rat::from(-7).checked_div(&Rat::from(2)).unwrap()));
     /// assert_eq!(ev.part(DivId(0), Part::Quotient).value, Some(Rat::from(-4)));
     /// assert_eq!(ev.term(sys.accepts[0].dims[0].term).value, Some(Rat::from(4)));
@@ -1107,8 +1107,8 @@ impl<'a> Evaluator<'a> {
     /// // the rule, from the quotient: the defining equation, 2h = 4k + m,
     /// // defines nothing, and is a check.
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, rules: {r: ($eq h ($add ($div ($mul 2 h) 4) 1))},
-    ///                 accepts: {a: [($div ($mul 2 h) 4), ($mod ($mul 2 h) 4)]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, rules: {r: [$eq, h, [$add, [$div, [$mul, 2, h], 4], 1]]},
+    ///                 accepts: {a: [[$div, [$mul, 2, h], 4], [$mod, [$mul, 2, h], 4]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -1247,7 +1247,7 @@ impl<'a> Evaluator<'a> {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {d: {domain: int}, s: {domain: rat}}, accepts: {a: [d, ($mul s d)]}}",
+    ///     "contract: {for_some: {d: {domain: int}, s: {domain: rat}}, accepts: {a: [d, [$mul, s, d]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -1377,7 +1377,7 @@ impl<'a> Evaluator<'a> {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul 2 w)), ($sub h w)]}}",
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, [$mul, 2, w]], [$sub, h, w]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -1535,7 +1535,7 @@ impl<'a> Evaluator<'a> {
     ///
     /// let case = read_case(
     ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-    ///                 accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}",
+    ///                 accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]]}}\ninstances: {}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -1624,7 +1624,7 @@ impl<'a> Evaluator<'a> {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {params: {k: {domain: rat}}, for_some: {q: {domain: rat}}, rules: {r: ($eq ($add ($ratio 6 q) 1) k)}, yields: {y: [1]}}
+    ///     "contract: {params: {k: {domain: rat}}, for_some: {q: {domain: rat}}, rules: {r: [$eq, [$add, [$ratio, 6, q], 1], k]}, yields: {y: [1]}}
     /// instances: {}",
     /// )
     /// .unwrap();
@@ -1815,8 +1815,8 @@ impl<'a> Evaluator<'a> {
                     &Membership::of(crate::membership::Domain::Int),
                 );
                 let negative = vals[1].value.as_ref().is_some_and(Rat::is_negative);
-                // The base's requirement is guarded by `($lt k 0)` alone, so it
-                // applies whether or not the exponent is an integer.
+                // The base's requirement is guarded by `[$lt, k, 0]` alone, so
+                // it applies whether or not the exponent is an integer.
                 let base_ok =
                     !negative || self.operand_ok(args[0], &vals[0], &Membership::rat_ne_0());
                 exponent_ok && base_ok
@@ -1905,7 +1905,7 @@ mod tests {
     #[test]
     fn if_evaluates_only_the_branch_taken() {
         let sys = system(
-            "contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [($if ($gt t 0) ($ratio 1 t) 1)]}}
+            "contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [[$if, [$gt, t, 0], [$ratio, 1, t], 1]]}}
 instances: {i: {t: 0}}",
         );
         let params = [Rat::zero()];
@@ -1918,7 +1918,7 @@ instances: {i: {t: 0}}",
     #[test]
     fn an_operand_outside_its_membership_leaves_its_operator_no_value() {
         let sys = system(
-            "contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [($add 1 ($ratio 1 t)), ($mod 3 t), ($pow t -1)]}}
+            "contract: {params: {t: {domain: rat}}, for_some: {}, yields: {y: [[$add, 1, [$ratio, 1, t]], [$mod, 3, t], [$pow, t, -1]]}}
 instances: {i: {t: 0}}",
         );
         let params = [Rat::zero()];
@@ -1940,9 +1940,9 @@ instances: {i: {t: 0}}",
 
     #[test]
     fn a_power_past_the_bound_is_decided_promptly() {
-        // ($pow 9 ($pow 9 t)) at t = 9: 9^387420489, never computed.
+        // [$pow, 9, [$pow, 9, t]] at t = 9: 9^387420489, never computed.
         let sys = system(
-            "contract: {params: {t: {domain: int}}, for_some: {}, yields: {y: [($pow 9 ($pow 9 t)), ($add ($pow 9 ($pow 9 t)) 1)]}}
+            "contract: {params: {t: {domain: int}}, for_some: {}, yields: {y: [[$pow, 9, [$pow, 9, t]], [$add, [$pow, 9, [$pow, 9, t]], 1]]}}
 instances: {i: {t: 9}}",
         );
         let params = [Rat::from(9)];
@@ -1974,8 +1974,8 @@ instances: {i: {t: 9}}",
         // checked at its definition, and a reference to it takes its value.
         let sys = system(
             "contract: {params: {t: {domain: int}}, for_some: {},
-              let: {m: {be: ($mul t 1), domain: int, le: 10}, s: ($mul t t)},
-              yields: {y: [($add t t), ($mul m m), s, ($add s 1)]}}
+              let: {m: {be: [$mul, t, 1], domain: int, le: 10}, s: [$mul, t, t]},
+              yields: {y: [[$add, t, t], [$mul, m, m], s, [$add, s, 1]]}}
 instances: {i: {t: 1}}",
         );
         let params = [Rat::from(crate::rational::BOUND)];
@@ -2008,7 +2008,7 @@ instances: {i: {t: 1}}",
     #[test]
     fn taint_follows_what_a_value_reads() {
         let sys = system(
-            "contract: {for_some: {b: {domain: int, ge: 2}}, let: {s: {be: ($add b 1), domain: int, ge: 9}}, accepts: {x: [b]}}",
+            "contract: {for_some: {b: {domain: int, ge: 2}}, let: {s: {be: [$add, b, 1], domain: int, ge: 9}}, accepts: {x: [b]}}",
         );
         let givens = [vec![Rat::one()]];
         let defs = Defs {
@@ -2093,7 +2093,7 @@ instances: {i: {t: 1}}",
         // the division's path, a[1], and the `$div` term has no value.
         assert_eq!(
             l3_failures(
-                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, ($mod h 1/1000), ($div h 1/1000)]}}",
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, [$mod, h, 1/1000], [$div, h, 1/1000]]}}",
                 &[10_000_000_000_000, 1, 1],
             ),
             ["bound accepts.a[1]"]
@@ -2105,7 +2105,7 @@ instances: {i: {t: 1}}",
         // 3·k + m = 2⁵³: past the bound at the division's path, and c, which
         // the defining equation would give, has no value.
         let text =
-            "contract: {for_some: {c: {domain: int}}, accepts: {a: [($div c 3), ($mod c 3)]}}";
+            "contract: {for_some: {c: {domain: int}}, accepts: {a: [[$div, c, 3], [$mod, c, 3]]}}";
         assert_eq!(
             l3_failures(text, &[3_002_399_751_580_330, 2]),
             ["bound accepts.a[0]"]
@@ -2124,7 +2124,7 @@ instances: {i: {t: 1}}",
         // bound.
         assert_eq!(
             l3_failures(
-                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, ($mod h 1/1000)]}}",
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, [$mod, h, 1/1000]]}}",
                 &[10_000_000_000_000, 1],
             ),
             ["bound accepts.a[1]"]
@@ -2134,14 +2134,14 @@ instances: {i: {t: 1}}",
     #[test]
     fn a_part_out_of_range_fails_at_the_first_term_that_writes_it() {
         let text =
-            "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4), ($mod h 4)]}}";
+            "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$mod, h, 4]]}}";
         assert_eq!(l3_failures(text, &[3, 40]), ["membership accepts.a[1] 40"]);
         // No term writes the remainder: it fails at the division's first
         // term, with its own value.
-        let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4), ($add h ($div h 4))]}}";
+        let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$add, h, [$div, h, 4]]]}}";
         assert_eq!(l3_failures(text, &[2, 15]), ["membership accepts.a[0] 5"]);
         // A `$ceil` writes the negation of its quotient.
-        let text = "contract: {for_some: {h: {domain: rat}}, accepts: {a: [($ceil h), ($mod ($neg h) 1)]}}";
+        let text = "contract: {for_some: {h: {domain: rat}}, accepts: {a: [[$ceil, h], [$mod, [$neg, h], 1]]}}";
         assert_eq!(l3_failures(text, &[3, 1]), ["membership accepts.a[1] 1"]);
     }
 
@@ -2152,7 +2152,7 @@ instances: {i: {t: 1}}",
     #[test]
     fn a_block_is_solved_once_for_all_its_unknowns() {
         let sys = system(
-            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}",
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w], [$sub, h, w]]}}",
         );
         let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
         else {
@@ -2177,7 +2177,7 @@ instances: {i: {t: 1}}",
         // Singular where n is 4; n is tainted where x[0] is below 1.
         let sys = system(
             "contract: {for_some: {n: {domain: int}, s: {domain: rat}, t: {domain: rat}},
-              accepts: {x: [n], p: [($sub s t), ($add s ($mul ($sub n 5) t))]}}",
+              accepts: {x: [n], p: [[$sub, s, t], [$add, s, [$mul, [$sub, n, 5], t]]]}}",
         );
         let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
         else {
@@ -2218,7 +2218,7 @@ instances: {i: {t: 1}}",
         // requirement fails, and t has no value; with x[0] below 1, d is
         // tainted, and so is t, though its value is computed.
         let sys = system(
-            "contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {x: [($add d 1), ($add t ($ratio t d))]}}",
+            "contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {x: [[$add, d, 1], [$add, t, [$ratio, t, d]]]}}",
         );
         let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
         else {
@@ -2263,8 +2263,8 @@ instances: {i: {t: 1}}",
         // h - w = B and 2w - h = a₀: w = a₀ + B and h = a₀ + 2B, both past
         // the bound.
         let sys = system(
-            "contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, rules: {r: ($eq ($sub h w) 9007199254740991)},
-              accepts: {a: [($sub ($mul 2 w) h)]}}",
+            "contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, rules: {r: [$eq, [$sub, h, w], 9007199254740991]},
+              accepts: {a: [[$sub, [$mul, 2, w], h]]}}",
         );
         let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
         else {
@@ -2326,8 +2326,8 @@ instances: {i: {t: 1}}",
             let op = if product { "$mul" } else { "$add" };
             let text = format!(
                 "contract: {{for_some: {{h: {{domain: rat}}, a: {{domain: rat}}, b: {{domain: rat}}, c: {{domain: rat}}}},
-                  accepts: {{x: [a, b, c, ({op} {})]}}}}",
-                names.join(" ")
+                  accepts: {{x: [a, b, c, [{op}, {}]]}}}}",
+                names.join(", ")
             );
             let sys = system(&text);
             let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2()) else {
@@ -2429,10 +2429,10 @@ instances: {i: {t: 1}}",
     #[test]
     fn a_block_s_terms_meet_the_bound() {
         // l2/bound's node: p = 2⁵² and q = 2⁵² - 1 are within the bound, but
-        // ($mul 3 p) and ($mul 2 p) are past it, once the block is solved.
+        // [$mul, 3, p] and [$mul, 2, p] are past it, once the block is solved.
         let sys = system(
             "contract: {for_some: {p: {domain: int}, q: {domain: int}},
-              accepts: {b: [($sub ($sub ($mul 3 p) ($mul 2 p)) q), ($add p q)]}}",
+              accepts: {b: [[$sub, [$sub, [$mul, 3, p], [$mul, 2, p]], q], [$add, p, q]]}}",
         );
         let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
         else {
@@ -2470,7 +2470,7 @@ instances: {i: {t: 1}}",
         // nothing more is reported.
         let sys = system(
             "contract: {for_some: {h: {domain: int}, d: {domain: int}, w: {domain: rat}, z: {domain: rat}},
-              accepts: {x: [($ratio 6 h), d], a: [($add w z), ($sub ($add w ($mul h d)) ($add z ($mul d h)))]}}",
+              accepts: {x: [[$ratio, 6, h], d], a: [[$add, w, z], [$sub, [$add, w, [$mul, h, d]], [$add, z, [$mul, d, h]]]]}}",
         );
         let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2())
         else {

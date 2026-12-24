@@ -111,7 +111,7 @@ pub fn try_run_case(
 /// };
 ///
 /// let text = "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-///                        accepts: {a: [($add h ($mul k w)), ($sub h w)]}}
+///                        accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]]}}
 /// instances: {i: {k: 2}}
 /// invocations: {ok: {instance: i, shapes: {a: [6, 3]}}, apart: {instance: i, shapes: {a: [7, 3]}}}";
 /// let profile = implemented_profile();
@@ -279,7 +279,10 @@ fn item_doc(i: &Item) -> Doc {
         ("membership".into(), membership_doc(&i.membership)),
     ];
     if !i.when.is_empty() {
-        entries.push(("when".into(), names_doc(&i.when)));
+        entries.push((
+            "when".into(),
+            Doc::List(i.when.iter().map(Doc::expr).collect()),
+        ));
     }
     if i.pruned {
         entries.push(("pruned".into(), Doc::Bool(true)));
@@ -431,7 +434,7 @@ mod tests {
     #[test]
     fn refused_instances_leave_their_invocations_unrun() {
         let got = result(
-            "contract: {params: {k: {domain: int_ge_1}}, for_some: {b: {domain: int}}, rules: {r: ($eq k 2)}, accepts: {x: [b]}}
+            "contract: {params: {k: {domain: int_ge_1}}, for_some: {b: {domain: int}}, rules: {r: [$eq, k, 2]}, accepts: {x: [b]}}
 instances: {ok: {k: 2}, low: {k: 0}, odd: {k: 3}}
 invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x: [1]}}}",
         );

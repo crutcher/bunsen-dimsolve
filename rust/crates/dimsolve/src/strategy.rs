@@ -352,8 +352,8 @@ impl fmt::Display for TargetConfig {
 /// so its whole coefficient matrix is known once the parameters are.
 ///
 /// A coefficient written with a variable bound at the call is not, even when
-/// its value doesn't depend on the variable, as `($add k ($sub n n))`: such a
-/// block is solved by elimination at the call.
+/// its value doesn't depend on the variable, as `[$add, k, [$sub, n, n]]`: such
+/// a block is solved by elimination at the call.
 ///
 /// ```
 /// use dimsolve::{
@@ -370,7 +370,7 @@ impl fmt::Display for TargetConfig {
 /// let case = read_case(
 ///     "contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int},
 ///                 u: {domain: int}, v: {domain: int}},
-///                 accepts: {a: [($add h ($mul k w)), ($sub h w)], b: [n, ($add u ($mul n v)), ($sub u v)]}}\ninstances: {}",
+///                 accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]], b: [n, [$add, u, [$mul, n, v]], [$sub, u, v]]}}\ninstances: {}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -482,7 +482,7 @@ impl Factorization {
 ///
 /// let case = read_case(
 ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-///                 accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}",
+///                 accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]]}}\ninstances: {}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -621,7 +621,7 @@ mod tests {
 contract:
   params: {k: {domain: int}}
   for_some: {n: {domain: int, ge: 2}, h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}}
-  accepts: {m: [n], a: [($add h ($mul k w) n), ($sub h w)], b: [($add u ($mul n v)), ($sub u v)]}
+  accepts: {m: [n], a: [[$add, h, [$mul, k, w], n], [$sub, h, w]], b: [[$add, u, [$mul, n, v]], [$sub, u, v]]}
 instances: {}
 ";
 
@@ -705,7 +705,7 @@ instances: {}
         let text = "
 contract:
   for_some: {h: {domain: rat}, w: {domain: rat}}
-  accepts: {a: [($sub h w), ($add ($ratio h 2) w)]}
+  accepts: {a: [[$sub, h, w], [$add, [$ratio, h, 2], w]]}
 ";
         let b = crate::rational::BOUND;
         let t = compile(text, alone(Strategy::Factored));
@@ -770,7 +770,7 @@ contract:
         assert_eq!(factored, [1, 0, 1]);
         // A contract that isn't solvable has no section.
         let t = compile(
-            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($mul h w)]}}",
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$mul, h, w]]}}",
             TargetConfig::of(&order, Select::All),
         );
         assert!(t.sections().is_empty());

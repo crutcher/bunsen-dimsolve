@@ -20,18 +20,18 @@ use crate::{
         MembershipDecl,
         RequireDecl,
     },
+    expr::{
+        self,
+        Expr,
+        is_name,
+        is_reserved,
+    },
     path::Path,
     problem::{
         ProblemCode,
         Problems,
     },
     rational::Rat,
-    sexp::{
-        self,
-        Expr,
-        is_name,
-        is_reserved,
-    },
     yaml::{
         self,
         Node,
@@ -56,7 +56,7 @@ use crate::{
 /// assert_eq!(case.contract.accepts[0].name, "a");
 ///
 /// let problems = read_case(
-///     "contract: {for_some: {h: [int]}, accepts: {a: [($neg h h)]}}",
+///     "contract: {for_some: {h: [int]}, accepts: {a: [[$neg, h, h]]}}",
 /// )
 /// .unwrap_err();
 /// let found: Vec<String> = problems
@@ -223,34 +223,16 @@ impl Reader {
         }
     }
 
-    /// An expression position: S-expression text in a string, or a YAML
-    /// integer.
+    /// An expression position: an atom or a term ([`expr::read`]).
     fn expr(
         &mut self,
         node: &Node,
         at: &Path,
     ) -> Option<Expr> {
-        match node {
-            Node::Scalar(s) => match s.value {
-                ScalarValue::Str => match sexp::parse(&s.text, at) {
-                    Ok(e) => Some(e),
-                    Err(ps) => {
-                        self.problems.extend(ps);
-                        None
-                    }
-                },
-                ScalarValue::Int(i) => Some(Expr::Num(Rat::from(i))),
-                ScalarValue::Bool(_) | ScalarValue::Null => {
-                    self.problem(at, ProblemCode::ReservedName);
-                    None
-                }
-                ScalarValue::Float => {
-                    self.problem(at, ProblemCode::Syntax);
-                    None
-                }
-            },
-            Node::Seq(_) | Node::Map(_) => {
-                self.problem(at, ProblemCode::WrongKind);
+        match expr::read(node, at) {
+            Ok(e) => Some(e),
+            Err(ps) => {
+                self.problems.extend(ps);
                 None
             }
         }
@@ -763,12 +745,14 @@ contract:
     1x: {domain: int}
   let:
     s: [h]
+    s2: 1.5
     t: {be: h, domain: int, colour: red}
     u: {domain: int}
   rules:
     r: 1.5
   requires:
-    q: {term: h, when: ($eq h 1), domain: int}
+    q: {term: h, when: [$eq, h, 1], domain: int}
+    q2: {term: h, when: h, domain: int}
   accepts:
     a: [h, true, ~, {x: 1}]
 instances:
@@ -789,12 +773,14 @@ invocations:
                 "for_some.h.domain wrong_kind",
                 "for_some.h.latent wrong_kind",
                 "for_some.true reserved_name",
-                "let.s wrong_kind",
+                "let.s syntax",
+                "let.s2 syntax",
                 "let.t.colour unknown_key",
                 "let.u.be missing_key",
                 "params.k.ge not_a_number",
                 "params.k.le not_a_number",
-                "requires.q.when wrong_kind",
+                "requires.q.when[0] syntax",
+                "requires.q2.when wrong_kind",
                 "rules.r syntax",
             ]
         );
@@ -807,7 +793,7 @@ invocations:
                 "
 contract:
   for_some: {a: {domain: int, latent: maybe}, b: {domain: true}, c: {domain: int, latent: [x]}}
-  let: {s: {be: ($mul a 2)}}
+  let: {s: {be: [$mul, a, 2]}}
   accepts: {x: [a, b]}
 "
             ),
@@ -827,7 +813,9 @@ contract:
                 "
 contract:
   for_some: {a: {domain: int, ge: 1}, $b: {domain: int}}
-  accepts: {x: [($add ($neg a a) true), ($neg a true), (foo $x), (), (($neg a) true)]}
+  accepts:
+    x: [[$add, [$neg, a, a], true], [$neg, a, true], [foo, $x], [], [[$neg, a], true], [$add, a, $neg],
+        [$foo, a], [add, a, a], [$add, {b: 1}, 1.5, \"($add a b)\"]]
 "
             ),
             [
@@ -836,9 +824,14 @@ contract:
                 "accepts.x[1] arity",
                 "accepts.x[1].$neg[1] reserved_name",
                 "accepts.x[2] syntax",
-                "accepts.x[2].foo[0] syntax",
                 "accepts.x[3] syntax",
                 "accepts.x[4] syntax",
+                "accepts.x[5].$add[1] syntax",
+                "accepts.x[6] syntax",
+                "accepts.x[7] syntax",
+                "accepts.x[8].$add[0] wrong_kind",
+                "accepts.x[8].$add[1] syntax",
+                "accepts.x[8].$add[2] syntax",
                 "for_some.$b syntax",
             ]
         );
@@ -851,7 +844,7 @@ contract:
                 "
 contract:
   for_some: {max: {domain: int}, div: {domain: int}, if: {domain: int}, $add: {domain: int}}
-  accepts: {x: [max, ($div div 2), ($max max div), (max div 2), ($add max $mul)]}
+  accepts: {x: [max, [$div, div, 2], [$max, max, div], [max, div, 2], [$add, max, $mul]]}
 "
             ),
             [
@@ -871,7 +864,7 @@ contract:
 contract:
   params: {k: {domain: int, ne: \"-9007199254740992\"}}
   for_some: {h: {domain: int, ge: 1, le: \"9007199254740992\", mod: \"18014398509481982/2\"}}
-  accepts: {x: [h, ($mul h 1/9007199254740992), ($mul h 18014398509481982/2)]}
+  accepts: {x: [h, [$mul, h, 1/9007199254740992], [$mul, h, 18014398509481982/2]]}
 instances: {i: {k: \"1/9007199254740992\"}}
 invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 9007199254740991]}}}
 "
@@ -894,10 +887,10 @@ contract:
   params: {tile: {domain: int_ge_1}}
   for_some: {b: {domain: int, ge: 1, latent: false}}
   let:
-    half: {be: ($ratio b 2), domain: int}
-    t2: ($mul tile 2)
-  rules: {r: ($eq b 2)}
-  requires: {q: {term: b, when: [($eq b 2)], domain: int}}
+    half: {be: [$ratio, b, 2], domain: int}
+    t2: [$mul, tile, 2]
+  rules: {r: [$eq, b, 2]}
+  requires: {q: {term: b, when: [[$eq, b, 2]], domain: int}}
   accepts: {x: [b, 3/2]}
   yields: {y: [half]}
 instances: {i: {tile: 0x10}}
@@ -912,7 +905,11 @@ invocations: {v: {instance: i, shapes: {x: [1, \"3/2\"]}}}
             c.requires[0].value.when[0].at.to_string(),
             "requires.q.when[0]"
         );
-        assert_eq!(c.accepts[0].value[1].value.to_string(), "3/2");
+        assert_eq!(
+            c.accepts[0].value[1].value,
+            Expr::Num("3/2".parse().unwrap())
+        );
+        assert_eq!(c.lets[1].value.be.value.to_string(), "[$mul, tile, 2]");
         let inst = &case.instances.as_ref().unwrap()[0].value;
         assert_eq!(inst.values[0].value, Rat::from(16));
         assert_eq!(
