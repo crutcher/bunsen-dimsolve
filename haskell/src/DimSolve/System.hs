@@ -56,6 +56,7 @@ module DimSolve.System (
     Division (..),
     Defined (..),
     definedAt,
+    operandAt,
     Formula (..),
     Equation (..),
     EquationOrigin (..),
@@ -84,6 +85,7 @@ import Data.Set qualified as Set
 import DimSolve.Eval (EvalProblem (..), OperatorError (..), applyOperator, holds)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, dimMembership)
+import DimSolve.Operand (opStep, relStep)
 import DimSolve.Path
 import DimSolve.Resolve
 import DimSolve.Signature (Time (..), bindingTime)
@@ -151,7 +153,7 @@ data Defined = Defined
     -- ^ Its formula.
     , definedIn :: DocPath
     -- ^ The document path of the expression it is written in: a sym's, a rule's or a dim's.
-    , definedSteps :: [Int]
+    , definedSteps :: [TermStep]
     -- ^ The term path to it in that expression: none for a sym or a dim.
     }
     deriving stock (Eq, Show)
@@ -159,6 +161,19 @@ data Defined = Defined
 -- | Where a defined node is written: a term's term path, or a sym's or a dim's document path.
 definedAt :: Defined -> Path
 definedAt d = inTerm (definedIn d) (definedSteps d)
+
+{- | Where an operand of a defined term is written: the step into its argument
+at the index, below the term.
+-}
+operandAt :: Defined -> Int -> Path
+operandAt d i = inTerm (definedIn d) (definedSteps d <> [TermStep word i])
+  where
+    word = case definedBy d of
+        Applied op _ -> operatorWord op
+        Opened op _ _ -> operatorWord op
+        Chosen{} -> operatorWord If
+        -- Not reached: a node defined as another operand is a sym or a dim, which has no arguments.
+        Same _ -> ""
 
 -- | What an equation was written as.
 data EquationOrigin
@@ -443,8 +458,8 @@ purify r =
     rule (k, ds, eqs, checks) (n, e) = case e of
         Compare rel a b ->
             let at = contract ./ "rules" ./ nameText n
-                (ka, da, oa) = operand r at [0] a k
-                (kb, db, ob) = operand r at [1] b ka
+                (ka, da, oa) = operand r at [relStep rel 0] a k
+                (kb, db, ob) = operand r at [relStep rel 1] b ka
                 ds' = ds <> da <> db
              in case rel of
                     Eq -> (kb, ds', eqs <> [Equation (RuleEquation n) oa ob (inDocument at)], checks)
@@ -459,8 +474,8 @@ purify r =
             guard' (acc, gs) (i, g) = case g of
                 Compare rel a b ->
                     let path = at ./ "when" .! i
-                        (acc', oa) = side path [0] a acc
-                        (acc'', ob) = side path [1] b acc'
+                        (acc', oa) = side path [relStep rel 0] a acc
+                        (acc'', ob) = side path [relStep rel 1] b acc'
                      in (acc'', gs <> [(rel, oa, ob)])
                 _ -> (acc, gs)
             (acc1, gs') = foldl guard' ((k, ds), []) (zip [0 ..] guards)
@@ -514,11 +529,11 @@ reads none (@spec/levels.md@, L3).
 >>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map (renderPath . divisionAt) (systemDivisions system)
-["contract.accepts.a[0]"]
+["accepts.a[0]"]
 >>> [renderPath at | Equation (DivisionEquation _) _ _ at <- systemEquations system]
-["contract.accepts.a[0]/0"]
+["accepts.a[0].div[0]"]
 >>> [(n, renderPath at) | RangeCheck n _ at _ <- systemChecks system]
-[(Quotient 0,"contract.accepts.a[0]"),(Remainder 0,"contract.accepts.a[1]")]
+[(Quotient 0,"accepts.a[0]"),(Remainder 0,"accepts.a[1]")]
 -}
 openDivisions :: System -> System
 openDivisions s =
@@ -618,7 +633,7 @@ openDivisions s =
                 (DivisionEquation i)
                 (Of (Term (k + 2)))
                 (dividendOf n)
-                (inTerm (definedIn first) (definedSteps first <> [0]))
+                (operandAt first 0)
     ranges (i, g, _) =
         let (first, _, divisor) = head g
             writing ops node = case [d | (d, op, _) <- g, op `elem` ops] of
@@ -634,17 +649,18 @@ openDivisions s =
 given number, each after its arguments; and the formula of the expression
 itself. The expression is written at the document path; the steps lead to it.
 -}
-flatten :: Resolved -> DocPath -> [Int] -> Expr -> Int -> (Int, [Defined], Formula)
+flatten :: Resolved -> DocPath -> [TermStep] -> Expr -> Int -> (Int, [Defined], Formula)
 flatten r at steps e k = case e of
     Number q -> (k, [], Same (Const q))
     Ref n -> (k, [], Same (Of (nameNode r n)))
     Apply If [Compare rel a b, t, f] ->
-        let (k', ds, os) = operands [([0, 0], a), ([0, 1], b), ([1], t), ([2], f)]
+        let condition j = [opStep If 0, relStep rel j]
+            (k', ds, os) = operands [(condition 0, a), (condition 1, b), ([opStep If 1], t), ([opStep If 2], f)]
          in case os of
                 [oa, ob, ot, of'] -> (k', ds, Chosen rel oa ob ot of')
                 _ -> unreachable
     Apply op args ->
-        let (k', ds, os) = operands [([i], a) | (i, a) <- zip [0 ..] args]
+        let (k', ds, os) = operands [([opStep op i], a) | (i, a) <- zip [0 ..] args]
          in (k', ds, Applied op os)
     Compare{} -> unreachable
   where
@@ -655,7 +671,7 @@ flatten r at steps e k = case e of
     unreachable = error "DimSolve.System.flatten: a relation stands only where resolve allows one"
 
 -- | An expression as an operand: a name or a number itself, or a new term for a compound one.
-operand :: Resolved -> DocPath -> [Int] -> Expr -> Int -> (Int, [Defined], Operand)
+operand :: Resolved -> DocPath -> [TermStep] -> Expr -> Int -> (Int, [Defined], Operand)
 operand r at steps e k = case flatten r at steps e k of
     (k', ds, Same o) -> (k', ds, o)
     (k', ds, f) -> (k' + 1, ds <> [Defined (Term k') f at steps], Of (Term k'))
@@ -689,7 +705,7 @@ picks. Operands are evaluated in order, and the first fault is reported.
 >>> let y = YieldedDim (either (error . show) id (mkName "y")) 0
 >>> let inputs = \case VarNode _ -> Just 2; _ -> Nothing
 >>> case evaluate system inputs y of Left (Faulted at (OperandOutside _ v)) -> Just (renderPath at, v); _ -> Nothing
-Just ("contract.yields.y[0]/1/1",0 % 1)
+Just ("yields.y[0].+[1]./[1]",0 % 1)
 -}
 evaluate :: System -> (Node -> Maybe Rational) -> Node -> Either SystemError Rational
 evaluate s inputs = value
@@ -712,7 +728,7 @@ evaluate s inputs = value
             get (if picked then t else e)
     fault d values = \case
         OutsideOperand i m ->
-            Faulted (inTerm (definedIn d) (definedSteps d <> [i])) (OperandOutside m (values !! i))
+            Faulted (operandAt d i) (OperandOutside m (values !! i))
         WrongArgumentCount -> Faulted (definedAt d) ArgumentCount
         NotAValueOperator -> Faulted (definedAt d) ArgumentCount
         ResultPastBound -> Faulted (definedAt d) ValuePastBound

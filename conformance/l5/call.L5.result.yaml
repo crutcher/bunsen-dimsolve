@@ -6,19 +6,19 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: k, at: "contract.accepts.x[0]", round: 0}
-        - {unknown: c, at: "contract.accepts.x[1]", round: 0}
-        - {unknown: w, at: "contract.accepts.x[2]", round: 1}
-        - {unknown: n, at: "contract.accepts.x[3]", round: 1}
+        - {unknown: k, at: "accepts.x[0]", round: 0}
+        - {unknown: c, at: "accepts.x[1]", round: 0}
+        - {unknown: w, at: "accepts.x[2]", round: 1}
+        - {unknown: n, at: "accepts.x[3]", round: 1}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.x[2]/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
-    - {at: "contract.accepts.x[2]/1", membership: {domain: int}, pruned: true}
-    - {at: "contract.accepts.x[3]/0", membership: {domain: rat, ne: 0}, when: ["(< n 0)"]}
-    - {at: "contract.accepts.x[3]/1", membership: {domain: int}, pruned: true}
+    - {at: "accepts.x[2].^[0]", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+    - {at: "accepts.x[2].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.x[3].^[0]", membership: {domain: rat, ne: 0}, when: ["(< n 0)"]}
+    - {at: "accepts.x[3].^[1]", membership: {domain: int}, pruned: true}
 invocations:
   solved:
     outcome: accepted
@@ -28,8 +28,8 @@ invocations:
   even:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.x[2]/1", value: 2}
+      - {check: membership, at: "accepts.x[2].^[1]", value: 2}
   one:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.x[3]/0", value: 1}
+      - {check: membership, at: "accepts.x[3].^[0]", value: 1}

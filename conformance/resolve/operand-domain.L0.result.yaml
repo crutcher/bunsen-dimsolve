@@ -2,5 +2,5 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: "contract.accepts.a[0]/1", code: operand_domain}
-  - {at: "contract.accepts.a[1]/1", code: operand_domain}
+  - {at: "accepts.a[0]./[1]", code: operand_domain}
+  - {at: "accepts.a[1]./[1]", code: operand_domain}

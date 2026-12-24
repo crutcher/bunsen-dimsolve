@@ -25,7 +25,7 @@ value is checked: an operation's own arithmetic is not a value.
 >>> evalExpr env e
 Right (130 % 1)
 >>> either (Left . evalAt) Right (evalExpr env (Apply Add [Number 1, Apply Quot [Number 2, Number 0]]))
-Left [1,1]
+Left [TermStep {stepOp = "+", stepIndex = 1},TermStep {stepOp = "/", stepIndex = 1}]
 -}
 module DimSolve.Eval (
     -- * Operators and relations
@@ -45,7 +45,8 @@ import Data.Ratio (numerator)
 import DimSolve.Expr
 import DimSolve.Membership (Membership, member)
 import DimSolve.Number (bounded, boundedFold, boundedPower, floorDiv, floorMod, isBounded)
-import DimSolve.Operand (OperandRule (..), operandRules)
+import DimSolve.Operand (OperandRule (..), opStep, operandRules, relStep)
+import DimSolve.Path (TermStep)
 
 {- $setup
 >>> import Data.Ratio ((%))
@@ -169,7 +170,7 @@ holds = \case
 
 -- | Why an expression has no value, and where: the term path of the sub-expression at fault.
 data EvalError = EvalError
-    { evalAt :: [Int]
+    { evalAt :: [TermStep]
     -- ^ The term path.
     , evalProblem :: EvalProblem
     -- ^ The fault there.
@@ -215,19 +216,22 @@ evalExpr env = go []
         Apply If (c : branches) | length branches <= 2 -> do
             picked <- relation path c
             case (picked, branches) of
-                (True, t : _) -> go (path <> [1]) t
+                (True, t : _) -> go (path <> [opStep If 1]) t
                 (True, []) -> Right 1
-                (False, [_, e]) -> go (path <> [2]) e
+                (False, [_, e]) -> go (path <> [opStep If 2]) e
                 (False, _) -> Right 0
         Apply op args -> do
-            values <- traverse (\(i, a) -> go (path <> [i]) a) (zip [0 ..] args)
-            either (operatorFault path values) Right (applyOperator op values)
+            values <- traverse (\(i, a) -> go (path <> [opStep op i]) a) (zip [0 ..] args)
+            either (operatorFault op path values) Right (applyOperator op values)
     relation path c = case c of
-        Compare rel l r -> holds rel <$> go (path <> [0, 0]) l <*> go (path <> [0, 1]) r
-        _ -> failAt (path <> [0]) ValueAsRelation
+        Compare rel l r ->
+            holds rel
+                <$> go (path <> [opStep If 0, relStep rel 0]) l
+                <*> go (path <> [opStep If 0, relStep rel 1]) r
+        _ -> failAt (path <> [opStep If 0]) ValueAsRelation
     failAt path p = Left (EvalError path p)
-    operatorFault path values = \case
-        OutsideOperand i m -> failAt (path <> [i]) (OperandOutside m (values !! i))
+    operatorFault op path values = \case
+        OutsideOperand i m -> failAt (path <> [opStep op i]) (OperandOutside m (values !! i))
         WrongArgumentCount -> failAt path ArgumentCount
         NotAValueOperator -> failAt path ArgumentCount
         ResultPastBound -> failAt path ValuePastBound
@@ -239,7 +243,7 @@ Right True
 -}
 evalRelation :: (Name -> Maybe Rational) -> Expr -> Either EvalError Bool
 evalRelation env = \case
-    Compare rel l r -> holds rel <$> side [0] l <*> side [1] r
+    Compare rel l r -> holds rel <$> side [relStep rel 0] l <*> side [relStep rel 1] r
     _ -> Left (EvalError [] ValueAsRelation)
   where
     side p e = either (\(EvalError at k) -> Left (EvalError (p <> at) k)) Right (evalExpr env e)

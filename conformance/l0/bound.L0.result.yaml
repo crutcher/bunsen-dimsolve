@@ -6,15 +6,15 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: w, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: w, at: "accepts.x[0]", round: 0}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: contract.let.sq, membership: {domain: int, le: 10}}
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: let.sq, membership: {domain: int, le: 10}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 invocations:
   fits:
     outcome: accepted
@@ -25,5 +25,5 @@ invocations:
   past:
     outcome: rejected
     failures:
-      - {check: bound, at: contract.let.sq.be}
-      - {check: bound, at: "contract.yields.y[0]"}
+      - {check: bound, at: let.sq.be}
+      - {check: bound, at: "yields.y[0]"}

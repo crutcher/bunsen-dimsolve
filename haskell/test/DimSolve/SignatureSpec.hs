@@ -159,7 +159,7 @@ necessary = forAll genCase $ \p ->
             let r = resolved p
                 env = environment r (Map.fromList (zip params vs <> zip variables ws))
                 failing = [renderPath (impliedAt rule) | rule <- discoveredRules r, fails env rule]
-                inside path at = (renderPath (inDocument path) <> "/") `T.isPrefixOf` at
+                inside path at = (renderPath (inDocument path) <> ".") `T.isPrefixOf` at
                 faulted = [isLeft (valueOf env e) | (path, _, e) <- expressions r, any (inside path) failing]
              in checkCoverage
                     . cover 10 (not (null failing)) "an implied rule fails"
@@ -276,27 +276,27 @@ tests =
             [ testCase "a parameter-time divisor: rat_ne_0 for /, rat_gt_0 for div and mod" $
                 implies
                     [declarations, "accepts: {a: [(/ h t), (div 1 (+ t 1)), (/ t 2), (/ t h)]}"]
-                    [ ("contract.accepts.a[0]/1", ratNe0, [], ["t"])
-                    , ("contract.accepts.a[1]/1", ratGt0, [], ["t"])
+                    [ ("accepts.a[0]./[1]", ratNe0, [], ["t"])
+                    , ("accepts.a[1].div[1]", ratGt0, [], ["t"])
                     ]
             , testCase "a power: an integer exponent, and a base not 0 under a negative one" $
                 implies
                     [ declarations
                     , "accepts: {a: [(^ t k), (^ 2 k), (^ k 3), (^ (+ t 1) -2), (^ h k)]}"
                     ]
-                    [ ("contract.accepts.a[0]/0", ratNe0, ["(< k 0)"], ["k", "t"])
-                    , ("contract.accepts.a[0]/1", integers, [], ["k"])
-                    , ("contract.accepts.a[1]/1", integers, [], ["k"])
-                    , ("contract.accepts.a[3]/0", ratNe0, [], ["t"])
-                    , ("contract.accepts.a[4]/1", integers, [], ["k"])
+                    [ ("accepts.a[0].^[0]", ratNe0, ["(< k 0)"], ["k", "t"])
+                    , ("accepts.a[0].^[1]", integers, [], ["k"])
+                    , ("accepts.a[1].^[1]", integers, [], ["k"])
+                    , ("accepts.a[3].^[0]", ratNe0, [], ["t"])
+                    , ("accepts.a[4].^[1]", integers, [], ["k"])
                     ]
             , testCase "an if's condition guards its branches" $
                 implies
                     [ declarations
                     , "accepts: {a: [(if (> t 0) (/ 1 t) 0), (if (> t 0) 0 (/ 1 t)), (if (> h 0) (/ 1 t) 0)]}"
                     ]
-                    [ ("contract.accepts.a[0]/1/1", ratNe0, ["(> t 0)"], ["t"])
-                    , ("contract.accepts.a[1]/2/1", ratNe0, ["(<= t 0)"], ["t"])
+                    [ ("accepts.a[0].if[1]./[1]", ratNe0, ["(> t 0)"], ["t"])
+                    , ("accepts.a[1].if[2]./[1]", ratNe0, ["(<= t 0)"], ["t"])
                     ]
             , testCase "a requirement reads parameters through syms" $
                 implies
@@ -304,15 +304,15 @@ tests =
                     , "let: {s: (- t k), w: {be: (/ h s), domain: rat}}"
                     , "accepts: {a: [(/ 1 s), w]}"
                     ]
-                    [ ("contract.accepts.a[0]/1", ratNe0, [], ["k", "t"])
-                    , ("contract.let.w.be/1", ratNe0, [], ["k", "t"])
+                    [ ("accepts.a[0]./[1]", ratNe0, [], ["k", "t"])
+                    , ("let.w.be./[1]", ratNe0, [], ["k", "t"])
                     ]
             , testCase "unpruned, the signature lists what the memberships cover, too" $
                 implies
                     [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"]
-                    [ ("contract.accepts.a[0]/1", ratNe0, [], ["u"])
-                    , ("contract.accepts.a[1]/1", integers, [], ["u"])
-                    , ("contract.accepts.a[2]/1", ratNe0, [], ["t"])
+                    [ ("accepts.a[0]./[1]", ratNe0, [], ["u"])
+                    , ("accepts.a[1].^[1]", integers, [], ["u"])
+                    , ("accepts.a[2]./[1]", ratNe0, [], ["t"])
                     ]
             ]
         , testGroup
@@ -326,27 +326,27 @@ tests =
                     , "accepts: {a: [h]}"
                     , "yields: {y: [(+ t k), u, 2, (+ h 1)]}"
                     ]
-                    [ ("contract.let.s", integers, [], ["t"])
-                    , ("contract.yields.y[0]", dimMembership, [], ["k", "t"])
-                    , ("contract.yields.y[1]", dimMembership, [], ["u"])
+                    [ ("let.s", integers, [], ["t"])
+                    , ("yields.y[0]", dimMembership, [], ["k", "t"])
+                    , ("yields.y[1]", dimMembership, [], ["u"])
                     ]
             , testCase "a parameter's membership covers a yielded dim that is the parameter" $
-                prunes [declarations, "accepts: {a: [h]}", "yields: {y: [u, t]}"] ["contract.yields.y[1]"]
+                prunes [declarations, "accepts: {a: [h]}", "yields: {y: [u, t]}"] ["yields.y[1]"]
             , testCase "a declared requirement covers an implied rule" $
                 prunes
                     [ declarations
                     , "requires: {t_ok: {term: t, domain: rat, gt: 0}, s_ok: {term: (- t k), domain: rat, ne: 0, when: [(> t 0)]}}"
                     , "accepts: {a: [(/ 1 t), (/ 1 (- t k)), (if (> t 0) (/ 2 (- t k)))]}"
                     ]
-                    ["contract.accepts.a[1]/1"]
+                    ["accepts.a[1]./[1]"]
             , testCase "a declared requirement's guards guard its own term and later guards" $
                 implies
                     [ declarations
                     , "requires: {q: {term: (/ 1 t), domain: rat, when: [(> k 0), (> (/ 1 k) 0)]}}"
                     , "accepts: {a: [h]}"
                     ]
-                    [ ("contract.requires.q.term/1", ratNe0, ["(> k 0)", "(> (/ 1 k) 0)"], ["k", "t"])
-                    , ("contract.requires.q.when[1]/0/1", ratNe0, ["(> k 0)"], ["k"])
+                    [ ("requires.q.term./[1]", ratNe0, ["(> k 0)", "(> (/ 1 k) 0)"], ["k", "t"])
+                    , ("requires.q.when[1].>[0]./[1]", ratNe0, ["(> k 0)"], ["k"])
                     ]
             , testCase "the signature names the declared requirements over parameters alone" $ do
                 let r =
@@ -367,21 +367,21 @@ tests =
                 (map nameText (signatureRules (signature r)), map nameText (signatureRequires (signature r)))
                     @?= (["with_t"], ["with_k"])
             , testCase "a parameter's membership covers a requirement on its name" $
-                prunes [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"] ["contract.accepts.a[2]/1"]
+                prunes [declarations, "accepts: {a: [(/ 1 u), (^ 2 u), (/ 1 t)]}"] ["accepts.a[2]./[1]"]
             , testCase "a requirement covers a later one: an exact match, a weaker one, a guarded one" $
                 prunes
                     [ declarations
                     , "accepts: {a: [(div 1 t), (/ 2 t), (if (> k 0) (/ 3 t)), (/ 4 (+ t 1)), (/ 5 (+ t 1))]}"
                     ]
-                    ["contract.accepts.a[0]/1", "contract.accepts.a[3]/1"]
+                    ["accepts.a[0].div[1]", "accepts.a[3]./[1]"]
             , testCase "only a requirement kept before covers, in the order of the paths" $
                 prunes
                     [declarations, "accepts: {a: [(/ 2 t), (div 1 t), (/ 3 (- t 1)), (/ 4 (- t 1))]}"]
-                    ["contract.accepts.a[0]/1", "contract.accepts.a[1]/1", "contract.accepts.a[2]/1"]
+                    ["accepts.a[0]./[1]", "accepts.a[1].div[1]", "accepts.a[2]./[1]"]
             , testCase "a guarded requirement doesn't cover an unguarded one" $
                 prunes
                     [declarations, "accepts: {a: [(if (> k 0) (/ 3 t)), (/ 2 t)]}"]
-                    ["contract.accepts.a[0]/1/1", "contract.accepts.a[1]/1"]
+                    ["accepts.a[0].if[1]./[1]", "accepts.a[1]./[1]"]
             , testCase "binding times" $ do
                 let lets = "let: {s: (* t 2), z: (+ 1 2)}"
                     r = problemOf [declarations, lets, "accepts: {a: [h]}"]
@@ -398,14 +398,14 @@ tests =
                     map nameText (signatureRequires s) @?= ["margin_fits"]
                     let pyramid = Membership Integers Nothing (Just (Inclusive 1)) (Just (Inclusive 64)) Nothing False
                     [(at, m) | (at, m, _, _) <- rendered (prunedImplied r)]
-                        @?= [("contract.let.pyramid", pyramid), ("contract.yields.z[3]", dimMembership)]
+                        @?= [("let.pyramid", pyramid), ("yields.z[3]", dimMembership)]
                     [(at, m, guards) | (at, m, guards, _) <- rendered (discoveredRules r)]
-                        @?= [ ("contract.let.pooled/0/1", ratNe0, [])
-                            , ("contract.let.pyramid", pyramid, [])
-                            , ("contract.let.pyramid.be/1", integers, [])
-                            , ("contract.rules.edge/0/1", ratGt0, [])
-                            , ("contract.rules.whole/0/1", ratGt0, [])
-                            , ("contract.yields.y[4]", dimMembership, [])
-                            , ("contract.yields.z[3]", dimMembership, [])
+                        @?= [ ("let.pooled.ceil[0]./[1]", ratNe0, [])
+                            , ("let.pyramid", pyramid, [])
+                            , ("let.pyramid.be.^[1]", integers, [])
+                            , ("rules.edge.=[0].mod[1]", ratGt0, [])
+                            , ("rules.whole.>=[0].div[1]", ratGt0, [])
+                            , ("yields.y[4]", dimMembership, [])
+                            , ("yields.z[3]", dimMembership, [])
                             ]
         ]

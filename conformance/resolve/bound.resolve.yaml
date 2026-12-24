@@ -1,7 +1,7 @@
 # Resolve's output for bound.yaml.
 outcome: invalid
 problems:
-  - {at: contract.let.big.be, code: bound}
-  - {at: contract.let.odd, code: operand_domain}
-  - {at: "contract.yields.y[0]", code: bound}
-  - {at: "contract.yields.y[2]/1", code: bound}
+  - {at: let.big.be, code: bound}
+  - {at: let.odd, code: operand_domain}
+  - {at: "yields.y[0]", code: bound}
+  - {at: "yields.y[2].+[1]", code: bound}

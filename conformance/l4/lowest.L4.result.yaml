@@ -10,19 +10,19 @@ determination:
   cases:
     - when: ["(>= (* 2 w) (+ w h))"]
       bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 2}
       checks: []
     - when: ["(> (+ w h) (* 2 w))"]
       bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 2}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 invocations:
   wide:
     outcome: accepted

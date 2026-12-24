@@ -13,22 +13,22 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: c_in, at: "contract.accepts.weight[0]", round: 0}
-        - {unknown: c_out, at: "contract.accepts.weight[1]", round: 0}
-        - {unknown: kh, at: "contract.accepts.weight[2]", round: 0}
-        - {unknown: kw, at: "contract.accepts.weight[3]", round: 0}
-        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
-        - {unknown: h, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: w, at: "contract.accepts.x[3]", round: 0}
-      checks: ["contract.accepts.x[1]"]
+        - {unknown: c_in, at: "accepts.weight[0]", round: 0}
+        - {unknown: c_out, at: "accepts.weight[1]", round: 0}
+        - {unknown: kh, at: "accepts.weight[2]", round: 0}
+        - {unknown: kw, at: "accepts.weight[3]", round: 0}
+        - {unknown: b, at: "accepts.x[0]", round: 0}
+        - {unknown: h, at: "accepts.x[2]", round: 0}
+        - {unknown: w, at: "accepts.x[3]", round: 0}
+      checks: ["accepts.x[1]"]
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[3]", membership: {domain: int, ge: 1}}
 instances:
   doubling: {outcome: instantiated}
 invocations:
@@ -42,4 +42,4 @@ invocations:
   channels:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.x[1]", value: 6}
+      - {check: equality, at: "accepts.x[1]", value: 6}

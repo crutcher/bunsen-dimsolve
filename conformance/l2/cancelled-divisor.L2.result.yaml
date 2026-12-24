@@ -6,22 +6,22 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: d, at: "contract.accepts.m[0]", round: 1}
+        - {unknown: d, at: "accepts.m[0]", round: 1}
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 2}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 2}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.a[0]/2/0/1", membership: {domain: rat, ne: 0}}
-    - {at: "contract.accepts.a[0]/2/1/1", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[0].+[2].-[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[0].+[2].-[1]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
 invocations:
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.a[0]/2/0/1", value: 0}
-      - {check: membership, at: "contract.accepts.a[0]/2/1/1", value: 0}
+      - {check: membership, at: "accepts.a[0].+[2].-[0]./[1]", value: 0}
+      - {check: membership, at: "accepts.a[0].+[2].-[1]./[1]", value: 0}
   two:
     outcome: accepted
     witness: {d: 2, h: 3, w: 1}

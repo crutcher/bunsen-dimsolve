@@ -6,6 +6,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic
 import DimSolve.Expr
+import DimSolve.ExprSpec (tagged)
 import DimSolve.Membership (Membership (..), toWritten)
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
@@ -208,8 +209,9 @@ injectedAt places below fault code =
     forAll (genResolvable `suchThat` (not . null . candidates)) $ \p ->
         forAllShow (elements (candidates p)) describe $ \(pos, bad) ->
             forAll (elements (places (positionExpr pos))) $ \tp ->
-                resolve (positionSet pos (replaceAt tp bad (positionExpr pos)))
-                    === Left [Diagnostic (inTerm (positionPath pos) (tp <> below)) code]
+                let new = replaceAt tp bad (positionExpr pos)
+                 in resolve (positionSet pos new)
+                        === Left [Diagnostic (inTerm (positionPath pos) (tagged (exprSExpr new) (tp <> below))) code]
   where
     candidates p = [(pos, bad) | pos <- positions p, Just bad <- [fault (positionSym pos)]]
     describe (pos, bad) = show (positionPath pos, bad)
@@ -275,9 +277,9 @@ tests =
                         ]
                         <> "\ninstances: {i: {n: 1}}"
                     )
-                    [ "contract.for_some.n: duplicate_name"
-                    , "contract.let.c: duplicate_name"
-                    , "contract.yields.a: duplicate_name"
+                    [ "for_some.n: duplicate_name"
+                    , "let.c: duplicate_name"
+                    , "yields.a: duplicate_name"
                     ]
             , testCase "unknown_name" $
                 hasProblems
@@ -290,16 +292,16 @@ tests =
                         <> "\ninstances: {i: {t: 1}}"
                         <> "\ninvocations: {k: {instance: j, shapes: {a: [1], z: [2]}}}"
                     )
-                    [ "contract.accepts.a[0]/1: unknown_name"
-                    , "invocations.k.instance: unknown_name"
-                    , "invocations.k.shapes.z: unknown_name"
+                    [ "$case.invocations.k.instance: unknown_name"
+                    , "$case.invocations.k.shapes.z: unknown_name"
+                    , "accepts.a[0].+[1]: unknown_name"
                     ]
             , testCase "let_order" $
                 hasProblems
                     ( contractOf
                         ["for_some: {}", "let: {s: (+ s t), t: 1, u: t}", "yields: {a: [u]}"]
                     )
-                    ["contract.let.s/0: let_order", "contract.let.s/1: let_order"]
+                    ["let.s.+[0]: let_order", "let.s.+[1]: let_order"]
             , testCase "relation_position" $
                 hasProblems
                     ( contractOf
@@ -308,9 +310,9 @@ tests =
                         , "accepts: {a: [(if c 1 2), (+ c (= c 1))]}"
                         ]
                     )
-                    [ "contract.accepts.a[0]/0: relation_position"
-                    , "contract.accepts.a[1]/1: relation_position"
-                    , "contract.rules.r: relation_position"
+                    [ "accepts.a[0].if[0]: relation_position"
+                    , "accepts.a[1].+[1]: relation_position"
+                    , "rules.r: relation_position"
                     ]
             , testCase "membership_form" $
                 hasProblems
@@ -322,10 +324,10 @@ tests =
                         ]
                         <> "\ninstances: {i: {t: 1}}"
                     )
-                    [ "contract.for_some.c.gt: membership_form"
-                    , "contract.for_some.c.rem: membership_form"
-                    , "contract.let.s.latent: membership_form"
-                    , "contract.params.t.domain: membership_form"
+                    [ "for_some.c.gt: membership_form"
+                    , "for_some.c.rem: membership_form"
+                    , "let.s.latent: membership_form"
+                    , "params.t.domain: membership_form"
                     ]
             , testCase "membership_form: a key beside a named class that sets it" $
                 hasProblems
@@ -334,25 +336,25 @@ tests =
                         , "accepts: {a: [c, d]}"
                         ]
                     )
-                    [ "contract.for_some.c.gt: membership_form"
-                    , "contract.for_some.d.ne: membership_form"
+                    [ "for_some.c.gt: membership_form"
+                    , "for_some.d.ne: membership_form"
                     ]
             , testCase "given_mismatch" $ do
                 hasProblems
                     (contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"])
-                    ["instances: given_mismatch"]
+                    ["$case.instances: given_mismatch"]
                 hasProblems
                     (yaml ["contract: {for_some: {}, yields: {a: [1]}}", "instances: {}"])
-                    ["instances: given_mismatch"]
+                    ["$case.instances: given_mismatch"]
                 -- `params: {}` is a contract with parameters, so it needs `instances`.
                 hasProblems
                     (yaml ["contract: {params: {}, for_some: {}, yields: {a: [1]}}"])
-                    ["instances: given_mismatch"]
+                    ["$case.instances: given_mismatch"]
                 hasProblems
                     ( contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"]
                         <> "\ninstances: {i: {}, j: {t: 1, u: 2}}"
                     )
-                    ["instances.i: given_mismatch", "instances.j.u: given_mismatch"]
+                    ["$case.instances.i: given_mismatch", "$case.instances.j.u: given_mismatch"]
                 hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int}}", "accepts: {a: [c, 2]}", "yields: {b: [c]}"]
@@ -362,10 +364,10 @@ tests =
                         <> "\n  k3: {shapes: {a: [1, 2], b: [1]}}"
                         <> "\n  k4: {}"
                     )
-                    [ "invocations.k1.instance: given_mismatch"
-                    , "invocations.k2.shapes.a: given_mismatch"
-                    , "invocations.k3.shapes.b: given_mismatch"
-                    , "invocations.k4: given_mismatch"
+                    [ "$case.invocations.k1.instance: given_mismatch"
+                    , "$case.invocations.k2.shapes.a: given_mismatch"
+                    , "$case.invocations.k3.shapes.b: given_mismatch"
+                    , "$case.invocations.k4: given_mismatch"
                     ]
             , testCase "operand_domain: a constant operand outside its membership" $
                 hasProblems
@@ -375,12 +377,12 @@ tests =
                         , "accepts: {a: [(div 1 c), (^ 0 -1), (^ 2 1/2), (^ 0 1/2)]}"
                         ]
                     )
-                    [ "contract.accepts.a[1]/0: operand_domain"
-                    , "contract.accepts.a[2]/1: operand_domain"
-                    , "contract.accepts.a[3]/1: operand_domain"
-                    , "contract.let.g.be/1: operand_domain"
-                    , "contract.let.h/1: operand_domain"
-                    , "contract.let.m/1: operand_domain"
+                    [ "accepts.a[1].^[0]: operand_domain"
+                    , "accepts.a[2].^[1]: operand_domain"
+                    , "accepts.a[3].^[1]: operand_domain"
+                    , "let.g.be.div[1]: operand_domain"
+                    , "let.h./[1]: operand_domain"
+                    , "let.m.mod[1]: operand_domain"
                     ]
             , testCase "never_holds: a rule or a declared requirement over constants alone that doesn't hold" $
                 hasProblems
@@ -396,9 +398,9 @@ tests =
                         , "accepts: {a: [c]}"
                         ]
                     )
-                    [ "contract.requires.half: never_holds"
-                    , "contract.requires.under: never_holds"
-                    , "contract.rules.fails: never_holds"
+                    [ "requires.half: never_holds"
+                    , "requires.under: never_holds"
+                    , "rules.fails: never_holds"
                     ]
             , testCase "never_holds: a check that reads a sym outside its membership is a consequence" $
                 hasProblems
@@ -410,7 +412,7 @@ tests =
                         , "accepts: {a: [c]}"
                         ]
                     )
-                    ["contract.let.s: operand_domain"]
+                    ["let.s: operand_domain"]
             , testCase "the short forms of if are written out, and guard as the long ones" $ do
                 hasProblems
                     ( contractOf
@@ -418,7 +420,7 @@ tests =
                         , "accepts: {a: [(+ c (if (< 1 0) (/ 1 0))), (if (> 1 0) (/ 1 0)), (if (< c 0))]}"
                         ]
                     )
-                    ["contract.accepts.a[1]/1/1: operand_domain"]
+                    ["accepts.a[1].if[1]./[1]: operand_domain"]
                 let text = contractOf ["for_some: {c: {domain: int}}", "accepts: {a: [(if (< c 0)), (if (< c 0) c)]}"]
                     c = Ref (unsafeName "c")
                     cond = Compare Lt c (Number 0)
@@ -435,10 +437,10 @@ tests =
                         , "accepts: {x: [c]}"
                         ]
                     )
-                    [ "contract.requires.a.term: relation_position"
-                    , "contract.requires.b.latent: membership_form"
-                    , "contract.requires.b.when[0]: relation_position"
-                    , "contract.requires.c.term: unknown_name"
+                    [ "requires.a.term: relation_position"
+                    , "requires.b.latent: membership_form"
+                    , "requires.b.when[0]: relation_position"
+                    , "requires.c.term: unknown_name"
                     ]
             , testCase "requires: a constant operand is checked only where the guards before it hold" $
                 hasProblems
@@ -451,7 +453,7 @@ tests =
                         , "accepts: {x: [c]}"
                         ]
                     )
-                    ["contract.requires.b.when[1]/0/1: operand_domain"]
+                    ["requires.b.when[1].>[0]./[1]: operand_domain"]
             , testCase "operand_domain: a constant sym or yielded dim outside its membership" $
                 hasProblems
                     ( contractOf
@@ -461,10 +463,10 @@ tests =
                         , "yields: {y: [0, k, (- k 5), c, (/ 1 0)]}"
                         ]
                     )
-                    [ "contract.let.h: operand_domain"
-                    , "contract.yields.y[0]: operand_domain"
-                    , "contract.yields.y[2]: operand_domain"
-                    , "contract.yields.y[4]/1: operand_domain"
+                    [ "let.h: operand_domain"
+                    , "yields.y[0]: operand_domain"
+                    , "yields.y[2]: operand_domain"
+                    , "yields.y[4]./[1]: operand_domain"
                     ]
             , testCase "operand_domain: only where the guards hold" $
                 hasProblems
@@ -474,7 +476,7 @@ tests =
                         , "yields: {y: [(if (> 1 0) 2 (/ 1 0)), (if (> 1 0) (/ 1 0) 2), (^ c (- 1 2))]}"
                         ]
                     )
-                    ["contract.yields.y[1]/1/1: operand_domain"]
+                    ["yields.y[1].if[1]./[1]: operand_domain"]
             , localOption (mkTimeout 10000000)
                 $ testCase "bound: a constant past the bound, at its term path, and nothing that reads it"
                 $ hasProblems
@@ -487,14 +489,14 @@ tests =
                         , "yields: {y: [(- 9007199254740991 -1), (+ (* 2 4503599627370496) 1), (/ 1 (- (^ 2 60) (^ 2 60)))]}"
                         ]
                     )
-                    [ "contract.accepts.a[1]/1: bound"
-                    , "contract.let.big: bound"
-                    , "contract.let.s.be: bound"
-                    , "contract.requires.q.term: bound"
-                    , "contract.yields.y[0]: bound"
-                    , "contract.yields.y[1]/0: bound"
-                    , "contract.yields.y[2]/1/0: bound"
-                    , "contract.yields.y[2]/1/1: bound"
+                    [ "accepts.a[1].+[1]: bound"
+                    , "let.big: bound"
+                    , "let.s.be: bound"
+                    , "requires.q.term: bound"
+                    , "yields.y[0]: bound"
+                    , "yields.y[1].+[0]: bound"
+                    , "yields.y[2]./[1].-[0]: bound"
+                    , "yields.y[2]./[1].-[1]: bound"
                     ]
             , testCase "bound: a constant within the bound, at its edge or once reduced, is no problem" $
                 hasProblems
@@ -512,7 +514,7 @@ tests =
                         , "accepts: {a: [c, (+ c (* 4503599627370496 2 1/2)), (+ 9007199254740991 1 -1)]}"
                         ]
                     )
-                    ["contract.accepts.a[1]/1: bound", "contract.accepts.a[2]: bound"]
+                    ["accepts.a[1].+[1]: bound", "accepts.a[2]: bound"]
             , testCase "bound: only where the guards hold, and constant" $
                 hasProblems
                     ( contractOf
@@ -523,7 +525,7 @@ tests =
                         , "accepts: {a: [(if (< 1 0) (^ 2 60) 1), (if (> 1 0) (^ 2 60) 1), (if (< c 0) (^ 2 60) c)]}"
                         ]
                     )
-                    ["contract.accepts.a[1]/1: bound", "contract.requires.w.when[0]/0: bound"]
+                    ["accepts.a[1].if[1]: bound", "requires.w.when[0].<[0]: bound"]
             ]
         ]
 

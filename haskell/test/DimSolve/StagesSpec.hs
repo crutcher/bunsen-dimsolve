@@ -204,7 +204,8 @@ systemLoads = forAll genStaged $ \(kind, c) ->
         _ -> False
     guardsOf r = concatMap impliedGuards (discoveredRules r <> callRequirements r)
     ifGuard = \case
-        Guard _ (SideAt at (Apply _ _)) _ -> "/0/0" `T.isSuffixOf` renderPath at
+        Guard _ (SideAt at (Apply _ _)) _ -> case T.breakOnEnd ".if[0]." (renderPath at) of
+            (before, rel) -> not (T.null before) && "[0]" `T.isSuffixOf` rel && not ("." `T.isInfixOf` rel)
         _ -> False
     powerGuard = \case
         Guard Lt (SideAt _ (Apply _ _)) (SideNumber 0) -> True
@@ -239,19 +240,19 @@ systemExample =
             , "  accepts: {x: 1}"
             , "  syms: []"
             , "  terms:"
-            , "    \"contract.accepts.x[0]\": {apply: +, args: [{term: \"contract.accepts.x[0]/0\"}, 2], time: call}"
-            , "    \"contract.accepts.x[0]/0\": {apply: \"*\", args: [h, tile], time: call}"
-            , "    \"contract.yields.y[0]\": {apply: div, args: [64, tile], time: parameter}"
-            , "  yields: {y: [{term: \"contract.yields.y[0]\"}]}"
+            , "    \"accepts.x[0]\": {apply: +, args: [{term: \"accepts.x[0].+[0]\"}, 2], time: call}"
+            , "    \"accepts.x[0].+[0]\": {apply: \"*\", args: [h, tile], time: call}"
+            , "    \"yields.y[0]\": {apply: div, args: [64, tile], time: parameter}"
+            , "  yields: {y: [{term: \"yields.y[0]\"}]}"
             , "  equations:"
-            , "    - {at: \"contract.accepts.x[0]\", left: {given: \"contract.accepts.x[0]\"}, right: {term: \"contract.accepts.x[0]\"}}"
+            , "    - {at: \"accepts.x[0]\", left: {given: \"$accept.x[0]\"}, right: {term: \"accepts.x[0]\"}}"
             , "  divisions: []"
             , "  checks:"
-            , "    - {at: \"contract.accepts.x[0]\", of: {given: \"contract.accepts.x[0]\"}, membership: {domain: int, ge: 1}}"
-            , "    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}"
+            , "    - {at: \"accepts.x[0]\", of: {given: \"$accept.x[0]\"}, membership: {domain: int, ge: 1}}"
+            , "    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}"
             , "  requirements:"
-            , "    - {at: \"contract.yields.y[0]\", of: {term: \"contract.yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
-            , "    - {at: \"contract.yields.y[0]/1\", of: tile, membership: {domain: rat, gt: 0}, time: parameter}"
+            , "    - {at: \"yields.y[0]\", of: {term: \"yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
+            , "    - {at: \"yields.y[0].div[1]\", of: tile, membership: {domain: rat, gt: 0}, time: parameter}"
             , "  instances:"
             , "    t32: {tile: 32}"
             ]
@@ -299,9 +300,9 @@ guardsAsRelations = do
         ( B.intercalate
             "\n"
             [ "checks:"
-            , "  - {at: \"contract.accepts.x[0]\", of: {given: \"contract.accepts.x[0]\"}, membership: {domain: int, ge: 1}}"
-            , "  - {at: contract.for_some.h, of: h, membership: {domain: int}}"
-            , "  - {at: contract.requires.q, of: {term: contract.requires.q.term}, membership: {domain: rat}, when: [[\">\", {term: \"contract.requires.q.when[0]/0\"}, 0]]}"
+            , "  - {at: \"accepts.x[0]\", of: {given: \"$accept.x[0]\"}, membership: {domain: int, ge: 1}}"
+            , "  - {at: for_some.h, of: h, membership: {domain: int}}"
+            , "  - {at: requires.q, of: {term: requires.q.term}, membership: {domain: rat}, when: [[\">\", {term: \"requires.q.when[0].>[0]\"}, 0]]}"
             ]
         )
         @?= []
@@ -310,12 +311,12 @@ guardsAsRelations = do
         ( B.intercalate
             "\n"
             [ "requirements:"
-            , "  - {at: contract.requires.q.term/1, of: h, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"contract.requires.q.when[0]/0\"}, 0]], time: call}"
-            , "  - {at: \"contract.yields.y[0]\", of: {term: \"contract.yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
-            , "  - {at: \"contract.yields.y[0]/1/1\", of: t, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"contract.yields.y[0]/0/0\"}, 0]], time: parameter}"
-            , "  - {at: \"contract.yields.y[1]\", of: {term: \"contract.yields.y[1]\"}, membership: {domain: int, ge: 1}, time: call}"
-            , "  - {at: \"contract.yields.y[1]/0\", of: h, membership: {domain: rat, ne: 0}, when: [[<, {term: \"contract.yields.y[1]/1\"}, 0]], time: call}"
-            , "  - {at: \"contract.yields.y[1]/1\", of: {term: \"contract.yields.y[1]/1\"}, membership: {domain: int}, time: call}"
+            , "  - {at: \"requires.q.term./[1]\", of: h, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"requires.q.when[0].>[0]\"}, 0]], time: call}"
+            , "  - {at: \"yields.y[0]\", of: {term: \"yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
+            , "  - {at: \"yields.y[0].if[1]./[1]\", of: t, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"yields.y[0].if[0].>[0]\"}, 0]], time: parameter}"
+            , "  - {at: \"yields.y[1]\", of: {term: \"yields.y[1]\"}, membership: {domain: int, ge: 1}, time: call}"
+            , "  - {at: \"yields.y[1].^[0]\", of: h, membership: {domain: rat, ne: 0}, when: [[<, {term: \"yields.y[1].^[1]\"}, 0]], time: call}"
+            , "  - {at: \"yields.y[1].^[1]\", of: {term: \"yields.y[1].^[1]\"}, membership: {domain: int}, time: call}"
             ]
         )
         @?= []
@@ -324,13 +325,13 @@ guardsAsRelations = do
         ( B.intercalate
             "\n"
             [ "terms:"
-            , "  contract.requires.q.term: {apply: /, args: [1, h], time: call}"
-            , "  \"contract.requires.q.when[0]/0\": {apply: \"*\", args: [h, 2], time: call}"
-            , "  \"contract.yields.y[0]\": {apply: if, relation: [\">\", {term: \"contract.yields.y[0]/0/0\"}, 0], args: [{term: \"contract.yields.y[0]/1\"}, 1], time: parameter}"
-            , "  \"contract.yields.y[0]/0/0\": {apply: +, args: [t, 1], time: parameter}"
-            , "  \"contract.yields.y[0]/1\": {apply: /, args: [6, t], time: parameter}"
-            , "  \"contract.yields.y[1]\": {apply: ^, args: [h, {term: \"contract.yields.y[1]/1\"}], time: call}"
-            , "  \"contract.yields.y[1]/1\": {apply: \"-\", args: [h, h], time: call}"
+            , "  requires.q.term: {apply: /, args: [1, h], time: call}"
+            , "  \"requires.q.when[0].>[0]\": {apply: \"*\", args: [h, 2], time: call}"
+            , "  \"yields.y[0]\": {apply: if, relation: [\">\", {term: \"yields.y[0].if[0].>[0]\"}, 0], args: [{term: \"yields.y[0].if[1]\"}, 1], time: parameter}"
+            , "  \"yields.y[0].if[0].>[0]\": {apply: +, args: [t, 1], time: parameter}"
+            , "  \"yields.y[0].if[1]\": {apply: /, args: [6, t], time: parameter}"
+            , "  \"yields.y[1]\": {apply: ^, args: [h, {term: \"yields.y[1].^[1]\"}], time: call}"
+            , "  \"yields.y[1].^[1]\": {apply: \"-\", args: [h, h], time: call}"
             ]
         )
         @?= []
@@ -368,11 +369,11 @@ roundsExample = do
         ( B.intercalate
             "\n"
             [ "- bindings:"
-            , "    - {unknown: b, at: \"contract.accepts.x[0]\", round: 0}"
-            , "    - {unknown: c, at: \"contract.accepts.x[1]\", round: 0}"
-            , "    - {unknown: n, at: contract.rules.half, round: 1}"
-            , "    - {unknown: w, at: contract.rules.same, round: 1}"
-            , "  checks: [\"contract.accepts.x[2]\", contract.rules.wide]"
+            , "    - {unknown: b, at: \"accepts.x[0]\", round: 0}"
+            , "    - {unknown: c, at: \"accepts.x[1]\", round: 0}"
+            , "    - {unknown: n, at: rules.half, round: 1}"
+            , "    - {unknown: w, at: rules.same, round: 1}"
+            , "  checks: [\"accepts.x[2]\", rules.wide]"
             ]
         )
         @?= []
@@ -410,7 +411,7 @@ tests =
                 fmap
                     (\case StagedProblems ps -> Just ps; _ -> Nothing)
                     (loadTree (encodeUtf8 (renderOut (readOut "contract: []"))))
-                    @?= Right (Just (OList [OMap [("at", OText "contract"), ("code", OText "wrong_kind")]]))
+                    @?= Right (Just (OList [OMap [("at", OText "$case.contract"), ("code", OText "wrong_kind")]]))
             ]
         , testGroup
             "the system"
@@ -424,18 +425,18 @@ tests =
                         (resultOut' (resultOut (solveCase (atLevel SolveL0) "contract: {for_some: {}, accepts: {a: [q]}}")))
             , testCase "a term's binding time changed is not resolve's" $
                 refusedWith
-                    "the file isn't a system that resolve gives: terms.contract.let.twice_n.time"
+                    "the file isn't a system that resolve gives: terms.let.twice_n.time"
                     (loadChanged (T.replace "args: [2, n]\n      time: call" "args: [2, n]\n      time: parameter"))
             , testCase "a check left out is not resolve's" $
                 refusedWith
                     "the file isn't a system that resolve gives: checks"
                     ( loadChanged
-                        (T.replace "    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}\n" "")
+                        (T.replace "    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}\n" "")
                     )
             , testCase "a term that is not there" $
                 refusedWith
                     "the file isn't a system that resolve gives: no term at"
-                    (loadChanged (T.replace "be: {term: contract.let.twice_n}" "be: {term: contract.let.nothing}"))
+                    (loadChanged (T.replace "be: {term: let.twice_n}" "be: {term: let.nothing}"))
             , testCase "guards are relations over operands, and load as them" guardsAsRelations
             , testCase "a guard written as text doesn't load" $
                 refusedWith
@@ -443,7 +444,7 @@ tests =
                     ( loadSystem
                         ( encodeUtf8
                             ( T.replace
-                                "\n        - [\">\", {term: \"contract.requires.q.when[0]/0\"}, 0]"
+                                "\n        - [\">\", {term: \"requires.q.when[0].>[0]\"}, 0]"
                                 " [\"(> (* h 2) 0)\"]"
                                 (renderOut (resolveOut (caseOf guarded)))
                             )
@@ -485,7 +486,7 @@ tests =
                     )
             , testCase "a system whose case has problems" $
                 refusedWith
-                    "the file isn't a system that resolve gives: its case has problems: contract.let.twice_n/1: unknown_name"
+                    "the file isn't a system that resolve gives: its case has problems: let.twice_n.*[1]: unknown_name"
                     (loadChanged (T.replace "args: [2, n]" "args: [2, m]"))
             ]
         , testGroup

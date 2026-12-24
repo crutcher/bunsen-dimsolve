@@ -11,12 +11,12 @@ determination:
   cases:
     - bindings: []
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
+    - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}
   call: []
 instances:
   two: {outcome: instantiated}
@@ -24,7 +24,7 @@ invocations:
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.a[0]", value: 0}
+      - {check: membership, at: "accepts.a[0]", value: 0}
   fits:
     outcome: accepted
     witness: {h: 2, w: 1}

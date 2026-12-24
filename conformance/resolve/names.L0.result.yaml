@@ -2,9 +2,9 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: "contract.accepts.a[1]/0", code: unknown_name}
-  - {at: "contract.accepts.a[2]/1", code: relation_position}
-  - {at: "contract.accepts.a[3]/0", code: relation_position}
-  - {at: contract.for_some.k, code: duplicate_name}
-  - {at: contract.let.early/0, code: let_order}
-  - {at: contract.rules.loud, code: relation_position}
+  - {at: "accepts.a[1].+[0]", code: unknown_name}
+  - {at: "accepts.a[2].*[1]", code: relation_position}
+  - {at: "accepts.a[3].if[0]", code: relation_position}
+  - {at: for_some.k, code: duplicate_name}
+  - {at: "let.early.+[0]", code: let_order}
+  - {at: rules.loud, code: relation_position}

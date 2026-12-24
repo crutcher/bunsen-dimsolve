@@ -9,28 +9,28 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: if
       relation: [">", pad, 0]
       args:
-        - {term: "contract.accepts.x[0]/1"}
-        - {term: "contract.accepts.x[0]/2"}
+        - {term: "accepts.x[0].if[1]"}
+        - {term: "accepts.x[0].if[2]"}
       time: call
-    "contract.accepts.x[0]/1":
+    "accepts.x[0].if[1]":
       apply: +
       args: [h, pad]
       time: call
-    "contract.accepts.x[0]/2":
+    "accepts.x[0].if[2]":
       apply: "*"
       args: [s, h]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
   requirements: []
   instances:
     padded: {pad: 2, s: 0}

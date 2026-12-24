@@ -7,7 +7,7 @@ import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Eval (EvalProblem (..), evalExpr, holds)
 import DimSolve.Expr
 import DimSolve.Operand (ratGt0, ratNe0)
-import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
+import DimSolve.Path (DocPath, TermStep (..), docRoot, inTerm, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.ResolveSpec (genResolvable)
 import DimSolve.Signature (Time (..), bindingTime)
@@ -171,7 +171,7 @@ tests =
                 map equationLeft (systemEquations system)
                     @?= [Of (GivenDim (name "a") 0), Of (GivenDim (name "a") 1)]
                 nodePath system (Term 0)
-                    @?= inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [0]
+                    @?= inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [TermStep "+" 0]
                 nodeTime system (Term 0) @?= CallTime
             , testCase "rules: an equality is an equation, a comparison a check" $ do
                 let system =
@@ -206,11 +206,11 @@ tests =
                     y = YieldedDim (name "y") 0
                 evaluate system (everyVariable 2) y @?= Right 7
                 evaluate system (everyVariable (-1)) y
-                    @?= Left (Faulted (inTerm yPath [1, 1]) (OperandOutside ratNe0 0))
+                    @?= Left (Faulted (inTerm yPath [TermStep "if" 1, TermStep "/" 1]) (OperandOutside ratNe0 0))
             , testCase "a fault at the root is at its operand's path" $ do
                 let system = systemOf "{for_some: {c: {domain: int}}, yields: {y: [(div c (- c 4))]}}"
                 evaluate system (everyVariable 3) (YieldedDim (name "y") 0)
-                    @?= Left (Faulted (inTerm yPath [1]) (OperandOutside ratGt0 (-1)))
+                    @?= Left (Faulted (inTerm yPath [TermStep "div" 1]) (OperandOutside ratGt0 (-1)))
             , testCase "a declared requirement is a check, with its guards" $ do
                 let system =
                         systemOf

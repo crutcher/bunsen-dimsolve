@@ -10,20 +10,20 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: n, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: n, at: "accepts.x[0]", round: 0}
       checks: []
 template:
   implied:
-    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.z[0]", membership: {domain: int, ge: 1}}
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[0]/2/1", membership: {domain: rat, ne: 0}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0].*[2]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1].*[0]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
 instances:
   fits: {outcome: instantiated}
-  past: {outcome: refused, check: bound, at: "contract.yields.z[0]"}
+  past: {outcome: refused, check: bound, at: "yields.z[0]"}
 invocations:
   small:
     outcome: accepted
@@ -35,4 +35,4 @@ invocations:
   large:
     outcome: rejected
     failures:
-      - {check: bound, at: "contract.yields.y[0]"}
+      - {check: bound, at: "yields.y[0]"}

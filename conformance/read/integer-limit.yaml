@@ -1,5 +1,5 @@
 # An integer beyond ±(2⁵³ − 1) breaks a rule of reading YAML, as a key written
-# twice does: `yaml`, alone, at (root). Quoted, it would be a number atom past
+# twice does: `yaml`, alone, at $case. Quoted, it would be a number atom past
 # the bound: `bound`, at its path.
 contract:
   for_some:

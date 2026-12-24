@@ -8,16 +8,16 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.t[0]", round: 0}
+        - {unknown: b, at: "accepts.t[0]", round: 0}
       sealed:
-        - {node: tokens, at: contract.rules.fit, round: 1}
+        - {node: tokens, at: rules.fit, round: 1}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: contract.let.tokens, membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
+    - {at: let.tokens, membership: {domain: int, ge: 1}}
+    - {at: "yields.z[0]", membership: {domain: int, ge: 1}}
 invocations:
   six:
     outcome: accepted
@@ -28,8 +28,8 @@ invocations:
   none:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.let.tokens, value: 0}
+      - {check: membership, at: let.tokens, value: 0}
   negative:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.let.tokens, value: -2}
+      - {check: membership, at: let.tokens, value: -2}

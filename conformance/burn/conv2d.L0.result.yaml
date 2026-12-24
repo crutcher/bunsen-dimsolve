@@ -13,24 +13,24 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: c_out, at: "contract.accepts.bias[0]", round: 0}
-        - {unknown: cg, at: "contract.accepts.weight[1]", round: 0}
-        - {unknown: kh, at: "contract.accepts.weight[2]", round: 0}
-        - {unknown: kw, at: "contract.accepts.weight[3]", round: 0}
-        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
-        - {unknown: h, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: w, at: "contract.accepts.x[3]", round: 0}
-      checks: ["contract.accepts.weight[0]", "contract.accepts.x[1]", contract.let.oh/0/0, contract.let.ow/0/0]
+        - {unknown: c_out, at: "accepts.bias[0]", round: 0}
+        - {unknown: cg, at: "accepts.weight[1]", round: 0}
+        - {unknown: kh, at: "accepts.weight[2]", round: 0}
+        - {unknown: kw, at: "accepts.weight[3]", round: 0}
+        - {unknown: b, at: "accepts.x[0]", round: 0}
+        - {unknown: h, at: "accepts.x[2]", round: 0}
+        - {unknown: w, at: "accepts.x[3]", round: 0}
+      checks: ["accepts.weight[0]", "accepts.x[1]", "let.oh.+[0].div[0]", "let.ow.+[0].div[0]"]
 template:
   implied:
-    - {at: contract.let.oh/0/1, membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: contract.let.ow/0/1, membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "let.oh.+[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "let.ow.+[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[3]", membership: {domain: int, ge: 1}}
 instances:
   plain: {outcome: instantiated}
   strided: {outcome: instantiated}
@@ -63,9 +63,9 @@ invocations:
   channels:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.x[1]", value: 3}
+      - {check: equality, at: "accepts.x[1]", value: 3}
   tiny:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.yields.y[2]", value: 0}
-      - {check: membership, at: "contract.yields.y[3]", value: 0}
+      - {check: membership, at: "yields.y[2]", value: 0}
+      - {check: membership, at: "yields.y[3]", value: 0}

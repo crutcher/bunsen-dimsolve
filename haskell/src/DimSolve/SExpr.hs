@@ -1,6 +1,6 @@
 {- |
 Module      : DimSolve.SExpr
-Description : S-expression text: the reader, the printer, and term paths
+Description : S-expression text: the reader, the printer, and sub-expressions by index
 
 Expressions are written as S-expression text inside YAML strings
 (@spec/format.md@, Expressions). This module reads that text into a plain
@@ -143,9 +143,9 @@ renderSExpr = \case
     Atom a -> a
     List xs -> "(" <> T.unwords (map renderSExpr xs) <> ")"
 
-{- | The sub-expression at a term path (@spec/format.md@, Paths): one argument
-index for each step into a list, counted from 0, with the operator, the list's
-first item, not counted. Gives 'Nothing' when a step leaves the tree.
+{- | The sub-expression that argument indices lead to: the index of each step of
+a term path (@spec/format.md@, Paths), counted from 0, with the operator, the
+list's first item, not counted. Gives 'Nothing' when a step leaves the tree.
 
 >>> let e = either (error . show) id (readSExpr "(+ (* h_win tile) 2)")
 >>> renderSExpr <$> subTerm [0] e

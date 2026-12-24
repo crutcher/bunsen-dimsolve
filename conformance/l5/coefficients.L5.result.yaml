@@ -12,16 +12,16 @@ determination:
   cases:
     - bindings: []
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.b[0]"], unknowns: [h, w], round: 1}
-      checks: ["contract.accepts.a[1]", "contract.accepts.b[1]"]
+        - {block: ["accepts.a[0]", "accepts.b[0]"], unknowns: [h, w], round: 1}
+      checks: ["accepts.a[1]", "accepts.b[1]"]
 template:
   implied:
-    - {at: "contract.accepts.b[0]/0/0/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
-    - {at: "contract.accepts.b[0]/0/0/1", membership: {domain: int}, pruned: true}
-    - {at: "contract.accepts.b[1]/0/0/0", membership: {domain: rat, ne: 0}, when: ["(< k 0)"], pruned: true}
-    - {at: "contract.accepts.b[1]/0/0/1", membership: {domain: int}, pruned: true}
+    - {at: "accepts.b[0].+[0].*[0].^[0]", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+    - {at: "accepts.b[0].+[0].*[0].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.b[1].+[0].*[0].^[0]", membership: {domain: rat, ne: 0}, when: ["(< k 0)"], pruned: true}
+    - {at: "accepts.b[1].+[0].*[0].^[1]", membership: {domain: int}, pruned: true}
   determinacy:
-    - {block: ["contract.accepts.a[0]", "contract.accepts.b[0]"], variables: [h, w]}
+    - {block: ["accepts.a[0]", "accepts.b[0]"], variables: [h, w]}
   call: []
 instances:
   cube: {outcome: instantiated}

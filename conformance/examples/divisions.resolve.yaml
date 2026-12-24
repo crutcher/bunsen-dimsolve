@@ -10,84 +10,84 @@ system:
   accepts: {x: 3}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: div
       args:
-        - {term: "contract.accepts.x[0]/0"}
+        - {term: "accepts.x[0].div[0]"}
         - tile
-      value: {quotient: "contract.accepts.x[0]"}
+      value: {quotient: "accepts.x[0]"}
       time: call
-    "contract.accepts.x[0]/0":
+    "accepts.x[0].div[0]":
       apply: "*"
       args: [h, s]
       time: call
-    "contract.accepts.x[1]":
+    "accepts.x[1]":
       apply: mod
       args:
-        - {term: "contract.accepts.x[1]/0"}
+        - {term: "accepts.x[1].mod[0]"}
         - tile
-      value: {remainder: "contract.accepts.x[0]"}
+      value: {remainder: "accepts.x[0]"}
       time: call
-    "contract.accepts.x[1]/0":
+    "accepts.x[1].mod[0]":
       apply: "*"
       args: [h, s]
       time: call
-    contract.rules.even/1:
+    "rules.even.=[1]":
       apply: mod
       args: [w, 2]
-      value: {remainder: contract.rules.even/1}
+      value: {remainder: "rules.even.=[1]"}
       time: call
-    "contract.yields.y[0]":
+    "yields.y[0]":
       apply: ceil
       args:
-        - {term: "contract.yields.y[0]/0"}
-      value: {quotient: "contract.yields.y[0]"}
+        - {term: "yields.y[0].ceil[0]"}
+      value: {quotient: "yields.y[0]"}
       time: call
-    "contract.yields.y[0]/0":
+    "yields.y[0].ceil[0]":
       apply: /
       args: [h, 2]
       time: call
-    "contract.yields.y[1]":
+    "yields.y[1]":
       apply: floor
       args:
-        - {term: "contract.yields.y[1]/0"}
-      value: {quotient: "contract.yields.y[1]"}
+        - {term: "yields.y[1].floor[0]"}
+      value: {quotient: "yields.y[1]"}
       time: call
-    "contract.yields.y[1]/0":
+    "yields.y[1].floor[0]":
       apply: /
       args:
-        - {term: "contract.yields.y[1]/0/0"}
+        - {term: "yields.y[1].floor[0]./[0]"}
         - 4
       time: call
-    "contract.yields.y[1]/0/0":
+    "yields.y[1].floor[0]./[0]":
       apply: "*"
       args: [w, 3]
       time: call
   yields:
     y:
-      - {term: "contract.yields.y[0]"}
-      - {term: "contract.yields.y[1]"}
+      - {term: "yields.y[0]"}
+      - {term: "yields.y[1]"}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
-    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
-    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: w}
-    - {at: contract.rules.even, left: 0, right: {term: contract.rules.even/1}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: {term: "accepts.x[1]"}}
+    - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: w}
+    - {at: rules.even, left: 0, right: {term: "rules.even.=[1]"}}
   divisions:
-    - {at: "contract.accepts.x[0]", dividend: {term: "contract.accepts.x[0]/0"}, divisor: tile}
-    - {at: contract.rules.even/1, dividend: w, divisor: 2}
-    - {at: "contract.yields.y[0]", dividend: {term: "contract.yields.y[0]/0"}, divisor: 1}
-    - {at: "contract.yields.y[1]", dividend: {term: "contract.yields.y[1]/0"}, divisor: 1}
+    - {at: "accepts.x[0]", dividend: {term: "accepts.x[0].div[0]"}, divisor: tile}
+    - {at: "rules.even.=[1]", dividend: w, divisor: 2}
+    - {at: "yields.y[0]", dividend: {term: "yields.y[0].ceil[0]"}, divisor: 1}
+    - {at: "yields.y[1]", dividend: {term: "yields.y[1].floor[0]"}, divisor: 1}
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[2]", of: {given: "$accept.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
   requirements:
-    - {at: "contract.accepts.x[0]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
-    - {at: "contract.accepts.x[1]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "accepts.x[0].div[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "accepts.x[1].mod[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
   instances:
     base: {tile: 32, s: 1}
     flat: {tile: 32, s: 0}

@@ -5,10 +5,11 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Ratio (denominator, numerator, (%))
 import DimSolve.Eval
 import DimSolve.Expr
-import DimSolve.ExprSpec (genName)
+import DimSolve.ExprSpec (genName, tagged)
 import DimSolve.Membership (Membership)
 import DimSolve.Number (bounded, isBounded, maxMagnitude)
 import DimSolve.Operand (integers, ratGt0, ratNe0)
+import DimSolve.Path (TermStep (..))
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -212,13 +213,13 @@ tests =
             , testProperty "an unbound name is reported at its path" $
                 forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p ->
                     let unbound m = if m == missing then Nothing else env m
-                     in evalExpr unbound (replaceAt p (Ref missing) e)
-                            === Left (EvalError p (Unbound missing))
+                        e' = replaceAt p (Ref missing) e
+                     in evalExpr unbound e' === Left (EvalError (tagged (exprSExpr e') p) (Unbound missing))
             , testCase "if evaluates only the branch its condition picks" $ do
                 let bad = Apply Quot [Number 1, Number 0]
                     pick c = Apply If [Compare Lt (Number c) (Number 1), Number 7, bad]
                 evalExpr env (pick 0) @?= Right 7
-                evalExpr env (pick 2) @?= Left (EvalError [2, 1] (zeroOf ratNe0))
+                evalExpr env (pick 2) @?= Left (EvalError [TermStep "if" 2, TermStep "/" 1] (zeroOf ratNe0))
             , testProperty "a short if is the long one, with then 1 and else 0" $
                 forAll genSafe $ \a -> forAll genSafe $ \b -> forAll genSafe $ \e ->
                     let p = Compare Lt a b
@@ -236,13 +237,13 @@ tests =
                 evalExpr env (guarded 4) @?= Right (1 / 4)
             , testCase "a relation in a value's place, and a value in a relation's" $ do
                 evalExpr env (Apply Add [Number 1, Compare Eq (Number 1) (Number 1)])
-                    @?= Left (EvalError [1] RelationAsValue)
+                    @?= Left (EvalError [TermStep "+" 1] RelationAsValue)
                 evalExpr env (Apply If [Number 1, Number 2, Number 3])
-                    @?= Left (EvalError [0] ValueAsRelation)
+                    @?= Left (EvalError [TermStep "if" 0] ValueAsRelation)
                 evalRelation env (Number 1) @?= Left (EvalError [] ValueAsRelation)
-            , testCase "a relation's sides are at 0 and 1" $
+            , testCase "a relation's sides are at its steps 0 and 1" $
                 evalRelation env (Compare Le (Number 1) (Apply Quot [Number 1, Number 0]))
-                    @?= Left (EvalError [1, 1] (zeroOf ratNe0))
+                    @?= Left (EvalError [TermStep "<=" 1, TermStep "/" 1] (zeroOf ratNe0))
             ]
         ]
 
@@ -332,7 +333,7 @@ exactUntilBound = forAll (resize 12 genWideExpr) $ \e ->
             . cover 20 (null firstPast) "every term bounded"
             . cover 20 (not (null firstPast)) "a term past the bound"
             $ evalExpr env e === case (firstPast, terms) of
-                (p : _, _) -> Left (EvalError p ValuePastBound)
+                (p : _, _) -> Left (EvalError (tagged (exprSExpr e) p) ValuePastBound)
                 ([], _ : _) -> Right (snd (last terms))
                 ([], []) -> Right (case e of Number q -> q; _ -> 0)
 
@@ -402,5 +403,5 @@ invertForward = forAll genFolded $ \(op, xs) -> forAll (chooseInt (0, length xs 
 
 zeroAtLeaf :: Property
 zeroAtLeaf = forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p -> forAll genSafe $ \x ->
-    evalExpr env (replaceAt p (Apply Quot [x, Number 0]) e)
-        === Left (EvalError (p <> [1]) (zeroOf ratNe0))
+    let e' = replaceAt p (Apply Quot [x, Number 0]) e
+     in evalExpr env e' === Left (EvalError (tagged (exprSExpr e') (p <> [1])) (zeroOf ratNe0))

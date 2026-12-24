@@ -49,6 +49,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (Code (..))
 import DimSolve.Number (isBounded, parseNumber, renderNumber)
+import DimSolve.Path (TermStep (..))
 import DimSolve.Profile (Level (..))
 import DimSolve.SExpr (SExpr (..))
 
@@ -291,33 +292,37 @@ data Expr
     deriving stock (Eq, Show)
 
 {- | Reads an S-expression as an expression. Gives every problem in it, each with
-its term path: one argument index for each step into a list, the operator not
-counted.
+its term path: one 'TermStep' for each list it steps into, naming the list's first
+token as written and the argument's index, the operator not counted.
 
 * A token that is neither a number atom nor a name: 'Syntax', at its path.
 * A number atom past the bound, once reduced ("DimSolve.Number".'isBounded'):
   'Bound', at its path.
 * A reserved word as an argument: 'ReservedName', at its path.
 * A list whose first item is not an operator or a relation: 'Syntax', at the
-  list's path.
+  list's path. When that item is itself a list, nothing inside the list is
+  checked, since a step into it would have no token to name.
 * An operator or a relation with the wrong number of arguments: 'Arity', at the
   list's path.
 
 >>> readExpr (List [Atom "+", Atom "a"])
 Left [([],Arity)]
 >>> readExpr (List [Atom "*", Atom "1.5", List [Atom "neg", Atom "off"], List [Atom "f", Atom "x"]])
-Left [([0],Syntax),([1,0],ReservedName),([2],Syntax)]
+Left [([TermStep {stepOp = "*", stepIndex = 0}],Syntax),([TermStep {stepOp = "*", stepIndex = 1},TermStep {stepOp = "neg", stepIndex = 0}],ReservedName),([TermStep {stepOp = "*", stepIndex = 2}],Syntax)]
 >>> readExpr (List [Atom "+", Atom "18014398509481982/2", Atom "1/9007199254740992"])
-Left [([1],Bound)]
+Left [([TermStep {stepOp = "+", stepIndex = 1}],Bound)]
+>>> readExpr (List [List [Atom "+", Atom "a"], Atom "true"])
+Left [([],Syntax)]
 -}
-readExpr :: SExpr -> Either [([Int], Code)] Expr
+readExpr :: SExpr -> Either [([TermStep], Code)] Expr
 readExpr = go
   where
     go = \case
         Atom t -> atom t
         List [] -> Left [([], Syntax)]
+        List (List _ : _) -> Left [([], Syntax)]
         List (headItem : args) ->
-            let read' = arguments args
+            let read' = arguments (headWord headItem) args
              in case headItem of
                     Atom w
                         | Just op <- lookup w operators ->
@@ -329,10 +334,14 @@ readExpr = go
                                     -- Not reached: withArity has refused any other count.
                                     _ -> Left []
                     _ -> Left (([], Syntax) : problems read')
-    arguments args = case partitionEithers (zipWith argument [0 :: Int ..] args) of
+    headWord = \case
+        Atom w -> w
+        -- Not reached: a list whose first item is a list is refused above.
+        List _ -> ""
+    arguments w args = case partitionEithers (zipWith (argument w) [0 :: Int ..] args) of
         ([], es) -> Right es
         (ps, _) -> Left (concat ps)
-    argument i e = either (Left . map (\(p, c) -> (i : p, c))) Right (go e)
+    argument w i e = either (Left . map (\(p, c) -> (TermStep w i : p, c))) Right (go e)
     withArity a args r
         | fits a (length args) = r
         | otherwise = Left (([], Arity) : problems r)

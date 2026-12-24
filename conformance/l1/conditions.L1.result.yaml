@@ -11,24 +11,24 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.a[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.a[1]", round: 1}
-        - {unknown: u, at: contract.rules.one, round: 1}
-        - {unknown: v, at: contract.rules.two, round: 1}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.a[1]", round: 1}
+        - {unknown: u, at: rules.one, round: 1}
+        - {unknown: v, at: rules.two, round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {at: "contract.accepts.a[0]/0", membership: {domain: rat, ne: 0}}
-    - {at: "contract.accepts.a[1]/0", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[0].*[0]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1].*[0]", membership: {domain: rat, ne: 0}, pruned: true}
   call:
-    - {at: contract.rules.one/0/1, membership: {domain: rat, ne: 0}}
-    - {at: contract.rules.two/0/1, membership: {domain: rat, ne: 0}}
+    - {at: "rules.one.=[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.two.=[0]./[1]", membership: {domain: rat, ne: 0}}
 instances:
   both:
     outcome: undetermined
     free: [h, w]
-  vacuous: {outcome: vacuous, at: contract.rules.one/0}
+  vacuous: {outcome: vacuous, at: "rules.one.=[0]"}
   fine: {outcome: instantiated}
 invocations:
   fits:

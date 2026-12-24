@@ -9,53 +9,53 @@ system:
   accepts: {a: 2, b: 1, c: 1}
   syms: []
   terms:
-    "contract.accepts.a[1]":
+    "accepts.a[1]":
       apply: "*"
       args:
         - h
-        - {term: "contract.accepts.a[1]/1"}
+        - {term: "accepts.a[1].*[1]"}
       time: call
-    "contract.accepts.a[1]/1":
+    "accepts.a[1].*[1]":
       apply: ^
       args: [2, t]
       time: parameter
-    "contract.accepts.b[0]":
+    "accepts.b[0]":
       apply: "*"
       args:
         - h
-        - {term: "contract.accepts.b[0]/1"}
+        - {term: "accepts.b[0].*[1]"}
       time: call
-    "contract.accepts.b[0]/1":
+    "accepts.b[0].*[1]":
       apply: /
       args: [1, u]
       time: parameter
-    "contract.accepts.c[0]":
+    "accepts.c[0]":
       apply: "*"
       args:
         - h
-        - {term: "contract.accepts.c[0]/1"}
+        - {term: "accepts.c[0].*[1]"}
       time: call
-    "contract.accepts.c[0]/1":
+    "accepts.c[0].*[1]":
       apply: ^
       args: [3, t]
       time: parameter
   yields: {}
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: h}
-    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
-    - {at: "contract.accepts.b[0]", left: {given: "contract.accepts.b[0]"}, right: {term: "contract.accepts.b[0]"}}
-    - {at: "contract.accepts.c[0]", left: {given: "contract.accepts.c[0]"}, right: {term: "contract.accepts.c[0]"}}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: h}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: "accepts.b[0]", left: {given: "$accept.b[0]"}, right: {term: "accepts.b[0]"}}
+    - {at: "accepts.c[0]", left: {given: "$accept.c[0]"}, right: {term: "accepts.c[0]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.b[0]", of: {given: "contract.accepts.b[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.c[0]", of: {given: "contract.accepts.c[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[0]", of: {given: "$accept.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.c[0]", of: {given: "$accept.c[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
   requirements:
-    - {at: "contract.accepts.a[1]/1/1", of: t, membership: {domain: int}, time: parameter}
-    - {at: "contract.accepts.b[0]/1/1", of: u, membership: {domain: rat, ne: 0}, time: parameter}
-    - {at: "contract.accepts.c[0]/1/1", of: t, membership: {domain: int}, time: parameter}
+    - {at: "accepts.a[1].*[1].^[1]", of: t, membership: {domain: int}, time: parameter}
+    - {at: "accepts.b[0].*[1]./[1]", of: u, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "accepts.c[0].*[1].^[1]", of: t, membership: {domain: int}, time: parameter}
   instances:
     bound_first: {t: 60, u: 0}
     implied_first: {t: 34, u: 0}

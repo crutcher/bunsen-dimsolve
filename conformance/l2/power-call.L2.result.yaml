@@ -6,9 +6,9 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: m, at: "contract.accepts.d[0]", round: 0}
+        - {unknown: m, at: "accepts.d[0]", round: 0}
       blocks:
-        - {block: ["contract.accepts.b[0]", "contract.accepts.b[1]"], unknowns: [p, q], round: 1}
+        - {block: ["accepts.b[0]", "accepts.b[1]"], unknowns: [p, q], round: 1}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
@@ -27,8 +27,8 @@ invocations:
   minus_one:
     outcome: rejected
     failures:
-      - {check: determinacy, at: "contract.accepts.b[0]"}
+      - {check: determinacy, at: "accepts.b[0]"}
   two:
     outcome: rejected
     failures:
-      - {check: bound, at: "contract.accepts.b[0]/1/0"}
+      - {check: bound, at: "accepts.b[0].+[1].*[0]"}

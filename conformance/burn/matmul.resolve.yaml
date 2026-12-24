@@ -13,28 +13,28 @@ system:
   yields:
     y: [bt, m, n]
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: bt}
-    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: m}
-    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: k}
-    - {at: "contract.accepts.b[0]", left: {given: "contract.accepts.b[0]"}, right: bt}
-    - {at: "contract.accepts.b[1]", left: {given: "contract.accepts.b[1]"}, right: k}
-    - {at: "contract.accepts.b[2]", left: {given: "contract.accepts.b[2]"}, right: n}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: bt}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: m}
+    - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: k}
+    - {at: "accepts.b[0]", left: {given: "$accept.b[0]"}, right: bt}
+    - {at: "accepts.b[1]", left: {given: "$accept.b[1]"}, right: k}
+    - {at: "accepts.b[2]", left: {given: "$accept.b[2]"}, right: n}
   divisions: []
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.b[0]", of: {given: "contract.accepts.b[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.b[1]", of: {given: "contract.accepts.b[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.b[2]", of: {given: "contract.accepts.b[2]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.bt, of: bt, membership: {domain: int}}
-    - {at: contract.for_some.k, of: k, membership: {domain: int}}
-    - {at: contract.for_some.m, of: m, membership: {domain: int}}
-    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[2]", of: {given: "$accept.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[0]", of: {given: "$accept.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[1]", of: {given: "$accept.b[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[2]", of: {given: "$accept.b[2]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.bt, of: bt, membership: {domain: int}}
+    - {at: for_some.k, of: k, membership: {domain: int}}
+    - {at: for_some.m, of: m, membership: {domain: int}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
   requirements:
-    - {at: "contract.yields.y[0]", of: bt, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: m, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[2]", of: n, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[0]", of: bt, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: m, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[2]", of: n, membership: {domain: int, ge: 1}, time: call}
   invocations:
     fits:
       shapes:

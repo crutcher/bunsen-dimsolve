@@ -6,14 +6,14 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: {remainder: "contract.accepts.a[0]/0"}, at: "contract.accepts.a[2]", round: 1}
+        - {unknown: {remainder: "accepts.a[0].+[0]"}, at: "accepts.a[2]", round: 1}
       blocks:
-        - block: ["contract.accepts.a[0]", "contract.accepts.a[0]/0/0"]
+        - block: ["accepts.a[0]", "accepts.a[0].+[0].div[0]"]
           unknowns:
             - h
-            - {quotient: "contract.accepts.a[0]/0"}
+            - {quotient: "accepts.a[0].+[0]"}
           round: 2
-      checks: ["contract.accepts.a[1]"]
+      checks: ["accepts.a[1]"]
 template: {implied: [], determinacy: [], call: []}
 invocations:
   fits:
@@ -24,4 +24,4 @@ invocations:
   apart:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.a[1]", value: 11}
+      - {check: equality, at: "accepts.a[1]", value: 11}

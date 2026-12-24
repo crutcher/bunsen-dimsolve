@@ -8,21 +8,21 @@ system:
   accepts: {a: 1}
   syms: []
   terms:
-    "contract.yields.y[0]":
+    "yields.y[0]":
       apply: div
       args: [h, 32]
-      value: {quotient: "contract.yields.y[0]"}
+      value: {quotient: "yields.y[0]"}
       time: call
   yields:
     y:
-      - {term: "contract.yields.y[0]"}
+      - {term: "yields.y[0]"}
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: n}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: n}
   divisions:
-    - {at: "contract.yields.y[0]", dividend: h, divisor: 32}
+    - {at: "yields.y[0]", dividend: h, divisor: 32}
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int}}
-    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
   requirements:
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}

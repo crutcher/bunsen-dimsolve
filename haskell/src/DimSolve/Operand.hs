@@ -22,13 +22,14 @@ over parameters.
 
 A 'Guard' keeps where each of its sides is written, so that a system file
 can name each side as an operand (@spec/format.md@, The system): an @if@'s
-condition's sides at @\/0\/0@ and @\/0\/1@ of the @if@, and the exponent of
-@^@ at @\/1@, beside the 0 that the base's guard compares it with.
+condition's sides at @.if[0].rel[0]@ and @.if[0].rel[1]@ of the @if@, with
+@rel@ its relation, and the exponent of @^@ at @.^[1]@, beside the 0 that the
+base's guard compares it with.
 
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply If [Compare Gt t (Number 0), Number 0, Apply Quot [Number 1, t]]
 >>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
-[([2,1],["(<= t 0)"])]
+[([TermStep {stepOp = "if", stepIndex = 2},TermStep {stepOp = "/", stepIndex = 1}],["(<= t 0)"])]
 -}
 module DimSolve.Operand (
     -- * Operand memberships
@@ -44,6 +45,9 @@ module DimSolve.Operand (
     guardExpr,
     sideExpr,
     relationGuard,
+    opStep,
+    relStep,
+    stepsInto,
 
     -- * Requirements
     Requirement (..),
@@ -58,9 +62,11 @@ module DimSolve.Operand (
 
 import DimSolve.Expr
 import DimSolve.Membership (Domain (..), Limit (..), Membership (..))
+import DimSolve.Path (TermStep (..))
 
 {- $setup
 >>> import DimSolve.Expr
+>>> import DimSolve.Path (TermStep (..))
 >>> import DimSolve.SExpr (renderSExpr)
 -}
 
@@ -104,11 +110,11 @@ operandRules = \case
     always i m = OperandRule i m Nothing
 
 {- | A guard: a relation between two sides, each with where it is written.
-@at@ is the kind of place: a term path in one expression, @[Int]@, or a
+@at@ is the kind of place: a term path in one expression, @[TermStep]@, or a
 'DimSolve.Path.Path' in the document.
 
 >>> let a = Ref (either (error . show) id (mkName "a"))
->>> renderSExpr (exprSExpr (guardExpr (Guard Lt (SideAt [0, 0] a) (SideNumber 0))))
+>>> renderSExpr (exprSExpr (guardExpr (Guard Lt (SideAt [TermStep "if" 0, TermStep "<" 0] a) (SideNumber 0))))
 "(< a 0)"
 -}
 data Guard at = Guard
@@ -135,7 +141,7 @@ guardExpr (Guard rel a b) = Compare rel (sideExpr a) (sideExpr b)
 
 {- | A side's expression.
 
->>> sideExpr (SideNumber 0 :: Side [Int])
+>>> sideExpr (SideNumber 0 :: Side [TermStep])
 Number (0 % 1)
 -}
 sideExpr :: Side at -> Expr
@@ -143,30 +149,50 @@ sideExpr = \case
     SideAt _ e -> e
     SideNumber q -> Number q
 
-{- | A relation written at a place as a guard, its sides at @\/0@ and @\/1@ of
-it, given how to step from the place; 'Nothing' for an expression that is
-not a relation.
+{- | A relation written at a place as a guard, its sides at @.rel[0]@ and
+@.rel[1]@ of it, given how to step from the place; 'Nothing' for an expression
+that is not a relation.
 
 >>> let a = Ref (either (error . show) id (mkName "a"))
->>> relationGuard (\step -> [2] <> step) (Compare Gt a (Number 1))
-Just (Guard {guardRelation = Gt, guardLeft = SideAt [2,0] (Ref (Name "a")), guardRight = SideAt [2,1] (Number (1 % 1))})
+>>> fmap guardLeft (relationGuard id (Compare Gt a (Number 1)))
+Just (SideAt [TermStep {stepOp = ">", stepIndex = 0}] (Ref (Name "a")))
 -}
-relationGuard :: ([Int] -> at) -> Expr -> Maybe (Guard at)
+relationGuard :: ([TermStep] -> at) -> Expr -> Maybe (Guard at)
 relationGuard place = \case
-    Compare rel a b -> Just (Guard rel (SideAt (place [0]) a) (SideAt (place [1]) b))
+    Compare rel a b -> Just (Guard rel (SideAt (place [relStep rel 0]) a) (SideAt (place [relStep rel 1]) b))
     _ -> Nothing
+
+-- | A step into an operator's list.
+opStep :: Operator -> Int -> TermStep
+opStep = TermStep . operatorWord
+
+-- | A step into a relation's list.
+relStep :: Relation -> Int -> TermStep
+relStep = TermStep . relationWord
+
+{- | A term's arguments, each with the step into it.
+
+>>> let a = Ref (either (error . show) id (mkName "a"))
+>>> map fst (stepsInto (Apply Div [a, Number 2]))
+[TermStep {stepOp = "div", stepIndex = 0},TermStep {stepOp = "div", stepIndex = 1}]
+-}
+stepsInto :: Expr -> [(TermStep, Expr)]
+stepsInto = \case
+    Apply op args -> [(opStep op i, x) | (i, x) <- zip [0 ..] args]
+    Compare rel x y -> [(relStep rel 0, x), (relStep rel 1, y)]
+    _ -> []
 
 {- | An operand's requirement, in an expression: the membership its operator
 puts on it, where forward evaluation reaches it.
 -}
 data Requirement = Requirement
-    { requirementAt :: [Int]
+    { requirementAt :: [TermStep]
     -- ^ The operand's term path in the expression.
     , requirementOperand :: Expr
     -- ^ The operand, as written.
     , requirementMembership :: Membership
     -- ^ The membership its value must be in.
-    , requirementGuards :: [Guard [Int]]
+    , requirementGuards :: [Guard [TermStep]]
     -- ^ Its guards, outermost first: relations that hold where evaluation reaches it.
     }
     deriving stock (Eq, Show)
@@ -186,33 +212,32 @@ guard to give them.
 >>> let k = Ref (either (error . show) id (mkName "k"))
 >>> let e = Apply Pow [Apply Quot [Number 1, k], k]
 >>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
-[([0],["(< k 0)"]),([1],[]),([0,1],[])]
->>> map requirementGuards (take 1 (requirements e))
-[[Guard {guardRelation = Lt, guardLeft = SideAt [1] (Ref (Name "k")), guardRight = SideNumber (0 % 1)}]]
+[([TermStep {stepOp = "^", stepIndex = 0}],["(< k 0)"]),([TermStep {stepOp = "^", stepIndex = 1}],[]),([TermStep {stepOp = "^", stepIndex = 0},TermStep {stepOp = "/", stepIndex = 1}],[])]
 -}
 requirements :: Expr -> [Requirement]
 requirements = go [] []
   where
     go path guards = \case
         Apply If (Compare rel a b : branches) ->
-            let condition r = Guard r (SideAt (path <> [0, 0]) a) (SideAt (path <> [0, 1]) b)
-             in go (path <> [0]) guards (Compare rel a b)
+            let side j = path <> [opStep If 0, relStep rel j]
+                condition r = Guard r (SideAt (side 0) a) (SideAt (side 1) b)
+             in go (path <> [opStep If 0]) guards (Compare rel a b)
                     <> concat
-                        [ go (path <> [i]) (guards <> [guard]) branch
+                        [ go (path <> [opStep If i]) (guards <> [guard]) branch
                         | (i, guard, branch) <- zip3 [1, 2] [condition rel, condition (negated rel)] branches
                         ]
-        Apply If (cond : _) -> go (path <> [0]) guards cond
+        Apply If (cond : _) -> go (path <> [opStep If 0]) guards cond
         Apply op args ->
-            [ Requirement (path <> [i]) a m (guards <> guardOf g args)
+            [ Requirement (path <> [opStep op i]) a m (guards <> guardOf op g args)
             | OperandRule i m g <- operandRules op
             , Just a <- [index i args]
             ]
-                <> concat [go (path <> [i]) guards a | (i, a) <- zip [0 ..] args]
-        Compare _ a b -> go (path <> [0]) guards a <> go (path <> [1]) guards b
+                <> concat [go (path <> [opStep op i]) guards a | (i, a) <- zip [0 ..] args]
+        Compare rel a b -> go (path <> [relStep rel 0]) guards a <> go (path <> [relStep rel 1]) guards b
         _ -> []
       where
-        guardOf g args =
-            [ Guard rel (SideAt (path <> [j]) k) (SideNumber q)
+        guardOf op g args =
+            [ Guard rel (SideAt (path <> [opStep op j]) k) (SideNumber q)
             | Just (j, rel, q) <- [g]
             , Just k <- [index j args]
             ]
@@ -222,11 +247,11 @@ within the bound (@spec/format.md@, Numbers), where forward evaluation reaches
 it.
 -}
 data Computed = Computed
-    { computedAt :: [Int]
+    { computedAt :: [TermStep]
     -- ^ The term's path in the expression.
     , computedTerm :: Expr
     -- ^ The term, as written: an operator, never @if@, applied to its arguments.
-    , computedGuards :: [Guard [Int]]
+    , computedGuards :: [Guard [TermStep]]
     -- ^ Its guards, outermost first: the conditions of the @if@s whose branches it is in.
     }
     deriving stock (Eq, Show)
@@ -244,24 +269,25 @@ nothing of its own: its value is its branch's.
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply Add [Number 1, Apply If [Compare Gt t (Number 0), Apply Pow [t, Number 2], Number 0]]
 >>> [(computedAt c, map (renderSExpr . exprSExpr) (computedWhen c)) | c <- computedTerms e]
-[([],[]),([1,1],["(> t 0)"])]
+[([],[]),([TermStep {stepOp = "+", stepIndex = 1},TermStep {stepOp = "if", stepIndex = 1}],["(> t 0)"])]
 -}
 computedTerms :: Expr -> [Computed]
 computedTerms = go [] []
   where
     go path guards = \case
         Apply If (Compare rel a b : branches) ->
-            let condition r = Guard r (SideAt (path <> [0, 0]) a) (SideAt (path <> [0, 1]) b)
-             in go (path <> [0]) guards (Compare rel a b)
+            let side j = path <> [opStep If 0, relStep rel j]
+                condition r = Guard r (SideAt (side 0) a) (SideAt (side 1) b)
+             in go (path <> [opStep If 0]) guards (Compare rel a b)
                     <> concat
-                        [ go (path <> [i]) (guards <> [guard]) branch
+                        [ go (path <> [opStep If i]) (guards <> [guard]) branch
                         | (i, guard, branch) <- zip3 [1, 2] [condition rel, condition (negated rel)] branches
                         ]
-        Apply If (cond : _) -> go (path <> [0]) guards cond
+        Apply If (cond : _) -> go (path <> [opStep If 0]) guards cond
         Apply If [] -> []
-        e@(Apply _ args) ->
-            Computed path e guards : concat [go (path <> [i]) guards a | (i, a) <- zip [0 ..] args]
-        Compare _ a b -> go (path <> [0]) guards a <> go (path <> [1]) guards b
+        e@(Apply op args) ->
+            Computed path e guards : concat [go (path <> [opStep op i]) guards a | (i, a) <- zip [0 ..] args]
+        Compare rel a b -> go (path <> [relStep rel 0]) guards a <> go (path <> [relStep rel 1]) guards b
         _ -> []
 
 -- | A list's element at an index, if it has one.

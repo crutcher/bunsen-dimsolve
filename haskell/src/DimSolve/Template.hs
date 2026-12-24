@@ -19,7 +19,7 @@ the cover rule leaves out (@spec/stages.md@, prune), and each item is
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let t = completeTemplate r (determine SolveL1 (purify r))
 >>> [(renderPath (impliedAt q), pruned) | Marked q pruned <- templateCall t]
-[("contract.yields.y[0]",True),("contract.yields.y[1]",False)]
+[("yields.y[0]",True),("yields.y[1]",False)]
 -}
 module DimSolve.Template (
     Marked (..),

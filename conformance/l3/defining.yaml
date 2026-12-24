@@ -1,5 +1,5 @@
 # Two divisions read h: the first binds it by its defining equation; the
-# second's, at a[2]/0, binds nothing and is checked, with the value of its
+# second's, at a[2].div[0], binds nothing and is checked, with the value of its
 # dividend, (+ h 1).
 contract:
   for_some:

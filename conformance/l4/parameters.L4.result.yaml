@@ -12,16 +12,16 @@ determination:
   cases:
     - when: ["(> pad 0)"]
       bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
       checks: []
     - when: ["(<= pad 0)"]
       bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {at: "contract.accepts.x[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}
+    - {at: "accepts.x[0].if[2].*[0]", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}
   call: []
 instances:
   padded: {outcome: instantiated}
@@ -41,6 +41,6 @@ invocations:
   uneven:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.h, value: "7/3"}
+      - {check: membership, at: for_some.h, value: "7/3"}
   flattened:
     outcome: not_run

@@ -10,12 +10,12 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
-      checks: ["contract.accepts.x[1]"]
+        - {unknown: h, at: "accepts.x[0]", round: 0}
+      checks: ["accepts.x[1]"]
 template: {implied: [], determinacy: [], call: []}
 instances:
   t32: {outcome: instantiated}
-  t65: {outcome: refused, check: rule, at: contract.rules.tile_fits}
+  t65: {outcome: refused, check: rule, at: rules.tile_fits}
 invocations:
   fits:
     outcome: accepted

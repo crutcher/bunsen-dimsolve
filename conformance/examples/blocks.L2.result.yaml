@@ -10,17 +10,17 @@ determination:
   outcome: solvable                            # h and w by a block, n by sum, then s and t by a block
   cases:
     - bindings:
-        - {unknown: n, at: contract.rules.sum, round: 2}
+        - {unknown: n, at: rules.sum, round: 2}
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
-        - {block: ["contract.accepts.p[0]", "contract.accepts.p[1]"], unknowns: [s, t], round: 3}
-      checks: ["contract.accepts.a[2]"]
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.p[0]", "accepts.p[1]"], unknowns: [s, t], round: 3}
+      checks: ["accepts.a[2]"]
 template:
   implied: []
   determinacy:
-    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}   # singular when k is -1
+    - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}   # singular when k is -1
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: undetermined, free: [h, n, s, t, w]}
@@ -35,14 +35,14 @@ invocations:
   apart:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.a[2]", value: 5}
+      - {check: equality, at: "accepts.a[2]", value: 5}
   thirds:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.h, value: "13/3"}
-      - {check: membership, at: contract.for_some.w, value: "4/3"}
+      - {check: membership, at: for_some.h, value: "13/3"}
+      - {check: membership, at: for_some.w, value: "4/3"}
   singular:
     outcome: rejected
     failures:
-      - {check: determinacy, at: "contract.accepts.p[0]"}
+      - {check: determinacy, at: "accepts.p[0]"}
   unrun: {outcome: not_run}

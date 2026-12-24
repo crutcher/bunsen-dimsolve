@@ -12,12 +12,12 @@ determination:
   needs:
     level: L3
     extensions: [propagate]
-  at: contract.for_some.a
+  at: for_some.a
 template:
   implied:
-    - {at: "contract.accepts.x[3]/0/0/1", membership: {domain: rat, ne: 0}}
-    - {at: contract.rules.r1/1/0/1, membership: {domain: rat, ne: 0}}
+    - {at: "accepts.x[3].mod[0].neg[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.r1.=[1].ceil[0]./[1]", membership: {domain: rat, ne: 0}}
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   i: {outcome: instantiated}

@@ -9,15 +9,15 @@ determination:
   outcome: solvable  # one case: h and w in round 0
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 0}
-      checks: ["contract.accepts.x[2]", "contract.accepts.x[3]"]
+        - {unknown: h, at: "accepts.x[0]", round: 0}
+        - {unknown: w, at: "accepts.x[1]", round: 0}
+      checks: ["accepts.x[2]", "accepts.x[3]"]
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 invocations:
   fits:
     outcome: accepted
@@ -28,10 +28,10 @@ invocations:
   swapped:
     outcome: rejected
     failures:
-      - {check: rule, at: contract.rules.tall}
-      - {check: membership, at: "contract.yields.y[0]", value: 0}         # (if (> 2 4) (- 2 4) 0)
+      - {check: rule, at: rules.tall}
+      - {check: membership, at: "yields.y[0]", value: 0}         # (if (> 2 4) (- 2 4) 0)
   wrong:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.x[2]", value: 6}           # (max 6 2)
-      - {check: equality, at: "contract.accepts.x[3]", value: 2}           # (min 6 2)
+      - {check: equality, at: "accepts.x[2]", value: 6}           # (max 6 2)
+      - {check: equality, at: "accepts.x[3]", value: 2}           # (min 6 2)

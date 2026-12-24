@@ -14,7 +14,17 @@ import DimSolve.Expr
 import DimSolve.ExprSpec (genExpr, genName)
 import DimSolve.Membership (Written (..))
 import DimSolve.Number (isBounded, renderNumber)
-import DimSolve.Path (DocPath, Path, docRoot, inDocument, inTerm, renderPath, (.!), (./))
+import DimSolve.Path (
+    DocPath,
+    Path,
+    TermStep (..),
+    docRoot,
+    inDocument,
+    inTerm,
+    renderPath,
+    (.!),
+    (./),
+ )
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax
 import DimSolve.Yaml (maxInteger)
@@ -286,7 +296,7 @@ tests =
                     \path _ -> Just (DNumber ("\"" <> pastAtom path <> "\""), path, Bound)
             , testProperty "an expression holding a number atom past the bound, at its term path" $
                 injectedWith isExpr $
-                    \path _ -> Just (DExpr ("\"(+ 1 " <> pastAtom path <> ")\""), inTerm path [1], Bound)
+                    \path _ -> Just (DExpr ("\"(+ 1 " <> pastAtom path <> ")\""), inTerm path [TermStep "+" 1], Bound)
             ]
         , testGroup
             "the bound"
@@ -298,62 +308,62 @@ tests =
                         , "instances: {i: {t: 18014398509481982/2, u: 1/9007199254740992}}"
                         ]
                     )
-                    ["contract.for_some.c.le: bound", "instances.i.u: bound"]
+                    ["$case.instances.i.u: bound", "for_some.c.le: bound"]
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {a: [(* 2 9007199254740992), (neg 18014398509481982/2)]}"])
-                    ["contract.accepts.a[0]/1: bound"]
+                    ["accepts.a[0].*[1]: bound"]
             , testCase "a YAML integer past the bound is yaml, not bound" $
-                hasProblems (withBase "instances: {i: {t: 9007199254740992}}") ["(root): yaml"]
+                hasProblems (withBase "instances: {i: {t: 9007199254740992}}") ["$case: yaml"]
             ]
         , testGroup
             "each code, at its path"
             [ testCase "yaml" $ do
-                hasProblems "contract: [" ["(root): yaml"]
-                hasProblems "contract: 1\ncontract: 2" ["(root): yaml"]
+                hasProblems "contract: [" ["$case: yaml"]
+                hasProblems "contract: 1\ncontract: 2" ["$case: yaml"]
             , testCase "wrong_kind" $ do
-                hasProblems "[]" ["(root): wrong_kind"]
-                hasProblems "contract: [a]" ["contract: wrong_kind"]
+                hasProblems "[]" ["$case: wrong_kind"]
+                hasProblems "contract: [a]" ["$case.contract: wrong_kind"]
                 hasProblems
                     (contractOf ["for_some: {c: {domain: 5}}", "accepts: {a: {x: 1}}"])
-                    ["contract.accepts.a: wrong_kind", "contract.for_some.c.domain: wrong_kind"]
+                    ["accepts.a: wrong_kind", "for_some.c.domain: wrong_kind"]
                 hasProblems
                     (withBase "invocations: {k: {shapes: [a]}}")
-                    ["invocations.k.shapes: wrong_kind"]
+                    ["$case.invocations.k.shapes: wrong_kind"]
                 hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int, latent: 'yes'}}", "accepts: {a: [[]]}"]
                     )
-                    ["contract.accepts.a[0]: wrong_kind", "contract.for_some.c.latent: wrong_kind"]
+                    ["accepts.a[0]: wrong_kind", "for_some.c.latent: wrong_kind"]
             , testCase "unknown_key" $ do
-                hasProblems (withBase "extra: 1") ["extra: unknown_key"]
+                hasProblems (withBase "extra: 1") ["$case.extra: unknown_key"]
                 hasProblems
                     (contractOf ["for_some: {c: {domain: int, step: 2}}", "accepts: {a: [c]}"])
-                    ["contract.for_some.c.step: unknown_key"]
+                    ["for_some.c.step: unknown_key"]
             , testCase "missing_key" $ do
-                hasProblems "invocations: {}" ["contract: missing_key"]
-                hasProblems (contractOf ["accepts: {a: [1]}"]) ["contract.for_some: missing_key"]
+                hasProblems "invocations: {}" ["$case.contract: missing_key"]
+                hasProblems (contractOf ["accepts: {a: [1]}"]) ["for_some: missing_key"]
                 hasProblems
                     (contractOf ["for_some: {c: {ge: 1}}", "accepts: {a: [c]}"])
-                    ["contract.for_some.c.domain: missing_key"]
+                    ["for_some.c.domain: missing_key"]
                 hasProblems
                     (contractOf ["for_some: {}", "let: {s: {domain: int}}", "yields: {a: [s]}"])
-                    ["contract.let.s.be: missing_key"]
+                    ["let.s.be: missing_key"]
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {}"])
-                    ["contract.accepts: missing_key"]
+                    ["accepts: missing_key"]
             , testCase "syntax" $ do
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {a: [(+ a, 1.5, (+ a a-b), (f 1)]}"])
-                    [ "contract.accepts.a[0]: syntax"
-                    , "contract.accepts.a[1]: syntax"
-                    , "contract.accepts.a[2]/1: syntax"
-                    , "contract.accepts.a[3]: syntax"
+                    [ "accepts.a[0]: syntax"
+                    , "accepts.a[1]: syntax"
+                    , "accepts.a[2].+[1]: syntax"
+                    , "accepts.a[3]: syntax"
                     ]
                 hasProblems
                     ( contractOf
                         ["for_some: {2x: {domain: int}, 7: {domain: rat}}", "yields: {a: []}"]
                     )
-                    ["contract.for_some.2x: syntax", "contract.for_some.7: syntax"]
+                    ["for_some.2x: syntax", "for_some.7: syntax"]
             , testCase "not_a_number" $
                 hasProblems
                     ( yaml
@@ -362,7 +372,7 @@ tests =
                         , "invocations: {k: {shapes: {a: ['007']}}}"
                         ]
                     )
-                    ["instances.i.t: not_a_number", "invocations.k.shapes.a[0]: not_a_number"]
+                    ["$case.instances.i.t: not_a_number", "$case.invocations.k.shapes.a[0]: not_a_number"]
             , testCase "reserved_name" $
                 hasProblems
                     ( contractOf
@@ -370,15 +380,15 @@ tests =
                         , "accepts: {a: [true, (+ a div)]}"
                         ]
                     )
-                    [ "contract.accepts.a[0]: reserved_name"
-                    , "contract.accepts.a[1]/1: reserved_name"
-                    , "contract.for_some.true: reserved_name"
-                    , "contract.for_some.yes: reserved_name"
+                    [ "accepts.a[0]: reserved_name"
+                    , "accepts.a[1].+[1]: reserved_name"
+                    , "for_some.true: reserved_name"
+                    , "for_some.yes: reserved_name"
                     ]
             , testCase "arity" $
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {a: [(neg a b), (< a)]}"])
-                    ["contract.accepts.a[0]: arity", "contract.accepts.a[1]: arity"]
+                    ["accepts.a[0]: arity", "accepts.a[1]: arity"]
             , testCase "resolve's problems are not read's" $
                 hasProblems
                     ( contractOf
@@ -389,7 +399,7 @@ tests =
                     )
                     []
             , testCase "a position with a problem is looked no further into" $
-                hasProblems "contract: [{nonsense: 1}]" ["contract: wrong_kind"]
+                hasProblems "contract: [{nonsense: 1}]" ["$case.contract: wrong_kind"]
             ]
         ]
 
@@ -455,7 +465,7 @@ atomWithinBound = forAll genNear $ \(n, d, k) ->
             . cover 20 (isBounded q) "bounded"
             . cover 20 (not (isBounded q)) "past the bound"
             . cover 3 (isBounded q && denominator q * k > maxInteger) "bounded once reduced"
-            $ problemsOf doc === ["instances.i.t: bound" | not (isBounded q)]
+            $ problemsOf doc === ["$case.instances.i.t: bound" | not (isBounded q)]
   where
     genNear = do
         n <- near >>= \x -> elements [x, -x]

@@ -1,7 +1,7 @@
 # Resolve's output for never-holds.yaml.
 outcome: invalid
 problems:
-  - {at: contract.let.odd, code: operand_domain}
-  - {at: contract.requires.half, code: never_holds}
-  - {at: contract.requires.under, code: never_holds}
-  - {at: contract.rules.fails, code: never_holds}
+  - {at: let.odd, code: operand_domain}
+  - {at: requires.half, code: never_holds}
+  - {at: requires.under, code: never_holds}
+  - {at: rules.fails, code: never_holds}

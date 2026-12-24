@@ -9,5 +9,5 @@ determination:
   needs:
     level: L5
     extensions: [latent]
-  at: contract.let.s
+  at: let.s
 template: {implied: [], call: []}

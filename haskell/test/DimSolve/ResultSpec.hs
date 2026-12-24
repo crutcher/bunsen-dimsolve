@@ -76,12 +76,12 @@ pushedCase stage place big t h =
         Call -> "h"
     term = "(* " <> x <> " " <> num big <> ")"
     (placed, at) = case place of
-        InYield -> (["  yields: {y: [" <> term <> "]}"], "contract.yields.y[0]")
-        InsideYield -> (["  yields: {y: [(+ " <> term <> " 1)]}"], "contract.yields.y[0]/0")
-        InSym -> (["  let: {s: " <> term <> "}", "  yields: {y: [s]}"], "contract.let.s")
-        InLongSym -> (["  let: {s: {be: " <> term <> ", domain: int}}", "  yields: {y: [s]}"], "contract.let.s.be")
-        InRule -> (["  rules: {r: (> " <> term <> " 0)}"], "contract.rules.r/0")
-        InRequirement -> (["  requires: {q: {term: " <> term <> ", domain: int, ge: 1}}"], "contract.requires.q.term")
+        InYield -> (["  yields: {y: [" <> term <> "]}"], "yields.y[0]")
+        InsideYield -> (["  yields: {y: [(+ " <> term <> " 1)]}"], "yields.y[0].+[0]")
+        InSym -> (["  let: {s: " <> term <> "}", "  yields: {y: [s]}"], "let.s")
+        InLongSym -> (["  let: {s: {be: " <> term <> ", domain: int}}", "  yields: {y: [s]}"], "let.s.be")
+        InRule -> (["  rules: {r: (> " <> term <> " 0)}"], "rules.r.>[0]")
+        InRequirement -> (["  requires: {q: {term: " <> term <> ", domain: int, ge: 1}}"], "requires.q.term")
 
 {- | One term pushed past the bound gives @bound@ at its stage, at its path: a
 problem when it is constant, a refusal when it is over parameters, and a
@@ -270,13 +270,13 @@ tests =
                     , "template:"
                     , "  implied: []"
                     , "  determinacy:"
-                    , "    - {at: \"contract.accepts.a[1]/0/1\", membership: {domain: rat, ne: 0}, pruned: true}"
-                    , "    - {at: \"contract.accepts.a[2]/0/1\", membership: {domain: rat, ne: 0}, pruned: true}"
+                    , "    - {at: \"accepts.a[1].+[0].*[1]\", membership: {domain: rat, ne: 0}, pruned: true}"
+                    , "    - {at: \"accepts.a[2].+[0].*[1]\", membership: {domain: rat, ne: 0}, pruned: true}"
                     , "  call:"
-                    , "    - {at: \"contract.yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[3]\", membership: {domain: int, ge: 1}}"
+                    , "    - {at: \"yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
                     , "  tile_0:"
@@ -292,7 +292,7 @@ tests =
                     , "  height_not_tiled:"
                     , "    outcome: rejected"
                     , "    failures:"
-                    , "      - {check: membership, at: contract.for_some.h_win, value: 129/32}"
+                    , "      - {check: membership, at: for_some.h_win, value: 129/32}"
                     , "  no_tile:"
                     , "    outcome: not_run"
                     ]
@@ -311,21 +311,21 @@ tests =
                     , "  outcome: solvable"
                     , "  cases:"
                     , "    - bindings:"
-                    , "        - {unknown: b, at: \"contract.accepts.a[0]\", round: 0}"
-                    , "        - {unknown: c, at: \"contract.accepts.a[3]\", round: 0}"
-                    , "        - {unknown: h_win, at: \"contract.accepts.a[1]\", round: 1}"
-                    , "        - {unknown: w_win, at: \"contract.accepts.a[2]\", round: 1}"
+                    , "        - {unknown: b, at: \"accepts.a[0]\", round: 0}"
+                    , "        - {unknown: c, at: \"accepts.a[3]\", round: 0}"
+                    , "        - {unknown: h_win, at: \"accepts.a[1]\", round: 1}"
+                    , "        - {unknown: w_win, at: \"accepts.a[2]\", round: 1}"
                     , "      checks: []"
                     , "template:"
                     , "  implied: []"
                     , "  determinacy:"
-                    , "    - {at: \"contract.accepts.a[1]/0/1\", membership: {domain: rat, ne: 0}}"
-                    , "    - {at: \"contract.accepts.a[2]/0/1\", membership: {domain: rat, ne: 0}, pruned: true}"
+                    , "    - {at: \"accepts.a[1].+[0].*[1]\", membership: {domain: rat, ne: 0}}"
+                    , "    - {at: \"accepts.a[2].+[0].*[1]\", membership: {domain: rat, ne: 0}, pruned: true}"
                     , "  call:"
-                    , "    - {at: \"contract.yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[3]\", membership: {domain: int, ge: 1}}"
+                    , "    - {at: \"yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
                     , "  tile_0: {outcome: undetermined, free: [h_win, w_win]}"
@@ -337,7 +337,7 @@ tests =
                     , "  height_not_tiled:"
                     , "    outcome: rejected"
                     , "    failures:"
-                    , "      - {check: membership, at: contract.for_some.h_win, value: 129/32}"
+                    , "      - {check: membership, at: for_some.h_win, value: 129/32}"
                     , "  no_tile: {outcome: not_run}"
                     ]
                 )
@@ -357,10 +357,10 @@ tests =
                     , "template:"
                     , "  implied: []"
                     , "  call:"
-                    , "    - {at: \"contract.yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
-                    , "    - {at: \"contract.yields.b[3]\", membership: {domain: int, ge: 1}}"
+                    , "    - {at: \"yields.b[0]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[1]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[2]\", membership: {domain: int, ge: 1}, pruned: true}"
+                    , "    - {at: \"yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
                     , "  tile_0: {outcome: refused, check: membership, at: $values.tile, value: 0}"
@@ -388,8 +388,8 @@ tests =
                     [ "profile: {level: L0, extensions: []}"
                     , "outcome: invalid"
                     , "problems:"
-                    , "  - {at: \"contract.accepts.a[0]/1\", code: unknown_name}"
-                    , "  - {at: \"contract.yields.y[0]\", code: operand_domain}"
+                    , "  - {at: \"accepts.a[0].+[1]\", code: unknown_name}"
+                    , "  - {at: \"yields.y[0]\", code: operand_domain}"
                     ]
                 )
                 @?= []
@@ -420,17 +420,17 @@ tests =
                     , "  outcome: solvable"
                     , "  cases:"
                     , "    - bindings:"
-                    , "        - {unknown: b, at: \"contract.accepts.x[0]\", round: 0}"
-                    , "      checks: [\"contract.accepts.x[1]\"]"
+                    , "        - {unknown: b, at: \"accepts.x[0]\", round: 0}"
+                    , "      checks: [\"accepts.x[1]\"]"
                     , "template:"
                     , "  implied:"
-                    , "    - {at: \"contract.yields.y[0]/1\", membership: {domain: rat, ne: 0}}"
+                    , "    - {at: \"yields.y[0]./[1]\", membership: {domain: rat, ne: 0}}"
                     , "  determinacy: []"
                     , "  call:"
-                    , "    - {at: \"contract.yields.y[0]\", membership: {domain: int, ge: 1}}"
+                    , "    - {at: \"yields.y[0]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  one: {outcome: instantiated}"
-                    , "  zero: {outcome: refused, check: membership, at: \"contract.yields.y[0]/1\", value: 0}"
+                    , "  zero: {outcome: refused, check: membership, at: \"yields.y[0]./[1]\", value: 0}"
                     , "invocations:"
                     , "  fits:"
                     , "    outcome: accepted"
@@ -441,7 +441,7 @@ tests =
                     , "  apart:"
                     , "    outcome: rejected"
                     , "    failures:"
-                    , "      - {check: equality, at: \"contract.accepts.x[1]\", value: 3}"
+                    , "      - {check: equality, at: \"accepts.x[1]\", value: 3}"
                     , "  unrun: {outcome: not_run}"
                     ]
         ]

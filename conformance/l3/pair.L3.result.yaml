@@ -10,17 +10,17 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: {remainder: "contract.accepts.a[0]"}, at: "contract.accepts.a[0]", round: 1}
-        - {unknown: {quotient: "contract.accepts.a[0]"}, at: "contract.accepts.a[1]", round: 1}
-        - {unknown: h, at: "contract.accepts.a[0]/0", round: 2}
+        - {unknown: {remainder: "accepts.a[0]"}, at: "accepts.a[0]", round: 1}
+        - {unknown: {quotient: "accepts.a[0]"}, at: "accepts.a[1]", round: 1}
+        - {unknown: h, at: "accepts.a[0].mod[0]", round: 2}
       checks: []
 template:
   implied:
-    - {at: "contract.accepts.a[0]/1", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "contract.accepts.a[1]/1", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.a[0].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.a[1].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
 invocations:
@@ -33,4 +33,4 @@ invocations:
   wide:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.a[0]", value: 8}
+      - {check: membership, at: "accepts.a[0]", value: 8}

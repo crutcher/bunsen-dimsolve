@@ -38,17 +38,17 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: "*"
       args: [h, 2]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
   requirements: []
 -}
 module DimSolve.Stages (
@@ -93,7 +93,7 @@ import DimSolve.Membership (Membership (..), Written (..))
 import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
-import DimSolve.Path (DocPath, Path, docRoot, inDocument, renderPath, (./))
+import DimSolve.Path (DocPath, Path, docRoot, inAccept, inDocument, renderPath, (./))
 import DimSolve.Plan (
     Binding (..),
     Block (..),
@@ -215,7 +215,7 @@ writtenFields (Written d ge gt le lt ne md rm lat) =
 >>> T.putStr (renderOut (readOut "contract: {for_some: {}, accepts: {a: [(+ 1)]}}"))
 outcome: invalid
 problems:
-  - {at: "contract.accepts.a[0]", code: arity}
+  - {at: "accepts.a[0]", code: arity}
 -}
 readOut :: ByteString -> Out
 readOut = either problemsOut treeOut . readCase
@@ -225,10 +225,10 @@ why it is neither.
 
 >>> either id (const "a case") (loadTree "contract: {for_some: {}, yields: {y: [1]}}")
 "a case"
->>> either id (const "problems") (loadTree "{outcome: invalid, problems: [{at: \"(root)\", code: yaml}]}")
+>>> either id (const "problems") (loadTree "{outcome: invalid, problems: [{at: \"$case\", code: yaml}]}")
 "problems"
 >>> either id (const "a case") (loadTree "contract: {}")
-"the tree file is not a case: contract.accepts: missing_key; contract.for_some: missing_key"
+"the tree file is not a case: accepts: missing_key; for_some: missing_key"
 -}
 loadTree :: ByteString -> Either Text (Staged Case)
 loadTree text = do
@@ -268,7 +268,7 @@ problemsOf what node = case (topKey "outcome" node, topKey "problems" node) of
 >>> T.putStr (renderOut (resolveOut c))
 outcome: invalid
 problems:
-  - {at: "contract.accepts.a[0]", code: unknown_name}
+  - {at: "accepts.a[0]", code: unknown_name}
 -}
 resolveOut :: Case -> Out
 resolveOut c = case resolve c of
@@ -288,18 +288,18 @@ its name or its written path, and every guard is a relation over operands,
 >>> let OMap system = systemOut r
 >>> mapM_ (T.putStr . renderOut . OMap . pure) [kv | kv@(k, _) <- system, k `elem` ["terms", "divisions"]]
 terms:
-  "contract.accepts.a[0]":
+  "accepts.a[0]":
     apply: div
     args: [h, 4]
-    value: {quotient: "contract.accepts.a[0]"}
+    value: {quotient: "accepts.a[0]"}
     time: call
-  "contract.yields.y[0]":
+  "yields.y[0]":
     apply: mod
     args: [h, 4]
-    value: {remainder: "contract.accepts.a[0]"}
+    value: {remainder: "accepts.a[0]"}
     time: call
 divisions:
-  - {at: "contract.accepts.a[0]", dividend: h, divisor: 4}
+  - {at: "accepts.a[0]", dividend: h, divisor: 4}
 -}
 systemOut :: Resolved -> Out
 systemOut r =
@@ -445,8 +445,8 @@ as @{quotient: P}@ or @{remainder: P}@, with @P@ the division's path.
 
 >>> let system = purify (either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h 1)]}}"))
 >>> mapM_ (T.putStr . renderOut . operandOut system) (concat [[equationLeft e, equationRight e] | e <- systemEquations system])
-given: "contract.accepts.a[0]"
-term: "contract.accepts.a[0]"
+given: "$accept.a[0]"
+term: "accepts.a[0]"
 -}
 operandOut :: System -> Operand -> Out
 operandOut s = \case
@@ -455,7 +455,7 @@ operandOut s = \case
         ParamNode p -> OText (nameText p)
         VarNode v -> OText (nameText v)
         SymNode v -> OText (nameText v)
-        GivenDim _ _ -> OMap [("given", pathOut (nodePath s n))]
+        GivenDim x i -> OMap [("given", pathOut (inAccept (nameText x) i))]
         _ -> unknownOut s n
 
 {- | An unknown, as a result's reference determination names it: a variable by
@@ -464,7 +464,7 @@ node is named by its path, as a term.
 
 >>> let system = purify (either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 2)]}}"))
 >>> mapM_ (T.putStr . renderOut . unknownOut system) [divisionQuotient d | d <- systemDivisions system]
-quotient: "contract.accepts.a[0]"
+quotient: "accepts.a[0]"
 -}
 unknownOut :: System -> System.Node -> Out
 unknownOut s n = case n of
@@ -747,7 +747,7 @@ caseOf node = do
         es <- recordOf "an equation" ["at", "left", "right"] n
         at <- field "an equation" "at" es >>= textOf "an equation's at"
         right <- field "an equation" "right" es
-        case (namedBelow "contract.accepts." at, namedBelow "contract.rules." at) of
+        case (namedBelow "accepts." at, namedBelow "rules." at) of
             (Just dim, _) -> do
                 (x, i) <- dimOf dim
                 AcceptedDim x i <$> expr right
@@ -760,11 +760,11 @@ caseOf node = do
             | Just i <- T.stripSuffix "]" (T.drop 1 rest)
             , Right (i', "") <- decimal i ->
                 (,i') <$> nameOf x
-        _ -> loadFail ("not a dim's path: contract.accepts." <> t)
+        _ -> loadFail ("not a dim's path: accepts." <> t)
     check expr n = do
         es <- recordOf "a check" ["at", "of", "membership", "relation", "when"] n
         at <- field "a check" "at" es >>= textOf "a check's at"
-        case (namedBelow "contract.rules." at, namedBelow "contract.requires." at) of
+        case (namedBelow "rules." at, namedBelow "requires." at) of
             (Just rule, _) -> do
                 relation <- field "a check" "relation" es >>= relationExprOf expr ("the relation at " <> at)
                 Just <$> (RulePart <$> nameOf rule <*> pure relation)
@@ -797,9 +797,9 @@ nodes; and the equations that define nothing, the checks.
 >>> let Solvable cases = determine SolveL1 (purify r)
 >>> T.putStr (renderOut (casesOut cases))
 - bindings:
-    - {unknown: b, at: "contract.accepts.x[0]", round: 0}
-    - {unknown: n, at: contract.rules.half, round: 1}
-  checks: ["contract.accepts.x[1]"]
+    - {unknown: b, at: "accepts.x[0]", round: 0}
+    - {unknown: n, at: rules.half, round: 1}
+  checks: ["accepts.x[1]"]
 -}
 casesOut :: NonEmpty SolveCase -> Out
 casesOut = OList . map caseOut . foldr (:) []

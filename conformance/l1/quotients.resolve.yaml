@@ -10,35 +10,35 @@ system:
   accepts: {a: 1, b: 1}
   syms: []
   terms:
-    "contract.accepts.b[0]":
+    "accepts.b[0]":
       apply: +
       args:
-        - {term: "contract.accepts.b[0]/0"}
+        - {term: "accepts.b[0].+[0]"}
         - 1
       time: call
-    "contract.accepts.b[0]/0":
+    "accepts.b[0].+[0]":
       apply: /
       args: [n, q]
       time: call
-    contract.rules.fixed/0:
+    "rules.fixed.=[0]":
       apply: /
       args: [6, v]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: n}
-    - {at: "contract.accepts.b[0]", left: {given: "contract.accepts.b[0]"}, right: {term: "contract.accepts.b[0]"}}
-    - {at: contract.rules.fixed, left: {term: contract.rules.fixed/0}, right: k}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: n}
+    - {at: "accepts.b[0]", left: {given: "$accept.b[0]"}, right: {term: "accepts.b[0]"}}
+    - {at: rules.fixed, left: {term: "rules.fixed.=[0]"}, right: k}
   divisions: []
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.b[0]", of: {given: "contract.accepts.b[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.n, of: n, membership: {domain: int}}
-    - {at: contract.for_some.q, of: q, membership: {domain: rat}}
-    - {at: contract.for_some.v, of: v, membership: {domain: rat}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[0]", of: {given: "$accept.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
+    - {at: for_some.q, of: q, membership: {domain: rat}}
+    - {at: for_some.v, of: v, membership: {domain: rat}}
   requirements:
-    - {at: "contract.accepts.b[0]/0/1", of: q, membership: {domain: rat, ne: 0}, time: call}
-    - {at: contract.rules.fixed/0/1, of: v, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.b[0].+[0]./[1]", of: q, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.fixed.=[0]./[1]", of: v, membership: {domain: rat, ne: 0}, time: call}
   instances:
     two: {k: 2}
     zero: {k: 0}

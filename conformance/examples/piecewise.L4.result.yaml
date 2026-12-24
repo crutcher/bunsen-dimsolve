@@ -12,35 +12,35 @@ determination:
   cases:
     - when: ["(> pad 0)", "(>= (- w 4) 0)"]
       bindings:
-        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
-      checks: ["contract.accepts.x[3]"]
+        - {unknown: c, at: "accepts.x[2]", round: 0}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 2}
+      checks: ["accepts.x[3]"]
     - when: ["(> pad 0)", "(< (- w 4) 0)"]
       bindings:
-        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
-      checks: ["contract.accepts.x[3]"]
+        - {unknown: c, at: "accepts.x[2]", round: 0}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 2}
+      checks: ["accepts.x[3]"]
     - when: ["(<= pad 0)", "(>= (- w 4) 0)"]
       bindings:
-        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
-      checks: ["contract.accepts.x[3]"]
+        - {unknown: c, at: "accepts.x[2]", round: 0}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 2}
+      checks: ["accepts.x[3]"]
     - when: ["(<= pad 0)", "(< (- w 4) 0)"]
       bindings:
-        - {unknown: c, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 2}
-      checks: ["contract.accepts.x[3]"]
+        - {unknown: c, at: "accepts.x[2]", round: 0}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 2}
+      checks: ["accepts.x[3]"]
 template:
   implied: []
   determinacy:
-    - {at: "contract.accepts.x[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}   # s, to solve h
+    - {at: "accepts.x[0].if[2].*[0]", membership: {domain: rat, ne: 0}, when: ["(<= pad 0)"]}   # s, to solve h
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   padded: {outcome: instantiated}
   bare: {outcome: instantiated}
@@ -55,15 +55,15 @@ invocations:
   either:
     outcome: rejected
     failures:
-      - {check: determinacy, at: "contract.accepts.x[1]"}                  # where the two cases part
+      - {check: determinacy, at: "accepts.x[1]"}                  # where the two cases part
   tall:
     outcome: rejected
     failures:                                   # both cases are taken, and both report it
-      - {check: equality, at: "contract.accepts.x[3]", value: 6}           # (max 6 5)
+      - {check: equality, at: "accepts.x[3]", value: 6}           # (max 6 5)
   long:
     outcome: rejected
     failures:                                   # the two cases share no failure
-      - {check: cases, at: "contract.accepts.x[1]"}                        # the split where they part
+      - {check: cases, at: "accepts.x[1]"}                        # the split where they part
     forced: {c: 2, h: 5, w: 21}                 # w = -13 is not clean; narrow taints nothing
     inadmissible: []
   bare:

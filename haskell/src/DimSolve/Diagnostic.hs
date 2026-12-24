@@ -13,7 +13,7 @@ Problems are compared by structure, never by message (@AGENTS.md@), so a
 "missing_key"
 >>> let invocations = Diagnostic (inDocument (docRoot ./ "invocations")) WrongKind
 >>> map renderDiagnostic (sortDiagnostics [invocations, Diagnostic (inDocument docRoot) Yaml])
-["(root): yaml","invocations: wrong_kind"]
+["$case: yaml","$case.invocations: wrong_kind"]
 -}
 module DimSolve.Diagnostic (
     -- * Codes
@@ -154,7 +154,7 @@ compared by code point, then by their code's name; and reports each once.
 >>> let at p = inDocument (docRoot ./ "contract" ./ "accepts" ./ "a" .! p)
 >>> let found = [Diagnostic (at 10) Syntax, Diagnostic (at 2) Arity, Diagnostic (at 10) Syntax]
 >>> map renderDiagnostic (sortDiagnostics found)
-["contract.accepts.a[10]: syntax","contract.accepts.a[2]: arity"]
+["accepts.a[10]: syntax","accepts.a[2]: arity"]
 -}
 sortDiagnostics :: [Diagnostic] -> [Diagnostic]
 sortDiagnostics = nubBy (\a b -> key a == key b) . sortOn key
@@ -172,7 +172,7 @@ step that needs an earlier step's result uses 'andThen', which stops there.
 >>> let at k = Diagnostic (inDocument (docRoot ./ k))
 >>> let both = (,) <$> failWith [at "b" Arity] <*> failWith [at "a" Syntax] :: Checked ((), ())
 >>> either (map renderDiagnostic) (const []) (runChecked both)
-["a: syntax","b: arity"]
+["$case.a: syntax","$case.b: arity"]
 >>> runChecked (report [] *> pure 'x')
 Right 'x'
 -}

@@ -16,39 +16,39 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.t[0]", round: 0}
-        - {unknown: c, at: "contract.accepts.t[2]", round: 0}
-        - {unknown: h_win, at: "contract.accepts.x[1]", round: 1}
-        - {unknown: w_win, at: "contract.accepts.x[2]", round: 1}
+        - {unknown: b, at: "accepts.t[0]", round: 0}
+        - {unknown: c, at: "accepts.t[2]", round: 0}
+        - {unknown: h_win, at: "accepts.x[1]", round: 1}
+        - {unknown: w_win, at: "accepts.x[2]", round: 1}
       sealed:
-        - {node: tokens, at: "contract.accepts.t[1]", round: 2}
-      checks: ["contract.accepts.x[0]", "contract.accepts.x[3]", contract.let.kept/0, contract.let.pooled/0, contract.rules.edge, contract.rules.edge/0/0, contract.rules.square, contract.rules.square_area]
+        - {node: tokens, at: "accepts.t[1]", round: 2}
+      checks: ["accepts.x[0]", "accepts.x[3]", "let.kept.floor[0]", "let.pooled.ceil[0]", rules.edge, "rules.edge.=[0].mod[0]", rules.square, rules.square_area]
 template:
   implied:                     # pruned: those a parameter's membership covers, and y[4], which pyramid's covers
-    - {at: contract.let.pooled/0/1, membership: {domain: rat, ne: 0}, pruned: true}
-    - {at: contract.let.pyramid, membership: {domain: int, ge: 1, le: 64}}   # a sym's declared membership
-    - {at: contract.let.pyramid.be/1, membership: {domain: int}, pruned: true}
-    - {at: contract.rules.edge/0/1, membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: contract.rules.whole/0/1, membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "contract.yields.y[4]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.z[3]", membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
+    - {at: "let.pooled.ceil[0]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: let.pyramid, membership: {domain: int, ge: 1, le: 64}}   # a sym's declared membership
+    - {at: "let.pyramid.be.^[1]", membership: {domain: int}, pruned: true}
+    - {at: "rules.edge.=[0].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "rules.whole.>=[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "yields.y[4]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.z[3]", membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
   determinacy:                 # tile ≠ 0, for h_win and w_win, is implied by tile's membership
-    - {at: contract.let.side/0/1, membership: {domain: rat, ne: 0}, pruned: true}
-    - {at: contract.let.width.be/0/1, membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "let.side.+[0].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "let.width.be.+[0].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
   call:                        # y[0] and z[0] are b, whose membership covers them
-    - {at: contract.let.area, membership: {domain: int, ge: 1, le: 1048576}}
-    - {at: contract.let.tokens, membership: {domain: int, ge: 1}}   # tokens' existence condition
-    - {at: contract.let.up_h, membership: {domain: int}}
-    - {at: contract.let.width, membership: {domain: int, mod: 4, rem: 2}}
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[3]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[5]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.z[1]", membership: {domain: int, ge: 1}, pruned: true}   # tokens: covered
-    - {at: "contract.yields.z[2]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.z[4]", membership: {domain: int, ge: 1}}
+    - {at: let.area, membership: {domain: int, ge: 1, le: 1048576}}
+    - {at: let.tokens, membership: {domain: int, ge: 1}}   # tokens' existence condition
+    - {at: let.up_h, membership: {domain: int}}
+    - {at: let.width, membership: {domain: int, mod: 4, rem: 2}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[3]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[5]", membership: {domain: int, ge: 1}}
+    - {at: "yields.z[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.z[1]", membership: {domain: int, ge: 1}, pruned: true}   # tokens: covered
+    - {at: "yields.z[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.z[4]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   sparse: {outcome: instantiated}
@@ -60,7 +60,7 @@ instances:
   tight:
     outcome: refused
     check: rule
-    at: contract.rules.pad_fits
+    at: rules.pad_fits
   far:
     outcome: refused
     check: membership
@@ -78,6 +78,6 @@ invocations:
   nothing_kept:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.yields.y[5]", value: 0}
+      - {check: membership, at: "yields.y[5]", value: 0}
   under_odd_tile:
     outcome: not_run

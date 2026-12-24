@@ -2,6 +2,6 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: contract.for_some.a.latent, code: wrong_kind}
-  - {at: contract.for_some.b.domain, code: wrong_kind}
-  - {at: contract.let.s.domain, code: missing_key}
+  - {at: for_some.a.latent, code: wrong_kind}
+  - {at: for_some.b.domain, code: wrong_kind}
+  - {at: let.s.domain, code: missing_key}

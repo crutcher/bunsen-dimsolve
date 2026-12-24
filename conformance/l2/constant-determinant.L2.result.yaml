@@ -11,7 +11,7 @@ determination:
   cases:
     - bindings: []
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 instances:

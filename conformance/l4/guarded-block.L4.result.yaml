@@ -11,22 +11,22 @@ determination:
   cases:
     - when: ["(> n 1)"]
       bindings:
-        - {unknown: n, at: "contract.accepts.m[0]", round: 0}
+        - {unknown: n, at: "accepts.m[0]", round: 0}
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
       checks: []
     - when: ["(<= n 1)"]
       bindings:
-        - {unknown: n, at: "contract.accepts.m[0]", round: 0}
+        - {unknown: n, at: "accepts.m[0]", round: 0}
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w], when: ["(> n 1)"]}
+    - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w], when: ["(> n 1)"]}
   call:
-    - {at: "contract.accepts.a[0]/1/1/0/1", membership: {domain: rat, ne: 0}, when: ["(> n 1)"]}
+    - {at: "accepts.a[0].if[1].+[1].*[0]./[1]", membership: {domain: rat, ne: 0}, when: ["(> n 1)"]}
 instances:
   zero: {outcome: instantiated}
   two: {outcome: instantiated}
@@ -40,7 +40,7 @@ invocations:
   big:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.a[0]/1/1/0/1", value: 0}
+      - {check: membership, at: "accepts.a[0].if[1].+[1].*[0]./[1]", value: 0}
   fits:
     outcome: accepted
     witness: {h: "10/3", n: 2, w: "4/3"}

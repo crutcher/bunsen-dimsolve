@@ -6,34 +6,34 @@ system:
     w: {domain: int, ge: 1}
   accepts: {x: 1}
   syms:
-    - {name: sq, be: {term: contract.let.sq.be}, membership: {domain: int, le: 10}, time: call}
+    - {name: sq, be: {term: let.sq.be}, membership: {domain: int, le: 10}, time: call}
   terms:
-    contract.let.sq.be:
+    let.sq.be:
       apply: "*"
       args: [w, w]
       time: call
-    "contract.yields.y[0]":
+    "yields.y[0]":
       apply: "*"
       args: [w, w]
       time: call
-    "contract.yields.y[1]":
+    "yields.y[1]":
       apply: +
       args: [sq, 1]
       time: call
   yields:
     y:
-      - {term: "contract.yields.y[0]"}
-      - {term: "contract.yields.y[1]"}
+      - {term: "yields.y[0]"}
+      - {term: "yields.y[1]"}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: w}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: w}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
   requirements:
-    - {at: contract.let.sq, of: sq, membership: {domain: int, le: 10}, time: call}
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: let.sq, of: sq, membership: {domain: int, le: 10}, time: call}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
   invocations:
     fits:
       shapes:

@@ -11,20 +11,20 @@ determination:
   outcome: solvable                             # w from x₂; then the quotient and the remainder, then h
   cases:
     - bindings:
-        - {unknown: w, at: "contract.accepts.x[2]", round: 0}
-        - {unknown: {quotient: "contract.accepts.x[0]"}, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: {remainder: "contract.accepts.x[0]"}, at: "contract.accepts.x[1]", round: 1}
-        - {unknown: h, at: "contract.accepts.x[0]/0", round: 2}
-      checks: [contract.rules.even, contract.rules.even/1/0, "contract.yields.y[0]/0", "contract.yields.y[1]/0"]
+        - {unknown: w, at: "accepts.x[2]", round: 0}
+        - {unknown: {quotient: "accepts.x[0]"}, at: "accepts.x[0]", round: 1}
+        - {unknown: {remainder: "accepts.x[0]"}, at: "accepts.x[1]", round: 1}
+        - {unknown: h, at: "accepts.x[0].div[0]", round: 2}
+      checks: [rules.even, "rules.even.=[1].mod[0]", "yields.y[0].ceil[0]", "yields.y[1].floor[0]"]
 template:
   implied:                                       # tile > 0, twice, pruned by tile's membership
-    - {at: "contract.accepts.x[0]/1", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "contract.accepts.x[1]/1", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.x[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.x[1].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy:
-    - {at: "contract.accepts.x[0]/0/1", membership: {domain: rat, ne: 0}}   # s, to solve h
+    - {at: "accepts.x[0].div[0].*[1]", membership: {domain: rat, ne: 0}}   # s, to solve h
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: undetermined, free: [h]}
@@ -38,8 +38,8 @@ invocations:
   wide:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.x[1]", value: 40}        # the remainder; h reads it
+      - {check: membership, at: "accepts.x[1]", value: 40}        # the remainder; h reads it
   odd:
     outcome: rejected
     failures:
-      - {check: equality, at: contract.rules.even, value: 1}
+      - {check: equality, at: rules.even, value: 1}

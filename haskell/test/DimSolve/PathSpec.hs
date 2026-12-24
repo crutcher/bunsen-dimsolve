@@ -3,6 +3,7 @@ module DimSolve.PathSpec (tests, genPath) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import DimSolve.Expr (operatorWord, relationWord)
 import DimSolve.Path
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -13,26 +14,42 @@ import Test.Tasty.QuickCheck (
     forAll,
     listOf,
     oneof,
+    suchThat,
     testProperty,
     (===),
     (==>),
  )
 
--- | Any identifier, as names and the format's keys are.
+{- | Any identifier, as names and the format's keys are, other than an operator
+word, which a name or a key never is.
+-}
 genName :: Gen Text
-genName = do
-    c <- elements ('_' : ['a' .. 'z'])
-    cs <- listOf (elements ('_' : ['a' .. 'z'] <> ['0' .. '9']))
-    pure (T.pack (c : take 8 cs))
+genName =
+    ( do
+        c <- elements ('_' : ['a' .. 'z'])
+        cs <- listOf (elements ('_' : ['a' .. 'z'] <> ['0' .. '9']))
+        pure (T.pack (c : take 8 cs))
+    )
+        `suchThat` (`notElem` words')
+  where
+    words' = map operatorWord [minBound ..]
+
+-- | A step into a list: an operator's or a relation's.
+genStep :: Gen TermStep
+genStep =
+    TermStep
+        <$> elements (map operatorWord [minBound ..] <> map relationWord [minBound ..])
+        <*> chooseInt (0, 5)
 
 -- | Any path whose keys are identifiers.
 genPath :: Gen Path
 genPath =
     oneof
         [ inValues <$> genName
+        , inAccept <$> genName <*> chooseInt (0, 20)
         , do
             ss <- listOf (oneof [Key <$> genName, Index <$> chooseInt (0, 20)])
-            term <- listOf (chooseInt (0, 5))
+            term <- listOf genStep
             pure (inTerm (doc ss) term)
         ]
 
@@ -43,15 +60,24 @@ tests =
         "DimSolve.Path"
         [ testCase "the spec's examples" $ do
             renderPath (inDocument (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1))
-                @?= "contract.accepts.a[1]"
+                @?= "accepts.a[1]"
             renderPath (inDocument (docRoot ./ "contract" ./ "for_some" ./ "h_win"))
-                @?= "contract.for_some.h_win"
-            renderPath (inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [0, 1])
-                @?= "contract.accepts.a[1]/0/1"
+                @?= "for_some.h_win"
+            renderPath
+                (inTerm (docRoot ./ "contract" ./ "accepts" ./ "a" .! 1) [TermStep "+" 0, TermStep "*" 1])
+                @?= "accepts.a[1].+[0].*[1]"
+            renderPath
+                (inTerm (docRoot ./ "contract" ./ "yields" ./ "y" .! 0) [TermStep "if" 1, TermStep "div" 1])
+                @?= "yields.y[0].if[1].div[1]"
             renderPath (inValues "tile") @?= "$values.tile"
-            renderPath (inDocument docRoot) @?= "(root)"
+            renderPath (inAccept "x" 0) @?= "$accept.x[0]"
+            renderPath (inDocument (docRoot ./ "contract" ./ "accepts")) @?= "accepts"
+            renderPath (inDocument (docRoot ./ "invocations" ./ "lost" ./ "instance"))
+                @?= "$case.invocations.lost.instance"
+            renderPath (inDocument (docRoot ./ "contract")) @?= "$case.contract"
+            renderPath (inDocument docRoot) @?= "$case"
         , testCase "a list at the root" $
-            renderPath (inDocument (docRoot .! 2 ./ "a")) @?= "[2].a"
+            renderPath (inDocument (docRoot .! 2 ./ "a")) @?= "$case[2].a"
         , testProperty "./ and .! build the path doc gives" $
             forAll (listOf (oneof [Key <$> genName, Index <$> chooseInt (0, 9)])) $ \ss ->
                 foldl step docRoot ss === doc ss

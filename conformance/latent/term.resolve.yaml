@@ -11,32 +11,32 @@ system:
   accepts: {t: 2}
   syms: []
   terms:
-    "contract.accepts.t[1]":
+    "accepts.t[1]":
       apply: "*"
       args: [gh, gw]
       time: call
-    contract.rules.half/0:
+    "rules.half.=[0]":
       apply: "*"
       args: [gd, ge]
       time: call
-    contract.rules.half/1:
+    "rules.half.=[1]":
       apply: /
       args: [b, 2]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.t[0]", left: {given: "contract.accepts.t[0]"}, right: b}
-    - {at: "contract.accepts.t[1]", left: {given: "contract.accepts.t[1]"}, right: {term: "contract.accepts.t[1]"}}
-    - {at: contract.rules.half, left: {term: contract.rules.half/0}, right: {term: contract.rules.half/1}}
+    - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: b}
+    - {at: "accepts.t[1]", left: {given: "$accept.t[1]"}, right: {term: "accepts.t[1]"}}
+    - {at: rules.half, left: {term: "rules.half.=[0]"}, right: {term: "rules.half.=[1]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.t[0]", of: {given: "contract.accepts.t[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.t[1]", of: {given: "contract.accepts.t[1]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.b, of: b, membership: {domain: int}}
-    - {at: contract.for_some.gd, of: gd, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.ge, of: ge, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.gh, of: gh, membership: {domain: rat, gt: 0}}
-    - {at: contract.for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[1]", of: {given: "$accept.t[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int}}
+    - {at: for_some.gd, of: gd, membership: {domain: int, ge: 1}}
+    - {at: for_some.ge, of: ge, membership: {domain: int, ge: 1}}
+    - {at: for_some.gh, of: gh, membership: {domain: rat, gt: 0}}
+    - {at: for_some.gw, of: gw, membership: {domain: int, ge: 1}}
   requirements: []
   invocations:
     even:

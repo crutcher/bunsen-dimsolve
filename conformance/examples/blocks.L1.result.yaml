@@ -10,11 +10,11 @@ signature:
 determination:
   outcome: beyond_profile
   needs: {level: L2, extensions: []}
-  at: contract.for_some.h
+  at: for_some.h
 template:
   implied: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: instantiated}
