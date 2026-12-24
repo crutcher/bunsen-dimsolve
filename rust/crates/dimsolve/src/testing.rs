@@ -3,9 +3,10 @@
 //! [`case`] generates a case whose contract has up to four variables, an
 //! optional parameter `k`, one accepted shape `x` of one to four dims, up to
 //! two equality rules, one yielded dim, and two invocations. Its dims are
-//! variables alone or expressions of `+`, `-`, `neg`, `*` and `/` over the
-//! variables, small constants and `k`, so some are solved at L0, some need
-//! inversion, some are undetermined or need a block, and some are invalid.
+//! variables alone or expressions of `$add`, `$sub`, `$neg`, `$mul` and
+//! `$ratio` over the variables, small constants and `k`, so some are solved at
+//! L0, some need inversion, some are undetermined or need a block, and some are
+//! invalid.
 //!
 //! [`triangular`] generates a case that L1 always solves: each variable is
 //! read once by its own equation, inside steps that L1 inverts.
@@ -16,8 +17,8 @@
 //! some are known at instantiate, and some at the call. [`wide_blocks`] gives
 //! such cases with given values near the bound now and then.
 //!
-//! [`quasi`] generates a case over L3's divisions: `div`, `mod`, `floor` and
-//! `ceil` of affine dividends, by constant or parameter divisors, written in
+//! [`quasi`] generates a case over L3's divisions: `$div`, `$mod`, `$floor` and
+//! `$ceil` of affine dividends, by constant or parameter divisors, written in
 //! pairs that share a division, alone, or beside the dividend's variable, so
 //! that some divisions are bound with their dividends, some by inversion, some
 //! by their defining equations, some in blocks, and some leave strides.
@@ -39,11 +40,11 @@ fn expr(with_param: bool) -> impl Strategy<Value = String> {
     ];
     leaf.prop_recursive(2, 8, 2, |inner| {
         prop_oneof![
-            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("(+ {a} {b})")),
-            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("(- {a} {b})")),
-            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("(* {a} {b})")),
-            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("(/ {a} {b})")),
-            inner.prop_map(|a| format!("(neg {a})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("($add {a} {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("($sub {a} {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("($mul {a} {b})")),
+            (inner.clone(), inner.clone()).prop_map(|(a, b)| format!("($ratio {a} {b})")),
+            inner.prop_map(|a| format!("($neg {a})")),
         ]
     })
 }
@@ -60,8 +61,8 @@ fn dim(with_param: bool) -> impl Strategy<Value = String> {
 fn rule(with_param: bool) -> impl Strategy<Value = String> {
     prop_oneof![
         (prop::sample::select(VARS.to_vec()), expr(with_param))
-            .prop_map(|(v, e)| format!("(= {v} {e})")),
-        (expr(with_param), expr(with_param)).prop_map(|(a, b)| format!("(= {a} {b})")),
+            .prop_map(|(v, e)| format!("($eq {v} {e})")),
+        (expr(with_param), expr(with_param)).prop_map(|(a, b)| format!("($eq {a} {b})")),
     ]
 }
 
@@ -150,9 +151,9 @@ fn factor(earlier: Vec<&'static str>) -> impl Strategy<Value = String> {
     prop::sample::select(leaves)
 }
 
-/// An expression that reads `v` once, inside up to three steps of `+`, `-`,
-/// `neg`, `*` and `/`, with every other operand a factor of earlier
-/// variables, constants and `k`.
+/// An expression that reads `v` once, inside up to three steps of `$add`,
+/// `$sub`, `$neg`, `$mul` and `$ratio`, with every other operand a factor of
+/// earlier variables, constants and `k`.
 fn wrapped(
     v: &'static str,
     earlier: Vec<&'static str>,
@@ -161,13 +162,13 @@ fn wrapped(
         steps
             .into_iter()
             .fold(v.to_string(), |x, (op, f)| match op {
-                0 => format!("(+ {x} {f})"),
-                1 => format!("(- {f} {x})"),
-                2 => format!("(- {x} {f})"),
-                3 => format!("(* {f} {x})"),
-                4 => format!("(/ {x} {f})"),
-                5 => format!("(/ {f} {x})"),
-                _ => format!("(neg {x})"),
+                0 => format!("($add {x} {f})"),
+                1 => format!("($sub {f} {x})"),
+                2 => format!("($sub {x} {f})"),
+                3 => format!("($mul {f} {x})"),
+                4 => format!("($ratio {x} {f})"),
+                5 => format!("($ratio {f} {x})"),
+                _ => format!("($neg {x})"),
             })
     })
 }
@@ -194,7 +195,7 @@ pub(crate) fn triangular() -> impl Strategy<Value = String> {
             let mut rules = Vec::new();
             for (i, (e, as_rule, x)) in [e0, e1, e2, e3].into_iter().enumerate() {
                 if as_rule {
-                    rules.push(format!("r{i}: (= {x} {e})"));
+                    rules.push(format!("r{i}: ($eq {x} {e})"));
                 } else {
                     dims.push(e);
                 }
@@ -206,7 +207,7 @@ pub(crate) fn triangular() -> impl Strategy<Value = String> {
                 text.push_str(&format!("  rules: {{{}}}\n", rules.join(", ")));
             }
             text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
-            text.push_str(&format!("  yields: {{y: [(+ a b c d)]}}\ninstances: {{i: {{k: {k}}}}}\n"));
+            text.push_str(&format!("  yields: {{y: [($add a b c d)]}}\ninstances: {{i: {{k: {k}}}}}\n"));
             text
         },
     )
@@ -215,7 +216,7 @@ pub(crate) fn triangular() -> impl Strategy<Value = String> {
 /// A coefficient of an affine term: a constant, the parameter `k`, a sum
 /// over it, or `d`, which a case may read directly.
 fn coefficient() -> impl Strategy<Value = String> {
-    prop::sample::select(vec!["2", "-1", "3", "1/2", "k", "(+ k 1)", "d"]).prop_map(String::from)
+    prop::sample::select(vec!["2", "-1", "3", "1/2", "k", "($add k 1)", "d"]).prop_map(String::from)
 }
 
 /// An affine term over a variable: alone, scaled, divided or negated.
@@ -227,10 +228,10 @@ fn affine_term() -> impl Strategy<Value = String> {
     )
         .prop_map(|(v, form, c)| match form {
             0 => v.to_string(),
-            1 => format!("(* {c} {v})"),
-            2 => format!("(* {v} {c})"),
-            3 => format!("(/ {v} {c})"),
-            _ => format!("(neg {v})"),
+            1 => format!("($mul {c} {v})"),
+            2 => format!("($mul {v} {c})"),
+            3 => format!("($ratio {v} {c})"),
+            _ => format!("($neg {v})"),
         })
 }
 
@@ -249,7 +250,7 @@ fn affine_expr() -> impl Strategy<Value = String> {
             if terms.len() == 1 {
                 terms.remove(0)
             } else {
-                format!("(+ {})", terms.join(" "))
+                format!("($add {})", terms.join(" "))
             }
         })
 }
@@ -301,10 +302,12 @@ fn blocks_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
             let mut text = String::from("contract:\n  params: {k: {domain: int}}\n");
             text.push_str(&format!("  for_some: {{{}}}\n", for_some.join(", ")));
             if let Some((l, r)) = rule {
-                text.push_str(&format!("  rules: {{r0: (= {l} {r})}}\n"));
+                text.push_str(&format!("  rules: {{r0: ($eq {l} {r})}}\n"));
             }
             text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
-            text.push_str("  yields: {y: [(+ (* a a) (* b b) (* c c) (* d d) 1)]}\n");
+            text.push_str(
+                "  yields: {y: [($add ($mul a a) ($mul b b) ($mul c c) ($mul d d) 1)]}\n",
+            );
             text.push_str(&format!("instances: {{i: {{k: {k}}}}}\ninvocations:\n"));
             for (j, g) in givens.iter().enumerate() {
                 let g: Vec<String> = g.iter().map(i64::to_string).collect();
@@ -322,17 +325,17 @@ fn blocks_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
 fn dividend(v: &'static str) -> impl Strategy<Value = String> {
     (0usize..8, prop::sample::select(VARS[..3].to_vec())).prop_map(move |(form, w)| match form {
         0..=2 => v.to_string(),
-        3 => format!("(+ {v} 1)"),
-        4 => format!("(* 2 {v})"),
-        5 => format!("(/ {v} 2)"),
-        6 => format!("(- {v} {w})"),
-        _ => format!("(+ {v} {w})"),
+        3 => format!("($add {v} 1)"),
+        4 => format!("($mul 2 {v})"),
+        5 => format!("($ratio {v} 2)"),
+        6 => format!("($sub {v} {w})"),
+        _ => format!("($add {v} {w})"),
     })
 }
 
 /// A divisor: a positive constant, the parameter `k`, or a sum over it.
 fn divisor() -> impl Strategy<Value = String> {
-    prop::sample::select(vec!["2", "3", "4", "1/2", "k", "(+ k 1)"]).prop_map(String::from)
+    prop::sample::select(vec!["2", "3", "4", "1/2", "k", "($add k 1)"]).prop_map(String::from)
 }
 
 /// The dims that one pattern writes over the variable `v`: `v` alone, a
@@ -348,23 +351,26 @@ fn division_dims(v: &'static str) -> impl Strategy<Value = Vec<String>> {
     )
         .prop_map(move |(form, e, c, affine, w)| match form {
             0 => vec![v.to_string()],
-            1 => vec![format!("(div {e} {c})"), format!("(mod {e} {c})")],
-            2 => vec![format!("(mod {e} {c})"), format!("(div {e} {c})")],
+            1 => vec![format!("($div {e} {c})"), format!("($mod {e} {c})")],
+            2 => vec![format!("($mod {e} {c})"), format!("($div {e} {c})")],
             3 => vec![
-                format!("(floor (/ {e} {c}))"),
-                format!("(mod (/ {e} {c}) 1)"),
+                format!("($floor ($ratio {e} {c}))"),
+                format!("($mod ($ratio {e} {c}) 1)"),
             ],
             4 => vec![
-                format!("(ceil (/ {e} {c}))"),
-                format!("(mod (neg (/ {e} {c})) 1)"),
+                format!("($ceil ($ratio {e} {c}))"),
+                format!("($mod ($neg ($ratio {e} {c})) 1)"),
             ],
-            5 => vec![format!("(div {e} {c})")],
-            6 => vec![format!("(+ (div {v} 4) (* 2 {v}))"), format!("(mod {v} 4)")],
-            7 => vec![format!("(+ {v} (div {w} {c}))")],
+            5 => vec![format!("($div {e} {c})")],
+            6 => vec![
+                format!("($add ($div {v} 4) ($mul 2 {v}))"),
+                format!("($mod {v} 4)"),
+            ],
+            7 => vec![format!("($add {v} ($div {w} {c}))")],
             8 => vec![affine],
             _ => vec![
-                format!("(+ (div {e} {c}) (mod {e} {c}))"),
-                format!("(div {e} {c})"),
+                format!("($add ($div {e} {c}) ($mod {e} {c}))"),
+                format!("($div {e} {c})"),
             ],
         })
 }
@@ -435,11 +441,11 @@ fn quasi_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
             let mut text = String::from("contract:\n  params: {k: {domain: int}}\n");
             text.push_str(&format!("  for_some: {{{}}}\n", for_some.join(", ")));
             if let Some((v, e, c, quotient)) = rule {
-                let op = if quotient { "div" } else { "mod" };
-                text.push_str(&format!("  rules: {{r0: (= ({op} {e} {c}) {v})}}\n"));
+                let op = if quotient { "$div" } else { "$mod" };
+                text.push_str(&format!("  rules: {{r0: ($eq ({op} {e} {c}) {v})}}\n"));
             }
             text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
-            text.push_str("  yields: {y: [(+ (mod a 2) (div b 3) (ceil (/ c 2)) 10)]}\n");
+            text.push_str("  yields: {y: [($add ($mod a 2) ($div b 3) ($ceil ($ratio c 2)) 10)]}\n");
             text.push_str(&format!("instances: {{i: {{k: {k}}}}}\ninvocations:\n"));
             for (j, g) in givens.iter().enumerate() {
                 let g: Vec<String> = g.iter().map(i64::to_string).collect();

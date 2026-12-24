@@ -28,8 +28,8 @@ const CONTRACT: &str = "$case.contract";
 /// let dim = Path::contract().key("accepts").key("a").index(1);
 /// assert_eq!(dim.to_string(), "accepts.a[1]");
 /// assert_eq!(
-///     dim.step("+", 0).step("*", 1).to_string(),
-///     "accepts.a[1].+[0].*[1]"
+///     dim.step("$add", 0).step("$mul", 1).to_string(),
+///     "accepts.a[1].$add[0].$mul[1]"
 /// );
 /// assert_eq!(Path::contract().to_string(), "$case.contract");
 /// assert_eq!(Path::case().key("instances").to_string(), "$case.instances");
@@ -143,7 +143,7 @@ mod tests {
         let mut paths = [
             a.key("x").index(2),
             a.key("x").index(10),
-            a.key("a").index(0).step("+", 1),
+            a.key("a").index(0).step("$add", 1),
             a.key("a").index(0),
             Path::case().key("instances"),
             Path::value("k"),
@@ -158,7 +158,7 @@ mod tests {
                 "$case.instances",
                 "$values.k",
                 "accepts.a[0]",
-                "accepts.a[0].+[1]",
+                "accepts.a[0].$add[1]",
                 "accepts.x[10]",
                 "accepts.x[2]",
             ]
@@ -183,9 +183,9 @@ mod tests {
             Path::contract()
                 .key("rules")
                 .key("r")
-                .step("=", 1)
+                .step("$eq", 1)
                 .as_text(),
-            "rules.r.=[1]"
+            "rules.r.$eq[1]"
         );
     }
 }

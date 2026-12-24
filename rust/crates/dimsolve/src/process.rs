@@ -260,7 +260,7 @@ impl ProcessTemplate {
     ///
     /// let case = read_case(
     ///     "contract: {params: {tile: {domain: int_ge_1}}, for_some: {b: {domain: int_ge_1}, w: {domain: int}},
-    ///                 rules: {wide: (= w (* b tile))}, accepts: {x: [b]}, yields: {y: [w]}}
+    ///                 rules: {wide: ($eq w ($mul b tile))}, accepts: {x: [b]}, yields: {y: [w]}}
     /// instances: {i: {tile: 4}}",
     /// )
     /// .unwrap();
@@ -407,7 +407,7 @@ impl ProcessTemplate {
     ///
     /// let case = read_case(
     ///     "contract: {params: {tile: {domain: int}, k: {domain: rat}}, for_some: {h: {domain: rat}, q: {domain: rat}},
-    ///                 rules: {ratio: (= (/ 6 q) k)}, accepts: {a: [(* h tile)]}}\ninstances: {}",
+    ///                 rules: {ratio: ($eq ($ratio 6 q) k)}, accepts: {a: [($mul h tile)]}}\ninstances: {}",
     /// )
     /// .unwrap();
     /// let system = resolve_case(&case).unwrap().system;
@@ -415,7 +415,7 @@ impl ProcessTemplate {
     /// let outcome = |tile: i64, k: i64| t.instantiate(vec![Rat::from(tile), Rat::from(k)]);
     /// assert!(matches!(outcome(4, 3), InstanceOutcome::Instantiated(_)));
     /// assert_eq!(outcome(0, 3), InstanceOutcome::Undetermined { free: vec!["h".into()] });
-    /// assert!(matches!(outcome(4, 0), InstanceOutcome::Vacuous { at } if at.to_string() == "rules.ratio.=[0]"));
+    /// assert!(matches!(outcome(4, 0), InstanceOutcome::Vacuous { at } if at.to_string() == "rules.ratio.$eq[0]"));
     /// ```
     ///
     /// # Panics
@@ -1247,8 +1247,8 @@ mod tests {
     const BOUNDARY: &str = "
 contract:
   for_some: {b: {domain: int, ge: 2}, c: {domain: int, mod: 2}}
-  accepts: {x: [b, c, (+ b 1)]}
-  yields: {y: [(- b 1)]}
+  accepts: {x: [b, c, ($add b 1)]}
+  yields: {y: [($sub b 1)]}
 ";
 
     #[test]
@@ -1292,9 +1292,9 @@ contract:
 contract:
   params: {tile: {domain: int, ge: 1}, pad: {domain: int, ge: 0}, k: {domain: int}}
   for_some: {h: {domain: rat}}
-  rules: {fits: (= tile (* 4 (+ pad 1)))}
-  requires: {whole: {term: (/ tile 8), domain: int}}
-  accepts: {a: [h, (/ h k)]}
+  rules: {fits: ($eq tile ($mul 4 ($add pad 1)))}
+  requires: {whole: {term: ($ratio tile 8), domain: int}}
+  accepts: {a: [h, ($ratio h k)]}
 instances: {i: {tile: 8, pad: 1, k: 2}}
 ",
         );
@@ -1307,13 +1307,16 @@ instances: {i: {tile: 8, pad: 1, k: 2}}
         assert_eq!(r([0, -1, 2]), "-1 breaks the membership at $values.pad");
         assert_eq!(r([4, 1, 0]), "the rule rules.fits is false");
         assert_eq!(r([12, 2, 2]), "3/2 breaks the membership at requires.whole");
-        assert_eq!(r([8, 1, 0]), "0 breaks the membership at accepts.a[1]./[1]");
+        assert_eq!(
+            r([8, 1, 0]),
+            "0 breaks the membership at accepts.a[1].$ratio[1]"
+        );
     }
 
     #[test]
     fn no_section_beyond_profile() {
         let (t, _) = template(
-            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* h w), (+ h w)]}}",
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($mul h w), ($add h w)]}}",
         );
         assert!(t.sections().is_empty());
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
@@ -1328,7 +1331,7 @@ instances: {i: {tile: 8, pad: 1, k: 2}}
             "
 contract:
   for_some: {a: {domain: int}, b: {domain: int}}
-  let: {q: {be: (/ a b), domain: int}}
+  let: {q: {be: ($ratio a b), domain: int}}
   accepts: {x: [a, b]}
   yields: {y: [q]}
 ",
@@ -1356,13 +1359,13 @@ contract:
 contract:
   params: {t: {domain: int, ge: 0}, u: {domain: rat}}
   for_some: {h: {domain: int, ge: 1}}
-  rules: {small: (<= (^ 2 t) (^ 2 40))}
+  rules: {small: ($le ($pow 2 t) ($pow 2 40))}
   accepts:
-    a: [h, (* h (^ 2 t))]
-    b: [(* h (/ 1 u))]
-    c: [(* h (^ 3 t))]
-    d: [(* h (if (> h 1) (^ 5 t) 1))]
-    e: [(* h (if (> t 100) (^ 7 t) 1))]
+    a: [h, ($mul h ($pow 2 t))]
+    b: [($mul h ($ratio 1 u))]
+    c: [($mul h ($pow 3 t))]
+    d: [($mul h ($if ($gt h 1) ($pow 5 t) 1))]
+    e: [($mul h ($if ($gt t 100) ($pow 7 t) 1))]
 instances: {i: {t: 1, u: 1}}
 ",
         );
@@ -1373,12 +1376,18 @@ instances: {i: {t: 1, u: 1}}
         };
         // The rule reads a value past the bound, so it is passed over, and the
         // bound is reported; it comes before b's divisor by path.
-        assert_eq!(r(60, 0), "the value of accepts.a[1].*[1] is past the bound");
+        assert_eq!(
+            r(60, 0),
+            "the value of accepts.a[1].$mul[1] is past the bound"
+        );
         assert_eq!(
             r(34, 0),
-            "0 breaks the membership at accepts.b[0].*[1]./[1]"
+            "0 breaks the membership at accepts.b[0].$mul[1].$ratio[1]"
         );
-        assert_eq!(r(34, 1), "the value of accepts.c[0].*[1] is past the bound");
+        assert_eq!(
+            r(34, 1),
+            "the value of accepts.c[0].$mul[1] is past the bound"
+        );
         assert_eq!(r(45, 1), "the rule rules.small is false");
         assert_eq!(r(33, 1), "instantiated");
         // d's power is under a call-time guard, and e's under a false one.
@@ -1388,8 +1397,8 @@ contract:
   params: {t: {domain: int, ge: 0}}
   for_some: {h: {domain: int, ge: 1}}
   accepts:
-    d: [h, (* h (if (> h 1) (^ 5 t) 1))]
-    e: [(* h (if (> t 100) (^ 7 t) 1))]
+    d: [h, ($mul h ($if ($gt h 1) ($pow 5 t) 1))]
+    e: [($mul h ($if ($gt t 100) ($pow 7 t) 1))]
 instances: {i: {t: 1}}
 ",
         );
@@ -1404,8 +1413,8 @@ instances: {i: {t: 1}}
                     .key("accepts")
                     .key("e")
                     .index(0)
-                    .step("*", 1)
-                    .step("if", 1)
+                    .step("$mul", 1)
+                    .step("$if", 1)
             })
         );
     }
@@ -1416,9 +1425,9 @@ instances: {i: {t: 1}}
             "
 contract:
   for_some: {w: {domain: int, ge: 1}}
-  let: {sq: {be: (* w w), domain: int, le: 10}}
+  let: {sq: {be: ($mul w w), domain: int, le: 10}}
   accepts: {x: [w]}
-  yields: {y: [(* w w), (+ sq 1), (^ 9 (^ 9 w)), (if (> w 5) (^ 2 60) 1)]}
+  yields: {y: [($mul w w), ($add sq 1), ($pow 9 ($pow 9 w)), ($if ($gt w 5) ($pow 2 60) 1)]}
 ",
         );
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
@@ -1442,8 +1451,8 @@ contract:
                 "bound yields.y[0]",
                 // 9^w is past the bound already, so its power reads a tainted
                 // value.
-                "bound yields.y[2].^[1]",
-                "bound yields.y[3].if[1]",
+                "bound yields.y[2].$pow[1]",
+                "bound yields.y[3].$if[1]",
             ]
         );
     }
@@ -1469,7 +1478,7 @@ contract:
 contract:
   params: {tile: {domain: int}}
   for_some: {h: {domain: rat}, d: {domain: int}, s: {domain: rat}, u: {domain: rat}}
-  accepts: {a: [(* h tile), d, (* s d), (* u 3)]}
+  accepts: {a: [($mul h tile), d, ($mul s d), ($mul u 3)]}
   yields: {y: [1]}
 instances: {}
 ",
@@ -1505,23 +1514,23 @@ instances: {}
             "
 contract:
   for_some: {d: {domain: int}, n: {domain: int}, s: {domain: rat}, q: {domain: rat}, w: {domain: rat}}
-  rules: {zero: (= d (- n 1)), quot: (= (/ n q) (- n 1)), over: (= (/ w d) 2)}
-  accepts: {a: [n, (* s d)]}
-  yields: {y: [(+ s 1), (* q 2), (+ w 1)]}
+  rules: {zero: ($eq d ($sub n 1)), quot: ($eq ($ratio n q) ($sub n 1)), over: ($eq ($ratio w d) 2)}
+  accepts: {a: [n, ($mul s d)]}
+  yields: {y: [($add s 1), ($mul q 2), ($add w 1)]}
 ",
         );
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
             panic!()
         };
         // n = 1: d = 0, the other factor of s and the divisor of w; and the
-        // quotient (/ n q) must be 0. Each taints its unknown, so the yields
-        // aren't checked.
+        // quotient ($ratio n q) must be 0. Each taints its unknown, so the
+        // yields aren't checked.
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 6]]))),
             [
-                "membership accepts.a[1].*[1] 0",
-                "membership rules.over.=[0]./[1] 0",
-                "membership rules.quot.=[0] 0",
+                "membership accepts.a[1].$mul[1] 0",
+                "membership rules.over.$eq[0].$ratio[1] 0",
+                "membership rules.quot.$eq[0] 0",
             ]
         );
         match i.invoke(&given(&[&[3, 6]])) {
@@ -1540,7 +1549,7 @@ contract:
             "
 contract:
   for_some: {d: {domain: int}, u: {domain: rat}}
-  accepts: {a: [d, (+ (* d (/ 6 u)) 1)]}
+  accepts: {a: [d, ($add ($mul d ($ratio 6 u)) 1)]}
 ",
         );
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
@@ -1550,13 +1559,13 @@ contract:
         // given of 1 make the quotient 0.
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 1]]))),
-            ["membership accepts.a[1].+[0].*[1] 0"]
+            ["membership accepts.a[1].$add[0].$mul[1] 0"]
         );
         let (t, _) = template(
             "
 contract:
   for_some: {n: {domain: int}, u: {domain: rat}}
-  rules: {r: (= (* (- n 1) (/ 6 u)) 0)}
+  rules: {r: ($eq ($mul ($sub n 1) ($ratio 6 u)) 0)}
   accepts: {a: [n]}
 ",
         );
@@ -1567,7 +1576,7 @@ contract:
         // reported.
         assert_eq!(
             failures(i.invoke(&given(&[&[1]]))),
-            ["membership rules.r.=[0].*[0] 0"]
+            ["membership rules.r.$eq[0].$mul[0] 0"]
         );
     }
 
@@ -1577,8 +1586,8 @@ contract:
             "
 contract:
   for_some: {h: {domain: rat}}
-  let: {s: (* 4 h)}
-  accepts: {a: [(- s 9007199254740991)]}
+  let: {s: ($mul 4 h)}
+  accepts: {a: [($sub s 9007199254740991)]}
 ",
         );
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
@@ -1591,8 +1600,8 @@ contract:
             "
 contract:
   for_some: {h: {domain: rat}}
-  let: {s: (* 4 h)}
-  accepts: {a: [(+ s 9007199254740991)]}
+  let: {s: ($mul 4 h)}
+  accepts: {a: [($add s 9007199254740991)]}
 ",
         );
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
@@ -1613,15 +1622,15 @@ contract:
 contract:
   params: {tile: {domain: int}, k: {domain: rat}}
   for_some: {b: {domain: int}, h: {domain: rat}, n: {domain: rat}, m: {domain: rat}, q: {domain: rat}}
-  rules: {after: (= n (+ h 1)), twice: (= (* 2 m) n), ratio: (= (/ b q) k)}
-  accepts: {a: [b, (* h tile)]}
+  rules: {after: ($eq n ($add h 1)), twice: ($eq ($mul 2 m) n), ratio: ($eq ($ratio b q) k)}
+  accepts: {a: [b, ($mul h tile)]}
 instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
         assert_eq!(instance_outcome(&t, &[0, 1]), "undetermined h m n");
         // k = 0: the quotient must be 0, so no input is accepted.
-        assert_eq!(instance_outcome(&t, &[1, 0]), "vacuous rules.ratio.=[0]");
+        assert_eq!(instance_outcome(&t, &[1, 0]), "vacuous rules.ratio.$eq[0]");
         // The determinacy condition is checked first.
         assert_eq!(instance_outcome(&t, &[0, 0]), "undetermined h m n");
     }
@@ -1633,21 +1642,24 @@ instances: {}
 contract:
   params: {k: {domain: rat}}
   for_some: {p: {domain: rat}, q: {domain: rat}}
-  rules: {zb: (= (/ 1 q) k), za: (= (+ (/ 2 p) 1) (+ k 1))}
+  rules: {zb: ($eq ($ratio 1 q) k), za: ($eq ($add ($ratio 2 p) 1) ($add k 1))}
   yields: {y: [1]}
 instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[2]), "instantiated");
-        assert_eq!(instance_outcome(&t, &[0]), "vacuous rules.za.=[0].+[0]");
+        assert_eq!(
+            instance_outcome(&t, &[0]),
+            "vacuous rules.za.$eq[0].$add[0]"
+        );
     }
 
     const BLOCKS: &str = "
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}
-  rules: {sum: (= n (+ h w))}
-  accepts: {a: [(+ h (* k w)), (- h w), (+ h w)], p: [(+ s (* (- n 5) t)), (- s t)]}
+  rules: {sum: ($eq n ($add h w))}
+  accepts: {a: [($add h ($mul k w)), ($sub h w), ($add h w)], p: [($add s ($mul ($sub n 5) t)), ($sub s t)]}
   yields: {y: [n]}
 instances: {}
 ";
@@ -1666,7 +1678,7 @@ instances: {}
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: rat}, w: {domain: rat}, u: {domain: rat}, v: {domain: rat}}
-  accepts: {a: [(+ h (* k w)), w, (+ u v), (- u v)]}
+  accepts: {a: [($add h ($mul k w)), w, ($add u v), ($sub u v)]}
 instances: {}
 ",
         );
@@ -1680,8 +1692,8 @@ instances: {}
 contract:
   params: {k: {domain: int}, m: {domain: int}}
   for_some: {h: {domain: rat}, w: {domain: rat}, u: {domain: rat}, z: {domain: rat}}
-  rules: {after: (= z (+ u 1))}
-  accepts: {a: [(+ h (* k w)), (- h w), (* u m)]}
+  rules: {after: ($eq z ($add u 1))}
+  accepts: {a: [($add h ($mul k w)), ($sub h w), ($mul u m)]}
 instances: {}
 ",
         );
@@ -1702,7 +1714,7 @@ instances: {}
         };
         assert_eq!(
             failures(i.invoke(&given(&[&[2, 6, 4]]))),
-            ["membership accepts.x[1].+[1]./[1] 0"]
+            ["membership accepts.x[1].$add[1].$ratio[1] 0"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 6, 4]]))),
@@ -1720,14 +1732,14 @@ instances: {}
 
     #[test]
     fn a_block_condition_is_decided_by_its_determinant() {
-        // l2/stage: (+ k (- n n)) is k, so the determinant, -1 - k, is known
-        // at instantiate, though the coefficient reads n.
+        // l2/stage: ($add k ($sub n n)) is k, so the determinant, -1 - k, is
+        // known at instantiate, though the coefficient reads n.
         let (t, _) = template(
             "
 contract:
   params: {k: {domain: int}}
   for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int}}
-  accepts: {m: [n], a: [(+ h (* (+ k (- n n)) w)), (- h w)]}
+  accepts: {m: [n], a: [($add h ($mul ($add k ($sub n n)) w)), ($sub h w)]}
 instances: {}
 ",
         );
@@ -1792,39 +1804,39 @@ instances: {}
         "
 contract:
   for_some: {b: {domain: int, ge: 1}, c: {domain: int, ge: 1}, n: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
-  let: {twice_n: (* 2 n), half: {be: (/ n 2), domain: int}}
-  rules: {wide: (= twice_n w), half_rule: (= (+ b c) n), same: (= w (* 2 (+ b c)))}
-  requires: {ordered: {term: (- n b), domain: int, ge: 0}}
-  accepts: {x: [b, c, (+ b c)]}
-  yields: {y: [n, w, (- w 3), half]}
+  let: {twice_n: ($mul 2 n), half: {be: ($ratio n 2), domain: int}}
+  rules: {wide: ($eq twice_n w), half_rule: ($eq ($add b c) n), same: ($eq w ($mul 2 ($add b c)))}
+  requires: {ordered: {term: ($sub n b), domain: int, ge: 0}}
+  accepts: {x: [b, c, ($add b c)]}
+  yields: {y: [n, w, ($sub w 3), half]}
 ",
         "
 contract:
   for_some: {b: {domain: int}, n: {domain: int, ge: 1}, s: {domain: rat}}
-  let: {r: (/ n b)}
-  rules: {sr: (= s (/ 1 (- n 2)))}
-  accepts: {x: [b, n, (* b 2)]}
-  yields: {y: [(+ r 1), (* s 0)]}
+  let: {r: ($ratio n b)}
+  rules: {sr: ($eq s ($ratio 1 ($sub n 2)))}
+  accepts: {x: [b, n, ($mul b 2)]}
+  yields: {y: [($add r 1), ($mul s 0)]}
 ",
         "
 contract:
   for_some: {d: {domain: int}, s: {domain: rat}, q: {domain: rat}, n: {domain: int, ge: 1}}
-  let: {t: (* s d)}
-  rules: {quot: (= (/ n q) (- d 1)), nr: (= n (+ d 1))}
-  accepts: {x: [d, (+ t 1), (- n d)]}
-  yields: {y: [(* q 2), (+ s 1)]}
+  let: {t: ($mul s d)}
+  rules: {quot: ($eq ($ratio n q) ($sub d 1)), nr: ($eq n ($add d 1))}
+  accepts: {x: [d, ($add t 1), ($sub n d)]}
+  yields: {y: [($mul q 2), ($add s 1)]}
 ",
         "
 contract:
   for_some: {h: {domain: int}, w: {domain: int, ge: 1}, d: {domain: int}}
-  accepts: {x: [(+ h w d), (- h w), d]}
-  yields: {y: [(* h w), (+ w d)]}
+  accepts: {x: [($add h w d), ($sub h w), d]}
+  yields: {y: [($mul h w), ($add w d)]}
 ",
         "
 contract:
   for_some: {d: {domain: int}, h: {domain: rat}, w: {domain: rat}}
-  accepts: {x: [(+ d 2), (+ h (/ h d)), (- (* d w) h)]}
-  yields: {y: [(+ (* 2 h) 1), (* w w)]}
+  accepts: {x: [($add d 2), ($add h ($ratio h d)), ($sub ($mul d w) h)]}
+  yields: {y: [($add ($mul 2 h) 1), ($mul w w)]}
 ",
     ];
 
@@ -1836,10 +1848,10 @@ contract:
     const GROWING: &str = "
 contract:
   for_some: {b: {domain: int, ge: 1}, c: {domain: int, ge: 1}, n: {domain: int}}
-  let: {sq: (* b b)}
-  rules: {nr: (= n (* b c))}
-  accepts: {x: [b, c, (+ b c)]}
-  yields: {y: [n, sq, (^ c 3), (+ sq n)]}
+  let: {sq: ($mul b b)}
+  rules: {nr: ($eq n ($mul b c))}
+  accepts: {x: [b, c, ($add b c)]}
+  yields: {y: [n, sq, ($pow c 3), ($add sq n)]}
 ";
 
     const B: i64 = crate::rational::BOUND;
@@ -1869,7 +1881,7 @@ contract:
     }
 
     /// Which stage reports a value past the bound in a contract with a term
-    /// `(* x k)`, where `x` is written, a parameter, or a variable.
+    /// `($mul x k)`, where `x` is written, a parameter, or a variable.
     fn stage_of_bound(
         x: i64,
         k: i64,
@@ -1881,13 +1893,13 @@ contract:
                 i128::from(x) * i128::from(k)
             ),
             1 => format!(
-                "contract: {{for_some: {{h: {{domain: int}}}}, accepts: {{a: [h]}}, yields: {{y: [(* {x} {k})]}}}}"
+                "contract: {{for_some: {{h: {{domain: int}}}}, accepts: {{a: [h]}}, yields: {{y: [($mul {x} {k})]}}}}"
             ),
             2 => format!(
-                "contract: {{params: {{t: {{domain: int}}}}, for_some: {{}}, yields: {{y: [(* t {k})]}}}}\ninstances: {{i: {{t: {x}}}}}"
+                "contract: {{params: {{t: {{domain: int}}}}, for_some: {{}}, yields: {{y: [($mul t {k})]}}}}\ninstances: {{i: {{t: {x}}}}}"
             ),
             _ => format!(
-                "contract: {{for_some: {{w: {{domain: int}}}}, accepts: {{a: [w]}}, yields: {{y: [(* w {k})]}}}}"
+                "contract: {{for_some: {{w: {{domain: int}}}}, accepts: {{a: [w]}}, yields: {{y: [($mul w {k})]}}}}"
             ),
         };
         let case = read_case(&text).map_err(|ps| {

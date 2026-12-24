@@ -56,7 +56,7 @@ use crate::{
 /// assert_eq!(case.contract.accepts[0].name, "a");
 ///
 /// let problems = read_case(
-///     "contract: {for_some: {h: [int]}, accepts: {a: [(neg h h)]}}",
+///     "contract: {for_some: {h: [int]}, accepts: {a: [($neg h h)]}}",
 /// )
 /// .unwrap_err();
 /// let found: Vec<String> = problems
@@ -768,7 +768,7 @@ contract:
   rules:
     r: 1.5
   requires:
-    q: {term: h, when: (= h 1), domain: int}
+    q: {term: h, when: ($eq h 1), domain: int}
   accepts:
     a: [h, true, ~, {x: 1}]
 instances:
@@ -807,7 +807,7 @@ invocations:
                 "
 contract:
   for_some: {a: {domain: int, latent: maybe}, b: {domain: true}, c: {domain: int, latent: [x]}}
-  let: {s: {be: (* a 2)}}
+  let: {s: {be: ($mul a 2)}}
   accepts: {x: [a, b]}
 "
             ),
@@ -827,19 +827,38 @@ contract:
                 "
 contract:
   for_some: {a: {domain: int, ge: 1}, $b: {domain: int}}
-  accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), (), ((neg a) true)]}
+  accepts: {x: [($add ($neg a a) true), ($neg a true), (foo $x), (), (($neg a) true)]}
 "
             ),
             [
-                "accepts.x[0].+[0] arity",
-                "accepts.x[0].+[1] reserved_name",
+                "accepts.x[0].$add[0] arity",
+                "accepts.x[0].$add[1] reserved_name",
                 "accepts.x[1] arity",
-                "accepts.x[1].neg[1] reserved_name",
+                "accepts.x[1].$neg[1] reserved_name",
                 "accepts.x[2] syntax",
                 "accepts.x[2].foo[0] syntax",
                 "accepts.x[3] syntax",
                 "accepts.x[4] syntax",
                 "for_some.$b syntax",
+            ]
+        );
+    }
+
+    #[test]
+    fn operator_words_are_names_and_operators_are_not() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  for_some: {max: {domain: int}, div: {domain: int}, if: {domain: int}, $add: {domain: int}}
+  accepts: {x: [max, ($div div 2), ($max max div), (max div 2), ($add max $mul)]}
+"
+            ),
+            [
+                "accepts.x[3] syntax",
+                "accepts.x[4].$add[1] syntax",
+                "for_some.$add syntax",
+                "for_some.if reserved_name",
             ]
         );
     }
@@ -852,7 +871,7 @@ contract:
 contract:
   params: {k: {domain: int, ne: \"-9007199254740992\"}}
   for_some: {h: {domain: int, ge: 1, le: \"9007199254740992\", mod: \"18014398509481982/2\"}}
-  accepts: {x: [h, (* h 1/9007199254740992), (* h 18014398509481982/2)]}
+  accepts: {x: [h, ($mul h 1/9007199254740992), ($mul h 18014398509481982/2)]}
 instances: {i: {k: \"1/9007199254740992\"}}
 invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 9007199254740991]}}}
 "
@@ -860,7 +879,7 @@ invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 90071992547
             [
                 "$case.instances.i.k bound",
                 "$case.invocations.v.shapes.x[1] bound",
-                "accepts.x[1].*[1] bound",
+                "accepts.x[1].$mul[1] bound",
                 "for_some.h.le bound",
                 "params.k.ne bound",
             ]
@@ -875,10 +894,10 @@ contract:
   params: {tile: {domain: int_ge_1}}
   for_some: {b: {domain: int, ge: 1, latent: false}}
   let:
-    half: {be: (/ b 2), domain: int}
-    t2: (* tile 2)
-  rules: {r: (= b 2)}
-  requires: {q: {term: b, when: [(= b 2)], domain: int}}
+    half: {be: ($ratio b 2), domain: int}
+    t2: ($mul tile 2)
+  rules: {r: ($eq b 2)}
+  requires: {q: {term: b, when: [($eq b 2)], domain: int}}
   accepts: {x: [b, 3/2]}
   yields: {y: [half]}
 instances: {i: {tile: 0x10}}

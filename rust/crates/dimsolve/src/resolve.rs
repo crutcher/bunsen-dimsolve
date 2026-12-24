@@ -6,7 +6,7 @@
 //! - resolves names in the expression namespace (params, then `for_some`, then
 //!   `let`) and the shape namespace (accepts, then yields), and checks `let`
 //!   order;
-//! - checks that relations are in a relation's place, and writes out `if`'s
+//! - checks that relations are in a relation's place, and writes out `$if`'s
 //!   short forms;
 //! - resolves memberships, expanding named classes;
 //! - purifies: each written sub-expression is a term of the system, with its
@@ -127,15 +127,15 @@ pub struct ResolvedCase {
 /// };
 ///
 /// let case = read_case(
-///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}}, accepts: {a: [h, (/ h k)]}}
+///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}}, accepts: {a: [h, ($ratio h k)]}}
 /// instances: {i: {k: 2}}",
 /// )
 /// .unwrap();
 /// let resolved = resolve_case(&case).unwrap();
 /// let implied: Vec<String> = resolved.system.implied.iter().map(|r| r.at.to_string()).collect();
-/// assert_eq!(implied, ["accepts.a[1]./[1]"]);
+/// assert_eq!(implied, ["accepts.a[1].$ratio[1]"]);
 ///
-/// let bad = read_case("contract: {for_some: {h: {domain: rat}}, accepts: {a: [(/ h (- 2 2)), q]}}").unwrap();
+/// let bad = read_case("contract: {for_some: {h: {domain: rat}}, accepts: {a: [($ratio h ($sub 2 2)), q]}}").unwrap();
 /// let problems: Vec<String> = resolve_case(&bad)
 ///     .unwrap_err()
 ///     .iter()
@@ -144,7 +144,7 @@ pub struct ResolvedCase {
 /// assert_eq!(
 ///     problems,
 ///     [
-///         "accepts.a[0]./[1] operand_domain",
+///         "accepts.a[0].$ratio[1] operand_domain",
 ///         "accepts.a[1] unknown_name"
 ///     ]
 /// );
@@ -682,7 +682,7 @@ fn side_poisoned(
 /// one is listed in [`System::bounds`], for instantiate; a call-time one is
 /// checked as invoke evaluates it. Only an operator's value can be past the
 /// bound by itself: a number is bounded at read, a reference to a name takes
-/// the name's value, checked where it is computed, and an `if` takes its
+/// the name's value, checked where it is computed, and an `$if` takes its
 /// branch's.
 fn bounds(
     sys: &mut System,
@@ -825,11 +825,11 @@ fn constant_rules(
 }
 
 /// Finds the opened divisions (`spec/levels.md`, L3, Divisions and Opening):
-/// each `div`, `mod`, `floor` and `ceil` whose dividend reads a variable, and
-/// whose divisor reads none, grouped by the printed forms of their dividends
-/// and divisors. `(floor e)` divides `e` by 1, and `(ceil e)` divides
-/// `(neg e)` by 1. Each division is at its first term in path order, and the
-/// divisions are in path order.
+/// each `$div`, `$mod`, `$floor` and `$ceil` whose dividend reads a variable,
+/// and whose divisor reads none, grouped by the printed forms of their
+/// dividends and divisors. `($floor e)` divides `e` by 1, and `($ceil e)`
+/// divides `($neg e)` by 1. Each division is at its first term in path order,
+/// and the divisions are in path order.
 fn open_divisions(sys: &mut System) {
     let mut groups: BTreeMap<(String, String), Vec<TermId>> = BTreeMap::new();
     for (i, term) in sys.terms.iter().enumerate() {
@@ -839,7 +839,7 @@ fn open_divisions(sys: &mut System) {
         let (dividend, divisor) = match op {
             Op::Quot | Op::Rem => (sys.print(args[0]).to_string(), Some(args[1])),
             Op::Floor => (sys.print(args[0]).to_string(), None),
-            Op::Ceil => (format!("(neg {})", sys.print(args[0])), None),
+            Op::Ceil => (format!("($neg {})", sys.print(args[0])), None),
             _ => continue,
         };
         if sys.vars_read(args[0]).is_empty()
@@ -927,7 +927,7 @@ fn walk(
         TermKind::Num(_) | TermKind::Ref(_) => {}
         TermKind::Op(op, args) => {
             match op {
-                Op::Div => req(args[1], Membership::rat_ne_0(), guards.to_vec()),
+                Op::Ratio => req(args[1], Membership::rat_ne_0(), guards.to_vec()),
                 Op::Quot | Op::Rem => req(args[1], Membership::rat_gt_0(), guards.to_vec()),
                 Op::Pow => {
                     req(args[1], Membership::of(Domain::Int), guards.to_vec());
@@ -1078,8 +1078,8 @@ mod tests {
     fn divisions_are_grouped_by_their_printed_dividends_and_divisors() {
         let sys = resolved(
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-              accepts: {a: [(div h 4), (mod h  4), (div (+ h 0) 4), (floor h), (div h 1), (ceil h),
-                            (div h w), (div k 2), (mod h k)]}}
+              accepts: {a: [($div h 4), ($mod h  4), ($div ($add h 0) 4), ($floor h), ($div h 1), ($ceil h),
+                            ($div h w), ($div k 2), ($mod h k)]}}
 instances: {i: {k: 2}}",
         )
         .system;
@@ -1097,9 +1097,9 @@ instances: {i: {k: 2}}",
             })
             .collect();
         let a = |i: usize| format!("accepts.a[{i}]");
-        // (div h 4) and (mod h 4) share one division, as do (floor h) and
-        // (div h 1); (ceil h) divides (neg h); (div h w) and (div k 2) are not
-        // opened; a parameter divisor is opened.
+        // ($div h 4) and ($mod h 4) share one division, as do ($floor h) and
+        // ($div h 1); ($ceil h) divides ($neg h); ($div h w) and ($div k 2) are
+        // not opened; a parameter divisor is opened.
         assert_eq!(
             divisions,
             [
@@ -1113,7 +1113,7 @@ instances: {i: {k: 2}}",
         assert!(sys.divisions[3].negated && sys.divisions[3].divisor.is_none());
         assert_eq!(
             sys.divisions[0].defining_at.to_string(),
-            "accepts.a[0].div[0]"
+            "accepts.a[0].$div[0]"
         );
         for i in [6, 7] {
             assert_eq!(sys.writes(sys.accepts[0].dims[i].term), None);
@@ -1146,20 +1146,20 @@ instances: {i: {k: 2}}",
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}, k: {domain: int}}
-  let: {early: (+ late 1), late: (* h 2), self: (+ self 1)}
-  rules: {loud: (+ h 1)}
-  accepts: {a: [h, (+ q 1), (* 2 (< h 3)), (if h 1 2)]}
+  let: {early: ($add late 1), late: ($mul h 2), self: ($add self 1)}
+  rules: {loud: ($add h 1)}
+  accepts: {a: [h, ($add q 1), ($mul 2 ($lt h 3)), ($if h 1 2)]}
   yields: {a: [h]}
 instances: {i: {k: 1}}
 "
             ),
             [
-                "accepts.a[1].+[0] unknown_name",
-                "accepts.a[2].*[1] relation_position",
-                "accepts.a[3].if[0] relation_position",
+                "accepts.a[1].$add[0] unknown_name",
+                "accepts.a[2].$mul[1] relation_position",
+                "accepts.a[3].$if[0] relation_position",
                 "for_some.k duplicate_name",
-                "let.early.+[0] let_order",
-                "let.self.+[0] let_order",
+                "let.early.$add[0] let_order",
+                "let.self.$add[0] let_order",
                 "rules.loud relation_position",
                 "yields.a duplicate_name",
             ]
@@ -1174,8 +1174,8 @@ instances: {i: {k: 1}}
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}}
-  accepts: {a: [h, (+ h k)]}
-  yields: {y: [(* 2 h)]}
+  accepts: {a: [h, ($add h k)]}
+  yields: {y: [($mul 2 h)]}
 instances: {short: {}, extra: {k: 1, j: 2}}
 invocations:
   lost: {instance: missing, shapes: {a: [1, 2]}}
@@ -1219,17 +1219,17 @@ invocations:
                 "
 contract:
   for_some: {h: {domain: rat}}
-  let: {none: (- 3 3), odd: {be: (/ 3 2), domain: int}}
-  accepts: {a: [(/ h (- 2 2)), (/ h none), (+ h (if (< 1 0) (/ 1 0) 2))]}
-  yields: {y: [0, (/ 1 (/ 1 0))]}
+  let: {none: ($sub 3 3), odd: {be: ($ratio 3 2), domain: int}}
+  accepts: {a: [($ratio h ($sub 2 2)), ($ratio h none), ($add h ($if ($lt 1 0) ($ratio 1 0) 2))]}
+  yields: {y: [0, ($ratio 1 ($ratio 1 0))]}
 "
             ),
             [
-                "accepts.a[0]./[1] operand_domain",
-                "accepts.a[1]./[1] operand_domain",
+                "accepts.a[0].$ratio[1] operand_domain",
+                "accepts.a[1].$ratio[1] operand_domain",
                 "let.odd operand_domain",
                 "yields.y[0] operand_domain",
-                "yields.y[1]./[1]./[1] operand_domain",
+                "yields.y[1].$ratio[1].$ratio[1] operand_domain",
             ]
         );
     }
@@ -1241,10 +1241,10 @@ contract:
 contract:
   params: {t: {domain: rat}, k: {domain: rat}}
   for_some: {h: {domain: int}}
-  let: {s: {be: (/ h 2), domain: int}, p: (/ 1 t)}
-  requires: {d: {term: (/ 1 h), when: [(> t 0)], domain: rat}}
+  let: {s: {be: ($ratio h 2), domain: int}, p: ($ratio 1 t)}
+  requires: {d: {term: ($ratio 1 h), when: [($gt t 0)], domain: rat}}
   accepts: {a: [h]}
-  yields: {y: [(if (< k 0) (/ 1 t) (^ t k)), (if (> t 0) (/ 1 t) 0), h, (if (> 1 0) (/ 2 h) 1)]}
+  yields: {y: [($if ($lt k 0) ($ratio 1 t) ($pow t k)), ($if ($gt t 0) ($ratio 1 t) 0), h, ($if ($gt 1 0) ($ratio 2 h) 1)]}
 instances: {i: {t: 1, k: 1}}
 ",
         );
@@ -1252,23 +1252,23 @@ instances: {i: {t: 1, k: 1}}
         assert_eq!(
             requirement_lines(sys, &sys.implied),
             [
-                "let.p./[1] t {domain: rat, ne: 0} []",
-                "yields.y[0] (if (< k 0) (/ 1 t) (^ t k)) {domain: int, ge: 1} []",
-                "yields.y[0].if[1]./[1] t {domain: rat, ne: 0} [\"(< k 0)\"]",
-                "yields.y[0].if[2].^[0] t {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"]",
-                "yields.y[0].if[2].^[1] k {domain: int} [\"(>= k 0)\"]",
-                "yields.y[1] (if (> t 0) (/ 1 t) 0) {domain: int, ge: 1} []",
-                "yields.y[1].if[1]./[1] t {domain: rat, ne: 0} [\"(> t 0)\"]",
+                "let.p.$ratio[1] t {domain: rat, ne: 0} []",
+                "yields.y[0] ($if ($lt k 0) ($ratio 1 t) ($pow t k)) {domain: int, ge: 1} []",
+                "yields.y[0].$if[1].$ratio[1] t {domain: rat, ne: 0} [\"($lt k 0)\"]",
+                "yields.y[0].$if[2].$pow[0] t {domain: rat, ne: 0} [\"($ge k 0)\", \"($lt k 0)\"]",
+                "yields.y[0].$if[2].$pow[1] k {domain: int} [\"($ge k 0)\"]",
+                "yields.y[1] ($if ($gt t 0) ($ratio 1 t) 0) {domain: int, ge: 1} []",
+                "yields.y[1].$if[1].$ratio[1] t {domain: rat, ne: 0} [\"($gt t 0)\"]",
             ]
         );
         assert_eq!(
             requirement_lines(sys, &sys.call),
             [
                 "let.s s {domain: int} []",
-                "requires.d.term./[1] h {domain: rat, ne: 0} [\"(> t 0)\"]",
+                "requires.d.term.$ratio[1] h {domain: rat, ne: 0} [\"($gt t 0)\"]",
                 "yields.y[2] h {domain: int, ge: 1} []",
-                "yields.y[3] (if (> 1 0) (/ 2 h) 1) {domain: int, ge: 1} []",
-                "yields.y[3].if[1]./[1] h {domain: rat, ne: 0} []",
+                "yields.y[3] ($if ($gt 1 0) ($ratio 2 h) 1) {domain: int, ge: 1} []",
+                "yields.y[3].$if[1].$ratio[1] h {domain: rat, ne: 0} []",
             ]
         );
     }
@@ -1280,13 +1280,13 @@ instances: {i: {t: 1, k: 1}}
                 "
 contract:
   for_some: {c: {domain: int}}
-  let: {two: (+ 1 1)}
-  rules: {fails: (= 1 2), holds: (< 1 two), reads: (= c 2)}
+  let: {two: ($add 1 1)}
+  rules: {fails: ($eq 1 2), holds: ($lt 1 two), reads: ($eq c 2)}
   requires:
-    half: {term: (/ 3 2), domain: int}
-    guarded: {term: (/ 3 2), domain: int, when: [(> two 3)]}
-    whole: {term: (/ 4 two), domain: int}
-    under: {term: (/ 3 2), domain: int, when: [(> two 1)]}
+    half: {term: ($ratio 3 2), domain: int}
+    guarded: {term: ($ratio 3 2), domain: int, when: [($gt two 3)]}
+    whole: {term: ($ratio 4 two), domain: int}
+    under: {term: ($ratio 3 2), domain: int, when: [($gt two 1)]}
   accepts: {a: [c]}
 "
             ),
@@ -1305,16 +1305,16 @@ contract:
                 "
 contract:
   for_some: {c: {domain: int}}
-  let: {s: {be: (/ 3 2), domain: int}}
-  rules: {zero: (= (/ 1 0) 2), sym: (= s 2)}
-  requires: {inside: {term: (/ 1 0), domain: int}}
+  let: {s: {be: ($ratio 3 2), domain: int}}
+  rules: {zero: ($eq ($ratio 1 0) 2), sym: ($eq s 2)}
+  requires: {inside: {term: ($ratio 1 0), domain: int}}
   accepts: {a: [c]}
 "
             ),
             [
                 "let.s operand_domain",
-                "requires.inside.term./[1] operand_domain",
-                "rules.zero.=[0]./[1] operand_domain",
+                "requires.inside.term.$ratio[1] operand_domain",
+                "rules.zero.$eq[0].$ratio[1] operand_domain",
             ]
         );
     }
@@ -1326,9 +1326,9 @@ contract:
 contract:
   params: {t: {domain: int}}
   for_some: {h: {domain: int}}
-  let: {c: (* 2 3)}
-  rules: {pc: (< 1 c), pr: (= t 7), cc: (= c 6), vr: (= h 1)}
-  requires: {whole: {term: (/ c 2), domain: int}, nz: {term: t, domain: rat, ne: 0}}
+  let: {c: ($mul 2 3)}
+  rules: {pc: ($lt 1 c), pr: ($eq t 7), cc: ($eq c 6), vr: ($eq h 1)}
+  requires: {whole: {term: ($ratio c 2), domain: int}, nz: {term: t, domain: rat, ne: 0}}
   accepts: {a: [h]}
 instances: {i: {t: 7}}
 ",
@@ -1347,20 +1347,20 @@ instances: {i: {t: 7}}
 contract:
   for_some: {h: {domain: int, ge: 1}}
   let:
-    big: {be: (^ 9 (^ 9 9)), domain: int}
-    more: (+ big 1)
-    tiny: (/ 1 (^ 2 53))
-  rules: {small: (< big 10)}
+    big: {be: ($pow 9 ($pow 9 9)), domain: int}
+    more: ($add big 1)
+    tiny: ($ratio 1 ($pow 2 53))
+  rules: {small: ($lt big 10)}
   requires:
-    guarded: {term: (* 4503599627370496 2), when: [(> 1 0), (< 2 1)], domain: int}
-    held: {term: (* 4503599627370496 2), when: [(> 1 0)], domain: int}
-  accepts: {x: [h, (+ h (if (< 1 0) (^ 2 60) 0)), (+ h (if (< big 1) (^ 2 60) 0))]}
-  yields: {y: [(* 4503599627370496 2), (if (> h 1) (^ 2 60) 1), (+ 4503599627370496 4503599627370495)]}
+    guarded: {term: ($mul 4503599627370496 2), when: [($gt 1 0), ($lt 2 1)], domain: int}
+    held: {term: ($mul 4503599627370496 2), when: [($gt 1 0)], domain: int}
+  accepts: {x: [h, ($add h ($if ($lt 1 0) ($pow 2 60) 0)), ($add h ($if ($lt big 1) ($pow 2 60) 0))]}
+  yields: {y: [($mul 4503599627370496 2), ($if ($gt h 1) ($pow 2 60) 1), ($add 4503599627370496 4503599627370495)]}
 "
             ),
             [
                 "let.big.be bound",
-                "let.tiny./[1] bound",
+                "let.tiny.$ratio[1] bound",
                 "requires.held.term bound",
                 "yields.y[0] bound",
             ]
@@ -1374,8 +1374,8 @@ contract:
 contract:
   params: {t: {domain: int}}
   for_some: {h: {domain: int}}
-  let: {p: (* t t)}
-  accepts: {a: [h, (+ h (if (> t 0) (^ 2 60) 1)), (* h (if (> h 0) (^ 2 t) 1))]}
+  let: {p: ($mul t t)}
+  accepts: {a: [h, ($add h ($if ($gt t 0) ($pow 2 60) 1)), ($mul h ($if ($gt h 0) ($pow 2 t) 1))]}
 instances: {i: {t: 1}}
 ",
         );
@@ -1390,7 +1390,7 @@ instances: {i: {t: 1}}
             .collect();
         assert_eq!(
             bounds,
-            ["accepts.a[1].+[1].if[1] [\"(> t 0)\"]", "let.p []",]
+            ["accepts.a[1].$add[1].$if[1] [\"($gt t 0)\"]", "let.p []",]
         );
     }
 
@@ -1401,8 +1401,8 @@ instances: {i: {t: 1}}
 contract:
   params: {t: {domain: int}}
   for_some: {h: {domain: int}}
-  let: {c: (* 2 3), p: (+ c t), v: (+ p h)}
-  rules: {pr: (= p 7), vr: (= v h)}
+  let: {c: ($mul 2 3), p: ($add c t), v: ($add p h)}
+  rules: {pr: ($eq p 7), vr: ($eq v h)}
   accepts: {a: [h]}
 instances: {i: {t: 1}}
 ",
