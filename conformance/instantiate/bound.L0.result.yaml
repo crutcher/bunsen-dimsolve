@@ -11,17 +11,17 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.a[0]", round: 0}
-      checks: ["contract.accepts.a[1]", "contract.accepts.b[0]", "contract.accepts.c[0]"]
+        - {unknown: h, at: "accepts.a[0]", round: 0}
+      checks: ["accepts.a[1]", "accepts.b[0]", "accepts.c[0]"]
 template:
   implied:
-    - {at: "contract.accepts.a[1]/1/1", membership: {domain: int}, pruned: true}
-    - {at: "contract.accepts.b[0]/1/1", membership: {domain: rat, ne: 0}}
-    - {at: "contract.accepts.c[0]/1/1", membership: {domain: int}, pruned: true}
+    - {at: "accepts.a[1].*[1].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.b[0].*[1]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.c[0].*[1].^[1]", membership: {domain: int}, pruned: true}
   determinacy: []
   call: []
 instances:
-  bound_first: {outcome: refused, check: bound, at: "contract.accepts.a[1]/1"}
-  implied_first: {outcome: refused, check: membership, at: "contract.accepts.b[0]/1/1", value: 0}
-  bound_last: {outcome: refused, check: bound, at: "contract.accepts.c[0]/1"}
+  bound_first: {outcome: refused, check: bound, at: "accepts.a[1].*[1]"}
+  implied_first: {outcome: refused, check: membership, at: "accepts.b[0].*[1]./[1]", value: 0}
+  bound_last: {outcome: refused, check: bound, at: "accepts.c[0].*[1]"}
   fine: {outcome: instantiated}

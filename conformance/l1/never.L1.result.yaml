@@ -5,8 +5,8 @@ signature: {params: {}, rules: [], requires: []}
 determination:
   outcome: beyond_profile
   needs: {level: L2, extensions: []}
-  at: contract.for_some.q
+  at: for_some.q
 template:
   implied: []
   call:
-    - {at: contract.rules.r/0/1, membership: {domain: rat, ne: 0}}
+    - {at: "rules.r.=[0]./[1]", membership: {domain: rat, ne: 0}}

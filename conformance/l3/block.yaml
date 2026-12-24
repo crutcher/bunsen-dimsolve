@@ -1,6 +1,6 @@
 # A block of a variable and its quotient: after the remainder is bound from
 # a[2], the first basis in path order is a[0] and the defining equation, at
-# a[0]/0, which solve h and the quotient together; a[1] is checked.
+# a[0].+[0].div[0], which solve h and the quotient together; a[1] is checked.
 contract:
   for_some:
     h: {domain: int}

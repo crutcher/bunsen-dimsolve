@@ -9,72 +9,72 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.yields.y[0]":
+    "yields.y[0]":
       apply: if
       relation: [">", h, 3]
       args:
-        - {term: "contract.yields.y[0]/1"}
+        - {term: "yields.y[0].if[1]"}
         - 1
       time: call
-    "contract.yields.y[0]/1":
+    "yields.y[0].if[1]":
       apply: div
       args: [h, t]
-      value: {quotient: "contract.yields.y[0]/1"}
+      value: {quotient: "yields.y[0].if[1]"}
       time: call
-    "contract.yields.y[1]":
+    "yields.y[1]":
       apply: if
       relation: [">", h, 5]
       args:
-        - {term: "contract.yields.y[1]/1"}
+        - {term: "yields.y[1].if[1]"}
         - 1
       time: call
-    "contract.yields.y[1]/1":
+    "yields.y[1].if[1]":
       apply: mod
       args: [h, t]
-      value: {remainder: "contract.yields.y[0]/1"}
+      value: {remainder: "yields.y[0].if[1]"}
       time: call
-    "contract.yields.z[0]":
+    "yields.z[0]":
       apply: if
       relation: [">", u, 1]
       args:
-        - {term: "contract.yields.z[0]/1"}
+        - {term: "yields.z[0].if[1]"}
         - 1
       time: call
-    "contract.yields.z[0]/1":
+    "yields.z[0].if[1]":
       apply: div
       args: [h, t]
-      value: {quotient: "contract.yields.y[0]/1"}
+      value: {quotient: "yields.y[0].if[1]"}
       time: call
   yields:
     y:
-      - {term: "contract.yields.y[0]"}
-      - {term: "contract.yields.y[1]"}
+      - {term: "yields.y[0]"}
+      - {term: "yields.y[1]"}
     z:
-      - {term: "contract.yields.z[0]"}
+      - {term: "yields.z[0]"}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: h}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: h}
   divisions:
-    - {at: "contract.yields.y[0]/1", dividend: h, divisor: t}
+    - {at: "yields.y[0].if[1]", dividend: h, divisor: t}
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
   requirements:
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "contract.yields.y[0]/1/1"
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "yields.y[0].if[1].div[1]"
       of: t
       membership: {domain: rat, gt: 0}
       when:
         - [">", h, 3]
       time: call
-    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "contract.yields.y[1]/1/1"
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "yields.y[1].if[1].mod[1]"
       of: t
       membership: {domain: rat, gt: 0}
       when:
         - [">", h, 5]
       time: call
-    - {at: "contract.yields.z[0]", of: {term: "contract.yields.z[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - at: "contract.yields.z[0]/1/1"
+    - {at: "yields.z[0]", of: {term: "yields.z[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - at: "yields.z[0].if[1].div[1]"
       of: t
       membership: {domain: rat, gt: 0}
       when:

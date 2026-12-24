@@ -8,9 +8,9 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: gh, at: "contract.accepts.t[0]", round: 0}
-        - {unknown: b, at: "contract.accepts.t[2]", round: 0}
-        - {unknown: gw, at: "contract.accepts.t[1]", round: 1}
+        - {unknown: gh, at: "accepts.t[0]", round: 0}
+        - {unknown: b, at: "accepts.t[2]", round: 0}
+        - {unknown: gw, at: "accepts.t[1]", round: 1}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
@@ -22,4 +22,4 @@ invocations:
   fraction:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.gw, value: "3/2"}
+      - {check: membership, at: for_some.gw, value: "3/2"}

@@ -34,14 +34,9 @@ describe("compile", () => {
       items?.map((i) =>
         i.kind === "requirement" ? `${i.requirement.at}${i.pruned ? " pruned" : ""}` : `block ${i.block.unknowns}`,
       );
-    expect(show(t.template.implied)).toEqual(["contract.let.step/1", "contract.yields.y[3]"]);
+    expect(show(t.template.implied)).toEqual(["let.step./[1]", "yields.y[3]"]);
     expect(show(t.template.determinacy)).toEqual([]);
-    expect(show(t.template.call)).toEqual([
-      "contract.let.half",
-      "contract.yields.y[0] pruned",
-      "contract.yields.y[1]",
-      "contract.yields.y[2]",
-    ]);
+    expect(show(t.template.call)).toEqual(["let.half", "yields.y[0] pruned", "yields.y[1]", "yields.y[2]"]);
     expect(t.signature.rules).toEqual([]);
     expect(t.signature.requires).toEqual([]);
   });
@@ -58,9 +53,9 @@ instances: {i: {t: 1, k: 1}}
 `;
     const t = compile(resolvedCase(text), { level: "L0", extensions: [] });
     expect(t.template.implied.map((i) => `${i.requirement.at} ${i.pruned}`)).toEqual([
-      "contract.let.a/1 false",
-      "contract.let.b/1 true",
-      "contract.let.c/1 true",
+      "let.a./[1] false",
+      "let.b./[1] true",
+      "let.c./[1] true",
     ]);
     expect(t.signature.requires).toEqual(["t_ok"]);
   });
@@ -89,6 +84,6 @@ instances: {i: {tile: 2}}
     });
     expect(t.determination.outcome).toBe("beyond_profile");
     expect(t.template.determinacy).toBeUndefined();
-    expect(t.template.call.map((i) => i.requirement.at)).toEqual(["contract.yields.y[0]"]);
+    expect(t.template.call.map((i) => i.requirement.at)).toEqual(["yields.y[0]"]);
   });
 });

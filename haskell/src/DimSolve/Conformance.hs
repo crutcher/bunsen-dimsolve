@@ -255,7 +255,7 @@ label and the case's and the result's text: the label must name the result's
 profile; the case is then solved at it, and the two results compared.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}"
->>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"contract.accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}}"
 >>> checkResult [minBound ..] "L0" text expected
 Passed
 >>> checkResult [] "L1" text expected
@@ -273,8 +273,8 @@ determine, a system loaded or the problems of read or resolve
 ('stagedInput'), and is compared as 'checkResult' compares it.
 
 >>> import DimSolve.Out (Out (..))
->>> let problems = StagedProblems (OList [OMap [("at", OText "(root)"), ("code", OText "yaml")]])
->>> checkStaged [minBound ..] "L1" problems "{profile: {level: L1, extensions: []}, outcome: invalid, problems: [{at: (root), code: yaml}]}"
+>>> let problems = StagedProblems (OList [OMap [("at", OText "$case"), ("code", OText "yaml")]])
+>>> checkStaged [minBound ..] "L1" problems "{profile: {level: L1, extensions: []}, outcome: invalid, problems: [{at: $case, code: yaml}]}"
 Passed
 -}
 checkStaged :: [Guarantee] -> Text -> Staged Resolved -> ByteString -> Verdict

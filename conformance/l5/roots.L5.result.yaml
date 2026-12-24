@@ -6,21 +6,21 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 1}
-        - {unknown: c, at: "contract.accepts.x[2]", round: 1}
-        - {unknown: r, at: "contract.accepts.x[3]", round: 1}
-        - {unknown: f, at: "contract.accepts.x[4]", round: 1}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 1}
+        - {unknown: c, at: "accepts.x[2]", round: 1}
+        - {unknown: r, at: "accepts.x[3]", round: 1}
+        - {unknown: f, at: "accepts.x[4]", round: 1}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.x[3]/0/0", membership: {domain: rat, ne: 0}, pruned: true}
-    - {at: contract.let.s, membership: {domain: int, ge: 0}}
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[3].+[0].^[0]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: let.s, membership: {domain: int, ge: 0}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
 invocations:
   solved:
     outcome: accepted
@@ -31,5 +31,5 @@ invocations:
   none:
     outcome: rejected
     failures:
-      - {check: inverse, at: "contract.accepts.x[1]", value: 15}
-      - {check: inverse, at: "contract.accepts.x[3]/0", value: 0}
+      - {check: inverse, at: "accepts.x[1]", value: 15}
+      - {check: inverse, at: "accepts.x[3].+[0]", value: 0}

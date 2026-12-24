@@ -8,23 +8,23 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: +
       args: [k, 5]
       time: call
-    contract.rules.r/1:
+    "rules.r.=[1]":
       apply: abs
       args: [n]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
-    - {at: contract.rules.r, left: k, right: {term: contract.rules.r/1}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+    - {at: rules.r, left: k, right: {term: "rules.r.=[1]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.k, of: k, membership: {domain: int}}
-    - {at: contract.for_some.n, of: n, membership: {domain: int}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.k, of: k, membership: {domain: int}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
   requirements: []
   invocations:
     below:

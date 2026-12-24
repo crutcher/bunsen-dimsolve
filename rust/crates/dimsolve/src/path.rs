@@ -1,36 +1,57 @@
-//! Paths into a case: document paths, term paths and parameter value paths.
+//! Paths into a case: contract paths, term paths, a caller's values and the
+//! case outside the contract.
 //!
 //! A [`Path`] is text (`spec/format.md`, Paths), compared as text by code
 //! point: that is **path order**, the order in which results list `at`, and in
 //! which the reference determination takes equations (`spec/levels.md`, L0).
+//!
+//! Paths are contract-relative. A path into the contract starts at one of its
+//! sections, with no root: [`Path::contract`] is the contract as a whole, and
+//! a key of it is a section, `accepts` or `for_some`. A term path adds a step,
+//! `.op[i]`, for each list it steps into ([`Path::step`]). A path outside the
+//! contract starts with `$`: a caller's values, [`Path::value`] and
+//! [`Path::accept`], and the case document, [`Path::case`].
 
 use std::fmt;
 
-/// A path into a case, or to a parameter's value.
+/// The contract as a whole, as a case document holds it.
+const CONTRACT: &str = "$case.contract";
+
+/// A path into a case, or to a caller's value.
 ///
-/// Paths are ordered as text, by code point, so `x[10]` comes before `x[2]`.
+/// Paths are ordered as text, by code point, so `x[10]` comes before `x[2]`,
+/// and a path starting with `$` before a path into the contract.
 ///
 /// ```
 /// use dimsolve::path::Path;
 ///
-/// let dim = Path::root()
-///     .key("contract")
-///     .key("accepts")
-///     .key("a")
-///     .index(1);
-/// assert_eq!(dim.to_string(), "contract.accepts.a[1]");
-/// assert_eq!(dim.arg(0).arg(1).to_string(), "contract.accepts.a[1]/0/1");
-/// assert_eq!(Path::root().to_string(), "(root)");
+/// let dim = Path::contract().key("accepts").key("a").index(1);
+/// assert_eq!(dim.to_string(), "accepts.a[1]");
+/// assert_eq!(
+///     dim.step("+", 0).step("*", 1).to_string(),
+///     "accepts.a[1].+[0].*[1]"
+/// );
+/// assert_eq!(Path::contract().to_string(), "$case.contract");
+/// assert_eq!(Path::case().key("instances").to_string(), "$case.instances");
 /// assert_eq!(Path::value("tile").to_string(), "$values.tile");
-/// assert!(Path::root().key("x").index(10) < Path::root().key("x").index(2));
+/// assert_eq!(Path::accept("x", 0).to_string(), "$accept.x[0]");
+/// let x = Path::contract().key("x");
+/// assert!(x.index(10) < x.index(2));
 /// ```
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Path(String);
 
 impl Path {
-    /// The whole document, written `(root)`.
-    pub fn root() -> Path {
-        Path(String::new())
+    /// The case document as a whole, written `$case`. Its keys are the case's
+    /// keys outside the contract: `$case.instances`.
+    pub fn case() -> Path {
+        Path("$case".to_string())
+    }
+
+    /// The contract as a whole, written `$case.contract`. Its keys are the
+    /// contract's sections, with no root: `accepts`, `for_some`.
+    pub fn contract() -> Path {
+        Path(CONTRACT.to_string())
     }
 
     /// The path to a parameter's value in an instance: `$values.<name>`.
@@ -38,12 +59,21 @@ impl Path {
         Path(format!("$values.{name}"))
     }
 
-    /// The path to a key of the map at this path.
+    /// The path to the value given for an accepted dim: `$accept.<shape>[i]`.
+    pub fn accept(
+        shape: &str,
+        i: usize,
+    ) -> Path {
+        Path(format!("$accept.{shape}[{i}]"))
+    }
+
+    /// The path to a key of the map at this path. A key of the contract as a
+    /// whole is a section, and its path is the key alone.
     pub fn key(
         &self,
         key: &str,
     ) -> Path {
-        if self.0.is_empty() {
+        if self.0 == CONTRACT {
             Path(key.to_string())
         } else {
             Path(format!("{}.{key}", self.0))
@@ -58,22 +88,20 @@ impl Path {
         Path(format!("{}[{i}]", self.0))
     }
 
-    /// The term path to argument `i` of the list expression at this path.
-    pub fn arg(
+    /// The term path to argument `i` of the list expression at this path,
+    /// whose first token, its operator or relation as written, is `op`:
+    /// `.op[i]`, with `i` counted from 0, the operator not counted.
+    pub fn step(
         &self,
+        op: &str,
         i: usize,
     ) -> Path {
-        Path(format!("{}/{i}", self.0))
+        Path(format!("{}.{op}[{i}]", self.0))
     }
 
-    /// Whether this is the whole document.
-    pub fn is_root(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The path as text, `(root)` for the whole document.
+    /// The path as text.
     pub fn as_text(&self) -> &str {
-        if self.0.is_empty() { "(root)" } else { &self.0 }
+        &self.0
     }
 }
 
@@ -111,23 +139,53 @@ mod tests {
 
     #[test]
     fn paths_order_as_text() {
-        let a = Path::root().key("contract").key("accepts");
+        let a = Path::contract().key("accepts");
         let mut paths = [
             a.key("x").index(2),
             a.key("x").index(10),
-            a.key("a").index(0).arg(1),
+            a.key("a").index(0).step("+", 1),
             a.key("a").index(0),
+            Path::case().key("instances"),
+            Path::value("k"),
+            Path::contract(),
         ];
         paths.sort();
         let texts: Vec<_> = paths.iter().map(Path::to_string).collect();
         assert_eq!(
             texts,
             [
-                "contract.accepts.a[0]",
-                "contract.accepts.a[0]/1",
-                "contract.accepts.x[10]",
-                "contract.accepts.x[2]",
+                "$case.contract",
+                "$case.instances",
+                "$values.k",
+                "accepts.a[0]",
+                "accepts.a[0].+[1]",
+                "accepts.x[10]",
+                "accepts.x[2]",
             ]
+        );
+    }
+
+    #[test]
+    fn a_section_has_no_root() {
+        assert_eq!(
+            Path::contract().key("let").key("s").key("be").as_text(),
+            "let.s.be"
+        );
+        assert_eq!(
+            Path::case()
+                .key("invocations")
+                .key("lost")
+                .key("instance")
+                .as_text(),
+            "$case.invocations.lost.instance"
+        );
+        assert_eq!(
+            Path::contract()
+                .key("rules")
+                .key("r")
+                .step("=", 1)
+                .as_text(),
+            "rules.r.=[1]"
         );
     }
 }

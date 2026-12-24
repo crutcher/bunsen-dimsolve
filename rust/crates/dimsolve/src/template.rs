@@ -166,8 +166,8 @@ impl CompleteTemplate {
     /// assert_eq!(
     ///     marks,
     ///     [
-    ///         ("contract.yields.y[0]".to_string(), true),
-    ///         ("contract.yields.y[1]".to_string(), false)
+    ///         ("yields.y[0]".to_string(), true),
+    ///         ("yields.y[1]".to_string(), false)
     ///     ]
     /// );
     /// ```
@@ -359,10 +359,10 @@ instances: {i: {t: 1, k: 1}}
         assert_eq!(
             lines(&t.implied),
             [
-                "contract.yields.y[0] {domain: int, ge: 1} []",
-                "contract.yields.y[0]/1/1 {domain: rat, ne: 0} [\"(< k 0)\"]",
-                "contract.yields.y[0]/2/0 {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"] pruned",
-                "contract.yields.y[0]/2/1 {domain: int} [\"(>= k 0)\"]",
+                "yields.y[0] {domain: int, ge: 1} []",
+                "yields.y[0].if[1]./[1] {domain: rat, ne: 0} [\"(< k 0)\"]",
+                "yields.y[0].if[2].^[0] {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"] pruned",
+                "yields.y[0].if[2].^[1] {domain: int} [\"(>= k 0)\"]",
             ]
         );
         // `if`, `<` and `^` are above L0, and read only parameters: they are
@@ -392,17 +392,17 @@ instances: {i: {tile: 4, d: 2}}
         assert_eq!(
             lines(&t.implied),
             [
-                "contract.let.q/1 {domain: rat, ne: 0} [] pruned",
-                "contract.yields.y[2] {domain: int, ge: 1} [] pruned",
+                "let.q./[1] {domain: rat, ne: 0} [] pruned",
+                "yields.y[2] {domain: int, ge: 1} [] pruned",
             ]
         );
         assert_eq!(
             lines(&t.call),
             [
-                "contract.let.half {domain: int} []",
-                "contract.yields.y[0] {domain: int, ge: 1} [] pruned",
-                "contract.yields.y[1] {domain: int, ge: 1} []",
-                "contract.yields.y[3] {domain: int, ge: 1} []",
+                "let.half {domain: int} []",
+                "yields.y[0] {domain: int, ge: 1} [] pruned",
+                "yields.y[1] {domain: int, ge: 1} []",
+                "yields.y[3] {domain: int, ge: 1} []",
             ]
         );
     }
@@ -463,8 +463,8 @@ instances: {}
         assert_eq!(
             items,
             [
-                "[\"contract.accepts.a[0]\", \"contract.accepts.a[1]\"] [\"h\", \"w\"]",
-                "contract.accepts.b[0]/1 pruned: false",
+                "[\"accepts.a[0]\", \"accepts.a[1]\"] [\"h\", \"w\"]",
+                "accepts.b[0].*[1] pruned: false",
             ]
         );
     }
@@ -488,8 +488,8 @@ instances: {{}}
         assert_eq!(
             lines(&requirements(&t)),
             [
-                "contract.accepts.a[1]/0/1 {domain: rat, ne: 0} [] pruned",
-                "contract.accepts.a[2]/0/1 {domain: rat, ne: 0} [] pruned",
+                "accepts.a[1].+[0].*[1] {domain: rat, ne: 0} [] pruned",
+                "accepts.a[2].+[0].*[1] {domain: rat, ne: 0} [] pruned",
             ]
         );
         // With tile an int, nothing covers the first, and the first covers the
@@ -498,8 +498,8 @@ instances: {{}}
         assert_eq!(
             lines(&requirements(&t)),
             [
-                "contract.accepts.a[1]/0/1 {domain: rat, ne: 0} []",
-                "contract.accepts.a[2]/0/1 {domain: rat, ne: 0} [] pruned",
+                "accepts.a[1].+[0].*[1] {domain: rat, ne: 0} []",
+                "accepts.a[2].+[0].*[1] {domain: rat, ne: 0} [] pruned",
             ]
         );
     }

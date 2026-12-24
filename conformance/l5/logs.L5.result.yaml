@@ -6,17 +6,17 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: n, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: m, at: "contract.accepts.x[1]", round: 1}
-        - {unknown: k, at: "contract.accepts.x[2]", round: 1}
+        - {unknown: n, at: "accepts.x[0]", round: 1}
+        - {unknown: m, at: "accepts.x[1]", round: 1}
+        - {unknown: k, at: "accepts.x[2]", round: 1}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.x[0]/1", membership: {domain: int}, pruned: true}
-    - {at: "contract.accepts.x[1]/1", membership: {domain: int}, pruned: true}
-    - {at: "contract.accepts.x[2]/1", membership: {domain: int}}
+    - {at: "accepts.x[0].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.x[1].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.x[2].^[1]", membership: {domain: int}}
 invocations:
   logs:
     outcome: accepted
@@ -26,7 +26,7 @@ invocations:
   none:
     outcome: rejected
     failures:
-      - {check: inverse, at: "contract.accepts.x[2]", value: 6}
+      - {check: inverse, at: "accepts.x[2]", value: 6}
   ones:
     outcome: accepted
     witness: {k: 0, m: 0, n: 0}

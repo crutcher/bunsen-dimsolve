@@ -2,10 +2,10 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: contract.params.p.domain, code: membership_form}
-  - {at: contract.params.q.mod, code: membership_form}
-  - {at: contract.params.r.gt, code: membership_form}
-  - {at: contract.params.s.rem, code: membership_form}
-  - {at: contract.params.t.rem, code: membership_form}
-  - {at: contract.params.u.ge, code: membership_form}
-  - {at: contract.params.v.latent, code: membership_form}
+  - {at: params.p.domain, code: membership_form}
+  - {at: params.q.mod, code: membership_form}
+  - {at: params.r.gt, code: membership_form}
+  - {at: params.s.rem, code: membership_form}
+  - {at: params.t.rem, code: membership_form}
+  - {at: params.u.ge, code: membership_form}
+  - {at: params.v.latent, code: membership_form}

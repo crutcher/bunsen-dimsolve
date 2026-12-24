@@ -6,18 +6,18 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: d, at: "contract.accepts.a[0]", round: 1}
-        - {unknown: h, at: "contract.accepts.a[1]", round: 2}
-      checks: [contract.rules.r]
+        - {unknown: d, at: "accepts.a[0]", round: 1}
+        - {unknown: h, at: "accepts.a[1]", round: 2}
+      checks: [rules.r]
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}
-    - {at: contract.rules.r/1/0/1, membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[1].+[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.r.=[1].-[0]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
 invocations:
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.a[1]/0/1", value: 0}
-      - {check: membership, at: contract.rules.r/1/0/1, value: 0}
+      - {check: membership, at: "accepts.a[1].+[0]./[1]", value: 0}
+      - {check: membership, at: "rules.r.=[1].-[0]./[1]", value: 0}

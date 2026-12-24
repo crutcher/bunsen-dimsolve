@@ -3,7 +3,7 @@
 # `small`, which read it, are not checked. Under a false guard, x[1], nothing
 # is evaluated; under a call-time guard, y[1], it is checked at invoke. `odd`
 # is outside its own membership, `operand_domain`, but a term that reads it is
-# still checked for its bound, as for an operator's requirement: y[2]/1.
+# still checked for its bound, as for an operator's requirement: y[2].+[1].
 contract:
   for_some:
     h: {domain: int, ge: 1}

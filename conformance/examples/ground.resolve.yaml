@@ -10,48 +10,48 @@ system:
     w: {domain: int}
   accepts: {x: 3}
   syms:
-    - {name: half, be: {term: contract.let.half.be}, membership: {domain: int}, time: call}
-    - {name: step, be: {term: contract.let.step}, time: parameter}
+    - {name: half, be: {term: let.half.be}, membership: {domain: int}, time: call}
+    - {name: step, be: {term: let.step}, time: parameter}
   terms:
-    contract.let.half.be:
+    let.half.be:
       apply: /
       args: [n, 2]
       time: call
-    contract.let.step:
+    let.step:
       apply: /
       args: [tile, scale]
       time: parameter
-    contract.requires.ordered.term:
+    requires.ordered.term:
       apply: "-"
       args: [n, b]
       time: call
-    contract.rules.wide/1:
+    "rules.wide.=[1]":
       apply: "*"
       args: [n, tile]
       time: call
   yields:
     y: [b, w, half, step]
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}
-    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: b}
-    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: n}
-    - {at: contract.rules.wide, left: w, right: {term: contract.rules.wide/1}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: b}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: b}
+    - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: n}
+    - {at: rules.wide, left: w, right: {term: "rules.wide.=[1]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.b, of: b, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.n, of: n, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int}}
-    - {at: contract.requires.ordered, of: {term: contract.requires.ordered.term}, membership: {domain: int, ge: 0}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[2]", of: {given: "$accept.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int, ge: 1}}
+    - {at: for_some.n, of: n, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int}}
+    - {at: requires.ordered, of: {term: requires.ordered.term}, membership: {domain: int, ge: 0}}
   requirements:
-    - {at: contract.let.half, of: half, membership: {domain: int}, time: call}
-    - {at: contract.let.step/1, of: scale, membership: {domain: rat, ne: 0}, time: parameter}
-    - {at: "contract.yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: w, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[2]", of: half, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[3]", of: step, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: let.half, of: half, membership: {domain: int}, time: call}
+    - {at: "let.step./[1]", of: scale, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: w, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[2]", of: half, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[3]", of: step, membership: {domain: int, ge: 1}, time: parameter}
   instances:
     base: {tile: 4, scale: 2}
     flat: {tile: 4, scale: 0}

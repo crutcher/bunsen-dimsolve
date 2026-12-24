@@ -49,14 +49,14 @@ instances: {i: {t: 1}}
       (b) => `${b.at} ${boundTime(b, times)}${b.guards.map((g) => ` ${printRel(g)}`).join("")}`,
     );
     expect(checks).toEqual([
-      "contract.accepts.a[1] call",
-      "contract.accepts.a[1]/1/1 parameter (> t 0)",
-      "contract.accepts.a[1]/1/2 parameter (<= t 0)",
-      "contract.let.s parameter",
-      "contract.requires.q.term call (> (+ h 1) 0)",
-      "contract.requires.q.when[0]/0 call",
-      "contract.rules.r/0 call",
-      "contract.rules.r/1 parameter",
+      "accepts.a[1] call",
+      "accepts.a[1].*[1].if[1] parameter (> t 0)",
+      "accepts.a[1].*[1].if[2] parameter (<= t 0)",
+      "let.s parameter",
+      "requires.q.term call (> (+ h 1) 0)",
+      "requires.q.when[0].>[0] call",
+      "rules.r.<[0] call",
+      "rules.r.<[1] parameter",
     ]);
   });
 });
@@ -115,7 +115,7 @@ describe("values are bounded", () => {
         expect(at(r, "instances", "i", "outcome")).toBe('"instantiated"');
         const y = [w, w * t * k + c];
         const failures = y.flatMap((v, i) =>
-          v >= 1n ? [] : [{ check: "membership", at: `contract.yields.y[${i}]`, value: v.toString() }],
+          v >= 1n ? [] : [{ check: "membership", at: `yields.y[${i}]`, value: v.toString() }],
         );
         if (failures.length === 0) {
           expect(at(r, "invocations", "c")).toBe(
@@ -137,7 +137,7 @@ describe("values are bounded", () => {
       fc.property(fc.constantFrom<Stage>("constant", "parameter", "call"), arbNode, (stage, { p, past, node }) => {
         const operand = stage === "constant" ? `${p}` : stage === "parameter" ? "t" : "w";
         const r = runCase(caseText(node(operand), stage === "parameter" ? p : 1n, stage === "call" ? p : 1n), L0);
-        const where = "contract.yields.y[1]";
+        const where = "yields.y[1]";
         // Within the bound, a y[1] below 1 is outside its membership, `int_ge_1`, checked at the same stage: a
         // problem, a refusal or a failure, but not `bound`.
         if (stage === "constant") {

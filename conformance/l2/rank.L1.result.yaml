@@ -5,5 +5,5 @@ signature: {params: {}, rules: [], requires: []}
 determination:
   outcome: beyond_profile
   needs: {level: L2, extensions: []}
-  at: contract.for_some.h
+  at: for_some.h
 template: {implied: [], call: []}

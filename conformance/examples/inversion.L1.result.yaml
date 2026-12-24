@@ -11,20 +11,20 @@ determination:
   outcome: solvable                             # b from a₀, n by after, h and d by inversion, then s
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.a[0]", round: 0}
-        - {unknown: n, at: contract.rules.after, round: 1}
-        - {unknown: h, at: "contract.accepts.a[1]", round: 2}
-        - {unknown: d, at: "contract.accepts.a[2]", round: 2}
-        - {unknown: s, at: "contract.accepts.p[0]", round: 3}
-      checks: ["contract.accepts.x[0]"]
+        - {unknown: b, at: "accepts.a[0]", round: 0}
+        - {unknown: n, at: rules.after, round: 1}
+        - {unknown: h, at: "accepts.a[1]", round: 2}
+        - {unknown: d, at: "accepts.a[2]", round: 2}
+        - {unknown: s, at: "accepts.p[0]", round: 3}
+      checks: ["accepts.x[0]"]
 template:
   implied: []
   determinacy:
-    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}   # tile, to solve h
+    - {at: "accepts.a[1].+[0].*[1]", membership: {domain: rat, ne: 0}}   # tile, to solve h
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: undetermined, free: [h]}
@@ -40,13 +40,13 @@ invocations:
   untiled:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.h, value: "13/4"}
+      - {check: membership, at: for_some.h, value: "13/4"}
   empty:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.p[0]/1", value: 0}       # d, the other factor
+      - {check: membership, at: "accepts.p[0].*[1]", value: 0}       # d, the other factor
   shifted:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.x[0]", value: 3}            # n - 1, with n = 4 from after
+      - {check: equality, at: "accepts.x[0]", value: 3}            # n - 1, with n = 4 from after
   unrun: {outcome: not_run}

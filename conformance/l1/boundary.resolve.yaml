@@ -8,44 +8,44 @@ system:
   accepts: {a: 2}
   syms: []
   terms:
-    "contract.accepts.a[0]":
+    "accepts.a[0]":
       apply: +
       args: [d, 1]
       time: call
-    "contract.accepts.a[1]":
+    "accepts.a[1]":
       apply: +
       args:
-        - {term: "contract.accepts.a[1]/0"}
+        - {term: "accepts.a[1].+[0]"}
         - 1
       time: call
-    "contract.accepts.a[1]/0":
+    "accepts.a[1].+[0]":
       apply: /
       args: [h, d]
       time: call
-    contract.rules.r/1:
+    "rules.r.=[1]":
       apply: "-"
       args:
-        - {term: contract.rules.r/1/0}
+        - {term: "rules.r.=[1].-[0]"}
         - 1
       time: call
-    contract.rules.r/1/0:
+    "rules.r.=[1].-[0]":
       apply: /
       args: [h, d]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
-    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
-    - {at: contract.rules.r, left: d, right: {term: contract.rules.r/1}}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: rules.r, left: d, right: {term: "rules.r.=[1]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.d, of: d, membership: {domain: rat}}
-    - {at: contract.for_some.h, of: h, membership: {domain: rat}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.d, of: d, membership: {domain: rat}}
+    - {at: for_some.h, of: h, membership: {domain: rat}}
   requirements:
-    - {at: "contract.accepts.a[1]/0/1", of: d, membership: {domain: rat, ne: 0}, time: call}
-    - {at: contract.rules.r/1/0/1, of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.a[1].+[0]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.r.=[1].-[0]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
   invocations:
     zero:
       shapes:

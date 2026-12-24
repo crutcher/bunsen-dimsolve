@@ -11,78 +11,78 @@ system:
   accepts: {x: 4}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: if
       relation: [">", pad, 0]
       args:
-        - {term: "contract.accepts.x[0]/1"}
-        - {term: "contract.accepts.x[0]/2"}
+        - {term: "accepts.x[0].if[1]"}
+        - {term: "accepts.x[0].if[2]"}
       time: call
-    "contract.accepts.x[0]/1":
+    "accepts.x[0].if[1]":
       apply: +
       args:
         - h
-        - {term: "contract.accepts.x[0]/1/1"}
+        - {term: "accepts.x[0].if[1].+[1]"}
       time: call
-    "contract.accepts.x[0]/1/1":
+    "accepts.x[0].if[1].+[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    "contract.accepts.x[0]/2":
+    "accepts.x[0].if[2]":
       apply: "*"
       args: [s, h]
       time: call
-    "contract.accepts.x[1]":
+    "accepts.x[1]":
       apply: abs
       args:
-        - {term: "contract.accepts.x[1]/0"}
+        - {term: "accepts.x[1].abs[0]"}
       time: call
-    "contract.accepts.x[1]/0":
+    "accepts.x[1].abs[0]":
       apply: "-"
       args: [w, 4]
       time: call
-    "contract.accepts.x[3]":
+    "accepts.x[3]":
       apply: max
       args: [c, h]
       time: call
-    contract.rules.narrow/1:
+    "rules.narrow.<[1]":
       apply: "*"
       args: [4, h]
       time: call
-    "contract.yields.y[0]":
+    "yields.y[0]":
       apply: min
       args: [h, w]
       time: call
-    "contract.yields.y[1]":
+    "yields.y[1]":
       apply: "*"
       args: [c, 2]
       time: call
   yields:
     y:
-      - {term: "contract.yields.y[0]"}
-      - {term: "contract.yields.y[1]"}
+      - {term: "yields.y[0]"}
+      - {term: "yields.y[1]"}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
-    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
-    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: c}
-    - {at: "contract.accepts.x[3]", left: {given: "contract.accepts.x[3]"}, right: {term: "contract.accepts.x[3]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: {term: "accepts.x[1]"}}
+    - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: c}
+    - {at: "accepts.x[3]", left: {given: "$accept.x[3]"}, right: {term: "accepts.x[3]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[3]", of: {given: "contract.accepts.x[3]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.c, of: c, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1}}
-    - at: contract.rules.narrow
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[2]", of: {given: "$accept.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[3]", of: {given: "$accept.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.c, of: c, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
+    - at: rules.narrow
       relation:
         - <
         - w
-        - {term: contract.rules.narrow/1}
+        - {term: "rules.narrow.<[1]"}
   requirements:
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
   instances:
     padded: {pad: 1, s: 0}
     bare: {pad: 0, s: 1}

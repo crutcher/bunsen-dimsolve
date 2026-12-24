@@ -1,11 +1,12 @@
 # Read's output for terms.yaml.
 outcome: invalid
 problems:
-  - {at: "contract.accepts.x[0]/0", code: arity}
-  - {at: "contract.accepts.x[0]/1", code: reserved_name}
-  - {at: "contract.accepts.x[1]", code: arity}
-  - {at: "contract.accepts.x[1]/1", code: reserved_name}
-  - {at: "contract.accepts.x[2]", code: syntax}
-  - {at: "contract.accepts.x[2]/0", code: syntax}
-  - {at: "contract.accepts.x[3]", code: syntax}
-  - {at: contract.for_some.$b, code: syntax}
+  - {at: "accepts.x[0].+[0]", code: arity}
+  - {at: "accepts.x[0].+[1]", code: reserved_name}
+  - {at: "accepts.x[1]", code: arity}
+  - {at: "accepts.x[1].neg[1]", code: reserved_name}
+  - {at: "accepts.x[2]", code: syntax}
+  - {at: "accepts.x[2].foo[0]", code: syntax}
+  - {at: "accepts.x[3]", code: syntax}
+  - {at: "accepts.x[4]", code: syntax}
+  - {at: for_some.$b, code: syntax}

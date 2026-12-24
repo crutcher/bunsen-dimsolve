@@ -462,9 +462,9 @@ tests =
                             , "  accepts: {a: [b, (+ h w b), (- h w)]}"
                             ]
                 eachStrategy r [] [0, 3, 1]
-                    @?= [ (ReferenceStrategy, (0, ["membership at contract.accepts.a[0]: 0"]))
-                        , (FactoredStrategy, (1, ["membership at contract.accepts.a[0]: 0"]))
-                        , (FastRejectStrategy, (0, ["membership at contract.accepts.a[0]: 0"]))
+                    @?= [ (ReferenceStrategy, (0, ["membership at accepts.a[0]: 0"]))
+                        , (FactoredStrategy, (1, ["membership at accepts.a[0]: 0"]))
+                        , (FastRejectStrategy, (0, ["membership at accepts.a[0]: 0"]))
                         ]
             , testCase "a factored block's value past the bound fails as bound, as the reference's does" $ do
                 let r =
@@ -477,7 +477,7 @@ tests =
                     answers = eachStrategy r [] [m, m]
                 map (fst . snd) answers @?= [0, 1, 0]
                 length (nub (map (snd . snd) answers)) @?= 1
-                fmap (elem "bound at contract.for_some.w" . snd) (lookup FactoredStrategy answers) @?= Just True
+                fmap (elem "bound at for_some.w" . snd) (lookup FactoredStrategy answers) @?= Just True
             ]
         , testGroup
             "the fast-reject strategy"
@@ -487,7 +487,7 @@ tests =
             , testCase "a bare rejection, run again through the reference, gives the reference's failures" $ do
                 let reported = fmap (`invokeProcess` givenX [2, 3, 0]) (instanceOf FastRejectStrategy repeated)
                 fmap (fmap renderOutcome) reported
-                    @?= Right (Just ["equality at contract.accepts.x[1]: 2", "membership at contract.accepts.x[2]: 0"])
+                    @?= Right (Just ["equality at accepts.x[1]: 2", "membership at accepts.x[2]: 0"])
                 reported @?= fmap (`invokeBare` givenX [2, 3, 0]) (instanceOf ReferenceStrategy repeated)
             , testCase "a bare rejection where no case holds, or two do, gets the reference's report by rerun" $
                 [ ( fmap (`invokeBare` givenX [x]) (instanceOf FastRejectStrategy pieces)
@@ -498,13 +498,13 @@ tests =
                 ]
                     @?= [
                             ( Right (Just RejectedBare)
-                            , Right (Just ["cases at contract.accepts.x[0]", "inadmissible w"])
-                            , Right (Just ["cases at contract.accepts.x[0]", "inadmissible w"])
+                            , Right (Just ["cases at accepts.x[0]", "inadmissible w"])
+                            , Right (Just ["cases at accepts.x[0]", "inadmissible w"])
                             )
                         ,
                             ( Right (Just RejectedBare)
-                            , Right (Just ["determinacy at contract.accepts.x[0]"])
-                            , Right (Just ["determinacy at contract.accepts.x[0]"])
+                            , Right (Just ["determinacy at accepts.x[0]"])
+                            , Right (Just ["determinacy at accepts.x[0]"])
                             )
                         ]
             , testCase "an accepted call gives the same witness and shapes under every strategy" $ do

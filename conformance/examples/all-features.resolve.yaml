@@ -18,249 +18,249 @@ system:
     gw: {domain: int, ge: 1, latent: true}
   accepts: {x: 4, t: 3}
   syms:
-    - {name: side, be: {term: contract.let.side}, time: call}
-    - {name: width, be: {term: contract.let.width.be}, membership: {domain: int, mod: 4, rem: 2}, time: call}
-    - {name: area, be: {term: contract.let.area.be}, membership: {domain: int, ge: 1, le: 1048576}, time: call}
-    - {name: tokens, be: {term: contract.let.tokens}, time: call}
-    - {name: pooled, be: {term: contract.let.pooled}, time: call}
-    - {name: up_h, be: {term: contract.let.up_h.be}, membership: {domain: int}, time: call}
-    - {name: pyramid, be: {term: contract.let.pyramid.be}, membership: {domain: int, ge: 1, le: 64}, time: parameter}
-    - {name: kept, be: {term: contract.let.kept}, time: call}
-    - {name: shift, be: {term: contract.let.shift}, time: parameter}
-    - {name: margin, be: {term: contract.let.margin}, time: parameter}
-    - {name: inner, be: {term: contract.let.inner}, time: call}
+    - {name: side, be: {term: let.side}, time: call}
+    - {name: width, be: {term: let.width.be}, membership: {domain: int, mod: 4, rem: 2}, time: call}
+    - {name: area, be: {term: let.area.be}, membership: {domain: int, ge: 1, le: 1048576}, time: call}
+    - {name: tokens, be: {term: let.tokens}, time: call}
+    - {name: pooled, be: {term: let.pooled}, time: call}
+    - {name: up_h, be: {term: let.up_h.be}, membership: {domain: int}, time: call}
+    - {name: pyramid, be: {term: let.pyramid.be}, membership: {domain: int, ge: 1, le: 64}, time: parameter}
+    - {name: kept, be: {term: let.kept}, time: call}
+    - {name: shift, be: {term: let.shift}, time: parameter}
+    - {name: margin, be: {term: let.margin}, time: parameter}
+    - {name: inner, be: {term: let.inner}, time: call}
   terms:
-    contract.let.area.be:
+    let.area.be:
       apply: "*"
       args: [h_win, w_win]
       time: call
-    contract.let.inner:
+    let.inner:
       apply: max
       args:
         - 1
-        - {term: contract.let.inner/1}
+        - {term: "let.inner.max[1]"}
       time: call
-    contract.let.inner/1:
+    "let.inner.max[1]":
       apply: "-"
       args:
         - side
-        - {term: contract.let.inner/1/1}
+        - {term: "let.inner.max[1].-[1]"}
       time: call
-    contract.let.inner/1/1:
+    "let.inner.max[1].-[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.let.kept:
+    let.kept:
       apply: floor
       args:
-        - {term: contract.let.kept/0}
-      value: {quotient: contract.let.kept}
+        - {term: "let.kept.floor[0]"}
+      value: {quotient: let.kept}
       time: call
-    contract.let.kept/0:
+    "let.kept.floor[0]":
       apply: "*"
       args: [r, c]
       time: call
-    contract.let.margin:
+    let.margin:
       apply: +
       args:
         - pad
-        - {term: contract.let.margin/1}
+        - {term: "let.margin.+[1]"}
       time: parameter
-    contract.let.margin/1:
+    "let.margin.+[1]":
       apply: if
       relation: [<, offset, 0]
       args:
-        - {term: contract.let.margin/1/1}
+        - {term: "let.margin.+[1].if[1]"}
         - 0
       time: parameter
-    contract.let.margin/1/1:
+    "let.margin.+[1].if[1]":
       apply: neg
       args: [offset]
       time: parameter
-    contract.let.pooled:
+    let.pooled:
       apply: ceil
       args:
-        - {term: contract.let.pooled/0}
-      value: {quotient: contract.let.pooled}
+        - {term: "let.pooled.ceil[0]"}
+      value: {quotient: let.pooled}
       time: call
-    contract.let.pooled/0:
+    "let.pooled.ceil[0]":
       apply: /
       args: [side, stride]
       time: call
-    contract.let.pyramid.be:
+    let.pyramid.be:
       apply: ^
       args: [2, levels]
       time: parameter
-    contract.let.shift:
+    let.shift:
       apply: abs
       args: [offset]
       time: parameter
-    contract.let.side:
+    let.side:
       apply: +
       args:
-        - {term: contract.let.side/0}
-        - {term: contract.let.side/1}
+        - {term: "let.side.+[0]"}
+        - {term: "let.side.+[1]"}
       time: call
-    contract.let.side/0:
+    "let.side.+[0]":
       apply: "*"
       args: [h_win, tile]
       time: call
-    contract.let.side/1:
+    "let.side.+[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.let.tokens:
+    let.tokens:
       apply: "*"
       args: [gh, gw]
       time: call
-    contract.let.up_h.be:
+    let.up_h.be:
       apply: "*"
       args: [side, scale]
       time: call
-    contract.let.width.be:
+    let.width.be:
       apply: +
       args:
-        - {term: contract.let.width.be/0}
-        - {term: contract.let.width.be/1}
+        - {term: "let.width.be.+[0]"}
+        - {term: "let.width.be.+[1]"}
       time: call
-    contract.let.width.be/0:
+    "let.width.be.+[0]":
       apply: "*"
       args: [w_win, tile]
       time: call
-    contract.let.width.be/1:
+    "let.width.be.+[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.rules.budget/0:
+    "rules.budget.<=[0]":
       apply: "*"
       args: [area, c]
       time: call
-    contract.rules.centred/0:
+    "rules.centred.>[0]":
       apply: +
       args: [offset, 3]
       time: parameter
-    contract.rules.edge/0:
+    "rules.edge.=[0]":
       apply: mod
       args: [side, tile]
-      value: {remainder: contract.rules.edge/0}
+      value: {remainder: "rules.edge.=[0]"}
       time: call
-    contract.rules.edge/1:
+    "rules.edge.=[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.rules.pad_fits/0:
+    "rules.pad_fits.<[0]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.rules.square_area/1:
+    "rules.square_area.=[1]":
       apply: ^
       args: [h_win, 2]
       time: call
-    contract.rules.whole/0:
+    "rules.whole.>=[0]":
       apply: div
       args: [side, tile]
-      value: {quotient: contract.rules.edge/0}
+      value: {quotient: "rules.edge.=[0]"}
       time: call
-    "contract.yields.y[1]":
+    "yields.y[1]":
       apply: min
       args: [pooled, 64]
       time: call
-    "contract.yields.y[3]":
+    "yields.y[3]":
       apply: /
       args: [c, 8]
       time: call
-    "contract.yields.z[2]":
+    "yields.z[2]":
       apply: +
       args: [c, shift]
       time: call
   yields:
     y:
       - b
-      - {term: "contract.yields.y[1]"}
+      - {term: "yields.y[1]"}
       - up_h
-      - {term: "contract.yields.y[3]"}
+      - {term: "yields.y[3]"}
       - pyramid
       - kept
     z:
       - b
       - tokens
-      - {term: "contract.yields.z[2]"}
+      - {term: "yields.z[2]"}
       - margin
       - inner
   equations:
-    - {at: "contract.accepts.t[0]", left: {given: "contract.accepts.t[0]"}, right: b}
-    - {at: "contract.accepts.t[1]", left: {given: "contract.accepts.t[1]"}, right: tokens}
-    - {at: "contract.accepts.t[2]", left: {given: "contract.accepts.t[2]"}, right: c}
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}
-    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: side}
-    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: width}
-    - {at: "contract.accepts.x[3]", left: {given: "contract.accepts.x[3]"}, right: c}
-    - {at: contract.rules.edge, left: {term: contract.rules.edge/0}, right: {term: contract.rules.edge/1}}
-    - {at: contract.rules.square, left: h_win, right: w_win}
-    - {at: contract.rules.square_area, left: area, right: {term: contract.rules.square_area/1}}
+    - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: b}
+    - {at: "accepts.t[1]", left: {given: "$accept.t[1]"}, right: tokens}
+    - {at: "accepts.t[2]", left: {given: "$accept.t[2]"}, right: c}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: b}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: side}
+    - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: width}
+    - {at: "accepts.x[3]", left: {given: "$accept.x[3]"}, right: c}
+    - {at: rules.edge, left: {term: "rules.edge.=[0]"}, right: {term: "rules.edge.=[1]"}}
+    - {at: rules.square, left: h_win, right: w_win}
+    - {at: rules.square_area, left: area, right: {term: "rules.square_area.=[1]"}}
   divisions:
-    - {at: contract.let.kept, dividend: {term: contract.let.kept/0}, divisor: 1}
-    - {at: contract.let.pooled, dividend: {term: contract.let.pooled/0}, divisor: 1}
-    - {at: contract.rules.edge/0, dividend: side, divisor: tile}
+    - {at: let.kept, dividend: {term: "let.kept.floor[0]"}, divisor: 1}
+    - {at: let.pooled, dividend: {term: "let.pooled.ceil[0]"}, divisor: 1}
+    - {at: "rules.edge.=[0]", dividend: side, divisor: tile}
   checks:
-    - {at: "contract.accepts.t[0]", of: {given: "contract.accepts.t[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.t[1]", of: {given: "contract.accepts.t[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.t[2]", of: {given: "contract.accepts.t[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[3]", of: {given: "contract.accepts.x[3]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.b, of: b, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.c, of: c, membership: {domain: int, ge: 8, mod: 8}}
-    - {at: contract.for_some.gh, of: gh, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.gw, of: gw, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h_win, of: h_win, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.w_win, of: w_win, membership: {domain: int, ge: 1}}
-    - at: contract.requires.margin_fits
+    - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[1]", of: {given: "$accept.t[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[2]", of: {given: "$accept.t[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[2]", of: {given: "$accept.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[3]", of: {given: "$accept.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int, ge: 1}}
+    - {at: for_some.c, of: c, membership: {domain: int, ge: 8, mod: 8}}
+    - {at: for_some.gh, of: gh, membership: {domain: int, ge: 1}}
+    - {at: for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+    - {at: for_some.h_win, of: h_win, membership: {domain: int, ge: 1}}
+    - {at: for_some.w_win, of: w_win, membership: {domain: int, ge: 1}}
+    - at: requires.margin_fits
       of: margin
       membership: {domain: int, le: 4}
       when:
         - [<, offset, 0]
-    - at: contract.rules.budget
+    - at: rules.budget
       relation:
         - <=
-        - {term: contract.rules.budget/0}
+        - {term: "rules.budget.<=[0]"}
         - 1048576
-    - at: contract.rules.centred
+    - at: rules.centred
       relation:
         - ">"
-        - {term: contract.rules.centred/0}
+        - {term: "rules.centred.>[0]"}
         - 0
-    - at: contract.rules.pad_fits
+    - at: rules.pad_fits
       relation:
         - <
-        - {term: contract.rules.pad_fits/0}
+        - {term: "rules.pad_fits.<[0]"}
         - tile
-    - at: contract.rules.whole
+    - at: rules.whole
       relation:
         - ">="
-        - {term: contract.rules.whole/0}
+        - {term: "rules.whole.>=[0]"}
         - 1
   requirements:
-    - {at: contract.let.area, of: area, membership: {domain: int, ge: 1, le: 1048576}, time: call}
-    - {at: contract.let.pooled/0/1, of: stride, membership: {domain: rat, ne: 0}, time: parameter}
-    - {at: contract.let.pyramid, of: pyramid, membership: {domain: int, ge: 1, le: 64}, time: parameter}
-    - {at: contract.let.pyramid.be/1, of: levels, membership: {domain: int}, time: parameter}
-    - {at: contract.let.up_h, of: up_h, membership: {domain: int}, time: call}
-    - {at: contract.let.width, of: width, membership: {domain: int, mod: 4, rem: 2}, time: call}
-    - {at: contract.rules.edge/0/1, of: tile, membership: {domain: rat, gt: 0}, time: parameter}
-    - {at: contract.rules.whole/0/1, of: tile, membership: {domain: rat, gt: 0}, time: parameter}
-    - {at: "contract.yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: {term: "contract.yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[2]", of: up_h, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[3]", of: {term: "contract.yields.y[3]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[4]", of: pyramid, membership: {domain: int, ge: 1}, time: parameter}
-    - {at: "contract.yields.y[5]", of: kept, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.z[0]", of: b, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.z[1]", of: tokens, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.z[2]", of: {term: "contract.yields.z[2]"}, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.z[3]", of: margin, membership: {domain: int, ge: 1}, time: parameter}
-    - {at: "contract.yields.z[4]", of: inner, membership: {domain: int, ge: 1}, time: call}
+    - {at: let.area, of: area, membership: {domain: int, ge: 1, le: 1048576}, time: call}
+    - {at: "let.pooled.ceil[0]./[1]", of: stride, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: let.pyramid, of: pyramid, membership: {domain: int, ge: 1, le: 64}, time: parameter}
+    - {at: "let.pyramid.be.^[1]", of: levels, membership: {domain: int}, time: parameter}
+    - {at: let.up_h, of: up_h, membership: {domain: int}, time: call}
+    - {at: let.width, of: width, membership: {domain: int, mod: 4, rem: 2}, time: call}
+    - {at: "rules.edge.=[0].mod[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "rules.whole.>=[0].div[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[2]", of: up_h, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[3]", of: {term: "yields.y[3]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[4]", of: pyramid, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "yields.y[5]", of: kept, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[1]", of: tokens, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[2]", of: {term: "yields.z[2]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[3]", of: margin, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "yields.z[4]", of: inner, membership: {domain: int, ge: 1}, time: call}
   instances:
     base: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
     sparse: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/32"}

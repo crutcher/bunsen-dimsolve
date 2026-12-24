@@ -2,11 +2,11 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: "contract.accepts.a[0]", code: syntax}
-  - {at: "contract.accepts.a[1]/2", code: syntax}
-  - {at: "contract.accepts.a[2]", code: arity}
-  - {at: "contract.accepts.a[3]/1", code: reserved_name}
-  - {at: contract.for_some.d.domain, code: missing_key}
-  - {at: contract.for_some.h.colour, code: unknown_key}
-  - {at: contract.for_some.w, code: wrong_kind}
-  - {at: contract.params.k.ge, code: not_a_number}
+  - {at: "accepts.a[0]", code: syntax}
+  - {at: "accepts.a[1].+[2]", code: syntax}
+  - {at: "accepts.a[2]", code: arity}
+  - {at: "accepts.a[3].+[1]", code: reserved_name}
+  - {at: for_some.d.domain, code: missing_key}
+  - {at: for_some.h.colour, code: unknown_key}
+  - {at: for_some.w, code: wrong_kind}
+  - {at: params.k.ge, code: not_a_number}

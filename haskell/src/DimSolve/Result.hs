@@ -32,7 +32,7 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.a[0]", round: 0}
+        - {unknown: h, at: "accepts.a[0]", round: 0}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 instances:
@@ -351,7 +351,7 @@ the case is skipped, when no solver implements the profile ('solverFor'); or why
 the expected result can't be read.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
->>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"contract.accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCase [minBound ..] text expected
 Right (Compared [])
 >>> fmap (toList . profileExtensions) . (\case Right (Skipped p) -> Just p; _ -> Nothing) $ checkCase [] text "{profile: {level: L2, extensions: [monomial]}}"
@@ -363,7 +363,7 @@ checkCase = checkCaseWith defaultTarget
 {- | 'checkCase', with the case solved for a target config.
 
 >>> let text = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}\ninvocations: {k: {shapes: {x: [3]}}}"
->>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"contract.accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
+>>> let expected = "{profile: {level: L0, extensions: []}, outcome: valid, signature: {params: {}, rules: [], requires: []}, determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: \"accepts.x[0]\", round: 0}], checks: []}]}, template: {implied: [], determinacy: [], call: []}, invocations: {k: {outcome: accepted, witness: {b: 3}, shapes: {x: [3]}}}}"
 >>> checkCaseWith (onlyStrategy FactoredStrategy) [minBound ..] text expected
 Right (Compared [])
 -}
@@ -397,22 +397,22 @@ checkWith guarantees given expectedText = do
 (@spec/format.md@, Stage files): read's or resolve's problems, as the stage
 file writes them, or what the resolved case gives.
 
->>> T.putStr (renderOut (stagedOut (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "(root)"), ("code", OText "yaml")]]))))
+>>> T.putStr (renderOut (stagedOut (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "$case"), ("code", OText "yaml")]]))))
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: (root), code: yaml}
+  - {at: $case, code: yaml}
 -}
 stagedOut :: Solver -> Staged Resolved -> Out
 stagedOut = stagedOutWith defaultTarget
 
 {- | 'stagedOut', with a resolved case solved for a target config.
 
->>> T.putStr (renderOut (stagedOutWith (onlyStrategy FactoredStrategy) (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "(root)"), ("code", OText "yaml")]]))))
+>>> T.putStr (renderOut (stagedOutWith (onlyStrategy FactoredStrategy) (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "$case"), ("code", OText "yaml")]]))))
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: (root), code: yaml}
+  - {at: $case, code: yaml}
 -}
 stagedOutWith :: TargetConfig -> Solver -> Staged Resolved -> Out
 stagedOutWith target l = \case

@@ -12,19 +12,19 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.a[0]", round: 0}
-      checks: ["contract.accepts.a[1]", contract.rules.fits]
+        - {unknown: h, at: "accepts.a[0]", round: 0}
+      checks: ["accepts.a[1]", rules.fits]
 template:
   implied:
-    - {at: "contract.accepts.a[1]/1", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1]./[1]", membership: {domain: rat, ne: 0}}
   determinacy: []
   call: []
 instances:
   base: {outcome: instantiated}
   negative: {outcome: refused, check: membership, at: $values.pad, value: -1}
-  crowded: {outcome: refused, check: rule, at: contract.rules.fits}
-  ragged: {outcome: refused, check: membership, at: contract.requires.whole, value: "3/2"}
-  zero: {outcome: refused, check: membership, at: "contract.accepts.a[1]/1", value: 0}
+  crowded: {outcome: refused, check: rule, at: rules.fits}
+  ragged: {outcome: refused, check: membership, at: requires.whole, value: "3/2"}
+  zero: {outcome: refused, check: membership, at: "accepts.a[1]./[1]", value: 0}
 invocations:
   fits:
     outcome: accepted

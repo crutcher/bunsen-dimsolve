@@ -11,17 +11,17 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: n, at: "contract.accepts.x[0]", round: 0}
-        - {unknown: len, at: "contract.accepts.x[1]", round: 0}
-      checks: ["contract.yields.y[1]/0/0"]
+        - {unknown: n, at: "accepts.x[0]", round: 0}
+        - {unknown: len, at: "accepts.x[1]", round: 0}
+      checks: ["yields.y[1].+[0].div[0]"]
 template:
   implied:
-    - {at: "contract.yields.y[1]/0/1", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.y[1].+[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}, pruned: true}
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   window: {outcome: instantiated}
 invocations:
@@ -40,4 +40,4 @@ invocations:
   short:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.yields.y[1]", value: 0}
+      - {check: membership, at: "yields.y[1]", value: 0}

@@ -190,7 +190,7 @@ solveEval = solveEvalAt SolveL0 genInvoked
 solveEvalAt :: SolverLevel -> Gen Invoked -> Property
 solveEvalAt l gen = forAll gen $ \(Invoked (Planned _ values) r given) ->
     let outside =
-            [ "membership at contract.accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderValue v
+            [ "membership at accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderValue v
             | (x, vs) <- given
             , (i, v) <- zip [0 :: Int ..] vs
             , not (member dimMembership v)
@@ -222,7 +222,7 @@ among others.
 solveEvalCases :: Property
 solveEvalCases = forAll (invokedFrom genPiecewise) $ \(Invoked (Planned _ values) r given) ->
     let outside =
-            [ "membership at contract.accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderNumber v
+            [ "membership at accepts." <> nameText x <> "[" <> T.pack (show i) <> "]: " <> renderNumber v
             | (x, vs) <- given
             , (i, v) <- zip [0 :: Int ..] vs
             , not (member dimMembership v)
@@ -450,8 +450,8 @@ affineAccepts = forAll gen $ \(node@(AffineNode terms b), v) ->
         expected
             | reached = ["accepted"]
             | [(a, _, _)] <- terms =
-                ["membership at contract.for_some.h0: " <> renderNumber (fromInteger (v - b) / fromInteger a)]
-            | otherwise = ["membership at contract.let.s: " <> renderNumber (fromInteger v)]
+                ["membership at for_some.h0: " <> renderNumber (fromInteger (v - b) / fromInteger a)]
+            | otherwise = ["membership at let.s: " <> renderNumber (fromInteger v)]
      in checkCoverage
             . cover 10 (kind /= CannotBind && reached) "one variable, accepted"
             . cover 10 (kind /= CannotBind && not reached) "one variable, rejected"
@@ -521,8 +521,8 @@ tests =
                     @?= [
                             ( "zero"
                             ,
-                                [ "membership at contract.accepts.a[1]/0/1: 0"
-                                , "membership at contract.rules.r/1/0/1: 0"
+                                [ "membership at accepts.a[1].+[0]./[1]: 0"
+                                , "membership at rules.r.=[1].-[0]./[1]: 0"
                                 ]
                             )
                         ]
@@ -545,7 +545,7 @@ tests =
                     , "  six: {shapes: {t: [9]}}"
                     , "  none: {shapes: {t: [3]}}"
                     ]
-                    @?= [("six", ["accepted"]), ("none", ["membership at contract.let.tokens: 0"])]
+                    @?= [("six", ["accepted"]), ("none", ["membership at let.tokens: 0"])]
             , testCase "a sealed affine node: accepted, or failing its existence condition, at the call" $
                 outcomesWith
                     latentSolver
@@ -559,7 +559,7 @@ tests =
                     , "  odd: {shapes: {t: [9]}}"
                     , "  even: {shapes: {t: [8]}}"
                     ]
-                    @?= [("odd", ["accepted"]), ("even", ["membership at contract.let.s: 8"])]
+                    @?= [("odd", ["accepted"]), ("even", ["membership at let.s: 8"])]
             , testCase "a sealed affine node sealed by a parameter: an instance is refused at it" $ do
                 let text =
                         T.unlines
@@ -582,7 +582,7 @@ tests =
                             Right _ -> Nothing
                         d -> Just (T.pack (show d))
                 map refusedAt [5, 4, 1 / 2]
-                    @?= [Nothing, Just "membership at contract.let.s: 4", Just "membership at contract.let.s: 1/2"]
+                    @?= [Nothing, Just "membership at let.s: 4", Just "membership at let.s: 1/2"]
             , testCase "a witness holds no latent variable, even one the rounds bind" $
                 case resolve
                     =<< readCase
@@ -606,8 +606,8 @@ tests =
                     , "  log: {shapes: {a: [9, 6]}}"
                     ]
                     @?= [ ("both", ["accepted"])
-                        , ("root", ["inverse at contract.accepts.a[0]: 7"])
-                        , ("log", ["inverse at contract.accepts.a[1]: 6"])
+                        , ("root", ["inverse at accepts.a[0]: 7"])
+                        , ("log", ["inverse at accepts.a[1]: 6"])
                         ]
             , testCase "the sign picks the root; a root of a reciprocal; a zero with none" $
                 outcomesAt
@@ -621,7 +621,7 @@ tests =
                     , "  none: {shapes: {a: [10], b: [1]}}"
                     ]
                     @?= [ ("signed", ["accepted"])
-                        , ("none", ["inverse at contract.accepts.b[0]/0: 0"])
+                        , ("none", ["inverse at accepts.b[0].+[0]: 0"])
                         ]
             , testCase "a parameter exponent, at instantiate: an even one leaves the base free" $
                 outcomesAt
@@ -646,7 +646,7 @@ tests =
                     , "  odd: {shapes: {a: [3, 8]}}"
                     , "  even: {shapes: {a: [2, 4]}}"
                     ]
-                    @?= [("odd", ["accepted"]), ("even", ["membership at contract.accepts.a[1]/1: 2"])]
+                    @?= [("odd", ["accepted"]), ("even", ["membership at accepts.a[1].^[1]: 2"])]
             ]
         , testGroup
             "L4"
@@ -662,11 +662,11 @@ tests =
                     , "  none: {shapes: {x: [5], y: [3]}}"
                     ]
                     @?= [ ("one", ["accepted"])
-                        , ("two", ["determinacy at contract.accepts.x[0]"])
+                        , ("two", ["determinacy at accepts.x[0]"])
                         ,
                             ( "none"
                             ,
-                                [ "cases at contract.accepts.x[0]"
+                                [ "cases at accepts.x[0]"
                                 , "forced w: 9"
                                 , "inadmissible n"
                                 ]
@@ -683,7 +683,7 @@ tests =
                     , "  below: {shapes: {x: [3]}}"
                     , "  above: {shapes: {x: [7]}}"
                     ]
-                    @?= [("below", ["rule at contract.rules.r/1"]), ("above", ["determinacy at contract.rules.r/1"])]
+                    @?= [("below", ["rule at rules.r.=[1]"]), ("above", ["determinacy at rules.r.=[1]"])]
             , testCase "a case dropped by a guard over parameters doesn't run" $
                 outcomesAt
                     SolveL4
@@ -713,9 +713,9 @@ tests =
                     @?= [ ("fits", ["accepted"])
                         ,
                             ( "zero"
-                            , ["membership at contract.accepts.p[0]/1: 0", "membership at contract.accepts.t[0]/1: 0"]
+                            , ["membership at accepts.p[0].*[1]: 0", "membership at accepts.t[0]./[1]: 0"]
                             )
-                        , ("flat", ["membership at contract.accepts.r[0]/0: 0"])
+                        , ("flat", ["membership at accepts.r[0].+[0]: 0"])
                         ]
             , testCase "a variable defined by inversion: its own membership, and what reads it is tainted" $
                 outcomesAt
@@ -732,8 +732,8 @@ tests =
                     , "  small: {instance: i, shapes: {a: [2]}}"
                     ]
                     @?= [ ("fits", ["accepted"])
-                        , ("untiled", ["membership at contract.for_some.h: 65/32"])
-                        , ("small", ["membership at contract.for_some.h: 0"])
+                        , ("untiled", ["membership at for_some.h: 65/32"])
+                        , ("small", ["membership at for_some.h: 0"])
                         ]
             ]
         , testGroup
@@ -749,7 +749,7 @@ tests =
                     , "  fits: {shapes: {a: [3, 5]}}"
                     , "  wide: {shapes: {a: [3, 40]}}"
                     ]
-                    @?= [("fits", ["accepted"]), ("wide", ["membership at contract.accepts.a[1]: 40"])]
+                    @?= [("fits", ["accepted"]), ("wide", ["membership at accepts.a[1]: 40"])]
             , testCase "a quotient that is not an integer, at its term in a rule" $
                 outcomesAt
                     SolveL3
@@ -761,7 +761,7 @@ tests =
                     , "  fits: {shapes: {a: [6, 1]}}"
                     , "  odd: {shapes: {a: [3, 1]}}"
                     ]
-                    @?= [("fits", ["accepted"]), ("odd", ["membership at contract.rules.half/0: 3/2"])]
+                    @?= [("fits", ["accepted"]), ("odd", ["membership at rules.half.=[0]: 3/2"])]
             , testCase "a ceil reads its quotient negated; a remainder at a nested term" $
                 outcomesAt
                     SolveL3
@@ -773,7 +773,7 @@ tests =
                     , "  fits: {shapes: {a: [2, 1]}}"
                     , "  over: {shapes: {a: [2, 2]}}"
                     ]
-                    @?= [("fits", ["accepted"]), ("over", ["membership at contract.accepts.a[1]/0: 1"])]
+                    @?= [("fits", ["accepted"]), ("over", ["membership at accepts.a[1].+[0]: 1"])]
             , testCase "a defining equation that binds nothing is checked, with its dividend's value" $
                 outcomesAt
                     SolveL3
@@ -784,7 +784,7 @@ tests =
                     , "  fits: {shapes: {a: [2, 2, 2, 3]}}"
                     , "  apart: {shapes: {a: [2, 3, 2, 1]}}"
                     ]
-                    @?= [("fits", ["accepted"]), ("apart", ["equality at contract.accepts.a[2]/0: 12"])]
+                    @?= [("fits", ["accepted"]), ("apart", ["equality at accepts.a[2].div[0]: 12"])]
             ]
         , testGroup
             "L2"
@@ -801,8 +801,8 @@ tests =
                     , "  zero: {shapes: {m: [6, 1], p: [4, 3]}}"
                     ]
                     @?= [ ("fits", ["accepted"])
-                        , ("singular", ["determinacy at contract.accepts.p[0]"])
-                        , ("zero", ["membership at contract.accepts.p[1]/1/1: 0"])
+                        , ("singular", ["determinacy at accepts.p[0]"])
+                        , ("zero", ["membership at accepts.p[1].-[1]./[1]: 0"])
                         ]
             , testCase "a block's variables: integrality by their memberships, and what reads them tainted" $
                 outcomesAt
@@ -816,7 +816,7 @@ tests =
                     , "  thirds: {shapes: {a: [7, 3]}}"
                     ]
                     @?= [ ("fits", ["accepted"])
-                        , ("thirds", ["membership at contract.for_some.h: 13/3", "membership at contract.for_some.w: 4/3"])
+                        , ("thirds", ["membership at for_some.h: 13/3", "membership at for_some.w: 4/3"])
                         ]
             ]
         , testGroup
@@ -832,7 +832,7 @@ tests =
                     , "  fits: {shapes: {x: [2, 2, 5]}}"
                     , "  wrong: {shapes: {x: [2, 3, 5]}}"
                     ]
-                    @?= [("fits", ["accepted"]), ("wrong", ["equality at contract.accepts.x[1]: 2"])]
+                    @?= [("fits", ["accepted"]), ("wrong", ["equality at accepts.x[1]: 2"])]
             , testCase "stages.md: n is tainted, so its own membership is not reported" $
                 outcomes
                     [ "contract:"
@@ -840,7 +840,7 @@ tests =
                     , "  accepts: {x: [b, b, n]}"
                     , "invocations: {k: {shapes: {x: [2, 3, 0]}}}"
                     ]
-                    @?= [("k", ["equality at contract.accepts.x[1]: 2", "membership at contract.accepts.x[2]: 0"])]
+                    @?= [("k", ["equality at accepts.x[1]: 2", "membership at accepts.x[2]: 0"])]
             ]
         , testGroup
             "failures"
@@ -854,8 +854,8 @@ tests =
                     , "  divisor: {shapes: {x: [2, 2]}}"
                     , "  tainted: {shapes: {x: [0, 3]}}"
                     ]
-                    @?= [ ("divisor", ["membership at contract.yields.y[0]/1: 0"])
-                        , ("tainted", ["membership at contract.accepts.x[0]: 0"])
+                    @?= [ ("divisor", ["membership at yields.y[0]./[1]: 0"])
+                        , ("tainted", ["membership at accepts.x[0]: 0"])
                         ]
             , testCase "an equality rule that binds nothing: the value of its right side" $
                 outcomes
@@ -865,7 +865,7 @@ tests =
                     , "  accepts: {x: [b, c]}"
                     , "invocations: {k: {shapes: {x: [2, 5]}}}"
                     ]
-                    @?= [("k", ["equality at contract.rules.twice: 4"])]
+                    @?= [("k", ["equality at rules.twice: 4"])]
             , testCase "a declared requirement, where its guards hold" $
                 outcomes
                     [ "contract:"
@@ -876,7 +876,7 @@ tests =
                     , "  guarded: {shapes: {x: [2, 1]}}"
                     , "  unguarded: {shapes: {x: [3, 1]}}"
                     ]
-                    @?= [("guarded", ["membership at contract.requires.wide: -1"]), ("unguarded", ["accepted"])]
+                    @?= [("guarded", ["membership at requires.wide: -1"]), ("unguarded", ["accepted"])]
             , testCase "a yielded dim and a sym, each against its membership" $
                 outcomes
                     [ "contract:"
@@ -889,8 +889,8 @@ tests =
                     @?= [
                             ( "k"
                             ,
-                                [ "membership at contract.let.half: 3/2"
-                                , "membership at contract.yields.y[0]: 0"
+                                [ "membership at let.half: 3/2"
+                                , "membership at yields.y[0]: 0"
                                 ]
                             )
                         ]
@@ -921,10 +921,10 @@ tests =
                     , "  past: {shapes: {a: [94906266]}}"
                     ]
                     @?= [ ("fits", ["accepted"])
-                        , ("edge", ["membership at contract.let.sq: 9007199136250225"])
+                        , ("edge", ["membership at let.sq: 9007199136250225"])
                         ,
                             ( "past"
-                            , ["bound at contract.let.sq.be", "bound at contract.yields.y[0]", "bound at contract.yields.y[1]/0"]
+                            , ["bound at let.sq.be", "bound at yields.y[0]", "bound at yields.y[1].+[0]"]
                             )
                         ]
             , testCase "an inversion's way down: at the term past the bound, or at the variable" $
@@ -939,7 +939,7 @@ tests =
                     , "  past: {shapes: {a: [9007199254740991], b: [9007199254740991]}}"
                     ]
                     @?= [ ("fits", ["accepted"])
-                        , ("past", ["bound at contract.accepts.b[0]/0", "bound at contract.for_some.h"])
+                        , ("past", ["bound at accepts.b[0]./[0]", "bound at for_some.h"])
                         ]
             , testCase "a block's variables, each at its for_some entry" $
                 outcomesAt
@@ -953,7 +953,7 @@ tests =
                     , "  past: {shapes: {a: [2, 1]}}"
                     ]
                     @?= [ ("fits", ["accepted"])
-                        , ("past", ["bound at contract.for_some.h", "bound at contract.for_some.w"])
+                        , ("past", ["bound at for_some.h", "bound at for_some.w"])
                         ]
             , testCase "a quotient past the bound, at its division" $
                 outcomesAt
@@ -966,7 +966,7 @@ tests =
                     , "  one: {shapes: {a: [1]}}"
                     , "  two: {shapes: {a: [2]}}"
                     ]
-                    @?= [("one", ["accepted"]), ("two", ["bound at contract.yields.y[0]"])]
+                    @?= [("one", ["accepted"]), ("two", ["bound at yields.y[0]"])]
             , testCase "a term over parameters under a call-time guard, checked at the call" $
                 outcomesAt
                     SolveL4
@@ -980,7 +980,7 @@ tests =
                     , "  two: {instance: i, shapes: {a: [2]}}"
                     , "  one: {instance: i, shapes: {a: [1]}}"
                     ]
-                    @?= [("two", ["bound at contract.yields.y[0]/1"]), ("one", ["accepted"])]
+                    @?= [("two", ["bound at yields.y[0].if[1]"]), ("one", ["accepted"])]
             , localOption (mkTimeout 10000000)
                 $ testCase "a power far past the bound fails promptly"
                 $ outcomes
@@ -990,7 +990,7 @@ tests =
                     , "  yields: {y: [(^ 9 (^ h h))]}"
                     , "invocations: {nine: {shapes: {a: [9]}}, two: {shapes: {a: [2]}}}"
                     ]
-                    @?= [("nine", ["bound at contract.yields.y[0]"]), ("two", ["accepted"])]
+                    @?= [("nine", ["bound at yields.y[0]"]), ("two", ["accepted"])]
             ]
         ]
   where

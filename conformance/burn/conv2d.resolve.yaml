@@ -16,142 +16,142 @@ system:
     kw: {domain: int}
   accepts: {x: 4, weight: 4, bias: 1}
   syms:
-    - {name: oh, be: {term: contract.let.oh}, time: call}
-    - {name: ow, be: {term: contract.let.ow}, time: call}
+    - {name: oh, be: {term: let.oh}, time: call}
+    - {name: ow, be: {term: let.ow}, time: call}
   terms:
-    "contract.accepts.x[1]":
+    "accepts.x[1]":
       apply: "*"
       args: [groups, cg]
       time: call
-    contract.let.oh:
+    let.oh:
       apply: +
       args:
-        - {term: contract.let.oh/0}
+        - {term: "let.oh.+[0]"}
         - 1
       time: call
-    contract.let.oh/0:
+    "let.oh.+[0]":
       apply: div
       args:
-        - {term: contract.let.oh/0/0}
+        - {term: "let.oh.+[0].div[0]"}
         - stride
-      value: {quotient: contract.let.oh/0}
+      value: {quotient: "let.oh.+[0]"}
       time: call
-    contract.let.oh/0/0:
+    "let.oh.+[0].div[0]":
       apply: "-"
       args:
-        - {term: contract.let.oh/0/0/0}
+        - {term: "let.oh.+[0].div[0].-[0]"}
         - 1
       time: call
-    contract.let.oh/0/0/0:
+    "let.oh.+[0].div[0].-[0]":
       apply: "-"
       args:
-        - {term: contract.let.oh/0/0/0/0}
-        - {term: contract.let.oh/0/0/0/1}
+        - {term: "let.oh.+[0].div[0].-[0].-[0]"}
+        - {term: "let.oh.+[0].div[0].-[0].-[1]"}
       time: call
-    contract.let.oh/0/0/0/0:
+    "let.oh.+[0].div[0].-[0].-[0]":
       apply: +
       args:
         - h
-        - {term: contract.let.oh/0/0/0/0/1}
+        - {term: "let.oh.+[0].div[0].-[0].-[0].+[1]"}
       time: call
-    contract.let.oh/0/0/0/0/1:
+    "let.oh.+[0].div[0].-[0].-[0].+[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.let.oh/0/0/0/1:
+    "let.oh.+[0].div[0].-[0].-[1]":
       apply: "*"
       args:
         - dilation
-        - {term: contract.let.oh/0/0/0/1/1}
+        - {term: "let.oh.+[0].div[0].-[0].-[1].*[1]"}
       time: call
-    contract.let.oh/0/0/0/1/1:
+    "let.oh.+[0].div[0].-[0].-[1].*[1]":
       apply: "-"
       args: [kh, 1]
       time: call
-    contract.let.ow:
+    let.ow:
       apply: +
       args:
-        - {term: contract.let.ow/0}
+        - {term: "let.ow.+[0]"}
         - 1
       time: call
-    contract.let.ow/0:
+    "let.ow.+[0]":
       apply: div
       args:
-        - {term: contract.let.ow/0/0}
+        - {term: "let.ow.+[0].div[0]"}
         - stride
-      value: {quotient: contract.let.ow/0}
+      value: {quotient: "let.ow.+[0]"}
       time: call
-    contract.let.ow/0/0:
+    "let.ow.+[0].div[0]":
       apply: "-"
       args:
-        - {term: contract.let.ow/0/0/0}
+        - {term: "let.ow.+[0].div[0].-[0]"}
         - 1
       time: call
-    contract.let.ow/0/0/0:
+    "let.ow.+[0].div[0].-[0]":
       apply: "-"
       args:
-        - {term: contract.let.ow/0/0/0/0}
-        - {term: contract.let.ow/0/0/0/1}
+        - {term: "let.ow.+[0].div[0].-[0].-[0]"}
+        - {term: "let.ow.+[0].div[0].-[0].-[1]"}
       time: call
-    contract.let.ow/0/0/0/0:
+    "let.ow.+[0].div[0].-[0].-[0]":
       apply: +
       args:
         - w
-        - {term: contract.let.ow/0/0/0/0/1}
+        - {term: "let.ow.+[0].div[0].-[0].-[0].+[1]"}
       time: call
-    contract.let.ow/0/0/0/0/1:
+    "let.ow.+[0].div[0].-[0].-[0].+[1]":
       apply: "*"
       args: [2, pad]
       time: parameter
-    contract.let.ow/0/0/0/1:
+    "let.ow.+[0].div[0].-[0].-[1]":
       apply: "*"
       args:
         - dilation
-        - {term: contract.let.ow/0/0/0/1/1}
+        - {term: "let.ow.+[0].div[0].-[0].-[1].*[1]"}
       time: call
-    contract.let.ow/0/0/0/1/1:
+    "let.ow.+[0].div[0].-[0].-[1].*[1]":
       apply: "-"
       args: [kw, 1]
       time: call
   yields:
     y: [b, c_out, oh, ow]
   equations:
-    - {at: "contract.accepts.bias[0]", left: {given: "contract.accepts.bias[0]"}, right: c_out}
-    - {at: "contract.accepts.weight[0]", left: {given: "contract.accepts.weight[0]"}, right: c_out}
-    - {at: "contract.accepts.weight[1]", left: {given: "contract.accepts.weight[1]"}, right: cg}
-    - {at: "contract.accepts.weight[2]", left: {given: "contract.accepts.weight[2]"}, right: kh}
-    - {at: "contract.accepts.weight[3]", left: {given: "contract.accepts.weight[3]"}, right: kw}
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}
-    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
-    - {at: "contract.accepts.x[2]", left: {given: "contract.accepts.x[2]"}, right: h}
-    - {at: "contract.accepts.x[3]", left: {given: "contract.accepts.x[3]"}, right: w}
+    - {at: "accepts.bias[0]", left: {given: "$accept.bias[0]"}, right: c_out}
+    - {at: "accepts.weight[0]", left: {given: "$accept.weight[0]"}, right: c_out}
+    - {at: "accepts.weight[1]", left: {given: "$accept.weight[1]"}, right: cg}
+    - {at: "accepts.weight[2]", left: {given: "$accept.weight[2]"}, right: kh}
+    - {at: "accepts.weight[3]", left: {given: "$accept.weight[3]"}, right: kw}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: b}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: {term: "accepts.x[1]"}}
+    - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: h}
+    - {at: "accepts.x[3]", left: {given: "$accept.x[3]"}, right: w}
   divisions:
-    - {at: contract.let.oh/0, dividend: {term: contract.let.oh/0/0}, divisor: stride}
-    - {at: contract.let.ow/0, dividend: {term: contract.let.ow/0/0}, divisor: stride}
+    - {at: "let.oh.+[0]", dividend: {term: "let.oh.+[0].div[0]"}, divisor: stride}
+    - {at: "let.ow.+[0]", dividend: {term: "let.ow.+[0].div[0]"}, divisor: stride}
   checks:
-    - {at: "contract.accepts.bias[0]", of: {given: "contract.accepts.bias[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.weight[0]", of: {given: "contract.accepts.weight[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.weight[1]", of: {given: "contract.accepts.weight[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.weight[2]", of: {given: "contract.accepts.weight[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.weight[3]", of: {given: "contract.accepts.weight[3]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[2]", of: {given: "contract.accepts.x[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[3]", of: {given: "contract.accepts.x[3]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.b, of: b, membership: {domain: int}}
-    - {at: contract.for_some.c_out, of: c_out, membership: {domain: int}}
-    - {at: contract.for_some.cg, of: cg, membership: {domain: int}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int}}
-    - {at: contract.for_some.kh, of: kh, membership: {domain: int}}
-    - {at: contract.for_some.kw, of: kw, membership: {domain: int}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int}}
+    - {at: "accepts.bias[0]", of: {given: "$accept.bias[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.weight[0]", of: {given: "$accept.weight[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.weight[1]", of: {given: "$accept.weight[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.weight[2]", of: {given: "$accept.weight[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.weight[3]", of: {given: "$accept.weight[3]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[2]", of: {given: "$accept.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[3]", of: {given: "$accept.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int}}
+    - {at: for_some.c_out, of: c_out, membership: {domain: int}}
+    - {at: for_some.cg, of: cg, membership: {domain: int}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
+    - {at: for_some.kh, of: kh, membership: {domain: int}}
+    - {at: for_some.kw, of: kw, membership: {domain: int}}
+    - {at: for_some.w, of: w, membership: {domain: int}}
   requirements:
-    - {at: contract.let.oh/0/1, of: stride, membership: {domain: rat, gt: 0}, time: parameter}
-    - {at: contract.let.ow/0/1, of: stride, membership: {domain: rat, gt: 0}, time: parameter}
-    - {at: "contract.yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[1]", of: c_out, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[2]", of: oh, membership: {domain: int, ge: 1}, time: call}
-    - {at: "contract.yields.y[3]", of: ow, membership: {domain: int, ge: 1}, time: call}
+    - {at: "let.oh.+[0].div[1]", of: stride, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "let.ow.+[0].div[1]", of: stride, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: c_out, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[2]", of: oh, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[3]", of: ow, membership: {domain: int, ge: 1}, time: call}
   instances:
     plain: {stride: 1, pad: 0, dilation: 1, groups: 1}
     strided: {stride: 2, pad: 1, dilation: 1, groups: 1}

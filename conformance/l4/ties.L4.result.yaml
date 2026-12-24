@@ -10,23 +10,23 @@ determination:
   cases:
     - when: ["(>= (* 2 v) (+ v 3))", "(<= (* 3 u) (+ u 4))"]
       bindings:
-        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+        - {unknown: v, at: "accepts.x[0]", round: 1}
+        - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
     - when: ["(>= (* 2 v) (+ v 3))", "(< (+ u 4) (* 3 u))"]
       bindings:
-        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+        - {unknown: v, at: "accepts.x[0]", round: 1}
+        - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
     - when: ["(> (+ v 3) (* 2 v))", "(<= (* 3 u) (+ u 4))"]
       bindings:
-        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+        - {unknown: v, at: "accepts.x[0]", round: 1}
+        - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
     - when: ["(> (+ v 3) (* 2 v))", "(< (+ u 4) (* 3 u))"]
       bindings:
-        - {unknown: v, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: u, at: "contract.accepts.x[1]", round: 2}
+        - {unknown: v, at: "accepts.x[0]", round: 1}
+        - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
@@ -43,4 +43,4 @@ invocations:
   odd:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.v, value: "7/2"}
+      - {check: membership, at: for_some.v, value: "7/2"}

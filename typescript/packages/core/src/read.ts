@@ -8,7 +8,7 @@
  *
  * @module
  */
-import { itemPath, keyPath, type Path, ROOT } from "./path.js";
+import { CASE, CONTRACT, itemPath, keyPath, type Path } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import { type Expr, parseExpr } from "./sexpr.js";
@@ -128,7 +128,7 @@ class Reader {
   readonly problems: Problem[] = [];
 
   problem(at: Path, code: Problem["code"], message: string): typeof BAD {
-    this.problems.push({ at: at === "" ? ROOT : at, code, message });
+    this.problems.push({ at: at === "" ? CONTRACT : at, code, message });
     return BAD;
   }
 
@@ -330,17 +330,19 @@ class Reader {
   }
 
   root(node: YNode): Read<CaseTree> {
-    const m = this.fixedMap(node, "", ["contract", "instances", "invocations"], ["contract"]);
+    const m = this.fixedMap(node, CASE, ["contract", "instances", "invocations"], ["contract"]);
     if (m === BAD) return BAD;
     const c = m.get("contract");
-    const contract = c === undefined ? BAD : this.contract(c, "contract");
+    // Paths into the contract are contract-relative: its sections' keys, with no root.
+    const contract = c === undefined ? BAD : this.contract(c, "");
     const i = m.get("instances");
     const instances =
       i === undefined
         ? undefined
-        : this.namedMap(i, "instances", (n, p) => this.namedMap(n, p, (x, q) => this.number(x, q)));
+        : this.namedMap(i, keyPath(CASE, "instances"), (n, p) => this.namedMap(n, p, (x, q) => this.number(x, q)));
     const v = m.get("invocations");
-    const invocations = v === undefined ? [] : this.namedMap(v, "invocations", (n, p) => this.invocation(n, p));
+    const invocations =
+      v === undefined ? [] : this.namedMap(v, keyPath(CASE, "invocations"), (n, p) => this.invocation(n, p));
     if (contract === BAD || instances === BAD || invocations === BAD) return BAD;
     return { contract, instances, invocations };
   }
@@ -353,12 +355,12 @@ class Reader {
  * ```ts
  * const r = readCase("contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}");
  * r.ok && r.tree.contract.accepts[0]?.name; // "a"
- * readCase("a: 1\na: 2"); // { ok: false, problems: [{ at: "(root)", code: "yaml", … }] }
+ * readCase("a: 1\na: 2"); // { ok: false, problems: [{ at: "$case", code: "yaml", … }] }
  * ```
  */
 export function readCase(text: string): ReadOutcome {
   const y = readYaml(text);
-  if (isYamlFailure(y)) return { ok: false, problems: [{ at: ROOT, code: "yaml", message: y.message }] };
+  if (isYamlFailure(y)) return { ok: false, problems: [{ at: CASE, code: "yaml", message: y.message }] };
   const reader = new Reader();
   const tree = reader.root(y);
   if (tree === BAD || reader.problems.length > 0) return { ok: false, problems: sortProblems(reader.problems) };

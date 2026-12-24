@@ -25,7 +25,7 @@ resolve):
 >>> let contract = "{params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [(/ 6 t)], b: [(/ 6 h)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
 >>> (map (renderPath . impliedAt) (discoveredRules r), map (renderPath . impliedAt) (callRequirements r))
-(["contract.accepts.a[0]/1"],["contract.accepts.b[0]/1"])
+(["accepts.a[0]./[1]"],["accepts.b[0]./[1]"])
 -}
 module DimSolve.Signature (
     -- * Binding times
@@ -190,9 +190,9 @@ parameters are.
 >>> let text = "contract: {" <> declared <> ", accepts: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath (impliedAt q), map (renderSExpr . exprSExpr) (impliedWhen q)) | q <- discoveredRules r]
-[("contract.accepts.a[0]/1/1",["(> t 0)"])]
+[("accepts.a[0].if[1]./[1]",["(> t 0)"])]
 >>> [map (fmap renderPath) (impliedGuards q) | q <- discoveredRules r]
-[[Guard {guardRelation = Gt, guardLeft = SideAt "contract.accepts.a[0]/0/0" (Ref (Name "t")), guardRight = SideAt "contract.accepts.a[0]/0/1" (Number (0 % 1))}]]
+[[Guard {guardRelation = Gt, guardLeft = SideAt "accepts.a[0].if[0].>[0]" (Ref (Name "t")), guardRight = SideAt "accepts.a[0].if[0].>[1]" (Number (0 % 1))}]]
 -}
 discoveredRules :: Resolved -> [ImpliedRule]
 discoveredRules = discovered ParameterTime
@@ -204,7 +204,7 @@ resolve). Invoke checks each, when its operand is evaluated.
 >>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(* h 2)]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath at, renderSExpr (exprSExpr e)) | ImpliedRule at e _ _ _ <- callRequirements r]
-[("contract.yields.y[0]","(* h 2)")]
+[("yields.y[0]","(* h 2)")]
 -}
 callRequirements :: Resolved -> [ImpliedRule]
 callRequirements = discovered CallTime
@@ -288,7 +288,7 @@ conditions of the @if@s the term is in ("DimSolve.Operand".'computedTerms').
 >>> let text = "contract: {" <> declared <> ", accepts: {a: [(+ h (* t 2))], b: [(if (> t 0) (^ 2 t) h)]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath (boundedAt q), map (renderSExpr . exprSExpr) (boundedWhen q)) | q <- parameterTerms r]
-[("contract.accepts.a[0]/1",[]),("contract.accepts.b[0]/1",["(> t 0)"])]
+[("accepts.a[0].+[1]",[]),("accepts.b[0].if[1]",["(> t 0)"])]
 -}
 parameterTerms :: Resolved -> [BoundedTerm]
 parameterTerms r =

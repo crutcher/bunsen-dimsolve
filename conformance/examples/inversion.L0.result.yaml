@@ -11,13 +11,13 @@ signature:
 determination:
   outcome: beyond_profile
   needs: {level: L1, extensions: []}
-  at: contract.for_some.d
+  at: for_some.d
 template:
   implied: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
   flat: {outcome: instantiated}

@@ -10,9 +10,9 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: x, at: "contract.accepts.a[0]", round: 0}
-        - {unknown: y, at: "contract.accepts.a[1]", round: 0}
-      checks: ["contract.accepts.a[2]"]
+        - {unknown: x, at: "accepts.a[0]", round: 0}
+        - {unknown: y, at: "accepts.a[1]", round: 0}
+      checks: ["accepts.a[2]"]
 template: {implied: [], determinacy: [], call: []}
 instances:
   i: {outcome: instantiated}

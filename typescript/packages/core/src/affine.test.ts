@@ -219,8 +219,8 @@ describe("a division's term in an opened system", () => {
     );
     const o = openSystem(r.system);
     const dim = o.accepts[0]?.dims[0] as Term;
-    const q = partKey("quotient", "contract.accepts.a[0]/0/1");
-    const m = partKey("remainder", "contract.accepts.a[0]/0/1");
+    const q = partKey("quotient", "accepts.a[0].+[0].*[1]");
+    const m = partKey("remainder", "accepts.a[0].+[0].*[1]");
     expect(isAffine(o, dim, new Set([q, m]))).toBe(true);
     const f = linearize(
       o,

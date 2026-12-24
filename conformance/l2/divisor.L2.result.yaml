@@ -12,14 +12,14 @@ determination:
   cases:
     - bindings: []
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
       checks: []
 template:
   implied:
-    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1].-[0]./[1]", membership: {domain: rat, ne: 0}}
   determinacy:
-    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
+    - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}
   call: []
 instances:
-  zero: {outcome: refused, check: membership, at: "contract.accepts.a[1]/0/1", value: 0}
+  zero: {outcome: refused, check: membership, at: "accepts.a[1].-[0]./[1]", value: 0}
   two: {outcome: instantiated}

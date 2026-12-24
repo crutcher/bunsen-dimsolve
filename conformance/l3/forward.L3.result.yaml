@@ -6,13 +6,13 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: n, at: "contract.accepts.x[0]", round: 1}
-      checks: ["contract.accepts.y[0]", "contract.accepts.y[0]/0"]
+        - {unknown: n, at: "accepts.x[0]", round: 1}
+      checks: ["accepts.y[0]", "accepts.y[0].div[0]"]
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.yields.z[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.z[0]", membership: {domain: int, ge: 1}}
 invocations:
   fits:
     outcome: accepted
@@ -24,4 +24,4 @@ invocations:
   apart:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.y[0]", value: 4}
+      - {check: equality, at: "accepts.y[0]", value: 4}

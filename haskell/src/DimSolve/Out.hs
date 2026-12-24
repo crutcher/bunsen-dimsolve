@@ -12,8 +12,8 @@ schema would read it as something else.
 turns a YAML node read back into the value it holds, so that a part of a file
 read can be written again.
 
->>> T.putStr (renderOut (OMap [("at", OText "contract.accepts.x[0]"), ("value", ONumber (1 / 2))]))
-at: "contract.accepts.x[0]"
+>>> T.putStr (renderOut (OMap [("at", OText "accepts.x[0]"), ("value", ONumber (1 / 2))]))
+at: "accepts.x[0]"
 value: "1/2"
 -}
 module DimSolve.Out (

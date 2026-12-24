@@ -21,7 +21,7 @@ import { compareStageData, yamlToData } from "./compare.js";
 import { openDivisions, systemTerms } from "./divisions.js";
 import { BindingTimes } from "./evaluate.js";
 import { Membership } from "./membership.js";
-import { compareText, type Path } from "./path.js";
+import { acceptPath, CASE, compareText, keyPath, type Path, termPath } from "./path.js";
 import { Rat } from "./rational.js";
 import type { At } from "./read.js";
 import type { InstanceGiven, InvocationGiven, NameKind, ResolvedCase, ResolveOutcome } from "./resolve.js";
@@ -83,7 +83,7 @@ function whenData(rels: readonly Rel[]): Record<string, ResultData> {
  * ```ts
  * const r = resolveCase(tree); // contract: {for_some: {h: {domain: int}}, accepts: {x: [(+ h 2)]}}
  * if (r.ok) systemData(r.resolved).equations;
- * // [{ at: "contract.accepts.x[0]", left: { given: "contract.accepts.x[0]" }, right: { term: "contract.accepts.x[0]" } }]
+ * // [{ at: "accepts.x[0]", left: { given: "$accept.x[0]" }, right: { term: "accepts.x[0]" } }]
  * ```
  */
 export function systemData(resolved: ResolvedCase): ResultMap {
@@ -91,7 +91,8 @@ export function systemData(resolved: ResolvedCase): ResultMap {
   const times = new BindingTimes(s);
   const equalities = s.rules.filter((r) => r.rel.rel === "=");
   const comparisons = s.rules.filter((r) => r.rel.rel !== "=");
-  const dims = s.accepts.flatMap((a) => a.dims);
+  // Each accepted dim, with the path of its given value.
+  const dims = s.accepts.flatMap((a) => a.dims.map((d, i) => ({ d, given: acceptPath(a.name, i) })));
 
   const sorted = systemTerms(s);
   const { divisions, of } = openDivisions(s, sorted);
@@ -110,11 +111,11 @@ export function systemData(resolved: ResolvedCase): ResultMap {
 
   const byAt = (a: ResultMap, b: ResultMap) => compareText(a.at as string, b.at as string);
   const equations: ResultMap[] = [
-    ...dims.map((d) => ({ at: d.at, left: { given: d.at }, right: operand(d) })),
+    ...dims.map(({ d, given }) => ({ at: d.at, left: { given }, right: operand(d) })),
     ...equalities.map((r) => ({ at: r.at, left: operand(r.rel.lhs), right: operand(r.rel.rhs) })),
   ].sort(byAt);
   const checks: ResultMap[] = [
-    ...dims.map((d) => ({ at: d.at, of: { given: d.at }, membership: membershipData(Membership.INT_GE_1) })),
+    ...dims.map(({ d, given }) => ({ at: d.at, of: { given }, membership: membershipData(Membership.INT_GE_1) })),
     ...s.variables.map((v) => ({ at: v.at, of: v.name, membership: membershipData(v.membership) })),
     ...comparisons.map((r) => ({ at: r.at, relation: relationData(r.rel) })),
     ...s.requires.map((q) => ({
@@ -267,13 +268,13 @@ function membership(n: YNode | undefined, at: string, extra: readonly string[] =
 
 /** The shape and index of an accepted dim's path. */
 function acceptedDim(at: string): { shape: string; index: number } | undefined {
-  const m = /^contract\.accepts\.([A-Za-z_][A-Za-z0-9_]*)\[(0|[1-9][0-9]*)\]$/.exec(at);
+  const m = /^accepts\.([A-Za-z_][A-Za-z0-9_]*)\[(0|[1-9][0-9]*)\]$/.exec(at);
   return m === null ? undefined : { shape: m[1] as string, index: Number(m[2]) };
 }
 
-/** The name of an entry's path in `contract.<section>`. */
+/** The name of an entry's path in the contract's `section`. */
 function entryName(at: string, section: string): string | undefined {
-  const m = new RegExp(`^contract\\.${section}\\.([A-Za-z_][A-Za-z0-9_]*)$`).exec(at);
+  const m = new RegExp(`^${section}\\.([A-Za-z_][A-Za-z0-9_]*)$`).exec(at);
   return m?.[1];
 }
 
@@ -318,13 +319,13 @@ class Loader {
     if (op === "if") {
       if (args.length !== 2) fail(`${at}.args`, "an if has its two branches written out");
       const r = items(required(node, at, "relation"), `${at}.relation`);
-      const cond = this.relation(r, `${at}.relation`, `${p}/0`);
-      const then = this.operand(args[0], `${at}.args[0]`, `${p}/1`);
-      t = { kind: "if", cond, then, else: this.operand(args[1], `${at}.args[1]`, `${p}/2`), at: p };
+      const cond = this.relation(r, `${at}.relation`, termPath(p, "if", 0));
+      const then = this.operand(args[0], `${at}.args[0]`, termPath(p, "if", 1));
+      t = { kind: "if", cond, then, else: this.operand(args[1], `${at}.args[1]`, termPath(p, "if", 2)), at: p };
     } else {
       if (field(node, at, "relation") !== undefined) fail(`${at}.relation`, "only an if has a relation");
       if (!arityOk(op, args.length)) fail(`${at}.args`, `'${op}' doesn't take ${args.length} arguments`);
-      t = { kind: "op", op, args: args.map((a, i) => this.operand(a, `${at}.args[${i}]`, `${p}/${i}`)), at: p };
+      t = { kind: "op", op, args: args.map((a, i) => this.operand(a, `${at}.args[${i}]`, termPath(p, op, i))), at: p };
     }
     this.building.delete(p);
     this.built.set(p, t);
@@ -338,8 +339,8 @@ class Loader {
     if (r.length !== 3 || !isOperator(word) || !isRelation(word)) fail(where, "a relation is [rel, a, b]");
     return {
       rel: word as Relation,
-      lhs: this.operand(a, `${where}[1]`, `${at}/0`),
-      rhs: this.operand(b, `${where}[2]`, `${at}/1`),
+      lhs: this.operand(a, `${where}[1]`, termPath(at, word, 0)),
+      rhs: this.operand(b, `${where}[2]`, termPath(at, word, 1)),
       at,
     };
   }
@@ -402,7 +403,7 @@ export function loadSystem(file: YNode): LoadedStage {
 
   const params: ParamDecl[] = mapEntries(get("params"), "system.params").map((e) => ({
     name: e.text,
-    at: `contract.params.${e.text}`,
+    at: keyPath("params", e.text),
     membership: membership(e.value, `system.params.${e.text}`),
   }));
   const variables: VarDecl[] = mapEntries(get("variables"), "system.variables").map((e) => {
@@ -411,7 +412,7 @@ export function loadSystem(file: YNode): LoadedStage {
     if (latent !== undefined && latent.kind !== "bool") fail(`${at}.latent`, "latent is a bool");
     return {
       name: e.text,
-      at: `contract.for_some.${e.text}`,
+      at: keyPath("for_some", e.text),
       membership: membership(e.value, at, ["latent"]),
       latent: latent?.kind === "bool" && latent.value,
     };
@@ -441,7 +442,7 @@ export function loadSystem(file: YNode): LoadedStage {
     onlyKeys(n, where, ["name", "be", "membership", "time"]);
     const name = symNames[i] as string;
     const m = field(n, where, "membership");
-    const entry = `contract.let.${name}`;
+    const entry = keyPath("let", name);
     const def = ld.operand(required(n, where, "be"), `${where}.be`, m === undefined ? entry : `${entry}.be`);
     // A sym reads only parameters, variables and the syms before it, so that evaluating one always ends.
     const later = new Set(symNames.slice(i));
@@ -464,7 +465,7 @@ export function loadSystem(file: YNode): LoadedStage {
     if (dim !== undefined) {
       const left = required(n, where, "left");
       onlyKeys(left, `${where}.left`, ["given"]);
-      if (text(required(left, `${where}.left`, "given"), `${where}.left.given`) !== at) {
+      if (text(required(left, `${where}.left`, "given"), `${where}.left.given`) !== acceptPath(dim.shape, dim.index)) {
         fail(`${where}.left`, "an accepted dim's equation has its given value on the left");
       }
       const shape = acceptedDims.get(dim.shape) ?? fail(`${where}.at`, `'${dim.shape}' is no accepted shape`);
@@ -474,8 +475,8 @@ export function loadSystem(file: YNode): LoadedStage {
       return;
     }
     const name = entryName(at, "rules") ?? fail(`${where}.at`, "an equation is an accepted dim or an equality rule");
-    const lhs = ld.operand(required(n, where, "left"), `${where}.left`, `${at}/0`);
-    const rhs = ld.operand(required(n, where, "right"), `${where}.right`, `${at}/1`);
+    const lhs = ld.operand(required(n, where, "left"), `${where}.left`, termPath(at, "=", 0));
+    const rhs = ld.operand(required(n, where, "right"), `${where}.right`, termPath(at, "=", 1));
     rules.push({ name, at, rel: { rel: "=", lhs, rhs, at } });
   });
 
@@ -527,7 +528,7 @@ export function loadSystem(file: YNode): LoadedStage {
   });
 
   const yields: ShapeDecl[] = mapEntries(get("yields"), "system.yields").map((e) => {
-    const at = `contract.yields.${e.text}`;
+    const at = keyPath("yields", e.text);
     if (acceptedDims.has(e.text)) fail(`system.yields.${e.text}`, "a shape is accepted or yielded, not both");
     const dims = items(e.value, `system.yields.${e.text}`).map((d, i) =>
       ld.operand(d, `system.yields.${e.text}[${i}]`, `${at}[${i}]`),
@@ -540,10 +541,11 @@ export function loadSystem(file: YNode): LoadedStage {
     instancesNode === undefined
       ? undefined
       : mapEntries(instancesNode, "system.instances").map((e) => {
-          const at = `instances.${e.text}`;
+          const key = `instances.${e.text}`;
+          const at = keyPath(CASE, key);
           const values = new Map<string, At<Rat>>();
-          for (const v of mapEntries(e.value, `system.${at}`)) {
-            values.set(v.text, { value: number(v.value, `system.${at}.${v.text}`), at: `${at}.${v.text}` });
+          for (const v of mapEntries(e.value, `system.${key}`)) {
+            values.set(v.text, { value: number(v.value, `system.${key}.${v.text}`), at: `${at}.${v.text}` });
           }
           return { name: e.text, at, values };
         });
@@ -551,21 +553,25 @@ export function loadSystem(file: YNode): LoadedStage {
   const invocations: InvocationGiven[] = (
     invocationsNode === undefined ? [] : mapEntries(invocationsNode, "system.invocations")
   ).map((e) => {
-    const at = `invocations.${e.text}`;
-    onlyKeys(e.value, `system.${at}`, ["instance", "shapes"]);
-    const inst = field(e.value, `system.${at}`, "instance");
+    const key = `invocations.${e.text}`;
+    const at = keyPath(CASE, key);
+    onlyKeys(e.value, `system.${key}`, ["instance", "shapes"]);
+    const inst = field(e.value, `system.${key}`, "instance");
     const shapes = new Map<string, readonly At<Rat>[]>();
-    for (const sh of mapEntries(required(e.value, `system.${at}`, "shapes"), `system.${at}.shapes`)) {
-      const p = `${at}.shapes.${sh.text}`;
+    for (const sh of mapEntries(required(e.value, `system.${key}`, "shapes"), `system.${key}.shapes`)) {
+      const p = `${key}.shapes.${sh.text}`;
       shapes.set(
         sh.text,
-        items(sh.value, `system.${p}`).map((v, i) => ({ value: number(v, `system.${p}[${i}]`), at: `${p}[${i}]` })),
+        items(sh.value, `system.${p}`).map((v, i) => ({
+          value: number(v, `system.${p}[${i}]`),
+          at: `${keyPath(CASE, p)}[${i}]`,
+        })),
       );
     }
     return {
       name: e.text,
       at,
-      instance: inst === undefined ? undefined : text(inst, `system.${at}.instance`),
+      instance: inst === undefined ? undefined : text(inst, `system.${key}.instance`),
       shapes,
     };
   });
@@ -575,11 +581,11 @@ export function loadSystem(file: YNode): LoadedStage {
       { length: shape.count },
       (_, i) => shape.dims.get(i) ?? fail("system.equations", `'${name}' has no equation for dim ${i}`),
     );
-    return { name, at: `contract.accepts.${name}`, dims };
+    return { name, at: keyPath("accepts", name), dims };
   });
   // Invoke reads each accepted shape's given dims: an invocation gives exactly the accepted shapes, each whole.
   for (const i of invocations) {
-    const where = `system.${i.at}.shapes`;
+    const where = `system.invocations.${i.name}.shapes`;
     for (const name of i.shapes.keys()) if (!acceptedDims.has(name)) fail(`${where}.${name}`, "no such accepted shape");
     for (const a of accepts) {
       const given = i.shapes.get(a.name) ?? fail(where, `'${a.name}' is not given`);

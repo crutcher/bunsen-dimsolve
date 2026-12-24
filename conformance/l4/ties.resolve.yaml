@@ -8,44 +8,44 @@ system:
   accepts: {x: 2}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: max
       args:
-        - {term: "contract.accepts.x[0]/0"}
-        - {term: "contract.accepts.x[0]/1"}
+        - {term: "accepts.x[0].max[0]"}
+        - {term: "accepts.x[0].max[1]"}
       time: call
-    "contract.accepts.x[0]/0":
+    "accepts.x[0].max[0]":
       apply: "*"
       args: [2, v]
       time: call
-    "contract.accepts.x[0]/1":
+    "accepts.x[0].max[1]":
       apply: +
       args: [v, 3]
       time: call
-    "contract.accepts.x[1]":
+    "accepts.x[1]":
       apply: min
       args:
-        - {term: "contract.accepts.x[1]/0"}
-        - {term: "contract.accepts.x[1]/1"}
+        - {term: "accepts.x[1].min[0]"}
+        - {term: "accepts.x[1].min[1]"}
       time: call
-    "contract.accepts.x[1]/0":
+    "accepts.x[1].min[0]":
       apply: "*"
       args: [3, u]
       time: call
-    "contract.accepts.x[1]/1":
+    "accepts.x[1].min[1]":
       apply: +
       args: [u, 4]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
-    - {at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: {term: "contract.accepts.x[1]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: {term: "accepts.x[1]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.x[1]", of: {given: "contract.accepts.x[1]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.u, of: u, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.v, of: v, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.u, of: u, membership: {domain: int, ge: 1}}
+    - {at: for_some.v, of: v, membership: {domain: int, ge: 1}}
   requirements: []
   invocations:
     tie:

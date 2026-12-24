@@ -10,17 +10,17 @@ determination:
   cases:
     - when: ["(>= (- w 4) 0)"]
       bindings:
-        - {unknown: w, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[0]", round: 1}
       checks: []
     - when: ["(< (- w 4) 0)"]
       bindings:
-        - {unknown: w, at: "contract.accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[0]", round: 1}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
 invocations:
   one:
     outcome: accepted
@@ -31,14 +31,14 @@ invocations:
   two:
     outcome: rejected
     failures:
-      - {check: determinacy, at: "contract.accepts.x[0]"}                  # where the two cases part
+      - {check: determinacy, at: "accepts.x[0]"}                  # where the two cases part
   none:
     outcome: rejected
     failures:                                   # both cases are taken, and they share no failure
-      - {check: cases, at: "contract.accepts.x[0]"}
+      - {check: cases, at: "accepts.x[0]"}
     forced: {}
     inadmissible: [w]                           # 9 and -1 both fail w's membership
   zero:
     outcome: rejected
     failures:                                   # the first case alone is taken; w reads x₀, and is tainted
-      - {check: membership, at: "contract.accepts.x[0]", value: 0}
+      - {check: membership, at: "accepts.x[0]", value: 0}

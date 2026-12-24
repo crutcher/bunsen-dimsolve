@@ -32,9 +32,9 @@ describe("instantiate", () => {
   it("checks the parameter domain in the spec's order, and reports the first failure", () => {
     expect(outcome(t, { tile: 8n, pad: 1n, k: 2n })).toBe("instantiated");
     expect(outcome(t, { tile: 0n, pad: -1n, k: 2n })).toBe("membership $values.pad -1");
-    expect(outcome(t, { tile: 4n, pad: 1n, k: 0n })).toBe("rule contract.rules.fits");
-    expect(outcome(t, { tile: 12n, pad: 2n, k: 2n })).toBe("membership contract.requires.whole 3/2");
-    expect(outcome(t, { tile: 8n, pad: 1n, k: 0n })).toBe("membership contract.accepts.a[1]/1 0");
+    expect(outcome(t, { tile: 4n, pad: 1n, k: 0n })).toBe("rule rules.fits");
+    expect(outcome(t, { tile: 12n, pad: 2n, k: 2n })).toBe("membership requires.whole 3/2");
+    expect(outcome(t, { tile: 8n, pad: 1n, k: 0n })).toBe("membership accepts.a[1]./[1] 0");
   });
 
   it("passes over a check whose terms have no value, and reports the implied rule inside it", () => {
@@ -47,7 +47,7 @@ contract:
 instances: {i: {k: 0}}
 `;
     const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
-    expect(outcome(u, { k: 0n })).toBe("membership contract.rules.r/0/1 0");
+    expect(outcome(u, { k: 0n })).toBe("membership rules.r.=[0]./[1] 0");
   });
 
   it("refuses a parameter-time node past the bound, with the implied rules in term-path order, its bound first", () => {
@@ -63,12 +63,12 @@ contract:
 instances: {i: {t: 0, u: 1}}
 `;
     const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
-    expect(outcome(u, { t: 60n, u: 0n })).toBe("bound contract.accepts.a[1]/1");
-    expect(outcome(u, { t: 40n, u: 0n })).toBe("membership contract.accepts.b[0]/1/1 0");
+    expect(outcome(u, { t: 60n, u: 0n })).toBe("bound accepts.a[1].*[1]");
+    expect(outcome(u, { t: 40n, u: 0n })).toBe("membership accepts.b[0].*[1]./[1] 0");
     expect(outcome(u, { t: 40n, u: 1n })).toBe("instantiated");
-    expect(outcome(u, { t: 40n, u: 2n })).toBe("bound contract.accepts.b[1]/1/1");
-    expect(outcome(u, { t: 300000n, u: 2n })).toBe("bound contract.accepts.a[1]/1");
-    expect(outcome(u, { t: 300000n, u: 1n })).toBe("bound contract.accepts.a[1]/1");
+    expect(outcome(u, { t: 40n, u: 2n })).toBe("bound accepts.b[1].*[1].if[1]");
+    expect(outcome(u, { t: 300000n, u: 2n })).toBe("bound accepts.a[1].*[1]");
+    expect(outcome(u, { t: 300000n, u: 1n })).toBe("bound accepts.a[1].*[1]");
   });
 });
 
@@ -88,7 +88,7 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   it("publishes the determinacy conditions, and marks what the cover rule leaves out", () => {
     const show = (i: DeterminacyItem) =>
       i.kind === "requirement" ? `${i.requirement.at}${i.pruned ? " pruned" : ""}` : `block ${i.block.unknowns}`;
-    expect(t.template.determinacy?.map(show)).toEqual(["contract.accepts.a[0]/1", "contract.accepts.a[1]/1 pruned"]);
+    expect(t.template.determinacy?.map(show)).toEqual(["accepts.a[0].*[1]", "accepts.a[1].*[1] pruned"]);
   });
 
   it("is undetermined when a condition fails, with the variables defined from those it frees, directly or not", () => {
@@ -102,11 +102,11 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   it("is vacuous when a quotient whose divisor is solved for must be 0, at the first in path order", () => {
     expect(instantiate(t, new Map(Object.entries({ ...values, k: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
       outcome: "vacuous",
-      at: "contract.rules.ratio/0",
+      at: "rules.ratio.=[0]",
     });
     // (+ (/ 1 p) 1) = 1: the quotient must be 0.
     const both = new Map(Object.entries({ ...values, k: 0n, j: 1n }).map(([k, v]) => [k, Rat.of(v)]));
-    expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "contract.rules.other/0/0" });
+    expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "rules.other.=[0].+[0]" });
   });
 
   it("settles the determinacy conditions before vacuity", () => {
@@ -137,7 +137,7 @@ instances: {i: {k: 1, d: 1}}
   it("publishes a block over parameters as a block condition, in path order with the requirements", () => {
     const show = (i: DeterminacyItem) =>
       i.kind === "requirement" ? i.requirement.at : `block ${i.block.equations.map((e) => e.at).join(" ")}`;
-    expect(t.template.determinacy?.map(show)).toEqual(["block contract.accepts.a[0] contract.accepts.a[1]"]);
+    expect(t.template.determinacy?.map(show)).toEqual(["block accepts.a[0] accepts.a[1]"]);
   });
 
   it("is undetermined where a block condition's block is singular, with the variables defined from it", () => {
@@ -182,7 +182,7 @@ instances: {i: {k: 1}}
     expect(at(-1n, 0n)).toEqual({
       outcome: "refused",
       check: "membership",
-      at: "contract.accepts.a[1]/0/1",
+      at: "accepts.a[1].-[0]./[1]",
       value: Rat.ZERO,
     });
   });

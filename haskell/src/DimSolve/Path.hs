@@ -1,24 +1,29 @@
 {- |
 Module      : DimSolve.Path
-Description : Paths into a conformance case, its expressions, and its parameter values
+Description : Paths into a contract, its expressions, a caller's values, and the case
 
 Every diagnostic points at the place it is about by a __path__
-(@spec/format.md@, Paths). A path is one of:
+(@spec/format.md@, Paths). Paths are contract-relative. A path is one of:
 
-* a __document path__: keys joined by @.@, and list items as @[i]@, such as
-  @contract.accepts.a[1]@; optionally followed by
-* a __term path__ into the expression held there: @/i@ for each step into a
-  list, where @i@ counts the arguments from 0, not counting the operator; or
-* a __parameter value path__, @$values.<name>@: a parameter's value, in the
-  instance whose result reports it.
+* a __contract path__: a section of the contract, then keys joined by @.@ and
+  list items as @[i]@, such as @accepts.a[1]@; optionally followed by
+* a __term path__ into the expression held there: a 'TermStep', @.op[i]@, for each
+  list it steps into, naming the list's operator as written and the argument's
+  index, counted from 0, the operator not counted;
+* a caller's value: @$values.<name>@, a parameter's value, in the instance whose
+  result reports it, or @$accept.<shape>[i]@, the value given for an accepted
+  dim; or
+* a path into the case outside the contract, under @$case@.
 
-The whole document's path is written @(root)@, as fdl's conformance corpus
-writes it.
+A 'DocPath' is kept from the case's root, so the one type serves the case and
+its contract; 'renderPath' writes a path into the contract without its root.
 
->>> renderPath (inTerm (doc [Key "contract", Key "accepts", Key "a", Index 1]) [0, 1])
-"contract.accepts.a[1]/0/1"
+>>> renderPath (inTerm (doc [Key "contract", Key "accepts", Key "a", Index 1]) [TermStep "+" 0, TermStep "*" 1])
+"accepts.a[1].+[0].*[1]"
 >>> renderPath (inValues "tile")
 "$values.tile"
+>>> renderPath (inDocument (doc [Key "instances", Key "short"]))
+"$case.instances.short"
 -}
 module DimSolve.Path (
     -- * Document paths
@@ -30,11 +35,15 @@ module DimSolve.Path (
     (.!),
     segments,
 
+    -- * Term steps
+    TermStep (..),
+
     -- * Paths
     Path,
     inDocument,
     inTerm,
     inValues,
+    inAccept,
     renderPath,
 ) where
 
@@ -70,7 +79,7 @@ infixl 5 ./, .!
 {- | A map key below a document path.
 
 >>> renderPath (inDocument (docRoot ./ "contract" ./ "rules" ./ "square"))
-"contract.rules.square"
+"rules.square"
 -}
 (./) :: DocPath -> Text -> DocPath
 DocPath ss ./ k = DocPath (ss <> [Key k])
@@ -78,53 +87,81 @@ DocPath ss ./ k = DocPath (ss <> [Key k])
 {- | A list item below a document path.
 
 >>> renderPath (inDocument (docRoot ./ "contract" ./ "yields" ./ "y" .! 5))
-"contract.yields.y[5]"
+"yields.y[5]"
 -}
 (.!) :: DocPath -> Int -> DocPath
 DocPath ss .! i = DocPath (ss <> [Index i])
 
-{- | A path to a place in the case, or to a parameter's value.
+{- | One step of a term path into a list: the list's first token as written,
+its operator or relation, and the index of an argument, counted from 0, with
+the operator not counted.
+-}
+data TermStep = TermStep
+    { stepOp :: Text
+    -- ^ The list's first token, as written.
+    , stepIndex :: Int
+    -- ^ The argument's index.
+    }
+    deriving stock (Eq, Ord, Show)
 
-A term path only ever follows a document path, and a parameter value path has
-no steps below the name, so neither can be built the wrong way round.
+{- | A path to a place in the case, or to a caller's value.
+
+A term path only ever follows a document path, and a caller's value has no
+steps below it, so neither can be built the wrong way round.
 -}
 data Path
     = -- | A document path, and a term path into the expression it holds.
-      InDocument DocPath [Int]
+      InDocument DocPath [TermStep]
     | -- | A parameter's value: @$values.<name>@.
       InValues Text
+    | -- | The value given for an accepted dim: @$accept.<shape>[i]@.
+      InAccept Text Int
     deriving stock (Eq, Ord, Show)
 
 -- | The path of a place in the document.
 inDocument :: DocPath -> Path
 inDocument d = InDocument d []
 
-{- | The path of a sub-expression: the given argument indices, one for each step
-into a list, below the expression at a document path.
+{- | The path of a sub-expression: its steps, one for each list it steps into,
+below the expression at a document path.
 -}
-inTerm :: DocPath -> [Int] -> Path
+inTerm :: DocPath -> [TermStep] -> Path
 inTerm = InDocument
 
 -- | The path of a parameter's value, in the instance being reported.
 inValues :: Text -> Path
 inValues = InValues
 
-{- | Writes a path as @spec/format.md@ does.
+{- | The path of the value given for an accepted dim, in the invocation.
+
+>>> renderPath (inAccept "x" 0)
+"$accept.x[0]"
+-}
+inAccept :: Text -> Int -> Path
+inAccept = InAccept
+
+{- | Writes a path as @spec/format.md@ does: a path into the contract from its
+section, and any other place in the case under @$case@.
 
 >>> renderPath (inDocument docRoot)
-"(root)"
+"$case"
+>>> renderPath (inDocument (docRoot ./ "contract"))
+"$case.contract"
 -}
 renderPath :: Path -> Text
 renderPath = \case
     InValues name -> "$values." <> name
-    InDocument (DocPath []) [] -> "(root)"
-    InDocument (DocPath ss) term -> docText ss <> T.concat ["/" <> int i | i <- term]
+    InAccept shape i -> "$accept." <> shape <> index i
+    InDocument (DocPath ss) term -> place ss <> T.concat ["." <> stepOp t <> index (stepIndex t) | t <- term]
   where
-    docText = \case
-        [] -> "(root)"
-        Key k : rest -> k <> T.concat (map step rest)
-        Index i : rest -> "[" <> int i <> "]" <> T.concat (map step rest)
+    place = \case
+        Key "contract" : s : rest -> first s <> T.concat (map step rest)
+        [] -> "$case"
+        ss -> "$case" <> T.concat (map step ss)
+    first = \case
+        Key k -> k
+        Index i -> index i
     step = \case
         Key k -> "." <> k
-        Index i -> "[" <> int i <> "]"
-    int = T.pack . show
+        Index i -> index i
+    index i = "[" <> T.pack (show i) <> "]"

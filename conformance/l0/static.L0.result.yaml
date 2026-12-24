@@ -6,6 +6,6 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
-      checks: ["contract.accepts.x[1]"]
+        - {unknown: b, at: "accepts.x[0]", round: 0}
+      checks: ["accepts.x[1]"]
 template: {implied: [], determinacy: [], call: []}

@@ -12,23 +12,23 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.a[0]", round: 1}
-        - {unknown: s, at: "contract.accepts.a[1]", round: 1}
-        - {unknown: q, at: contract.rules.ratio, round: 1}
-        - {unknown: n, at: contract.rules.after, round: 2}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: s, at: "accepts.a[1]", round: 1}
+        - {unknown: q, at: rules.ratio, round: 1}
+        - {unknown: n, at: rules.after, round: 2}
       checks: []
 template:
   implied: []
   determinacy:
-    - {at: "contract.accepts.a[0]/1", membership: {domain: rat, ne: 0}}
-    - {at: "contract.accepts.a[1]/1", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[0].*[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
   call:
-    - {at: contract.rules.ratio/0/1, membership: {domain: rat, ne: 0}}
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "rules.ratio.=[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
-  flat: {outcome: vacuous, at: contract.rules.ratio/0}
+  flat: {outcome: vacuous, at: "rules.ratio.=[0]"}
   free:
     outcome: undetermined
     free: [h, n]

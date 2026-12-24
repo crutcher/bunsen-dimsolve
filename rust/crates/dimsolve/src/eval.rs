@@ -241,7 +241,7 @@ impl Def {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
     /// assert!(r.defs.vars[0].reads(&sys).is_empty());
     /// assert_eq!(r.defs.vars[1].reads(&sys), [Unknown::Var(VarId(0))]);
-    /// assert_eq!(sys.equation_at(r.defs.vars[1].equation().unwrap()).to_string(), "contract.rules.r");
+    /// assert_eq!(sys.equation_at(r.defs.vars[1].equation().unwrap()).to_string(), "rules.r");
     /// ```
     pub fn reads(
         &self,
@@ -586,7 +586,7 @@ impl<'a> Evaluator<'a> {
     /// let y = sys.yields[0].dims[0].term;
     /// assert!(!ev.is_past_bound(y));
     /// assert_eq!(ev.term(y).value, None);
-    /// let power = sys.terms.iter().position(|t| t.at.to_string() == "contract.yields.y[0]/0").unwrap();
+    /// let power = sys.terms.iter().position(|t| t.at.to_string() == "yields.y[0].+[0]").unwrap();
     /// assert!(ev.is_past_bound(dimsolve::system::TermId(power)));
     /// ```
     pub fn is_past_bound(
@@ -806,7 +806,7 @@ impl<'a> Evaluator<'a> {
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
     /// // The remainder, 5, is out of [0, 4): it fails at the mod term, and h reads it.
     /// assert!(ev.part(DivId(0), Part::Remainder).tainted);
-    /// assert_eq!(ev.failures()[0].at.to_string(), "contract.accepts.a[1]");
+    /// assert_eq!(ev.failures()[0].at.to_string(), "accepts.a[1]");
     /// assert!(ev.var(VarId(0)).tainted);
     /// ```
     pub fn part(
@@ -1119,7 +1119,7 @@ impl<'a> Evaluator<'a> {
     /// ev.check_defining(DivId(0));
     /// assert_eq!(ev.failures().len(), 1);
     /// assert_eq!(ev.failures()[0].check, Check::Equality);
-    /// assert_eq!(ev.failures()[0].at.to_string(), "contract.accepts.a[0]/0");
+    /// assert_eq!(ev.failures()[0].at.to_string(), "accepts.a[0].div[0]");
     /// assert_eq!(ev.failures()[0].value, Some(Rat::from(8)));
     /// ```
     pub fn check_defining(
@@ -1634,7 +1634,7 @@ impl<'a> Evaluator<'a> {
     /// let params = [Rat::from(1)];
     /// let mut ev = Evaluator::with_params(&sys, &params);
     /// let targets = ev.quotient_targets(inv);
-    /// assert_eq!(sys.term(targets[0].0).at.to_string(), "contract.rules.r/0/0");
+    /// assert_eq!(sys.term(targets[0].0).at.to_string(), "rules.r.=[0].+[0]");
     /// assert_eq!(targets[0].1.value, Some(Rat::zero()));
     /// ```
     pub fn quotient_targets(
@@ -1930,9 +1930,9 @@ instances: {i: {t: 0}}",
         assert_eq!(
             at,
             [
-                "contract.yields.y[0]/1/1",
-                "contract.yields.y[1]/1",
-                "contract.yields.y[2]/0"
+                "yields.y[0].+[1]./[1]",
+                "yields.y[1].mod[1]",
+                "yields.y[2].^[0]"
             ]
         );
         assert!(ev.failures().iter().all(|f| f.reported));
@@ -1960,8 +1960,8 @@ instances: {i: {t: 9}}",
         assert_eq!(
             failed,
             [
-                ("contract.yields.y[0]".to_string(), "bound", true),
-                ("contract.yields.y[1]/0".to_string(), "bound", true),
+                ("yields.y[0]".to_string(), "bound", true),
+                ("yields.y[1].+[0]".to_string(), "bound", true),
             ]
         );
         assert!(ev.failures().iter().all(|f| f.value.is_none()));
@@ -1994,10 +1994,10 @@ instances: {i: {t: 1}}",
         assert_eq!(
             failed,
             [
-                ("contract.yields.y[0]".to_string(), "bound", true),
-                ("contract.let.m".to_string(), "membership", true),
-                ("contract.yields.y[1]".to_string(), "bound", false),
-                ("contract.let.s".to_string(), "bound", true),
+                ("yields.y[0]".to_string(), "bound", true),
+                ("let.m".to_string(), "membership", true),
+                ("yields.y[1]".to_string(), "bound", false),
+                ("let.s".to_string(), "bound", true),
             ]
         );
         let s_ref = sys.yields[0].dims[2].term;
@@ -2037,8 +2037,8 @@ instances: {i: {t: 1}}",
         assert_eq!(
             reported,
             [
-                ("contract.for_some.b".to_string(), true),
-                ("contract.let.s".to_string(), false)
+                ("for_some.b".to_string(), true),
+                ("let.s".to_string(), false)
             ]
         );
     }
@@ -2096,7 +2096,7 @@ instances: {i: {t: 1}}",
                 "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (mod h 1/1000), (div h 1/1000)]}}",
                 &[10_000_000_000_000, 1, 1],
             ),
-            ["bound contract.accepts.a[1]"]
+            ["bound accepts.a[1]"]
         );
     }
 
@@ -2107,16 +2107,13 @@ instances: {i: {t: 1}}",
         let text = "contract: {for_some: {c: {domain: int}}, accepts: {a: [(div c 3), (mod c 3)]}}";
         assert_eq!(
             l3_failures(text, &[3_002_399_751_580_330, 2]),
-            ["bound contract.accepts.a[0]"]
+            ["bound accepts.a[0]"]
         );
         // 3·k alone is past the bound, from a clean quotient, though the
         // remainder fails its range (in the order the failures occur).
         assert_eq!(
             l3_failures(text, &[9_007_199_254_740_991, 9]),
-            [
-                "membership contract.accepts.a[1] 9",
-                "bound contract.accepts.a[0]"
-            ]
+            ["membership accepts.a[1] 9", "bound accepts.a[0]"]
         );
     }
 
@@ -2129,32 +2126,23 @@ instances: {i: {t: 1}}",
                 "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (mod h 1/1000)]}}",
                 &[10_000_000_000_000, 1],
             ),
-            ["bound contract.accepts.a[1]"]
+            ["bound accepts.a[1]"]
         );
     }
 
     #[test]
     fn a_part_out_of_range_fails_at_the_first_term_that_writes_it() {
         let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (mod h 4)]}}";
-        assert_eq!(
-            l3_failures(text, &[3, 40]),
-            ["membership contract.accepts.a[1] 40"]
-        );
+        assert_eq!(l3_failures(text, &[3, 40]), ["membership accepts.a[1] 40"]);
         // No term writes the remainder: it fails at the division's first
         // term, with its own value.
         let text =
             "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (+ h (div h 4))]}}";
-        assert_eq!(
-            l3_failures(text, &[2, 15]),
-            ["membership contract.accepts.a[0] 5"]
-        );
+        assert_eq!(l3_failures(text, &[2, 15]), ["membership accepts.a[0] 5"]);
         // A `ceil` writes the negation of its quotient.
         let text =
             "contract: {for_some: {h: {domain: rat}}, accepts: {a: [(ceil h), (mod (neg h) 1)]}}";
-        assert_eq!(
-            l3_failures(text, &[3, 1]),
-            ["membership contract.accepts.a[1] 1"]
-        );
+        assert_eq!(l3_failures(text, &[3, 1]), ["membership accepts.a[1] 1"]);
     }
 
     fn l2() -> crate::profile::Profile {
@@ -2219,7 +2207,7 @@ instances: {i: {t: 1}}",
             failures(4),
             (
                 None,
-                vec![("determinacy", "contract.accepts.p[0]".to_string(), true)]
+                vec![("determinacy", "accepts.p[0]".to_string(), true)]
             )
         );
     }
@@ -2260,14 +2248,14 @@ instances: {i: {t: 1}}",
             solve(1),
             (
                 Val::none(),
-                vec!["membership contract.accepts.x[1]/1/1".to_string()]
+                vec!["membership accepts.x[1].+[1]./[1]".to_string()]
             )
         );
         let (t, reported) = solve(-1);
         // d = -2: t - t/2 = 4.
         assert_eq!(t.value, Some(Rat::from(8)));
         assert!(t.tainted);
-        assert_eq!(reported, ["membership contract.accepts.x[0]"]);
+        assert_eq!(reported, ["membership accepts.x[0]"]);
     }
 
     #[test]
@@ -2302,8 +2290,8 @@ instances: {i: {t: 1}}",
         assert_eq!(
             failed,
             [
-                ("contract.for_some.h".to_string(), "bound", true),
-                ("contract.for_some.w".to_string(), "bound", true),
+                ("for_some.h".to_string(), "bound", true),
+                ("for_some.w".to_string(), "bound", true),
             ]
         );
     }
@@ -2367,7 +2355,7 @@ instances: {i: {t: 1}}",
                 None => {
                     proptest::prop_assert_eq!(got, None, "{}", text);
                     proptest::prop_assert!(
-                        ev.failures().iter().any(|f| f.check == Check::Bound && f.at.to_string() == "contract.accepts.x[3]"),
+                        ev.failures().iter().any(|f| f.check == Check::Bound && f.at.to_string() == "accepts.x[3]"),
                         "{}: {:?}", text, ev.failures()
                     );
                 }
@@ -2469,8 +2457,8 @@ instances: {i: {t: 1}}",
         assert_eq!(
             failed,
             [
-                ("contract.accepts.b[0]/0/0".to_string(), "bound", true),
-                ("contract.accepts.b[0]/0/1".to_string(), "bound", true),
+                ("accepts.b[0].-[0].-[0]".to_string(), "bound", true),
+                ("accepts.b[0].-[0].-[1]".to_string(), "bound", true),
             ]
         );
     }
@@ -2519,16 +2507,13 @@ instances: {i: {t: 1}}",
                     value: Some(Rat::from(3)),
                     tainted: true
                 },
-                vec!["membership contract.for_some.h".to_string()]
+                vec!["membership for_some.h".to_string()]
             )
         );
         // A given of 0 fails the dims' membership, and h has no value.
         assert_eq!(
             solve(0),
-            (
-                Val::none(),
-                vec!["membership contract.accepts.x[0]".to_string()]
-            )
+            (Val::none(), vec!["membership accepts.x[0]".to_string()])
         );
     }
 }

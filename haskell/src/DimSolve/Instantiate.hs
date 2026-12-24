@@ -36,7 +36,7 @@ parameter values of one instance.
 >>> refused [("tile", 0), ("pad", 1)]
 Just "membership at $values.tile: 0"
 >>> refused [("tile", 2), ("pad", 1)]
-Just "rule at contract.rules.fits"
+Just "rule at rules.fits"
 >>> refused [("tile", 4), ("pad", 1)]
 Nothing
 -}
@@ -262,7 +262,7 @@ in case order.
 >>> let Solvable cases = determine SolveL0 (purify r)
 >>> let Right (i :| []) = instantiate r cases (Map.fromList [(unsafeName "k", 1)])
 >>> map (renderPath . equationAt) (concreteEquations i)
-["contract.accepts.a[1]"]
+["accepts.a[1]"]
 >>> concreteCase i
 0
 >>> length (concreteChecks i)

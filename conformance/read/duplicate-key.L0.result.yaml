@@ -2,4 +2,4 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: (root), code: yaml}
+  - {at: $case, code: yaml}

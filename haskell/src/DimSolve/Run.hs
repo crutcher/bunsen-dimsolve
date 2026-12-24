@@ -50,9 +50,9 @@ it leaves no clean value.
 >>> outcome [2, 2, 5]
 ["accepted"]
 >>> outcome [2, 3, 5]
-["equality at contract.accepts.x[1]: 2"]
+["equality at accepts.x[1]: 2"]
 >>> outcome [2, 3, 0]
-["equality at contract.accepts.x[1]: 2","membership at contract.accepts.x[2]: 0"]
+["equality at accepts.x[1]: 2","membership at accepts.x[2]: 0"]
 -}
 module DimSolve.Run (
     -- * Outcomes
@@ -541,7 +541,7 @@ runCase r concrete solver given =
             Opened op os _ -> Just (op, os, False)
             _ -> Nothing
         let vs = map operand os
-            outside i x = Failure MembershipKind (inTerm (definedIn d) (definedSteps d <> [i])) (Just x)
+            outside i x = Failure MembershipKind (operandAt d i) (Just x)
         case traverse numberOf vs of
             Just xs -> case applyOperator op xs of
                 Left (OutsideOperand i _) -> case drop i vs of

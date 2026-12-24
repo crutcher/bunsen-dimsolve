@@ -7,25 +7,25 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.accepts.x[0]":
+    "accepts.x[0]":
       apply: abs
       args:
-        - {term: "contract.accepts.x[0]/0"}
+        - {term: "accepts.x[0].abs[0]"}
       time: call
-    "contract.accepts.x[0]/0":
+    "accepts.x[0].abs[0]":
       apply: "-"
       args: [w, 4]
       time: call
   yields:
     y: [w]
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int, ge: 1, le: 6}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1, le: 6}}
   requirements:
-    - {at: "contract.yields.y[0]", of: w, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[0]", of: w, membership: {domain: int, ge: 1}, time: call}
   invocations:
     one:
       shapes:

@@ -11,7 +11,7 @@ determination:
   needs:
     level: L2
     extensions: [monomial]
-  at: contract.for_some.h
+  at: for_some.h
 template: {implied: [], call: []}
 instances:
   two: {outcome: instantiated}

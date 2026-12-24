@@ -1,7 +1,7 @@
 # The variables are solved first: n by inverting x[0], and then the division
 # of n by 2 is bound with it, computed forward, so y[0] is an equality check,
 # with the value of (div n 2), as at L2. The division's defining equation,
-# at y[0]/0, holds.
+# at y[0].div[0], holds.
 contract:
   for_some:
     n: {domain: int, ge: 1}

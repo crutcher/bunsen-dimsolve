@@ -16,9 +16,9 @@ stand, its memberships typed, and its given values matching.
 >>> let problems = either (map renderDiagnostic) (const []) . resolve . read'
 >>> let text = "contract: {for_some: {}, accepts: {a: [(+ 1 d)]}, yields: {a: [(< 2 1)]}}"
 >>> mapM_ print (problems text)
-"contract.accepts.a[0]/1: unknown_name"
-"contract.yields.a: duplicate_name"
-"contract.yields.a[0]: relation_position"
+"accepts.a[0].+[1]: unknown_name"
+"yields.a: duplicate_name"
+"yields.a[0]: relation_position"
 -}
 module DimSolve.Resolve (
     -- * Resolved problems
@@ -62,6 +62,7 @@ import DimSolve.Operand (
     relationGuard,
     requirementWhen,
     requirements,
+    stepsInto,
  )
 import DimSolve.Path
 import DimSolve.Syntax
@@ -89,7 +90,7 @@ data Sym = Sym
     , symMembership :: Maybe Membership
     -- ^ Its membership, in the long form.
     , symAt :: DocPath
-    -- ^ Where its expression is written: @contract.let.\<name\>@, or its @be@ key in the long form.
+    -- ^ Where its expression is written: @let.\<name\>@, or its @be@ key in the long form.
     }
     deriving stock (Eq, Show)
 
@@ -155,11 +156,11 @@ guards under which it is evaluated, in the document's order: the syms, the
 rules, the declared requirements, then the dims of @accepts@ and @yields@. Only
 a declared requirement's expressions have guards: each of its @when@ items is
 evaluated where the items before it hold, and its term where all of them hold.
-Each guard is a @when@ item, its sides at @/0@ and @/1@ of it.
+Each guard is a @when@ item, its sides at @.rel[0]@ and @.rel[1]@ of it, with @rel@ its relation.
 
 >>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, requires: {q: {term: h, domain: int, when: [(> h 0)]}}, accepts: {x: [h]}}")
 >>> [(renderPath (inDocument at), map (fmap renderPath) guards) | (at, guards@(_ : _), _) <- expressions r]
-[("contract.requires.q.term",[Guard {guardRelation = Gt, guardLeft = SideAt "contract.requires.q.when[0]/0" (Ref (Name "h")), guardRight = SideAt "contract.requires.q.when[0]/1" (Number (0 % 1))}])]
+[("requires.q.term",[Guard {guardRelation = Gt, guardLeft = SideAt "requires.q.when[0].>[0]" (Ref (Name "h")), guardRight = SideAt "requires.q.when[0].>[1]" (Number (0 % 1))}])]
 -}
 expressions :: Resolved -> [(DocPath, [Guard Path], Expr)]
 expressions r =
@@ -342,17 +343,18 @@ resolve (Case written instances invocations) =
       where
         at tp code = Diagnostic (inTerm path tp) code
         placement ex tp = \case
-            Compare _ l r ->
+            sub@(Compare{}) ->
                 misplaced ex True tp
-                    <> placement AValue (tp <> [0]) l
-                    <> placement AValue (tp <> [1]) r
-            Apply If (cond : rest) ->
+                    <> concat [placement AValue (tp <> [s]) a | (s, a) <- stepsInto sub]
+            sub@(Apply If _) ->
                 misplaced ex False tp
-                    <> placement ARelation (tp <> [0]) cond
-                    <> concat [placement AValue (tp <> [i]) a | (i, a) <- zip [1 ..] rest]
-            Apply _ args ->
+                    <> concat
+                        [ placement (if stepIndex s == 0 then ARelation else AValue) (tp <> [s]) a
+                        | (s, a) <- stepsInto sub
+                        ]
+            sub@(Apply _ _) ->
                 misplaced ex False tp
-                    <> concat [placement AValue (tp <> [i]) a | (i, a) <- zip [0 ..] args]
+                    <> concat [placement AValue (tp <> [s]) a | (s, a) <- stepsInto sub]
             _ -> misplaced ex False tp
         misplaced ex isRelation tp = case (ex, isRelation) of
             (AValue, True) -> [at tp RelationPosition]
@@ -363,7 +365,7 @@ resolve (Case written instances invocations) =
                 Nothing -> [at tp UnknownName]
                 Just (ScopedSym j) | Just i <- letIndex, j >= i -> [at tp LetOrder]
                 Just _ -> []
-            sub -> concat [names (tp <> [i]) a | (i, a) <- zip [0 ..] (children sub)]
+            sub -> concat [names (tp <> [s]) a | (s, a) <- stepsInto sub]
         -- A requirement whose guards are constant and hold, on a constant operand outside its membership.
         operandChecks =
             [ at (requirementAt q) OperandDomain
@@ -462,13 +464,6 @@ resolve (Case written instances invocations) =
 -- | A problem at a document path.
 problemAt :: DocPath -> Code -> Diagnostic
 problemAt path = Diagnostic (inDocument path)
-
--- | An expression's direct sub-expressions.
-children :: Expr -> [Expr]
-children = \case
-    Apply _ args -> args
-    Compare _ l r -> [l, r]
-    _ -> []
 
 -- | An expression's value, if it is a constant, given the constant syms' values.
 fold :: Map Name Rational -> Expr -> Maybe Rational

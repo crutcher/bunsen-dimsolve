@@ -8,17 +8,17 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.t[0]", round: 0}
+        - {unknown: b, at: "accepts.t[0]", round: 0}
       sealed:
-        - {node: {term: "contract.accepts.t[1]"}, at: "contract.accepts.t[1]", round: 1}
-        - {node: {term: contract.rules.half/0}, at: contract.rules.half, round: 2}
+        - {node: {term: "accepts.t[1]"}, at: "accepts.t[1]", round: 1}
+        - {node: {term: "rules.half.=[0]"}, at: rules.half, round: 2}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.t[1]", membership: {domain: rat, gt: 0}}
-    - {at: contract.rules.half/0, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[1]", membership: {domain: rat, gt: 0}}
+    - {at: "rules.half.=[0]", membership: {domain: int, ge: 1}}
 invocations:
   even:
     outcome: accepted
@@ -28,4 +28,4 @@ invocations:
   odd:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.rules.half/0, value: "7/2"}
+      - {check: membership, at: "rules.half.=[0]", value: "7/2"}

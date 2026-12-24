@@ -23,7 +23,7 @@ specified order, never a hash order.
 [(Name "a",[Apply Mul [Ref (Name "c"),Number (8 % 1)]])]
 >>> let problems = either (map renderDiagnostic) (const []) . readCase
 >>> problems "contract: {accepts: {a: [(* c)]}, for: 1}"
-["contract.accepts.a[0]: arity","contract.for: unknown_key","contract.for_some: missing_key"]
+["accepts.a[0]: arity","for: unknown_key","for_some: missing_key"]
 -}
 module DimSolve.Syntax (
     -- * Problems

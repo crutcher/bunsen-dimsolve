@@ -9,23 +9,23 @@ system:
   accepts: {t: 3}
   syms: []
   terms:
-    "contract.accepts.t[1]":
+    "accepts.t[1]":
       apply: "*"
       args: [gh, gw]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.t[0]", left: {given: "contract.accepts.t[0]"}, right: gh}
-    - {at: "contract.accepts.t[1]", left: {given: "contract.accepts.t[1]"}, right: {term: "contract.accepts.t[1]"}}
-    - {at: "contract.accepts.t[2]", left: {given: "contract.accepts.t[2]"}, right: b}
+    - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: gh}
+    - {at: "accepts.t[1]", left: {given: "$accept.t[1]"}, right: {term: "accepts.t[1]"}}
+    - {at: "accepts.t[2]", left: {given: "$accept.t[2]"}, right: b}
   divisions: []
   checks:
-    - {at: "contract.accepts.t[0]", of: {given: "contract.accepts.t[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.t[1]", of: {given: "contract.accepts.t[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.t[2]", of: {given: "contract.accepts.t[2]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.b, of: b, membership: {domain: int}}
-    - {at: contract.for_some.gh, of: gh, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[1]", of: {given: "$accept.t[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[2]", of: {given: "$accept.t[2]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int}}
+    - {at: for_some.gh, of: gh, membership: {domain: int, ge: 1}}
+    - {at: for_some.gw, of: gw, membership: {domain: int, ge: 1}}
   requirements: []
   invocations:
     whole:

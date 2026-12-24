@@ -593,7 +593,7 @@ impl System {
     ///     ]
     /// );
     /// assert_eq!(sys.divisions.len(), 1);
-    /// assert_eq!(sys.divisions[0].at.to_string(), "contract.accepts.a[0]");
+    /// assert_eq!(sys.divisions[0].at.to_string(), "accepts.a[0]");
     /// ```
     pub fn writes(
         &self,
@@ -622,7 +622,7 @@ impl System {
     ///     .map(|e| sys.equation_at(e).to_string())
     ///     .collect();
     /// // Each at its division's first term's first argument.
-    /// assert_eq!(at, ["contract.accepts.a[0]/0", "contract.accepts.a[2]/0"]);
+    /// assert_eq!(at, ["accepts.a[0].mod[0]", "accepts.a[2].floor[0]"]);
     /// ```
     pub fn defining_equations(&self) -> Vec<Equation> {
         (0..self.divisions.len())
@@ -761,7 +761,7 @@ impl System {
     /// let sys = resolve_case(&case).unwrap().system;
     /// let eqs = sys.equations();
     /// let at: Vec<String> = eqs.iter().map(|e| sys.equation_at(*e).to_string()).collect();
-    /// assert_eq!(at, ["contract.accepts.a[0]", "contract.accepts.x[0]", "contract.accepts.x[1]", "contract.rules.r"]);
+    /// assert_eq!(at, ["accepts.a[0]", "accepts.x[0]", "accepts.x[1]", "rules.r"]);
     /// assert_eq!(sys.equation_terms(eqs[3]).len(), 2);
     /// assert_eq!(sys.equation_unknowns(eqs[3]), [Unknown::Var(VarId(0)), Unknown::Var(VarId(1))]);
     /// ```

@@ -7,8 +7,8 @@ determination:
   cases:
     - bindings: []
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
-        - {block: ["contract.accepts.a[2]", "contract.accepts.a[3]"], unknowns: [v, z], round: 2}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.a[2]", "accepts.a[3]"], unknowns: [v, z], round: 2}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
@@ -20,5 +20,5 @@ invocations:
   halves:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.v, value: "5/2"}
-      - {check: membership, at: contract.for_some.z, value: "9/2"}
+      - {check: membership, at: for_some.v, value: "5/2"}
+      - {check: membership, at: for_some.z, value: "9/2"}

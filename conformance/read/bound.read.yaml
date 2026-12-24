@@ -1,5 +1,5 @@
 # Read's output for bound.yaml.
 outcome: invalid
 problems:
-  - {at: "contract.accepts.x[1]/1", code: bound}
-  - {at: contract.for_some.h.le, code: bound}
+  - {at: "accepts.x[1].*[1]", code: bound}
+  - {at: for_some.h.le, code: bound}

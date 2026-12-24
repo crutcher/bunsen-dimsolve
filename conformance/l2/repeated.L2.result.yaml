@@ -6,16 +6,16 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: d, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: d, at: "accepts.a[1]", round: 1}
       blocks:
-        - {block: ["contract.accepts.a[0]"], unknowns: [h], round: 2}
-        - {block: ["contract.accepts.a[2]"], unknowns: [t], round: 2}
+        - {block: ["accepts.a[0]"], unknowns: [h], round: 2}
+        - {block: ["accepts.a[2]"], unknowns: [t], round: 2}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.a[2]/1/1", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[2].+[1]./[1]", membership: {domain: rat, ne: 0}}
 invocations:
   fits:
     outcome: accepted
@@ -25,8 +25,8 @@ invocations:
   half:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.h, value: "7/2"}
+      - {check: membership, at: for_some.h, value: "7/2"}
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "contract.accepts.a[2]/1/1", value: 0}
+      - {check: membership, at: "accepts.a[2].+[1]./[1]", value: 0}

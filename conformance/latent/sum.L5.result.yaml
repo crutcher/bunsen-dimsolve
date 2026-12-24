@@ -7,5 +7,5 @@ determination:
   needs:
     level: L2
     extensions: [latent]
-  at: contract.for_some.gh
+  at: for_some.gh
 template: {implied: [], call: []}

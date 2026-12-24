@@ -10,24 +10,24 @@ determination:
   cases:
     - when: ["(>= n 0)"]
       bindings:
-        - {unknown: k, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: n, at: contract.rules.r, round: 2}
+        - {unknown: k, at: "accepts.x[0]", round: 1}
+        - {unknown: n, at: rules.r, round: 2}
       checks: []
     - when: ["(< n 0)"]
       bindings:
-        - {unknown: k, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: n, at: contract.rules.r, round: 2}
+        - {unknown: k, at: "accepts.x[0]", round: 1}
+        - {unknown: n, at: rules.r, round: 2}
       checks: []
 template: {implied: [], determinacy: [], call: []}
 invocations:
   below:
     outcome: rejected
     failures:
-      - {check: rule, at: contract.rules.r/1}   # no case is taken: both cases' false guards, given once
+      - {check: rule, at: "rules.r.=[1]"}   # no case is taken: both cases' false guards, given once
   above:
     outcome: rejected
     failures:
-      - {check: determinacy, at: contract.rules.r/1}
+      - {check: determinacy, at: "rules.r.=[1]"}
   level:
     outcome: accepted
     witness: {k: 0, n: 0}

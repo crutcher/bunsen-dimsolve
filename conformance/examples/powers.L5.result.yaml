@@ -6,14 +6,14 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.a[0]", round: 1}
-        - {unknown: n, at: "contract.accepts.a[1]", round: 1}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: n, at: "accepts.a[1]", round: 1}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: "contract.accepts.a[1]/1", membership: {domain: int}, pruned: true}
+    - {at: "accepts.a[1].^[1]", membership: {domain: int}, pruned: true}
 invocations:
   both:
     outcome: accepted
@@ -23,8 +23,8 @@ invocations:
   root:
     outcome: rejected
     failures:
-      - {check: inverse, at: "contract.accepts.a[0]", value: 7}
+      - {check: inverse, at: "accepts.a[0]", value: 7}
   log:
     outcome: rejected
     failures:
-      - {check: inverse, at: "contract.accepts.a[1]", value: 6}
+      - {check: inverse, at: "accepts.a[1]", value: 6}

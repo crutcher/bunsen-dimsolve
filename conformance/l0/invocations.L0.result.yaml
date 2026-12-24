@@ -6,8 +6,8 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
-      checks: ["contract.accepts.x[1]"]
+        - {unknown: b, at: "accepts.x[0]", round: 0}
+      checks: ["accepts.x[1]"]
 template: {implied: [], determinacy: [], call: []}
 invocations:
   fits_all:
@@ -18,4 +18,4 @@ invocations:
   apart:
     outcome: rejected
     failures:
-      - {check: equality, at: "contract.accepts.x[1]", value: -3}
+      - {check: equality, at: "accepts.x[1]", value: -3}

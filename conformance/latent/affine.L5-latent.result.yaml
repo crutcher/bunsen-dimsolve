@@ -8,16 +8,16 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 1}
-        - {unknown: w, at: "contract.accepts.x[1]", round: 1}
+        - {unknown: h, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.x[1]", round: 1}
       sealed:
-        - {node: mix, at: "contract.accepts.x[2]", round: 2}
+        - {node: mix, at: "accepts.x[2]", round: 2}
       checks: []
 template:
   implied: []
   determinacy: []
   call:
-    - {at: contract.let.mix, membership: {domain: int, mod: 2, rem: 1}}
+    - {at: let.mix, membership: {domain: int, mod: 2, rem: 1}}
 invocations:
   fits:
     outcome: accepted
@@ -27,9 +27,9 @@ invocations:
   even:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.h, value: "3/2"}
+      - {check: membership, at: for_some.h, value: "3/2"}
   strides:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.w, value: "11/3"}
-      - {check: membership, at: contract.let.mix, value: 8}
+      - {check: membership, at: for_some.w, value: "11/3"}
+      - {check: membership, at: let.mix, value: 8}

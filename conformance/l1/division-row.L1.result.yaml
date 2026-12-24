@@ -8,4 +8,4 @@ determination:
 template:
   implied: []
   call:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}

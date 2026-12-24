@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Expr".
-module DimSolve.ExprSpec (tests, genExpr, genName) where
+module DimSolve.ExprSpec (tests, genExpr, genName, tagged) where
 
 import Data.Either (isRight)
 import Data.Ratio ((%))
@@ -7,6 +7,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (Code (..))
 import DimSolve.Expr
+import DimSolve.Path (TermStep (..))
 import DimSolve.Profile (Level (..))
 import DimSolve.SExpr
 import Test.Tasty (TestTree, testGroup)
@@ -89,6 +90,16 @@ leafPaths e = [p | p <- termPaths e, Just (Atom _) <- [subTerm p e]]
 listPaths :: SExpr -> [[Int]]
 listPaths e = [p | p <- termPaths e, Just (List _) <- [subTerm p e]]
 
+{- | The term path that argument indices give into an S-expression, each step
+named by its list's first token.
+-}
+tagged :: SExpr -> [Int] -> [TermStep]
+tagged e = \case
+    [] -> []
+    i : is -> case e of
+        List (Atom w : args) | (a : _) <- drop i args -> TermStep w i : tagged a is
+        _ -> error "tagged: no term at these indices"
+
 -- | Changes the sub-term at a term path.
 modifyAt :: [Int] -> (SExpr -> SExpr) -> SExpr -> SExpr
 modifyAt [] f e = f e
@@ -162,7 +173,7 @@ tests =
                 forAll genApplied $ \e ->
                     let s = exprSExpr e
                      in forAll (elements (listPaths s)) $ \p ->
-                            readExpr (modifyAt p unhead s) === Left [(p, Syntax)]
+                            readExpr (modifyAt p unhead s) === Left [(tagged s p, Syntax)]
             , testCase "the spec's examples" $ do
                 let read' t = either (const (Left [])) readExpr (readSExpr t)
                 read' "(<= (* area c) 1048576)"
@@ -211,7 +222,7 @@ replaced :: Gen Text -> Code -> Property
 replaced token code = forAll genExpr $ \e ->
     let s = exprSExpr e
      in forAll (elements (leafPaths s)) $ \p -> forAll token $ \t ->
-            readExpr (modifyAt p (const (Atom t)) s) === Left [(p, code)]
+            readExpr (modifyAt p (const (Atom t)) s) === Left [(tagged s p, code)]
 
 -- | One argument too many for an exact arity or a range, or too few for a least one.
 wrongArity :: Property
@@ -219,7 +230,7 @@ wrongArity = forAll genApplied $ \e ->
     let s = exprSExpr e
      in forAll (elements (listPaths s)) $ \p ->
             let s' = modifyAt p breakArity s
-             in isRight (readExpr s) .&&. readExpr s' === Left [(p, Arity)]
+             in isRight (readExpr s) .&&. readExpr s' === Left [(tagged s p, Arity)]
   where
     breakArity = \case
         List (h@(Atom w) : args)

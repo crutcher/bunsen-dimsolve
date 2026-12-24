@@ -101,8 +101,8 @@ refusedBy = \case
     Just Refusal{refusalCheck = BoundKind} -> "a bound"
     Just x -> case T.splitOn "." (renderPath (refusalAt x)) of
         "$values" : _ -> "a membership"
-        _ : "rules" : _ -> "a rule"
-        _ : "requires" : _ -> "a declared requirement"
+        ["rules", _] -> "a rule"
+        ["requires", _] -> "a declared requirement"
         _ -> "an implied rule"
 
 -- * Laws
@@ -158,9 +158,9 @@ necessary = forAll genInstance $ \(r, values) ->
                         (MembershipKind, ["$values", n], Just v) ->
                             [not (member m v) && values Map.! p == v | (p, m) <- resolvedParams r, nameText p == n]
                                 === [True]
-                        (RuleKind, ["contract", "rules", n], Nothing) ->
+                        (RuleKind, ["rules", n], Nothing) ->
                             [evalRelation env e | (p, e) <- resolvedRules r, nameText p == n] === [Right False]
-                        (MembershipKind, ["contract", "requires", n], Just v) ->
+                        (MembershipKind, ["requires", n], Just v) ->
                             [ evalExpr env (requiredTerm q) == Right v && not (member (requiredMembership q) v)
                             | (p, q) <- resolvedRequires r
                             , nameText p == n
@@ -232,7 +232,7 @@ tests =
                     @?= [ ("base", Nothing)
                         , ("sparse", Nothing)
                         , ("odd_tile", Just "membership at $values.tile: 31")
-                        , ("tight", Just "rule at contract.rules.pad_fits")
+                        , ("tight", Just "rule at rules.pad_fits")
                         , ("far", Just "membership at $values.offset: 3")
                         ]
             , testCase "the checks' order: memberships, rules, declared requirements, implied rules" $
@@ -255,9 +255,9 @@ tests =
                         ]
                     )
                     @?= [ ("all", Just "membership at $values.u: 0")
-                        , ("rule", Just "rule at contract.rules.big")
-                        , ("declared", Just "membership at contract.requires.small: 1/3")
-                        , ("implied", Just "membership at contract.yields.y[1]/1: 0")
+                        , ("rule", Just "rule at rules.big")
+                        , ("declared", Just "membership at requires.small: 1/3")
+                        , ("implied", Just "membership at yields.y[1]./[1]: 0")
                         , ("fine", Nothing)
                         ]
             , testCase "a check with no value is passed over, for the implied rule inside it" $
@@ -272,8 +272,8 @@ tests =
                         , "instances: {zero: {t: 0}, negative: {t: -1}}"
                         ]
                     )
-                    @?= [ ("zero", Just "membership at contract.rules.big/0/1: 0")
-                        , ("negative", Just "rule at contract.rules.big")
+                    @?= [ ("zero", Just "membership at rules.big.>[0]./[1]: 0")
+                        , ("negative", Just "rule at rules.big")
                         ]
             , testCase "bound: after the memberships and the rules, among the implied rules in path order" $
                 refusals
@@ -294,10 +294,10 @@ tests =
                         ]
                     )
                     @?= [ ("member", Just "membership at $values.t: -1")
-                        , ("rule", Just "rule at contract.rules.small")
-                        , ("bound_first", Just "bound at contract.accepts.a[1]/1")
-                        , ("implied_first", Just "membership at contract.accepts.b[0]/1/1: 0")
-                        , ("bound_last", Just "bound at contract.accepts.c[0]/1")
+                        , ("rule", Just "rule at rules.small")
+                        , ("bound_first", Just "bound at accepts.a[1].*[1]")
+                        , ("implied_first", Just "membership at accepts.b[0].*[1]./[1]: 0")
+                        , ("bound_last", Just "bound at accepts.c[0].*[1]")
                         , ("fine", Nothing)
                         ]
             , testCase "bound: what reads a term past the bound is passed over, a rule or an implied rule" $
@@ -313,7 +313,7 @@ tests =
                         , "instances: {big: {t: 60}, small: {t: 1}}"
                         ]
                     )
-                    @?= [("big", Just "bound at contract.let.s.be/0"), ("small", Nothing)]
+                    @?= [("big", Just "bound at let.s.be.+[0]"), ("small", Nothing)]
             , testCase "bound: checked where its guards are known, so at the call for a call-time guard" $
                 refusals
                     ( B.intercalate
@@ -325,8 +325,8 @@ tests =
                         , "instances: {call: {t: 60}, constant: {t: 6}}"
                         ]
                     )
-                    @?= [ ("call", Just "bound at contract.accepts.a[3]/1")
-                        , ("constant", Just "bound at contract.accepts.a[3]/1")
+                    @?= [ ("call", Just "bound at accepts.a[3].if[1]")
+                        , ("constant", Just "bound at accepts.a[3].if[1]")
                         ]
             , localOption (mkTimeout 10000000)
                 $ testCase "bound: a power far past it is refused promptly"
@@ -340,7 +340,7 @@ tests =
                         , "instances: {nine: {t: 9}, two: {t: 2}}"
                         ]
                     )
-                    @?= [("nine", Just "bound at contract.accepts.a[1]/1"), ("two", Nothing)]
+                    @?= [("nine", Just "bound at accepts.a[1].+[1]"), ("two", Nothing)]
             ]
         , testGroup
             "instances"
@@ -388,7 +388,7 @@ tests =
                     )
                     @?= [ ("base", "instantiated")
                         , ("still", "undetermined: h, z")
-                        , ("empty", "vacuous at contract.rules.r/0")
+                        , ("empty", "vacuous at rules.r.=[0]")
                         ]
             ]
         , testGroup

@@ -760,7 +760,7 @@ foldedDescent = forAll gen $ \(op, others, i, v) ->
                         $ case descended of
                             Just (Reached y) -> (y, forward) === (x, Right v)
                             Just (PartialPastBound _ at) ->
-                                (renderPath at, forward == Right v) === ("contract.accepts.x[" <> T.pack (show n) <> "]", False)
+                                (renderPath at, forward == Right v) === ("accepts.x[" <> T.pack (show n) <> "]", False)
                             Just (StepPastBound _ _) -> property (not (isBounded x))
                             other -> counterexample (show other) (property False)
             other -> counterexample (show (summary other)) (property False)
@@ -1243,11 +1243,11 @@ tests =
                     ]
                     @?= Right
                         (
-                            [ ("b", 0, "contract.accepts.x[0]")
-                            , ("n", 0, "contract.accepts.x[2]")
-                            , ("w", 1, "contract.rules.wide")
+                            [ ("b", 0, "accepts.x[0]")
+                            , ("n", 0, "accepts.x[2]")
+                            , ("w", 1, "rules.wide")
                             ]
-                        , ["contract.accepts.x[1]"]
+                        , ["accepts.x[1]"]
                         )
             , testCase "a later round binds from an earlier one, through a sym, by either side" $
                 analyzed
@@ -1258,11 +1258,11 @@ tests =
                     ]
                     @?= Right
                         (
-                            [ ("n", 0, "contract.accepts.x[0]")
-                            , ("w", 1, "contract.rules.b")
-                            , ("z", 2, "contract.rules.a")
+                            [ ("n", 0, "accepts.x[0]")
+                            , ("w", 1, "rules.b")
+                            , ("z", 2, "rules.a")
                             ]
-                        , ["contract.rules.c"]
+                        , ["rules.c"]
                         )
             , testCase "path order is text order: x[10] before x[2], a before x" $
                 analyzed
@@ -1270,23 +1270,23 @@ tests =
                     , "accepts: {x: [1, 1, b, 1, 1, 1, 1, 1, 1, 1, b], a: [2, b]}"
                     ]
                     @?= Right
-                        ( [("b", 0, "contract.accepts.a[1]")]
+                        ( [("b", 0, "accepts.a[1]")]
                         , sort
-                            ( "contract.accepts.a[0]"
-                                : ["contract.accepts.x[" <> T.pack (show i) <> "]" | i <- [0 .. 10 :: Int]]
+                            ( "accepts.a[0]"
+                                : ["accepts.x[" <> T.pack (show i) <> "]" | i <- [0 .. 10 :: Int]]
                             )
                         )
             ]
         , testGroup
             "beyond profile"
             [ testCase "a variable no dim or rule binds needs L1" $
-                beyond ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 2)]}"] L1 [] "contract.for_some.h"
+                beyond ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 2)]}"] L1 [] "for_some.h"
             , testCase "a rule whose other side reads an unbound variable binds nothing" $
                 beyond
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "rules: {r: (= h w)}", "accepts: {a: [3]}"]
                     L1
                     []
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "operators and relations above L0, over values bound, are checks at L0" $
                 analyzedAt
                     SolveL0
@@ -1295,33 +1295,33 @@ tests =
                     , "accepts: {x: [c, (max c 2)]}"
                     , "yields: {y: [(^ c 2), (div c 2)]}"
                     ]
-                    @?= Right ([("c", 0, "contract.accepts.x[0]")], ["contract.accepts.x[1]", "contract.yields.y[1]/0"])
+                    @?= Right ([("c", 0, "accepts.x[0]")], ["accepts.x[1]", "yields.y[1].div[0]"])
             , testCase "stuck on an operator above the level: beyond, needing its level, at the equation" $
                 beyond
                     ["for_some: {c: {domain: int}, w: {domain: int}}", "accepts: {x: [c, (+ c (max w 2))]}"]
                     L4
                     []
-                    "contract.accepts.x[1]"
+                    "accepts.x[1]"
             , testCase "stuck on a division at L1: beyond, needing L3" $
                 beyondAt
                     SolveL1
                     ["for_some: {c: {domain: int}}", "accepts: {x: [(div c 2)]}"]
                     L3
                     []
-                    "contract.accepts.x[0]"
+                    "accepts.x[0]"
             , testCase "stuck above the level comes before the under-determined part" $
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [(max h w)]}"]
                     L4
                     []
-                    "contract.accepts.x[0]"
+                    "accepts.x[0]"
             , testCase "an if over a value not bound needs L4, whatever its relation" $
                 beyond
                     ["for_some: {c: {domain: int}}", "accepts: {x: [(if (= c 1) 2 3)]}"]
                     L4
                     []
-                    "contract.accepts.x[0]"
+                    "accepts.x[0]"
             , testCase "a guarded declared requirement is a check at L0" $
                 analyzedAt
                     SolveL0
@@ -1329,13 +1329,13 @@ tests =
                     , "requires: {q: {term: c, domain: int, when: [(> c 0)]}}"
                     , "accepts: {x: [c]}"
                     ]
-                    @?= Right ([("c", 0, "contract.accepts.x[0]")], [])
+                    @?= Right ([("c", 0, "accepts.x[0]")], [])
             , testCase "a latent variable needs the latent extension" $
                 beyond
                     ["for_some: {c: {domain: int}, w: {domain: int, latent: true}}", "accepts: {x: [c]}"]
                     L2
                     [Latent]
-                    "contract.for_some.w"
+                    "for_some.w"
             , testCase "the all-features example needs latent, as written, whatever its operators" $ do
                 text <- B.readFile "../conformance/examples/all-features.yaml"
                 case resolve =<< readCase text of
@@ -1354,7 +1354,7 @@ tests =
                     , "accepts: {a: [b, (+ x b)]}"
                     ]
                     @?= Right
-                        ([("b", 0, "contract.accepts.a[0]"), ("x", 1, "contract.rules.twice")], ["contract.accepts.a[1]"])
+                        ([("b", 0, "accepts.a[0]"), ("x", 1, "rules.twice")], ["accepts.a[1]"])
             , testCase "the running example: h_win and w_win by inversion, in one round" $
                 analyzedAt
                     SolveL1
@@ -1364,10 +1364,10 @@ tests =
                     ]
                     @?= Right
                         (
-                            [ ("b", 0, "contract.accepts.a[0]")
-                            , ("c", 0, "contract.accepts.a[3]")
-                            , ("h_win", 1, "contract.accepts.a[1]")
-                            , ("w_win", 1, "contract.accepts.a[2]")
+                            [ ("b", 0, "accepts.a[0]")
+                            , ("c", 0, "accepts.a[3]")
+                            , ("h_win", 1, "accepts.a[1]")
+                            , ("w_win", 1, "accepts.a[2]")
                             ]
                         , []
                         )
@@ -1380,9 +1380,9 @@ tests =
                     ]
                     @?= Right
                         (
-                            [ ("h", 1, "contract.accepts.a[0]")
-                            , ("z", 2, "contract.rules.same")
-                            , ("w", 3, "contract.rules.wider")
+                            [ ("h", 1, "accepts.a[0]")
+                            , ("z", 2, "rules.same")
+                            , ("w", 3, "rules.wider")
                             ]
                         , []
                         )
@@ -1393,33 +1393,33 @@ tests =
                     , "let: {m: (/ 12 h)}"
                     , "accepts: {a: [b, (- m b)]}"
                     ]
-                    @?= Right ([("b", 0, "contract.accepts.a[0]"), ("h", 1, "contract.accepts.a[1]")], [])
+                    @?= Right ([("b", 0, "accepts.a[0]"), ("h", 1, "accepts.a[1]")], [])
             , testCase "a constant zero factor, or a quotient that must be 0, defines nothing: beyond L1" $ do
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: int}}", "accepts: {a: [(* h 0)]}"]
                     L2
                     []
-                    "contract.for_some.h"
+                    "for_some.h"
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: rat}}", "rules: {r: (= (/ 6 h) (- 2 2))}", "accepts: {a: [3]}"]
                     L2
                     []
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "a repeated unknown, or a block of two equations, needs L2" $ do
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: int}}", "accepts: {a: [(+ h h)]}"]
                     L2
                     []
-                    "contract.for_some.h"
+                    "for_some.h"
                 beyondAt
                     SolveL1
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(+ h w), (- h w)]}"]
                     L2
                     []
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "undetermined: the variables of the under-determined part" $
                 analyzedAt
                     SolveL1
@@ -1435,11 +1435,11 @@ tests =
                         , "accepts: {a: [b, (* h tile), (/ k w), (* h b)]}"
                         ]
                 conditionPaths (ls "int")
-                    @?= ( ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"]
-                        , ["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"]
+                    @?= ( ["accepts.a[1].*[1]", "accepts.a[2]./[0]"]
+                        , ["accepts.a[1].*[1]", "accepts.a[2]./[0]"]
                         )
                 conditionPaths (ls "int_ge_1")
-                    @?= (["contract.accepts.a[1]/1", "contract.accepts.a[2]/0"], ["contract.accepts.a[2]/0"])
+                    @?= (["accepts.a[1].*[1]", "accepts.a[2]./[0]"], ["accepts.a[2]./[0]"])
             ]
         , testGroup
             "blocks, at L2"
@@ -1448,26 +1448,26 @@ tests =
                     SolveL2
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(+ h w), (+ h w), (- h w)]}"]
                     @?= Right
-                        ( [("h", 1, "contract.accepts.a[0]"), ("w", 1, "contract.accepts.a[0]")]
-                        , ["contract.accepts.a[1]"]
+                        ( [("h", 1, "accepts.a[0]"), ("w", 1, "accepts.a[0]")]
+                        , ["accepts.a[1]"]
                         )
             , testCase "a repeated unknown is a block of one" $
                 analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [(+ h h 1)]}"]
-                    @?= Right ([("h", 1, "contract.accepts.a[0]")], [])
+                    @?= Right ([("h", 1, "accepts.a[0]")], [])
             , testCase "blocks.yaml: a block, then L0's rounds, then a block over a variable" $
                 analyzedAt SolveL2 blocksCase
                     @?= Right
                         (
-                            [ ("h", 1, "contract.accepts.a[0]")
-                            , ("w", 1, "contract.accepts.a[0]")
-                            , ("n", 2, "contract.rules.sum")
-                            , ("s", 3, "contract.accepts.p[0]")
-                            , ("t", 3, "contract.accepts.p[0]")
+                            [ ("h", 1, "accepts.a[0]")
+                            , ("w", 1, "accepts.a[0]")
+                            , ("n", 2, "rules.sum")
+                            , ("s", 3, "accepts.p[0]")
+                            , ("t", 3, "accepts.p[0]")
                             ]
-                        , ["contract.accepts.a[2]"]
+                        , ["accepts.a[2]"]
                         )
             , testCase "a block over a parameter is published; one over a variable, or constants, is not" $ do
-                publishedL2 blocksCase @?= ["contract.accepts.a[0]"]
+                publishedL2 blocksCase @?= ["accepts.a[0]"]
                 publishedL2
                     [ "for_some: {h: {domain: int}, w: {domain: int}}"
                     , "accepts: {a: [(+ h (* 2 w)), (- h w)]}"
@@ -1482,7 +1482,7 @@ tests =
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(* h w), (+ h w)]}"]
                     L2
                     [Monomial]
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "equations that only together have rank leave the rest free" $
                 analyzedAt
                     SolveL2
@@ -1497,20 +1497,20 @@ tests =
                 analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32), (mod h 32)]}"]
                     @?= Right
                         (
-                            [ ("k0", 1, "contract.accepts.a[0]")
-                            , ("m0", 1, "contract.accepts.a[1]")
-                            , ("h", 2, "contract.accepts.a[0]/0")
+                            [ ("k0", 1, "accepts.a[0]")
+                            , ("m0", 1, "accepts.a[1]")
+                            , ("h", 2, "accepts.a[0].div[0]")
                             ]
                         , []
                         )
             , testCase "levels.md: a division bound with its dividend, and checked" $
                 analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [h, (div h 32)]}"]
-                    @?= Right ([("h", 0, "contract.accepts.a[0]")], ["contract.accepts.a[1]", "contract.accepts.a[1]/0"])
+                    @?= Right ([("h", 0, "accepts.a[0]")], ["accepts.a[1]", "accepts.a[1].div[0]"])
             , testCase "the variables first: an inversion before the division joins" $
                 analyzedAt
                     SolveL3
                     ["for_some: {h: {domain: int}}", "accepts: {a: [(+ h 1), (div h 4)]}"]
-                    @?= Right ([("h", 1, "contract.accepts.a[0]")], ["contract.accepts.a[1]", "contract.accepts.a[1]/0"])
+                    @?= Right ([("h", 1, "accepts.a[0]")], ["accepts.a[1]", "accepts.a[1].div[0]"])
             , testCase "a block of a variable and its quotient" $
                 analyzedAt
                     SolveL3
@@ -1519,19 +1519,19 @@ tests =
                     ]
                     @?= Right
                         (
-                            [ ("m0", 1, "contract.accepts.a[2]")
-                            , ("h", 2, "contract.accepts.a[0]")
-                            , ("k0", 2, "contract.accepts.a[0]")
+                            [ ("m0", 1, "accepts.a[2]")
+                            , ("h", 2, "accepts.a[0]")
+                            , ("k0", 2, "accepts.a[0]")
                             ]
-                        , ["contract.accepts.a[1]"]
+                        , ["accepts.a[1]"]
                         )
             , testCase "floor and div by 1 are one division" $
                 analyzedAt SolveL3 ["for_some: {h: {domain: rat}}", "accepts: {a: [(floor h), (+ (mod h 1) 1)]}"]
                     @?= Right
                         (
-                            [ ("k0", 1, "contract.accepts.a[0]")
-                            , ("m0", 1, "contract.accepts.a[1]")
-                            , ("h", 2, "contract.accepts.a[0]/0")
+                            [ ("k0", 1, "accepts.a[0]")
+                            , ("m0", 1, "accepts.a[1]")
+                            , ("h", 2, "accepts.a[0].floor[0]")
                             ]
                         , []
                         )
@@ -1541,7 +1541,7 @@ tests =
                     ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32)]}"]
                     L3
                     [Propagate]
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "variables the shapes never read are undetermined, beside divisions" $
                 analyzedAt
                     SolveL3
@@ -1555,56 +1555,56 @@ tests =
                     ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [w, (div h w), (mod h w)]}"]
                     L3
                     [Monomial]
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "divisions need L3" $
                 beyondAt
                     SolveL2
                     ["for_some: {h: {domain: int}}", "accepts: {a: [(div h 32), (mod h 32)]}"]
                     L3
                     []
-                    "contract.accepts.a[0]"
+                    "accepts.a[0]"
             ]
         , testGroup
             "cases, at L4"
             [ testCase "levels.md: an abs split into two cases, each binding w by inversion" $
                 casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [(abs (- w 4))]}"]
                     @?= Right
-                        [ ([("contract.accepts.x[0]", 0)], ([("w", 1, "contract.accepts.x[0]")], []))
-                        , ([("contract.accepts.x[0]", 1)], ([("w", 1, "contract.accepts.x[0]")], []))
+                        [ ([("accepts.x[0]", 0)], ([("w", 1, "accepts.x[0]")], []))
+                        , ([("accepts.x[0]", 1)], ([("w", 1, "accepts.x[0]")], []))
                         ]
             , testCase "levels.md: a max of a bound variable is evaluated forward, and checked" $
                 casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [h, (max h 1)]}"]
-                    @?= Right [([], ([("h", 0, "contract.accepts.x[0]")], ["contract.accepts.x[1]"]))]
+                    @?= Right [([], ([("h", 0, "accepts.x[0]")], ["accepts.x[1]"]))]
             , testCase "the variables first: a split only when the rounds are stuck" $
                 casesL4
                     [ "for_some: {h: {domain: int}, w: {domain: int}}"
                     , "accepts: {x: [(+ h 1), (max (* 2 w) (+ w h))]}"
                     ]
                     @?= Right
-                        [ ( [("contract.accepts.x[1]", i)]
-                          , ([("h", 1, "contract.accepts.x[0]"), ("w", 2, "contract.accepts.x[1]")], [])
+                        [ ( [("accepts.x[1]", i)]
+                          , ([("h", 1, "accepts.x[0]"), ("w", 2, "accepts.x[1]")], [])
                           )
                         | i <- [0, 1]
                         ]
             , testCase "a split within a case: the inner term, in each piece of the outer" $
                 casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [(abs (abs (- w 4)))]}"]
                     @?= Right
-                        [ ( [("contract.accepts.x[0]", i), ("contract.accepts.x[0]/0", j)]
-                          , ([("w", 1, "contract.accepts.x[0]")], [])
+                        [ ( [("accepts.x[0]", i), ("accepts.x[0].abs[0]", j)]
+                          , ([("w", 1, "accepts.x[0]")], [])
                           )
                         | i <- [0, 1]
                         , j <- [0, 1]
                         ]
             , testCase "a piece with a guard false of constants is dropped" $
                 casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [(if (> 3 0) h (* 2 h))]}"]
-                    @?= Right [([("contract.accepts.x[0]", 0)], ([("h", 1, "contract.accepts.x[0]")], []))]
+                    @?= Right [([("accepts.x[0]", 0)], ([("h", 1, "accepts.x[0]")], []))]
             , testCase "levels.md: a case left under-determined needs propagate" $
                 beyondAt
                     SolveL4
                     ["for_some: {h: {domain: int}}", "accepts: {x: [(max h 1)]}"]
                     L4
                     [Propagate]
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "a variable no case binds is undetermined, before any split" $
                 casesL4 ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [(abs h)]}"]
                     @?= Left (Right ["w"])
@@ -1620,7 +1620,7 @@ tests =
                         [ (renderPath (publishedAt q), map (renderSExpr . exprSExpr) (publishedWhen q))
                         | (q, _) <- determinacy cases
                         ]
-                            @?= [("contract.accepts.x[0]/2/0", ["(<= pad 0)"])]
+                            @?= [("accepts.x[0].if[2].*[0]", ["(<= pad 0)"])]
                     other -> assertFailure (show (summary other))
             , testCase "piecewise terms need L4" $
                 beyondAt
@@ -1628,7 +1628,7 @@ tests =
                     ["for_some: {h: {domain: int}}", "accepts: {x: [(abs h)]}"]
                     L4
                     []
-                    "contract.accepts.x[0]"
+                    "accepts.x[0]"
             ]
         , testGroup
             "powers, at L5"
@@ -1636,19 +1636,19 @@ tests =
                 analyzedAt
                     SolveL5
                     ["for_some: {h: {domain: int, ge: 1}, n: {domain: int}}", "accepts: {a: [(^ h 2), (^ 2 n)]}"]
-                    @?= Right ([("h", 1, "contract.accepts.a[0]"), ("n", 1, "contract.accepts.a[1]")], [])
+                    @?= Right ([("h", 1, "accepts.a[0]"), ("n", 1, "accepts.a[1]")], [])
             , testCase "levels.md: an even root with no known sign is beyond profile" $
                 beyondAt
                     SolveL5
                     ["for_some: {h: {domain: int}}", "accepts: {a: [(^ h 2)]}"]
                     L5
                     [Monomial]
-                    "contract.for_some.h"
+                    "for_some.h"
             , testCase "an odd root needs no sign; a negative exponent roots the reciprocal" $
                 analyzedAt
                     SolveL5
                     ["for_some: {h: {domain: rat}, w: {domain: rat, gt: 0}}", "accepts: {a: [(^ h 3), (^ w -2)]}"]
-                    @?= Right ([("h", 1, "contract.accepts.a[0]"), ("w", 1, "contract.accepts.a[1]")], [])
+                    @?= Right ([("h", 1, "accepts.a[0]"), ("w", 1, "accepts.a[1]")], [])
             , testCase "a sym's membership gives its sign, and so does an upper limit" $
                 analyzedAt
                     SolveL5
@@ -1656,20 +1656,20 @@ tests =
                     , "let: {s: {be: (+ w 1), domain: int, ge: 0}}"
                     , "accepts: {a: [(^ h 2), (^ s 2)]}"
                     ]
-                    @?= Right ([("h", 1, "contract.accepts.a[0]"), ("w", 1, "contract.accepts.a[1]")], [])
+                    @?= Right ([("h", 1, "accepts.a[0]"), ("w", 1, "accepts.a[1]")], [])
             , testCase "a log's base of 1, or an unknown in base and exponent, never defines it" $ do
                 beyondAt
                     SolveL5
                     ["for_some: {n: {domain: int}}", "accepts: {a: [(^ 1 n)]}"]
                     L5
                     [Monomial]
-                    "contract.for_some.n"
+                    "for_some.n"
                 beyondAt
                     SolveL5
                     ["for_some: {n: {domain: int}}", "accepts: {a: [(^ n n)]}"]
                     L5
                     [Monomial]
-                    "contract.for_some.n"
+                    "for_some.n"
             , testCase "the determinacy conditions over parameters, with their memberships" $ do
                 let memberships ls = case determine SolveL5 (systemOf ls) of
                         Solvable (SolveCase{caseSchedule = schedule} :| _) ->
@@ -1680,10 +1680,10 @@ tests =
                     , "for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}"
                     , "accepts: {a: [(^ h k), (^ w k), (^ c n)]}"
                     ]
-                    @?= [ ("contract.accepts.a[0]/1", Membership Integers Nothing Nothing Nothing (Just 0) False)
-                        , ("contract.accepts.a[1]/1", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False)
+                    @?= [ ("accepts.a[0].^[1]", Membership Integers Nothing Nothing Nothing (Just 0) False)
+                        , ("accepts.a[1].^[1]", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False)
                         ,
-                            ( "contract.accepts.a[2]/0"
+                            ( "accepts.a[2].^[0]"
                             , Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1) False
                             )
                         ]
@@ -1709,7 +1709,7 @@ tests =
                     ["for_some: {h: {domain: int}}", "accepts: {x: [(^ 2 h)]}"]
                     L5
                     []
-                    "contract.accepts.x[0]"
+                    "accepts.x[0]"
             ]
         , testGroup
             "latent, at L5"
@@ -1719,13 +1719,13 @@ tests =
                     , "let: {tokens: (* gh gw)}"
                     , "accepts: {t: [b, tokens]}"
                     ]
-                    @?= Right [("contract.let.tokens", positiveInt, CallTime)]
+                    @?= Right [("let.tokens", positiveInt, CallTime)]
             , testCase "a sealed term, at its term path; a rational variable gives {rat, gt: 0}" $
                 existing
                     [ "for_some: {gh: {domain: rat, gt: 0, latent: true}, gw: " <> latentInt <> "}"
                     , "accepts: {t: [(* gh gw)]}"
                     ]
-                    @?= Right [("contract.accepts.t[0]", positiveRat, CallTime)]
+                    @?= Right [("accepts.t[0]", positiveRat, CallTime)]
             , testCase "sealed by a rule over a parameter: an implied rule" $
                 existing
                     [ "params: {n: {domain: rat}}"
@@ -1734,7 +1734,7 @@ tests =
                     , "rules: {fit: (= tokens n)}"
                     , "accepts: {t: [b]}"
                     ]
-                    @?= Right [("contract.let.tokens", positiveInt, ParameterTime)]
+                    @?= Right [("let.tokens", positiveInt, ParameterTime)]
             , testCase "a latent variable the rounds bind is computed, and nothing is sealed" $
                 existing
                     ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "accepts: {t: [gh, (* gh gw)]}"]
@@ -1764,56 +1764,56 @@ tests =
                     , "let: {s: (+ gh gw)}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.s"))
+                    @?= Left (Left (latentProfile, "let.s"))
             , testCase "an upper limit is not one of the product's memberships" $
                 latentSummary
                     [ "for_some: {gh: {domain: int, ge: 1, le: 8, latent: true}, gw: " <> latentInt <> "}"
                     , "let: {tokens: (* gh gw)}"
                     , "accepts: {t: [tokens]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.tokens"))
+                    @?= Left (Left (latentProfile, "let.tokens"))
             , testCase "a latent variable in two sealed nodes: beyond profile at the first" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> ", gd: " <> latentInt <> "}"
                     , "let: {a: (* gh gw), c: (* gh gd)}"
                     , "accepts: {t: [a, c]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.a"))
+                    @?= Left (Left (latentProfile, "let.a"))
             , testCase "a sealed node whose variables the rounds bind later: beyond profile" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
                     , "let: {tokens: (* gh gw)}"
                     , "accepts: {t: [tokens, (+ gh tokens), (+ gw tokens)]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.tokens"))
+                    @?= Left (Left (latentProfile, "let.tokens"))
             , testCase
                 "the spec's 2p + 6q + 1, p unbounded: the odd integers"
                 $ existing (oddMix "{domain: int, ge: 1, le: 3, latent: true}")
-                    @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, CallTime)]
+                    @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
             , testCase "bounds that can't bind, whatever the bounded variable's bounds" $
                 existing (oddMix "{domain: int, le: -7, latent: true}")
-                    @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, CallTime)]
+                    @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
             , testCase "4p + 6q + 1: 4 doesn't divide 6, so q's bounds bind, beyond profile" $
                 latentSummary
                     [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, ge: 1, le: 3, latent: true}}"
                     , "let: {s: (+ (* 4 p) (* 6 q) 1)}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.s"))
+                    @?= Left (Left (latentProfile, "let.s"))
             , testCase "the spec's 3h + 5w, h, w ≥ 1 (Frobenius): bounds that bind, beyond profile" $
                 latentSummary
                     [ "for_some: {h: " <> latentInt <> ", w: " <> latentInt <> "}"
                     , "let: {s: (+ (* 3 h) (* 5 w))}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.s"))
+                    @?= Left (Left (latentProfile, "let.s"))
             , testCase "unbounded variables whose gcd is 1 reach every integer: no residue" $
                 existing
                     [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}, r: " <> latentInt <> "}"
                     , "let: {s: (+ (* 2 p) (* -3 q) (* 6 r) 4)}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Right [("contract.let.s", stride 1 0 Nothing Nothing, CallTime)]
+                    @?= Right [("let.s", stride 1 0 Nothing Nothing, CallTime)]
             , testCase "sealed by a rule over a parameter, a sealed affine node's condition is an implied rule" $ do
                 let ls =
                         [ "params: {n: {domain: rat}}"
@@ -1822,11 +1822,11 @@ tests =
                         , "rules: {fit: (= s n)}"
                         , "accepts: {t: [b]}"
                         ]
-                existing ls @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, ParameterTime)]
+                existing ls @?= Right [("let.s", stride 2 1 Nothing Nothing, ParameterTime)]
                 case determineWith latentSolver (systemOf ls) of
                     Solvable cases ->
                         (\(a, c) -> (map impliedAtText a, map impliedAtText c)) (existenceRules cases)
-                            @?= (["contract.let.s"], [])
+                            @?= (["let.s"], [])
                     d -> assertFailure (show d)
             , testCase "written through syms, with neg, factored, and with a constant that folds" $
                 existing
@@ -1834,21 +1834,21 @@ tests =
                     , "let: {u: (neg p), k: (+ 1 1), s: (* k (- (* 3 q) u))}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Right [("contract.let.s", stride 2 0 Nothing Nothing, CallTime)]
+                    @?= Right [("let.s", stride 2 0 Nothing Nothing, CallTime)]
             , testCase "a variable occurring twice is never affine, though the occurrences combine" $
                 latentSummary
                     [ "for_some: {h: {domain: int, latent: true}, w: {domain: int, latent: true}}"
                     , "let: {s: (+ h h w 1)}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.s"))
+                    @?= Left (Left (latentProfile, "let.s"))
             , testCase "a membership with more than a ge and a le isn't one of the affine node's" $
                 latentSummary
                     [ "for_some: {p: {domain: int, gt: 0, latent: true}, q: {domain: int, latent: true}}"
                     , "let: {s: (+ p (* 2 q))}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.s"))
+                    @?= Left (Left (latentProfile, "let.s"))
             , testCase "a parameter's coefficient isn't constant: beyond profile" $
                 latentSummary
                     [ "params: {k: {domain: int}}"
@@ -1856,11 +1856,11 @@ tests =
                     , "let: {s: (+ (* k p) q)}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "contract.let.s"))
+                    @?= Left (Left (latentProfile, "let.s"))
             , testCase "an affine node over one latent variable is bound by inversion, and nothing is sealed" $
                 latentSummary
                     ["for_some: {h: " <> latentInt <> "}", "let: {s: (+ (* 2 h) 1)}", "accepts: {t: [s]}"]
-                    @?= Right ([("h", 1, "contract.accepts.t[0]")], [])
+                    @?= Right ([("h", 1, "accepts.t[0]")], [])
             , testCase "a lone bounded variable: no condition, as inversion binds it" $ do
                 affineExistence [(2, ranged (Just 1) Nothing)] 1 @?= Nothing
                 affineExistence [(-3, ranged Nothing (Just 4))] 2 @?= Nothing
@@ -1874,14 +1874,14 @@ tests =
                     , "let: {s: (+ (* -2 p) (* -4 q) 3)}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Right [("contract.let.s", stride 2 1 Nothing Nothing, CallTime)]
+                    @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
             , testCase "without latent, a latent variable is beyond profile at its declaration" $
                 beyondAt
                     SolveL5
                     ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
                     L2
                     [Latent]
-                    "contract.for_some.gh"
+                    "for_some.gh"
             ]
         ]
 

@@ -70,7 +70,7 @@ export type PartTerm = Extract<Term, { kind: "part" }>;
  *
  * @example
  * ```ts
- * partKey("quotient", "contract.accepts.a[0]"); // "quotient contract.accepts.a[0]"
+ * partKey("quotient", "accepts.a[0]"); // "quotient accepts.a[0]"
  * ```
  */
 export function partKey(part: DivisionPart, division: Path): string {

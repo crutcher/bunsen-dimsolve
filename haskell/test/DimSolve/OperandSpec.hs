@@ -6,6 +6,7 @@ import DimSolve.Eval
 import DimSolve.Expr
 import DimSolve.Membership (member)
 import DimSolve.Operand
+import DimSolve.Path (TermStep (..))
 import DimSolve.SExpr (renderSExpr)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
@@ -105,8 +106,12 @@ faultIsBroken = forAll genExpr $ \e -> forAll genValues $ \vs ->
                             _ -> False
             _ -> cover 20 False "a fault" True
 
+-- | Each requirement's argument indices, and its guards, printed.
 rendered :: Expr -> [([Int], [Text])]
-rendered e = [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
+rendered e =
+    [ (map stepIndex (requirementAt q), map (renderSExpr . exprSExpr) (requirementWhen q))
+    | q <- requirements e
+    ]
 
 ref :: Text -> Expr
 ref = Ref . either (error . show) id . mkName
@@ -152,7 +157,12 @@ tests =
         , testCase "each guard keeps where its sides are written: an if's condition's, and a ^'s exponent" $ do
             let cond = Compare Lt (Apply Add [ref "a", Number 1]) (ref "c")
                 power = Apply Pow [ref "b", Apply Neg [ref "a"]]
-            [(requirementAt q, requirementGuards q) | q <- requirements (Apply If [cond, Number 0, power])]
+                indices = map stepIndex
+                found =
+                    [ (indices (requirementAt q), map (fmap indices) (requirementGuards q))
+                    | q <- requirements (Apply If [cond, Number 0, power])
+                    ]
+            found
                 @?= [
                         ( [2, 0]
                         ,
@@ -162,9 +172,14 @@ tests =
                         )
                     , ([2, 1], [Guard Ge (SideAt [0, 0] (Apply Add [ref "a", Number 1])) (SideAt [0, 1] (ref "c"))])
                     ]
-        , testCase "a relation as a guard, its sides at /0 and /1 of its place" $ do
-            relationGuard (\step -> [3] <> step) (Compare Ne (ref "a") (Number 2))
-                @?= Just (Guard Ne (SideAt [3, 0] (ref "a")) (SideAt [3, 1] (Number 2)))
+        , testCase "a relation as a guard, its sides at .rel[0] and .rel[1] of its place" $ do
+            relationGuard (\step -> [TermStep "max" 3] <> step) (Compare Ne (ref "a") (Number 2))
+                @?= Just
+                    ( Guard
+                        Ne
+                        (SideAt [TermStep "max" 3, TermStep "!=" 0] (ref "a"))
+                        (SideAt [TermStep "max" 3, TermStep "!=" 1] (Number 2))
+                    )
             relationGuard id (ref "a") @?= Nothing
         , testCase "an if whose first argument is not a relation gives its branches none" $
             rendered (Apply If [ref "a", Apply Quot [Number 1, ref "b"], Number 2]) @?= []

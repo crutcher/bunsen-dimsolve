@@ -53,9 +53,9 @@ computes a block's, by exact elimination ("DimSolve.Algebra").
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL1 system
 >>> [(renderPath (unknownAt system (bindingUnknown b)), bindingRound b, length (bindingSteps b)) | b <- scheduleBindings s]
-[("contract.for_some.b",0,0),("contract.for_some.h",1,2)]
+[("for_some.b",0,0),("for_some.h",1,2)]
 >>> [renderPath (conditionAt c) | c <- conditions system s]
-["contract.accepts.x[1]/0/1"]
+["accepts.x[1].+[0].*[1]"]
 -}
 module DimSolve.Plan (
     -- * Determination
@@ -145,7 +145,7 @@ import DimSolve.Expr
 import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member, mkResidue)
 import DimSolve.Number (bounded, exactLog, exactRoot, exponentLimit, isBounded)
 import DimSolve.Operand (ratNe0)
-import DimSolve.Path
+import DimSolve.Path hiding (TermStep (..))
 import DimSolve.Profile
 import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (
@@ -435,11 +435,11 @@ coefficient is not 0, and the others have an edge wherever they read one.
 
 >>> let outcome l text = case determine l (systemOf text) of BeyondProfile p at -> Left (profileLevel p, renderPath at); Undetermined vs -> Right (map nameText vs); Solvable cs -> Right [T.pack (show (length cs))]
 >>> outcome SolveL0 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(* h 2)]}}"
-Left (L1,"contract.for_some.h")
+Left (L1,"for_some.h")
 >>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w)]}}"
 Right ["h","w"]
 >>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
-Left (L2,"contract.for_some.h")
+Left (L2,"for_some.h")
 >>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
 Right ["1"]
 >>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (* 2 (+ w h))]}}"
@@ -447,11 +447,11 @@ Right ["h","w"]
 >>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [(abs (- w 4))]}}"
 Right ["2"]
 >>> outcome SolveL4 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(max h 1)]}}"
-Left (L4,"contract.for_some.h")
+Left (L4,"for_some.h")
 >>> outcome SolveL0 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [h, w, (max h w)]}}"
 Right ["1"]
 >>> outcome SolveL3 "contract: {for_some: {w: {domain: int}}, accepts: {a: [(abs (- w 4))]}}"
-Left (L4,"contract.accepts.a[0]")
+Left (L4,"accepts.a[0]")
 >>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [(abs (- w 4)), (^ w 2)]}}"
 Right ["2"]
 -}
@@ -675,7 +675,7 @@ level's determination is stuck on one only where it would solve through it
 ('above').
 
 >>> [(p == level L0 <> extension Latent, renderPath at) | (p, at) <- needs (systemOf "contract: {for_some: {c: {domain: int}, g: {domain: int, latent: true}}, rules: {big: (> c 2)}, accepts: {x: [(div c 2)]}}")]
-[(True,"contract.for_some.g")]
+[(True,"for_some.g")]
 -}
 needs :: System -> [(Profile, Path)]
 needs s =
@@ -1256,7 +1256,7 @@ formulaAffine s xs leaf d = case definedBy d of
         | not (unknown divisor) -> do
             q <- known divisor
             if isZero q
-                then Left (ZeroDivisor (inTerm (definedIn d) (definedSteps d <> [1])) divisor)
+                then Left (ZeroDivisor (operandAt d 1) divisor)
                 else scale (over one q) <$> go a
     Opened Ceil _ part -> scale (minus zero one) <$> go (Of part)
     Opened _ _ part -> go (Of part)
@@ -1436,7 +1436,7 @@ a constant, else the latest time of what it reads.
 >>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> [(map renderPath (map (unknownAt system) (blockUnknowns b)), blockTime system b) | b <- scheduleBlocks s]
-[(["contract.for_some.h","contract.for_some.w"],ParameterTime)]
+[(["for_some.h","for_some.w"],ParameterTime)]
 -}
 blockTime :: System -> Block -> Time
 blockTime s b =
@@ -1588,7 +1588,7 @@ bindingNeeds b = concat (zipWith atStep [0 ..] (bindingSteps b))
             | otherwise -> [Need InversionNeed k (at 0) (Just base) logBases]
         _ -> []
       where
-        at j = inTerm (definedIn d) (definedSteps d <> [j])
+        at = operandAt d
 
 -- | A root's exponent where the base's sign is known: @{domain: int, ne: 0}@.
 nonzeroIntegers :: Membership
@@ -1649,7 +1649,7 @@ operator's ('invertFold').
 >>> descend (given 3) h
 Reached (4 % 1)
 >>> map (renderPath . needAt . fst) <$> (case descend (given 0) h of Failed ns -> Just ns; _ -> Nothing)
-Just ["contract.accepts.x[1]/0/1"]
+Just ["accepts.x[1].+[0].*[1]"]
 
 A root, and a value with none:
 
@@ -1773,7 +1773,7 @@ its membership, which pruning goes by ("DimSolve.Template"): a block has none.
 >>> let declared t = "params: {t: {domain: " <> t <> "}}, for_some: {h: {domain: int}}"
 >>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [(* h t)]}}\ninstances: {}")); Solvable cs = determine SolveL1 (purify r) in [(renderPath (publishedAt p), fmap (\(e, _, _) -> renderSExpr (exprSExpr e)) q) | (p, q) <- determinacy cs]
 >>> published "int"
-[("contract.accepts.a[0]/1",Just "t")]
+[("accepts.a[0].*[1]",Just "t")]
 -}
 determinacy :: NonEmpty SolveCase -> [(Published, Maybe (Expr, [Expr], Membership))]
 determinacy cases =

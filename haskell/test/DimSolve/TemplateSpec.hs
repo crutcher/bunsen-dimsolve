@@ -52,7 +52,7 @@ tests =
                         ]
                     )
                 )
-                @?= [("contract.yields.y[0]", True), ("contract.yields.y[1]", False), ("contract.yields.y[2]", False)]
+                @?= [("yields.y[0]", True), ("yields.y[1]", False), ("yields.y[2]", False)]
         , testCase "a call requirement covers a later one with the same operand" $
             impliedMarks
                 ( templateCall
@@ -61,7 +61,7 @@ tests =
                         ["for_some: {h: {domain: int}}", "accepts: {a: [h]}", "yields: {y: [(* h 2), (* h 2)]}"]
                     )
                 )
-                @?= [("contract.yields.y[0]", False), ("contract.yields.y[1]", True)]
+                @?= [("yields.y[0]", False), ("yields.y[1]", True)]
         , testCase "every determinacy condition is listed; a block is never marked" $ do
             let t =
                     templateAt
@@ -71,7 +71,7 @@ tests =
                         , "accepts: {a: [(+ h (* k w)), (- h w), (* v tile)]}"
                         ]
             fmap (marks (renderPath . publishedAt)) (templateDeterminacy t)
-                @?= Just [("contract.accepts.a[0]", False), ("contract.accepts.a[2]/1", True)]
+                @?= Just [("accepts.a[0]", False), ("accepts.a[2].*[1]", True)]
         , testCase "there are no determinacy conditions unless the determination is solvable" $ do
             let r = contractOf ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(+ h w)]}"]
                 d = determine SolveL1 (purify r)

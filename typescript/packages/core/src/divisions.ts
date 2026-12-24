@@ -6,8 +6,9 @@
  * `e` by 1, and `(ceil e)` divides `(neg e)` by 1. Terms whose dividends print the same, and whose divisors do too,
  * are of one division, at its **first term**, the first in path order. A division is **opened** when its dividend
  * reads a variable and its divisor reads none. Its **defining equation**, `e = c·k + m`, is at the path of its first
- * term's first argument (`/0`). Opening changes no value: a division's quotient and remainder are bound with its
- * dividend at every level, so below L3 each defining equation holds, and defines nothing.
+ * term's first argument (`.div[0]`, `.mod[0]`, `.floor[0]` or `.ceil[0]`). Opening changes no value: a division's
+ * quotient and remainder are bound with its dividend at every level, so below L3 each defining equation holds, and
+ * defines nothing.
  *
  * {@link openSystem} gives the system determine and the later stages solve: each term of an opened division is a
  * part ({@link Term}), which reads its division's quotient or remainder, an {@link Unknown} beside the variables, and
@@ -36,7 +37,7 @@ import {
  *
  * @example
  * ```ts
- * [...systemTerms(system).keys()]; // ["contract.accepts.x[2]", "contract.let.twice_n", …]
+ * [...systemTerms(system).keys()]; // ["accepts.x[2]", "let.twice_n", …]
  * ```
  */
 export function systemTerms(s: System): Map<Path, Term> {
@@ -87,7 +88,7 @@ export interface OpenDivisions {
  * @example
  * ```ts
  * openDivisions(system, systemTerms(system)).divisions.map((d) => d.at);
- * // ["contract.accepts.x[2]"], for `x: [h, w, (div h 4)]` with `h` a variable
+ * // ["accepts.x[2]"], for `x: [h, w, (div h 4)]` with `h` a variable
  * ```
  */
 export function openDivisions(system: System, terms: ReadonlyMap<Path, Term>): OpenDivisions {
@@ -103,7 +104,7 @@ export function openDivisions(system: System, terms: ReadonlyMap<Path, Term>): O
     const key = `${dividendKey} ${divisor === undefined ? "1" : printTerm(divisor)}`;
     let division = byKey.get(key);
     if (division === undefined) {
-      division = { at, dividend: arg, divisor, equation: termPath(at, 0) };
+      division = { at, dividend: arg, divisor, equation: termPath(at, t.op, 0) };
       byKey.set(key, division);
     }
     of.set(at, division.at);
@@ -124,7 +125,7 @@ export type Unknown =
  *
  * @example
  * ```ts
- * unknownKey({ kind: "part", part: "remainder", division: "contract.accepts.a[0]" }); // "remainder contract.accepts.a[0]"
+ * unknownKey({ kind: "part", part: "remainder", division: "accepts.a[0]" }); // "remainder accepts.a[0]"
  * ```
  */
 export function unknownKey(u: Unknown): string {
@@ -137,7 +138,7 @@ export function unknownKey(u: Unknown): string {
  * @example
  * ```ts
  * unknownOf("h"); // { kind: "variable", name: "h" }
- * unknownOf("quotient contract.accepts.a[0]"); // { kind: "part", part: "quotient", division: "contract.accepts.a[0]" }
+ * unknownOf("quotient accepts.a[0]"); // { kind: "part", part: "quotient", division: "accepts.a[0]" }
  * ```
  */
 export function unknownOf(key: string): Unknown {
@@ -178,7 +179,7 @@ export function compareUnknowns(a: string, b: string): number {
  *
  * @example
  * ```ts
- * syntheticPath("contract.accepts.a[0]", "rest"); // "contract.accepts.a[0]#rest"
+ * syntheticPath("accepts.a[0]", "rest"); // "accepts.a[0]#rest"
  * ```
  */
 export function syntheticPath(division: Path, role: string): Path {
@@ -190,8 +191,8 @@ export function syntheticPath(division: Path, role: string): Path {
  *
  * @example
  * ```ts
- * syntheticOwner("contract.accepts.a[0]#rest"); // "contract.accepts.a[0]"
- * syntheticOwner("contract.accepts.a[0]/0"); // undefined
+ * syntheticOwner("accepts.a[0]#rest"); // "accepts.a[0]"
+ * syntheticOwner("accepts.a[0].div[0]"); // undefined
  * ```
  */
 export function syntheticOwner(at: Path): Path | undefined {
@@ -235,7 +236,7 @@ export interface OpenedSystem extends System {
  * ```ts
  * const opened = openSystem(system); // a: [(div h 4), (mod h 4)]
  * opened.accepts[0].dims.map((d) => d.kind); // ["part", "part"]
- * printTerm(opened.divisions[0].rest); // "(+ (* 4 {quotient: contract.accepts.a[0]}) {remainder: contract.accepts.a[0]})"
+ * printTerm(opened.divisions[0].rest); // "(+ (* 4 {quotient: accepts.a[0]}) {remainder: accepts.a[0]})"
  * ```
  */
 export function openSystem(system: System): OpenedSystem {

@@ -1,6 +1,6 @@
 # A parameter-time term past the bound refuses the instance, `bound`, with no
 # value. The bounds and the implied rules are checked together, in the order of
-# their term paths, so a[1]/1's bound comes before b's divisor, and c's after it.
+# their term paths, so a[1].*[1]'s bound comes before b's divisor, and c's after it.
 contract:
   params:
     t: {domain: int, ge: 0}

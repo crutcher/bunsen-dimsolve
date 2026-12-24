@@ -336,7 +336,9 @@ enum Raw<'a> {
 /// one S-expression, or at a term path for a bad token or a list whose first
 /// item is not an operator or a relation; `arity` at a list's term
 /// path; `reserved_name` at an argument's term path. Every term is checked,
-/// the arguments of a list with a problem of its own among them.
+/// the arguments of a list with a problem of its own among them, except
+/// inside a list whose first item is a list. A term path's steps are
+/// `.op[i]`, with `op` the list's first token as written.
 ///
 /// ```
 /// use dimsolve::{
@@ -344,7 +346,7 @@ enum Raw<'a> {
 ///     sexp::parse,
 /// };
 ///
-/// let at = Path::root().key("e");
+/// let at = Path::contract().key("rules").key("e");
 /// let e = parse("(+ (* h_win  tile) 6/4)", &at).unwrap();
 /// assert_eq!(e.to_string(), "(+ (* h_win tile) 3/2)");
 ///
@@ -353,7 +355,7 @@ enum Raw<'a> {
 ///     .iter()
 ///     .map(|p| format!("{} {}", p.at, p.code))
 ///     .collect();
-/// assert_eq!(found, ["e/1 reserved_name", "e/2 syntax"]);
+/// assert_eq!(found, ["rules.e.+[1] reserved_name", "rules.e.+[2] syntax"]);
 /// ```
 pub fn parse(
     text: &str,
@@ -414,14 +416,20 @@ fn convert(
         Raw::Atom(token) => atom(token, path, problems),
         Raw::List(items) => {
             // The head, when it is an operator or a relation with the right
-            // number of arguments. Every argument is checked either way.
+            // number of arguments. Every argument is checked either way, at
+            // a step named by the first token as written, unless the first
+            // item is itself a list: then nothing inside the list is.
             let args = items.get(1..).unwrap_or_default();
-            let head = match items.first() {
-                Some(Raw::Atom(word)) => Op::parse(word)
-                    .map(Ok)
-                    .or_else(|| Rel::parse(word).map(Err)),
-                _ => None,
+            let word = match items.first() {
+                Some(Raw::Atom(word)) => *word,
+                _ => {
+                    problems.add(path.clone(), ProblemCode::Syntax);
+                    return None;
+                }
             };
+            let head = Op::parse(word)
+                .map(Ok)
+                .or_else(|| Rel::parse(word).map(Err));
             let head = match head {
                 None => {
                     problems.add(path.clone(), ProblemCode::Syntax);
@@ -443,7 +451,7 @@ fn convert(
             let args: Vec<Option<Expr>> = args
                 .iter()
                 .enumerate()
-                .map(|(i, a)| convert(a, &path.arg(i), problems))
+                .map(|(i, a)| convert(a, &path.step(word, i), problems))
                 .collect();
             let head = head?;
             let args: Vec<Expr> = args.into_iter().collect::<Option<_>>()?;
@@ -490,7 +498,7 @@ mod tests {
     use super::*;
 
     fn problems_of(text: &str) -> Vec<String> {
-        match parse(text, &Path::root().key("e")) {
+        match parse(text, &Path::contract().key("e")) {
             Ok(_) => vec![],
             Err(ps) => ps.iter().map(|p| format!("{} {}", p.at, p.code)).collect(),
         }
@@ -505,28 +513,38 @@ mod tests {
         assert_eq!(problems_of("()"), ["e syntax"]);
         assert_eq!(problems_of("(h 1 2)"), ["e syntax"]);
         assert_eq!(problems_of("((+ 1 2) 3)"), ["e syntax"]);
-        assert_eq!(problems_of("(+ h w $x)"), ["e/2 syntax"]);
+        assert_eq!(problems_of("(+ h w $x)"), ["e.+[2] syntax"]);
         assert_eq!(problems_of("(neg h w)"), ["e arity"]);
         assert_eq!(
             problems_of("(neg h true)"),
-            ["e arity", "e/1 reserved_name"]
+            ["e arity", "e.neg[1] reserved_name"]
         );
-        assert_eq!(problems_of("(foo $x)"), ["e syntax", "e/0 syntax"]);
+        assert_eq!(problems_of("(foo $x)"), ["e syntax", "e.foo[0] syntax"]);
         assert_eq!(
             problems_of("(+ (neg h h) true)"),
-            ["e/0 arity", "e/1 reserved_name"]
+            ["e.+[0] arity", "e.+[1] reserved_name"]
+        );
+        assert_eq!(problems_of("((neg) (abs on))"), ["e syntax"]);
+        assert_eq!(problems_of("((+ 1 2) true)"), ["e syntax"]);
+        assert_eq!(
+            problems_of("($x true)"),
+            ["e syntax", "e.$x[0] reserved_name"]
         );
         assert_eq!(
-            problems_of("((neg) (abs on))"),
-            ["e syntax", "e/0/0 reserved_name"]
+            problems_of("(if (> h on) 1)"),
+            ["e.if[0].>[1] reserved_name"]
+        );
+        assert_eq!(
+            problems_of("(if (> h 3) (div h true) 1)"),
+            ["e.if[1].div[1] reserved_name"]
         );
         assert_eq!(problems_of("(if)"), ["e arity"]);
-        assert_eq!(problems_of("(+ h true)"), ["e/1 reserved_name"]);
+        assert_eq!(problems_of("(+ h true)"), ["e.+[1] reserved_name"]);
         assert_eq!(problems_of("off"), ["e reserved_name"]);
-        assert_eq!(problems_of("(+ 007 1)"), ["e/0 syntax"]);
-        assert_eq!(problems_of("(+ 1.5 1)"), ["e/0 syntax"]);
-        assert_eq!(problems_of("(+ h 9007199254740992)"), ["e/1 bound"]);
-        assert_eq!(problems_of("(+ h -1/9007199254740992)"), ["e/1 bound"]);
+        assert_eq!(problems_of("(+ 007 1)"), ["e.+[0] syntax"]);
+        assert_eq!(problems_of("(+ 1.5 1)"), ["e.+[0] syntax"]);
+        assert_eq!(problems_of("(+ h 9007199254740992)"), ["e.+[1] bound"]);
+        assert_eq!(problems_of("(+ h -1/9007199254740992)"), ["e.+[1] bound"]);
         assert_eq!(problems_of("9007199254740992"), ["e bound"]);
         assert!(problems_of("(+ h -9007199254740991 18014398509481982/2)").is_empty());
         assert!(problems_of("(if (< 1 0) (/ 1 0) 2)").is_empty());
@@ -535,7 +553,7 @@ mod tests {
 
     #[test]
     fn printing_normalizes_space_and_numbers() {
-        let e = parse("( <  (* 2 pad)   6/4 )", &Path::root()).unwrap();
+        let e = parse("( <  (* 2 pad)   6/4 )", &Path::contract()).unwrap();
         assert_eq!(e.to_string(), "(< (* 2 pad) 3/2)");
     }
 
@@ -573,7 +591,7 @@ mod tests {
         #[test]
         fn parsing_a_printed_expression_gives_it_back(e in expr()) {
             let printed = e.to_string();
-            prop_assert_eq!(parse(&printed, &Path::root()), Ok(e));
+            prop_assert_eq!(parse(&printed, &Path::contract()), Ok(e));
         }
     }
 }

@@ -55,7 +55,7 @@ Just ["accepted"]
 >>> fmap renderOutcome (invokeBare fast [(unsafeName "a", [8, 1])])
 Just ["rejected"]
 >>> fmap renderOutcome (invokeProcess fast [(unsafeName "a", [8, 1])])
-Just ["membership at contract.for_some.h: 10/3","membership at contract.for_some.w: 7/3"]
+Just ["membership at for_some.h: 10/3","membership at for_some.w: 7/3"]
 -}
 module DimSolve.Strategy (
     -- * Strategies
@@ -360,7 +360,7 @@ one its report.
 >>> renderOutcome (invokeSection r section [(unsafeName "a", [7, 1])])
 ["accepted"]
 >>> renderOutcome (invokeSection r section [(unsafeName "a", [8, 1])])
-["membership at contract.for_some.h: 10/3","membership at contract.for_some.w: 7/3"]
+["membership at for_some.h: 10/3","membership at for_some.w: 7/3"]
 -}
 invokeSection :: Resolved -> InstanceSection -> Named [Rational] -> Outcome
 invokeSection r section given = case section of
@@ -390,7 +390,7 @@ accepted invocation never pays for it.
 >>> renderOutcome (invokeSection r section given)
 ["rejected"]
 >>> renderOutcome (withReport r section given (invokeSection r section given))
-["equality at contract.accepts.x[1]: 2","membership at contract.accepts.x[2]: 0"]
+["equality at accepts.x[1]: 2","membership at accepts.x[2]: 0"]
 -}
 withReport :: Resolved -> InstanceSection -> Named [Rational] -> Outcome -> Outcome
 withReport r section given = \case
@@ -487,10 +487,10 @@ that is not solvable.
 >>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, h]}}")
 >>> let Right inst = instantiateProcess (compile defaultTarget (atLevel SolveL0) r) Map.empty
 >>> fmap renderOutcome (invokeProcess inst [(unsafeName "a", [2, 3])])
-Just ["equality at contract.accepts.a[1]: 2"]
+Just ["equality at accepts.a[1]: 2"]
 >>> let Right fast = instantiateProcess (compile (onlyStrategy FastRejectStrategy) (atLevel SolveL0) r) Map.empty
 >>> fmap renderOutcome (invokeProcess fast [(unsafeName "a", [2, 3])])
-Just ["equality at contract.accepts.a[1]: 2"]
+Just ["equality at accepts.a[1]: 2"]
 -}
 invokeProcess :: ProcessInstance -> Named [Rational] -> Maybe Outcome
 invokeProcess i given = case instanceSections i of

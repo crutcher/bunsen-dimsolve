@@ -70,8 +70,13 @@ function atom(token: string, at: Path, problems: Problem[]): Expr | undefined {
 function classify(t: Tree, at: Path, problems: Problem[]): Expr | undefined {
   if ("token" in t) return atom(t.token, at, problems);
   const [head, ...rest] = t.items;
-  const args = rest.map((a, i) => classify(a, termPath(at, i), problems));
-  if (head === undefined || !("token" in head) || !isOperator(head.token)) {
+  if (head === undefined || !("token" in head)) {
+    // A list whose first item is a list has no term paths inside it, so nothing inside it is checked.
+    problems.push({ at, code: "syntax", message: "a list's first item is not an operator or a relation" });
+    return undefined;
+  }
+  const args = rest.map((a, i) => classify(a, termPath(at, head.token, i), problems));
+  if (!isOperator(head.token)) {
     problems.push({ at, code: "syntax", message: "a list's first item is not an operator or a relation" });
     return undefined;
   }
@@ -89,8 +94,9 @@ function classify(t: Tree, at: Path, problems: Problem[]): Expr | undefined {
  *
  * @example
  * ```ts
- * parseExpr("(+ (* h_win tile) 2)", "contract.accepts.a[1]");
- * // { expr: { kind: "list", op: "+", args: [{ kind: "list", op: "*", … }, …], at: "contract.accepts.a[1]" } }
+ * parseExpr("(+ (* h_win tile) 2)", "accepts.a[1]");
+ * // { expr: { kind: "list", op: "+", args: [{ kind: "list", op: "*", at: "accepts.a[1].+[0]", … }, …], … } }
+ * parseExpr("(foo $x)", "x").problems; // [{ at: "x", code: "syntax", … }, { at: "x.foo[0]", code: "syntax", … }]
  * parseExpr("(neg h w)", "x").problems; // [{ at: "x", code: "arity", … }]
  * ```
  */

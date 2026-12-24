@@ -9,70 +9,70 @@ system:
   accepts: {a: 2, c: 2}
   syms: []
   terms:
-    "contract.accepts.a[0]":
+    "accepts.a[0]":
       apply: "*"
       args: [2, r]
       time: call
-    "contract.accepts.a[1]":
+    "accepts.a[1]":
       apply: mod
       args: [h, 4]
-      value: {remainder: "contract.accepts.a[1]"}
+      value: {remainder: "accepts.a[1]"}
       time: call
-    "contract.accepts.c[0]":
+    "accepts.c[0]":
       apply: ceil
       args:
-        - {term: "contract.accepts.c[0]/0"}
-      value: {quotient: "contract.accepts.c[0]"}
+        - {term: "accepts.c[0].ceil[0]"}
+      value: {quotient: "accepts.c[0]"}
       time: call
-    "contract.accepts.c[0]/0":
+    "accepts.c[0].ceil[0]":
       apply: /
       args: [g, 2]
       time: call
-    "contract.accepts.c[1]":
+    "accepts.c[1]":
       apply: +
       args:
-        - {term: "contract.accepts.c[1]/0"}
+        - {term: "accepts.c[1].+[0]"}
         - 1
       time: call
-    "contract.accepts.c[1]/0":
+    "accepts.c[1].+[0]":
       apply: mod
       args:
-        - {term: "contract.accepts.c[1]/0/0"}
+        - {term: "accepts.c[1].+[0].mod[0]"}
         - 1
-      value: {remainder: "contract.accepts.c[0]"}
+      value: {remainder: "accepts.c[0]"}
       time: call
-    "contract.accepts.c[1]/0/0":
+    "accepts.c[1].+[0].mod[0]":
       apply: neg
       args:
-        - {term: "contract.accepts.c[1]/0/0/0"}
+        - {term: "accepts.c[1].+[0].mod[0].neg[0]"}
       time: call
-    "contract.accepts.c[1]/0/0/0":
+    "accepts.c[1].+[0].mod[0].neg[0]":
       apply: /
       args: [g, 2]
       time: call
-    contract.rules.half/0:
+    "rules.half.=[0]":
       apply: div
       args: [h, 4]
-      value: {quotient: "contract.accepts.a[1]"}
+      value: {quotient: "accepts.a[1]"}
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
-    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
-    - {at: "contract.accepts.c[0]", left: {given: "contract.accepts.c[0]"}, right: {term: "contract.accepts.c[0]"}}
-    - {at: "contract.accepts.c[1]", left: {given: "contract.accepts.c[1]"}, right: {term: "contract.accepts.c[1]"}}
-    - {at: contract.rules.half, left: {term: contract.rules.half/0}, right: r}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: "accepts.c[0]", left: {given: "$accept.c[0]"}, right: {term: "accepts.c[0]"}}
+    - {at: "accepts.c[1]", left: {given: "$accept.c[1]"}, right: {term: "accepts.c[1]"}}
+    - {at: rules.half, left: {term: "rules.half.=[0]"}, right: r}
   divisions:
-    - {at: "contract.accepts.a[1]", dividend: h, divisor: 4}
-    - {at: "contract.accepts.c[0]", dividend: {term: "contract.accepts.c[0]/0"}, divisor: 1}
+    - {at: "accepts.a[1]", dividend: h, divisor: 4}
+    - {at: "accepts.c[0]", dividend: {term: "accepts.c[0].ceil[0]"}, divisor: 1}
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.c[0]", of: {given: "contract.accepts.c[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.c[1]", of: {given: "contract.accepts.c[1]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.g, of: g, membership: {domain: int}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int}}
-    - {at: contract.for_some.r, of: r, membership: {domain: rat}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.c[0]", of: {given: "$accept.c[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.c[1]", of: {given: "$accept.c[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.g, of: g, membership: {domain: int}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
+    - {at: for_some.r, of: r, membership: {domain: rat}}
   requirements: []
   invocations:
     fits:

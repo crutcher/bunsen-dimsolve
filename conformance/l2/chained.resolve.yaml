@@ -10,38 +10,38 @@ system:
   accepts: {a: 4}
   syms: []
   terms:
-    "contract.accepts.a[0]":
+    "accepts.a[0]":
       apply: +
       args: [h, w]
       time: call
-    "contract.accepts.a[1]":
+    "accepts.a[1]":
       apply: "-"
       args: [h, w]
       time: call
-    "contract.accepts.a[2]":
+    "accepts.a[2]":
       apply: +
       args: [z, v, h]
       time: call
-    "contract.accepts.a[3]":
+    "accepts.a[3]":
       apply: "-"
       args: [z, v]
       time: call
   yields: {}
   equations:
-    - {at: "contract.accepts.a[0]", left: {given: "contract.accepts.a[0]"}, right: {term: "contract.accepts.a[0]"}}
-    - {at: "contract.accepts.a[1]", left: {given: "contract.accepts.a[1]"}, right: {term: "contract.accepts.a[1]"}}
-    - {at: "contract.accepts.a[2]", left: {given: "contract.accepts.a[2]"}, right: {term: "contract.accepts.a[2]"}}
-    - {at: "contract.accepts.a[3]", left: {given: "contract.accepts.a[3]"}, right: {term: "contract.accepts.a[3]"}}
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
+    - {at: "accepts.a[3]", left: {given: "$accept.a[3]"}, right: {term: "accepts.a[3]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.a[0]", of: {given: "contract.accepts.a[0]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[1]", of: {given: "contract.accepts.a[1]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[2]", of: {given: "contract.accepts.a[2]"}, membership: {domain: int, ge: 1}}
-    - {at: "contract.accepts.a[3]", of: {given: "contract.accepts.a[3]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int}}
-    - {at: contract.for_some.v, of: v, membership: {domain: int}}
-    - {at: contract.for_some.w, of: w, membership: {domain: int}}
-    - {at: contract.for_some.z, of: z, membership: {domain: int}}
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[2]", of: {given: "$accept.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[3]", of: {given: "$accept.a[3]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
+    - {at: for_some.v, of: v, membership: {domain: int}}
+    - {at: for_some.w, of: w, membership: {domain: int}}
+    - {at: for_some.z, of: z, membership: {domain: int}}
   requirements: []
   invocations:
     fits:

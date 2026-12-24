@@ -2,4 +2,4 @@
 profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
-  - {at: instances, code: given_mismatch}
+  - {at: $case.instances, code: given_mismatch}

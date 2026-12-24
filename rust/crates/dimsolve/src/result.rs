@@ -78,7 +78,7 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
 /// invocations:
 ///   apart:
 ///     outcome: rejected
-///     failures: [{check: equality, at: \"contract.accepts.x[1]\", value: 2}]
+///     failures: [{check: equality, at: \"accepts.x[1]\", value: 2}]
 /// "
 /// );
 /// ```
@@ -404,7 +404,7 @@ mod tests {
     fn an_invalid_case_gives_its_problems() {
         let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
         let want = expect(
-            "profile: {level: L3, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.h, code: wrong_kind}]",
+            "profile: {level: L3, extensions: []}\noutcome: invalid\nproblems: [{at: for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
     }
@@ -445,7 +445,7 @@ template: {implied: [], determinacy: [], call: []}
 instances:
   ok: {outcome: instantiated}
   low: {outcome: refused, check: membership, at: $values.k, value: 0}
-  odd: {outcome: refused, check: rule, at: contract.rules.r}
+  odd: {outcome: refused, check: rule, at: rules.r}
 invocations:
   a: {outcome: accepted, witness: {b: 1}, shapes: {x: [1]}}
   b: {outcome: not_run}

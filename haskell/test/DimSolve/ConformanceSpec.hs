@@ -164,9 +164,9 @@ tests =
             [k | FileCheck k _ _ <- checks, k /= ResultFile] @?= []
         , testCase "by stages, a result runs from the system file, not its case" $ do
             let tree = "contract: {for_some: {b: {domain: int}}, accepts: {x: [b]}}"
-                system = "{outcome: invalid, problems: [{at: \"contract.accepts.x[0]\", code: unknown_name}]}"
+                system = "{outcome: invalid, problems: [{at: \"accepts.x[0]\", code: unknown_name}]}"
                 expected =
-                    "{profile: {level: L0, extensions: []}, outcome: invalid, problems: [{at: \"contract.accepts.x[0]\", code: unknown_name}]}"
+                    "{profile: {level: L0, extensions: []}, outcome: invalid, problems: [{at: \"accepts.x[0]\", code: unknown_name}]}"
             fmap (\staged -> checkStaged [minBound ..] "L0" staged expected) (stagedInput tree (Just system))
                 @?= Right Passed
             checkResult [minBound ..] "L0" tree expected

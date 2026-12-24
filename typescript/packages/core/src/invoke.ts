@@ -620,7 +620,7 @@ class Run {
  * invokeSection(instance, fast, new Map([["x", [Rat.of(2n), Rat.of(3n), Rat.of(6n)]]]));
  * // { outcome: "rejected", failures: undefined }
  * invokeSection(instance, REFERENCE_SECTION, shapes);
- * // { outcome: "rejected", failures: [{ check: "equality", at: "contract.accepts.x[1]", value: 2 }] }
+ * // { outcome: "rejected", failures: [{ check: "equality", at: "accepts.x[1]", value: 2 }] }
  * ```
  */
 export function invokeSection(
@@ -652,7 +652,7 @@ export function invokeSection(
  * @example
  * ```ts
  * invoke(instance, new Map([["x", [Rat.of(2n), Rat.of(3n), Rat.of(6n)]]]));
- * // { outcome: "rejected", failures: [{ check: "equality", at: "contract.accepts.x[1]", value: 2 }] }
+ * // { outcome: "rejected", failures: [{ check: "equality", at: "accepts.x[1]", value: 2 }] }
  * ```
  */
 export function invoke(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>): InvocationOutcome {
@@ -666,7 +666,7 @@ export function invoke(instance: ProcessInstance, shapes: ReadonlyMap<string, re
  * @example
  * ```ts
  * reportByReference(instance, shapes);
- * // { outcome: "rejected", failures: [{ check: "equality", at: "contract.accepts.x[1]", value: 2 }] }
+ * // { outcome: "rejected", failures: [{ check: "equality", at: "accepts.x[1]", value: 2 }] }
  * ```
  */
 export function reportByReference(

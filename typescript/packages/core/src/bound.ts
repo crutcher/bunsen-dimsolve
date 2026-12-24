@@ -52,7 +52,7 @@ function walk(t: Term, guards: readonly Rel[], out: BoundCheck[]): void {
  *
  * @example
  * ```ts
- * boundChecks(system).map((b) => b.at); // ["contract.accepts.a[1]", "contract.accepts.a[1]/1", …]
+ * boundChecks(system).map((b) => b.at); // ["accepts.a[1]", "accepts.a[1].+[1]", …]
  * ```
  */
 export function boundChecks(system: BoundSource): BoundCheck[] {

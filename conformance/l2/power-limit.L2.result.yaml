@@ -12,16 +12,16 @@ determination:
   cases:
     - bindings: []
       blocks:
-        - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: [h, w], round: 1}
-        - {block: ["contract.accepts.b[0]", "contract.accepts.b[1]"], unknowns: [p, q], round: 1}
-        - {block: ["contract.accepts.c[0]", "contract.accepts.c[1]"], unknowns: [r, s], round: 1}
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+        - {block: ["accepts.b[0]", "accepts.b[1]"], unknowns: [p, q], round: 1}
+        - {block: ["accepts.c[0]", "accepts.c[1]"], unknowns: [r, s], round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
-    - {block: ["contract.accepts.b[0]", "contract.accepts.b[1]"], variables: [p, q]}
-    - {block: ["contract.accepts.c[0]", "contract.accepts.c[1]"], variables: [r, s]}
+    - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}
+    - {block: ["accepts.b[0]", "accepts.b[1]"], variables: [p, q]}
+    - {block: ["accepts.c[0]", "accepts.c[1]"], variables: [r, s]}
   call: []
 instances:
   zero:
@@ -33,4 +33,4 @@ instances:
   minus_one:
     outcome: undetermined
     free: [h, p, q, r, s, w]
-  two: {outcome: refused, check: bound, at: "contract.accepts.a[0]/1/0"}
+  two: {outcome: refused, check: bound, at: "accepts.a[0].+[1].*[0]"}

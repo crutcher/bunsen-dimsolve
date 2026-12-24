@@ -415,7 +415,7 @@ impl ProcessTemplate {
     /// let outcome = |tile: i64, k: i64| t.instantiate(vec![Rat::from(tile), Rat::from(k)]);
     /// assert!(matches!(outcome(4, 3), InstanceOutcome::Instantiated(_)));
     /// assert_eq!(outcome(0, 3), InstanceOutcome::Undetermined { free: vec!["h".into()] });
-    /// assert!(matches!(outcome(4, 0), InstanceOutcome::Vacuous { at } if at.to_string() == "contract.rules.ratio/0"));
+    /// assert!(matches!(outcome(4, 0), InstanceOutcome::Vacuous { at } if at.to_string() == "rules.ratio.=[0]"));
     /// ```
     ///
     /// # Panics
@@ -908,7 +908,7 @@ impl<'t> ProcessInstance<'t> {
     /// else {
     ///     panic!()
     /// };
-    /// assert_eq!(fs[0].at.to_string(), "contract.accepts.x[1]");
+    /// assert_eq!(fs[0].at.to_string(), "accepts.x[1]");
     /// ```
     ///
     /// # Errors
@@ -1259,18 +1259,15 @@ contract:
         };
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 3, 5]]))),
-            [
-                "membership contract.for_some.b 1",
-                "membership contract.for_some.c 3"
-            ]
+            ["membership for_some.b 1", "membership for_some.c 3"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[2, 4, 5]]))),
-            ["equality contract.accepts.x[2] 3"]
+            ["equality accepts.x[2] 3"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[0, 4, 5]]))),
-            ["membership contract.accepts.x[0] 0"]
+            ["membership accepts.x[0] 0"]
         );
         match i.invoke(&given(&[&[2, 4, 3]])) {
             Some(InvocationOutcome::Accepted(s)) => {
@@ -1308,15 +1305,9 @@ instances: {i: {tile: 8, pad: 1, k: 2}}
         };
         assert_eq!(r([8, 1, 2]), "instantiated");
         assert_eq!(r([0, -1, 2]), "-1 breaks the membership at $values.pad");
-        assert_eq!(r([4, 1, 0]), "the rule contract.rules.fits is false");
-        assert_eq!(
-            r([12, 2, 2]),
-            "3/2 breaks the membership at contract.requires.whole"
-        );
-        assert_eq!(
-            r([8, 1, 0]),
-            "0 breaks the membership at contract.accepts.a[1]/1"
-        );
+        assert_eq!(r([4, 1, 0]), "the rule rules.fits is false");
+        assert_eq!(r([12, 2, 2]), "3/2 breaks the membership at requires.whole");
+        assert_eq!(r([8, 1, 0]), "0 breaks the membership at accepts.a[1]./[1]");
     }
 
     #[test]
@@ -1350,11 +1341,11 @@ contract:
         // b reads it: so only that is on the boundary.
         assert_eq!(
             failures(i.invoke(&given(&[&[4, 0]]))),
-            ["membership contract.accepts.x[1] 0"]
+            ["membership accepts.x[1] 0"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[4, 3]]))),
-            ["membership contract.let.q 4/3"]
+            ["membership let.q 4/3"]
         );
     }
 
@@ -1382,19 +1373,13 @@ instances: {i: {t: 1, u: 1}}
         };
         // The rule reads a value past the bound, so it is passed over, and the
         // bound is reported; it comes before b's divisor by path.
-        assert_eq!(
-            r(60, 0),
-            "the value of contract.accepts.a[1]/1 is past the bound"
-        );
+        assert_eq!(r(60, 0), "the value of accepts.a[1].*[1] is past the bound");
         assert_eq!(
             r(34, 0),
-            "0 breaks the membership at contract.accepts.b[0]/1/1"
+            "0 breaks the membership at accepts.b[0].*[1]./[1]"
         );
-        assert_eq!(
-            r(34, 1),
-            "the value of contract.accepts.c[0]/1 is past the bound"
-        );
-        assert_eq!(r(45, 1), "the rule contract.rules.small is false");
+        assert_eq!(r(34, 1), "the value of accepts.c[0].*[1] is past the bound");
+        assert_eq!(r(45, 1), "the rule rules.small is false");
         assert_eq!(r(33, 1), "instantiated");
         // d's power is under a call-time guard, and e's under a false one.
         let (t, _) = template(
@@ -1415,13 +1400,12 @@ instances: {i: {t: 1}}
         assert_eq!(
             t.instantiate(vec![Rat::from(101)]),
             InstanceOutcome::Refused(Refusal::Bound {
-                at: Path::root()
-                    .key("contract")
+                at: Path::contract()
                     .key("accepts")
                     .key("e")
                     .index(0)
-                    .arg(1)
-                    .arg(1)
+                    .step("*", 1)
+                    .step("if", 1)
             })
         );
     }
@@ -1447,25 +1431,19 @@ contract:
             other => panic!("{other:?}"),
         }
         // 9^(9^2), and 9^(9^3) at once: decided from sizes.
-        assert_eq!(
-            failures(i.invoke(&given(&[&[2]]))),
-            ["bound contract.yields.y[2]"]
-        );
-        assert_eq!(
-            failures(i.invoke(&given(&[&[3]]))),
-            ["bound contract.yields.y[2]"]
-        );
+        assert_eq!(failures(i.invoke(&given(&[&[2]]))), ["bound yields.y[2]"]);
+        assert_eq!(failures(i.invoke(&given(&[&[3]]))), ["bound yields.y[2]"]);
         // A sym is past the bound at its definition's term; what reads it is
         // tainted, and its membership is not checked.
         assert_eq!(
             failures(i.invoke(&given(&[&[94906266]]))),
             [
-                "bound contract.let.sq.be",
-                "bound contract.yields.y[0]",
+                "bound let.sq.be",
+                "bound yields.y[0]",
                 // 9^w is past the bound already, so its power reads a tainted
                 // value.
-                "bound contract.yields.y[2]/1",
-                "bound contract.yields.y[3]/1",
+                "bound yields.y[2].^[1]",
+                "bound yields.y[3].if[1]",
             ]
         );
     }
@@ -1517,7 +1495,7 @@ instances: {}
         // reads a tainted value: only the given is reported.
         assert_eq!(
             failures(i.invoke(&given(&[&[6, 0, 5, 6]]))),
-            ["membership contract.accepts.a[1] 0"]
+            ["membership accepts.a[1] 0"]
         );
     }
 
@@ -1541,9 +1519,9 @@ contract:
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 6]]))),
             [
-                "membership contract.accepts.a[1]/1 0",
-                "membership contract.rules.over/0/1 0",
-                "membership contract.rules.quot/0 0",
+                "membership accepts.a[1].*[1] 0",
+                "membership rules.over.=[0]./[1] 0",
+                "membership rules.quot.=[0] 0",
             ]
         );
         match i.invoke(&given(&[&[3, 6]])) {
@@ -1572,7 +1550,7 @@ contract:
         // given of 1 make the quotient 0.
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 1]]))),
-            ["membership contract.accepts.a[1]/0/1 0"]
+            ["membership accepts.a[1].+[0].*[1] 0"]
         );
         let (t, _) = template(
             "
@@ -1589,7 +1567,7 @@ contract:
         // reported.
         assert_eq!(
             failures(i.invoke(&given(&[&[1]]))),
-            ["membership contract.rules.r/0/0 0"]
+            ["membership rules.r.=[0].*[0] 0"]
         );
     }
 
@@ -1607,10 +1585,7 @@ contract:
             panic!()
         };
         // s must be a₀ + (2⁵³ − 1), past the bound at its definition's term.
-        assert_eq!(
-            failures(i.invoke(&given(&[&[5]]))),
-            ["bound contract.let.s"]
-        );
+        assert_eq!(failures(i.invoke(&given(&[&[5]]))), ["bound let.s"]);
         // s = a₀ − (2⁵³ − 1) is bounded: accepted.
         let (t, _) = template(
             "
@@ -1646,10 +1621,7 @@ instances: {}
         assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
         assert_eq!(instance_outcome(&t, &[0, 1]), "undetermined h m n");
         // k = 0: the quotient must be 0, so no input is accepted.
-        assert_eq!(
-            instance_outcome(&t, &[1, 0]),
-            "vacuous contract.rules.ratio/0"
-        );
+        assert_eq!(instance_outcome(&t, &[1, 0]), "vacuous rules.ratio.=[0]");
         // The determinacy condition is checked first.
         assert_eq!(instance_outcome(&t, &[0, 0]), "undetermined h m n");
     }
@@ -1667,7 +1639,7 @@ instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[2]), "instantiated");
-        assert_eq!(instance_outcome(&t, &[0]), "vacuous contract.rules.za/0/0");
+        assert_eq!(instance_outcome(&t, &[0]), "vacuous rules.za.=[0].+[0]");
     }
 
     const BLOCKS: &str = "
@@ -1730,11 +1702,11 @@ instances: {}
         };
         assert_eq!(
             failures(i.invoke(&given(&[&[2, 6, 4]]))),
-            ["membership contract.accepts.x[1]/1/1 0"]
+            ["membership accepts.x[1].+[1]./[1] 0"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[1, 6, 4]]))),
-            ["determinacy contract.accepts.x[1]"]
+            ["determinacy accepts.x[1]"]
         );
         // d = 1: h = 3, w = 7.
         match i.invoke(&given(&[&[3, 6, 4]])) {
@@ -1792,24 +1764,21 @@ instances: {}
         // is singular where n is 4, at its first equation, with no value.
         assert_eq!(
             failures(i.invoke(&given(&[&[6, 3, 6], &[4, 3]]))),
-            ["equality contract.accepts.a[2] 5"]
+            ["equality accepts.a[2] 5"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[7, 3, 6], &[4, 3]]))),
-            [
-                "membership contract.for_some.h 13/3",
-                "membership contract.for_some.w 4/3"
-            ]
+            ["membership for_some.h 13/3", "membership for_some.w 4/3"]
         );
         assert_eq!(
             failures(i.invoke(&given(&[&[5, 2, 4], &[3, 2]]))),
-            ["determinacy contract.accepts.p[0]"]
+            ["determinacy accepts.p[0]"]
         );
         // p[1]'s given fails the dims' membership, so the singular block
         // reads a tainted value: only the given is reported.
         assert_eq!(
             failures(i.invoke(&given(&[&[5, 2, 4], &[3, 0]]))),
-            ["membership contract.accepts.p[1] 0"]
+            ["membership accepts.p[1] 0"]
         );
     }
 
@@ -2412,10 +2381,10 @@ contract:
             let past = (inside + 1 + above).min(B);
             prop_assert_eq!(stage_of_bound(inside, k, stage), Ok(()));
             let expected = match stage {
-                0 => "read contract.yields.y[0] bound".to_string(),
-                1 => "resolve contract.yields.y[0] bound".to_string(),
-                2 => "instantiate the value of contract.yields.y[0] is past the bound".to_string(),
-                _ => "invoke bound contract.yields.y[0]".to_string(),
+                0 => "read yields.y[0] bound".to_string(),
+                1 => "resolve yields.y[0] bound".to_string(),
+                2 => "instantiate the value of yields.y[0] is past the bound".to_string(),
+                _ => "invoke bound yields.y[0]".to_string(),
             };
             prop_assert_eq!(stage_of_bound(past, k, stage), Err(expected));
         }

@@ -10,20 +10,20 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: h, at: "contract.accepts.x[0]", round: 0}
+        - {unknown: h, at: "accepts.x[0]", round: 0}
       checks: []
 template:
   implied:
-    - {at: "contract.yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[0]/1/1", membership: {domain: rat, ne: 0}, when: ["(> (+ t 1) 0)"]}
-    - {at: "contract.yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[1]/2/1", membership: {domain: rat, ne: 0}, when: ["(>= (+ t 1) 0)"]}
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[0].if[1]./[1]", membership: {domain: rat, ne: 0}, when: ["(> (+ t 1) 0)"]}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1].if[2]./[1]", membership: {domain: rat, ne: 0}, when: ["(>= (+ t 1) 0)"]}
   determinacy: []
   call:
-    - {at: contract.requires.q.term/1, membership: {domain: rat, ne: 0}, when: ["(> (* h 2) 0)"]}
-    - {at: "contract.yields.y[2]", membership: {domain: int, ge: 1}}
-    - {at: "contract.yields.y[2]/0", membership: {domain: rat, ne: 0}, when: ["(< (- h h) 0)"]}
-    - {at: "contract.yields.y[2]/1", membership: {domain: int}}
+    - {at: "requires.q.term./[1]", membership: {domain: rat, ne: 0}, when: ["(> (* h 2) 0)"]}
+    - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[2].^[0]", membership: {domain: rat, ne: 0}, when: ["(< (- h h) 0)"]}
+    - {at: "yields.y[2].^[1]", membership: {domain: int}}
 instances:
   i: {outcome: instantiated}
 invocations:

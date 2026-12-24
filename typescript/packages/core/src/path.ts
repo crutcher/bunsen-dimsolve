@@ -1,26 +1,36 @@
 /**
  * Paths into a case (spec/format.md, Paths), and the one order in which results list them.
  *
- * A document path joins keys with `.` and list items as `[i]`; a term path adds `/i` for each step into an
- * S-expression. Every list a result gives (problems, requirements, failures) is ordered by its paths compared as
- * text, by code point, which {@link compareText} gives.
+ * Paths are contract-relative. A contract path starts at one of the contract's sections, with no root, joins keys
+ * with `.` and list items as `[i]`: `accepts.a[1]`. A term path adds a step `.op[i]` for each list it steps into,
+ * with `op` the list's first token as written and `i` the argument's index, the operator not counted:
+ * `accepts.a[1].+[0].*[1]`. A path outside the contract starts with `$`: a caller's values, `$values.<name>` and
+ * `$accept.<shape>[i]`, and the case document, `$case` and `$case.<keys>`. Every list a result gives (problems,
+ * requirements, failures) is ordered by its paths compared as text, by code point, which {@link compareText} gives.
  *
  * @module
  */
 
-/** A path into a case: a document path, a term path, `$values.<name>`, or `(root)`. */
+/**
+ * A path into a case: a contract path, a term path, a caller's value (`$values.<name>`, `$accept.<shape>[i]`), or a
+ * path into the case outside the contract (`$case`, `$case.<keys>`).
+ */
 export type Path = string;
 
-/** The path of the whole document. */
-export const ROOT: Path = "(root)";
+/** The path of the case document as a whole. */
+export const CASE: Path = "$case";
+
+/** The path of the contract as a whole, as where it is not a map. A path into it starts at a section instead. */
+export const CONTRACT: Path = "$case.contract";
 
 /**
- * The path of a key in the map at `parent`; at the top level (`parent` is `""`), the key alone.
+ * The path of a key in the map at `parent`; in the contract (`parent` is `""`), the key alone.
  *
  * @example
  * ```ts
- * keyPath("contract", "accepts"); // "contract.accepts"
- * keyPath("", "contract"); // "contract"
+ * keyPath("", "accepts"); // "accepts"
+ * keyPath("for_some", "h"); // "for_some.h"
+ * keyPath(CASE, "instances"); // "$case.instances"
  * ```
  */
 export function keyPath(parent: Path, key: string): Path {
@@ -32,7 +42,7 @@ export function keyPath(parent: Path, key: string): Path {
  *
  * @example
  * ```ts
- * itemPath("contract.accepts.a", 1); // "contract.accepts.a[1]"
+ * itemPath("accepts.a", 1); // "accepts.a[1]"
  * ```
  */
 export function itemPath(parent: Path, i: number): Path {
@@ -40,15 +50,41 @@ export function itemPath(parent: Path, i: number): Path {
 }
 
 /**
- * The term path of argument `i` of the S-expression list at `parent`, the operator not counted.
+ * The term path of argument `i` of the S-expression list at `parent`, whose first token, as written, is `op`: the
+ * step `.op[i]`, the operator not counted.
  *
  * @example
  * ```ts
- * termPath("contract.accepts.a[1]", 0); // "contract.accepts.a[1]/0"
+ * termPath("accepts.a[1]", "+", 0); // "accepts.a[1].+[0]"
+ * termPath(termPath("accepts.a[1]", "+", 0), "*", 1); // "accepts.a[1].+[0].*[1]"
  * ```
  */
-export function termPath(parent: Path, i: number): Path {
-  return `${parent}/${i}`;
+export function termPath(parent: Path, op: string, i: number): Path {
+  return `${parent}.${op}[${i}]`;
+}
+
+/**
+ * The path of the value given for dim `i` of the accepted shape `shape`.
+ *
+ * @example
+ * ```ts
+ * acceptPath("x", 0); // "$accept.x[0]"
+ * ```
+ */
+export function acceptPath(shape: string, i: number): Path {
+  return `$accept.${shape}[${i}]`;
+}
+
+/**
+ * The path of a parameter's value, in the instance whose result reports it.
+ *
+ * @example
+ * ```ts
+ * valuesPath("tile"); // "$values.tile"
+ * ```
+ */
+export function valuesPath(name: string): Path {
+  return `$values.${name}`;
 }
 
 /**
