@@ -14,10 +14,11 @@ is compiled into a `ProcessTemplate`, each instance gives a `ProcessInstance`, a
 `ProcessInvocation` of one of them.
 
 A **result** is what an implementation gives for a case under its profile, stage by stage
-([`stages.md`](stages.md)). Both are YAML documents. Inside them, expressions are written as S-expression text.
+([`stages.md`](stages.md)). Both are YAML documents, expressions included: an expression is a YAML scalar or a
+YAML list.
 
-The document structure is read by each language's YAML library. The only parser an implementation writes is the
-S-expression reader. It has no precedence rules, because every operation is a parenthesized list.
+Every document is read by each language's YAML library, and an implementation writes no parser of its own. An
+expression has no precedence rules, because every operation is a list that begins with its operator.
 
 ## Reading YAML
 
@@ -77,35 +78,28 @@ within the bound is a YAML integer, so it never needs quotes either.
 ### Syntax
 
 ```
-expr       := atom | '(' operator expr+ ')'
+expr       := atom | '[' operator (',' expr)+ ']'
 atom       := number | name
 name       := [a-z] [a-z0-9]* ('_' [a-z0-9]+)*
-relation   := '(' relational expr expr ')'
-operator   := '$' word      -- one of Operators, below: '$add', '$mul', …
-relational := '$' word      -- one of Relations, below: '$eq', '$lt', …
+relation   := '[' relational ',' expr ',' expr ']'
+operator   := '$' word      -- one of Operators, below: $add, $mul, …
+relational := '$' word      -- one of Relations, below: $eq, $lt, …
 ```
 
-**Tokens.**
+**An expression is YAML.**
 
-- Tokens are `(`, `)`, and maximal runs of any other characters, separated by whitespace.
-- The first token of a list is its operator or its relation.
-- Every other token is a number atom or a name.
-- A token that is none of these is refused: a `$` token that is not an operator or a relation, an operator or a
-  relation anywhere but first, or a first token that is not one.
+- An **atom** is a YAML scalar: a number, as a YAML integer or a number atom in a YAML string (`3/2`), or a name.
+- A **term** is a YAML list. Its first item is its operator or its relation, and every other item is an
+  expression: `[$add, [$mul, h_win, tile], 2]`.
 - An operator or a relation is `$` and a word, and no name holds `$`, so the two never share a spelling. Every
   operator is a plain YAML scalar and a plain path step, and its word is free as a name: `max` is a name, and
   `$max` the operator.
+- No item needs quotes: a name, a number atom and an operator never hold a character that YAML reads specially.
 
-**Writing expressions in YAML.**
-
-- An expression is S-expression text, held in a YAML string.
-- An expression that is a single number may also be a YAML integer.
-- In a flow list (`[b, ($mul c 8)]`) an expression needs no quotes. S-expressions never contain `,`, `[`, `]`, `{`
-  or `}`, and they start with `(`, a name or a number.
-- Quote an expression that contains `#` or `: `.
-
-**Printing.** A result writes an expression in one form: its tokens separated by one space, with none after `(` or
-before `)`, and each number reduced, as `($lt ($mul 2 pad) 3/2)`. Printed expressions are compared as text.
+**Writing an expression.** The tree and results write an expression in one form: each term as a flow list, with
+its items separated by `, `, and each number reduced, written as a result writes numbers
+([Writing YAML](#results)): `[$lt, [$mul, 2, pad], "3/2"]`. An expression is compared as a YAML value, as the rest
+of a result is ([Comparing results](#comparing-results)).
 
 **Names are safe in every target.** A name is chosen from the names that every target takes as written, with the
 pitfalls left out, so that it is the same identifier everywhere and never needs escaping or quoting. The targets
@@ -122,7 +116,7 @@ by single underscores. So:
 - no `$`, which marks what is not a written name: an operator or a relation (`$add`), an implicit sym that
   purification introduces (`$n`), and a path's root outside the contract (`$case`).
 
-A token that breaks the grammar is not a name: it is `syntax`, in an expression or in a name position.
+A string that breaks the grammar is not a name: it is `syntax`, in an expression or in a name position.
 
 **Reserved names.** A name may not be:
 
@@ -155,17 +149,17 @@ their spelling and their arity:
 | `$floor`, `$ceil` | 1 | Rounding to an integer | L3 |
 | `$min`, `$max` | ≥ 2 | Least and greatest of its arguments | L4 |
 | `$abs` | 1 | Absolute value | L4 |
-| `$if` | 1 to 3 | `($if relation then else)`, or a short form, below | L4 |
+| `$if` | 1 to 3 | `[$if, relation, then, else]`, or a short form, below | L4 |
 | `$pow` | 2 | Power | L5 |
 
-`$add` and `$mul` are the group sum and the group product. `($add a b c)` is one node with three arguments, not a chain of
-binary nodes. There is no empty or one-argument form. Its value is taken from the left: `($add a b c)` is `(a + b) + c`,
+`$add` and `$mul` are the group sum and the group product. `[$add, a, b, c]` is one node with three arguments, not a chain of
+binary nodes. There is no empty or one-argument form. Its value is taken from the left: `[$add, a, b, c]` is `(a + b) + c`,
 and its **partial results**, here `a + b`, are values of the node, bounded as its result is
 ([`stages.md`](stages.md), Values past the bound).
 
-**Short forms of `$if`.** An `$if` may leave out its branches: `($if p e)` is `($if p e 0)`, and `($if p)` is
-`($if p 1 0)`. A missing else branch is 0, and a missing then branch is 1, so `($if p)` is 1 when `p` holds and 0
-otherwise, and `($if p e)` is `e` when `p` holds and 0 otherwise, without `e` being evaluated. Resolve writes the
+**Short forms of `$if`.** An `$if` may leave out its branches: `[$if, p, e]` is `[$if, p, e, 0]`, and `[$if, p]` is
+`[$if, p, 1, 0]`. A missing else branch is 0, and a missing then branch is 1, so `[$if, p]` is 1 when `p` holds and 0
+otherwise, and `[$if, p, e]` is `e` when `p` holds and 0 otherwise, without `e` being evaluated. Resolve writes the
 short forms out, so no later stage sees one, and a result prints the long form.
 
 **Operand memberships.** Some operators take only some values of an operand, as a dim position takes only
@@ -209,9 +203,9 @@ contract:
     w_win: {domain: int, ge: 1}
     c:     {domain: int, ge: 1}
   accepts:
-    a: [b, ($add ($mul h_win tile) 2), ($add ($mul w_win tile) 2), c]
+    a: [b, [$add, [$mul, h_win, tile], 2], [$add, [$mul, w_win, tile], 2], c]
   yields:
-    b: [b, h_win, w_win, ($mul c 8)]
+    b: [b, h_win, w_win, [$mul, c, 8]]
 instances:
   tile_32: {tile: 32}
   tile_0:  {tile: 0}
@@ -247,10 +241,10 @@ its expression.
 
 **Definitions.** A `let` entry names an internal node of the system. It is written in one of two ways:
 
-- as its expression alone: `tile2: ($mul tile 2)`;
+- as its expression alone: `tile2: [$mul, tile, 2]`;
 - as a map with `be`, its expression, together with the keys of a membership (below), which constrain the sym's
-  value to a class and a range: `window: {be: ($mul h_win w_win), domain: int, le: 4096}`. Its `domain` is required,
-  as in every membership: a sym with no membership is written as its expression alone, and `{be: ($mul a b)}` is
+  value to a class and a range: `window: {be: [$mul, h_win, w_win], domain: int, le: 4096}`. Its `domain` is required,
+  as in every membership: a sym with no membership is written as its expression alone, and `{be: [$mul, a, b]}` is
   `missing_key`, at its `domain`.
 
 A sym's membership must hold, like a variable's. Where a variable's membership is a check on a value the schedule
@@ -262,8 +256,8 @@ variable's: as an integrality or congruence condition on the nodes the sym is de
 
 ```yaml
 rules:
-  square_windows: ($eq h_win w_win)
-  fits_cache:     ($le ($mul h_win w_win c) 65536)
+  square_windows: [$eq, h_win, w_win]
+  fits_cache:     [$le, [$mul, h_win, w_win, c], 65536]
 ```
 
 - An **equality rule** is an equation of the system, like a dim's or a definition's. The schedule may use it to
@@ -281,7 +275,7 @@ resolve discovered into the contract, as an inferred type is written down:
 
 ```yaml
 requires:
-  d_ok: {term: ($sub t k), domain: rat, ne: 0, when: [($gt t 0)]}
+  d_ok: {term: [$sub, t, k], domain: rat, ne: 0, when: [[$gt, t, 0]]}
 ```
 
 | Key | Holds |
@@ -297,7 +291,7 @@ requires:
   over constants alone is checked at resolve: where its guards hold and its term is outside its membership, it is
   `never_holds`. One over parameters alone that reads a parameter is part of the signature.
 - **Promoting.** An implied rule `{at, membership, when}` becomes a declared requirement with `term`, the term at
-  `at`, printed; the membership's keys; and the same `when`. The declared requirement then covers the implied rule,
+  `at`, written as an expression; the membership's keys; and the same `when`. The declared requirement then covers the implied rule,
   so pruning leaves the implied rule out ([`stages.md`](stages.md), prune). The values accepted are the
   same.
 
@@ -369,15 +363,14 @@ holds a contract, such as a case, finds the contract first and then follows the 
   `for_some.h_win`, `let.tile2.be`, `requires.pos.when[0]`. A missing key's path is the path it would have, as
   `accepts` for a contract with no shapes.
 - **Term path.** A path to a sub-expression adds a **step**, `.op[i]`, for each list it steps into: `op` is the
-  list's first token as written, its operator or relation, and `i` is the index of an argument, counted from 0,
-  with the operator not counted. In `accepts.a[1]`, which holds `($add ($mul h_win tile) 2)`:
-  - `accepts.a[1].$add[0]` is `($mul h_win tile)`;
+  list's operator or relation, and `i` is the index of an argument, counted from 0, with the operator not
+  counted, so that `i` is the YAML item's index less one. In `accepts.a[1]`, which holds `[$add, [$mul, h_win, tile], 2]`:
+  - `accepts.a[1].$add[0]` is `[$mul, h_win, tile]`;
   - `accepts.a[1].$add[0].$mul[1]` is `tile`.
 
-  So each step names the operator it steps through: in `($if ($gt h 3) ($div h t) 1)`, `t` is at `.$if[1].$div[1]`, and
-  `h` in the condition at `.$if[0].$gt[0]`. An `$if` in a short form counts the arguments written. A first token that
-  is no operator is written as it is, as `$x` in `(foo $x)` is at `.foo[0]`; a list whose first item is a list has
-  no term paths inside it. A step's operator starts with `$`, which no key holds, so a step never reads as a key;
+  So each step names the operator it steps through: in `[$if, [$gt, h, 3], [$div, h, t], 1]`, `t` is at `.$if[1].$div[1]`, and
+  `h` in the condition at `.$if[0].$gt[0]`. An `$if` in a short form counts the arguments written. A list whose
+  first item is not an operator or a relation has no term paths inside it. A step's operator starts with `$`, which no key holds, so a step never reads as a key;
   and a step follows a `.`, so it never reads as a path's root, below.
 - **A caller's values.** A path outside the contract starts with `$`:
   - `$values.<name>` is a parameter's value, in the instance whose result reports it, as fdl writes a caller's
@@ -394,7 +387,7 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 
 | Position | Where | Holds | Otherwise |
 |----|----|----|----|
-| **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | S-expression text in a YAML string, or a YAML integer | a bool or a null: `reserved_name`; a float: `syntax`; a list or a map: `wrong_kind` |
+| **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | an atom, or a term: a YAML list (Expressions, Syntax) | a bool or a null: `reserved_name`; a float: `syntax`; a map: `wrong_kind`; within a list, at each item, as below |
 | **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number`; a number atom past the bound: `bound` |
 | **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
 | **word** | `domain`; `latent` | for `domain`, a YAML string: `int`, `rat` or a named class; for `latent`, a YAML bool | the wrong YAML kind, a string for `latent` among them: `wrong_kind`; another word for `domain`: `membership_form` |
@@ -405,16 +398,18 @@ Every name, not only the names that expressions refer to, follows the `name` gra
 
 **In an expression:**
 
-- Text that is not one S-expression is `syntax`, at the expression's path.
-- A token that is neither a number atom nor a name is `syntax`, at its term path.
+- Each argument of a term is an expression position of its own, at its term path: a bool or a null is
+  `reserved_name`, a float is `syntax`, and a map is `wrong_kind`.
+- A string that is neither a number atom nor a name is `syntax`, at its term path: `"($add a b)"`, an operator
+  where a value goes, and `$x` among them.
 - A number atom past the bound is `bound`, at its term path.
-- A list whose first item is not an operator or a relation is `syntax`, at the list's term path. When that item is
-  itself a list, nothing inside the list is checked.
+- A list that is empty, or whose first item is not an operator or a relation, is `syntax`, at the list's term path,
+  and nothing inside the list is checked.
 - An operator or a relation with the wrong number of arguments is `arity`, at the list's term path.
 - A reserved word as an argument is `reserved_name`, at its term path.
-- Every term of an expression is checked, the items of a list with a problem of its own among them: `($neg a true)`
-  is `arity` at the list and `reserved_name` at `.$neg[1]`, and `(foo $x)` is `syntax` at the list and at `.foo[0]`. `()` is
-  `syntax` at its term path.
+- Every term of an expression is checked, the arguments of a term with a problem of its own among them:
+  `[$neg, a, off]` is `arity` at the list and `reserved_name` at `.$neg[1]`. `[foo, $x]` and `[]` are `syntax`
+  at their own term paths, with nothing checked inside.
 
 **Which problems are reported.**
 
@@ -422,8 +417,8 @@ Every name, not only the names that expressions refer to, follows the `name` gra
   `arity`, and `bound` for a written number. Resolve reports the other codes, and `bound` for a constant's value.
 - A problem is reported by the first stage that has any: when read reports problems, resolve does not run.
 - Read checks every position. It looks no further into a position that has a problem: there is no `unknown_key`
-  inside a list given in place of a map, and no `arity` inside text that is not an S-expression. Within an
-  expression that is one S-expression, every term is checked (In an expression, above).
+  inside a list given in place of a map, and nothing is checked inside a list headed by no operator. Within an
+  expression, every term is checked (In an expression, above).
 - `yaml` is reported alone, at `$case`. A YAML key written twice is `yaml`.
 - Problems are ordered by `at`, compared as text by code point, and then by `code`. The same problem is reported
   once.
@@ -463,7 +458,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 - A name that is defined twice refers to its first definition.
 - A **constant** is a number, an expression of constants alone, or a sym whose definition is a constant. A
   constant operand outside its membership is reported only where its guards hold, whatever the other operands:
-  `($if ($lt 1 0) ($ratio 1 0) 2)` has no problem, and `($ratio c 0)` has one, whatever `c` is.
+  `[$if, [$lt, 1, 0], [$ratio, 1, 0], 2]` has no problem, and `[$ratio, c, 0]` has one, whatever `c` is.
 - A membership whose `domain` is not `int`, `rat` or a named class is not checked for the rules that depend on its domain: those
   of `mod` and `rem`.
 
@@ -531,13 +526,13 @@ invocations:
 **Notes on this result.**
 
 - `tile_0` is refused once, when it is instantiated, against `tile`'s membership. Its invocation is not run.
-- Solving `h_win` from `a₁` inverts `($mul h_win tile)`, which is one-to-one only when `tile ≠ 0`, and so does
+- Solving `h_win` from `a₁` inverts `[$mul, h_win, tile]`, which is one-to-one only when `tile ≠ 0`, and so does
   solving `w_win` from `a₂`. `tile`'s membership already implies that, so pruning marks both conditions. With
   `tile: {domain: int}`, nothing covers the first, and the first covers the second. Under `tile_0` the first fails,
   and the instance is `undetermined`, with `free: [h_win, w_win]`. The value `0` breaks no rule of the parameter domain, but with it
   the accepted shape doesn't determine `h_win`.
 - Each yielded dim must be an integer ≥ 1, at the call. For `b`, `h_win` and `w_win`, each variable's own membership
-  covers that, so pruning marks them; nothing covers `($mul c 8)`.
+  covers that, so pruning marks them; nothing covers `[$mul, c, 8]`.
 - Under `L0`, the determination is `beyond_profile`: solving `h_win` from `a₁` is an inversion.
 
 **Writing YAML.** A result is a YAML document, read as a case is ([Reading YAML](#reading-yaml)). A string that
@@ -564,23 +559,23 @@ A **requirement**, an implied rule or a determinacy condition, is a map:
 |----|----|
 | `at` | The operand's term path; for a position's requirement, the sym's `let` entry or the yielded dim ([`stages.md`](stages.md), resolve). |
 | `membership` | The membership its value must be in, written expanded. |
-| `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. A determinacy condition's are its case's, in split order ([`levels.md`](levels.md), L4). |
+| `when` | Present only when it has guards: its guards, each a relation, written as an expression, outermost first. A determinacy condition's are its case's, in split order ([`levels.md`](levels.md), L4). |
 | `pruned` | Present, and `true`, only when the cover rule leaves it out ([`stages.md`](stages.md), prune). |
 
-For example, `($if ($lt k 0) ($ratio 1 t) ($pow t k))`, written at `yields.y[0]`, with `t` and `k` parameters of
+For example, `[$if, [$lt, k, 0], [$ratio, 1, t], [$pow, t, k]]`, written at `yields.y[0]`, with `t` and `k` parameters of
 `domain: rat`, gives three requirements:
 
-- `rat_ne_0` at `.$if[1].$ratio[1]`, the divisor `t`, under `($lt k 0)`;
-- `rat_ne_0` at `.$if[2].$pow[0]`, the base `t`, under `($ge k 0)` and `($lt k 0)`;
-- `int` at `.$if[2].$pow[1]`, the exponent `k`, under `($ge k 0)`.
+- `rat_ne_0` at `.$if[1].$ratio[1]`, the divisor `t`, under `[$lt, k, 0]`;
+- `rat_ne_0` at `.$if[2].$pow[0]`, the base `t`, under `[$ge, k, 0]` and `[$lt, k, 0]`;
+- `int` at `.$if[2].$pow[1]`, the exponent `k`, under `[$ge, k, 0]`.
 
 The first covers the second ([`stages.md`](stages.md), prune), so pruning marks the second:
 
 ```yaml
 implied:
-  - {at: "yields.y[0].$if[1].$ratio[1]", membership: {domain: rat, ne: 0}, when: ["($lt k 0)"]}
-  - {at: "yields.y[0].$if[2].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($ge k 0)", "($lt k 0)"], pruned: true}
-  - {at: "yields.y[0].$if[2].$pow[1]", membership: {domain: int}, when: ["($ge k 0)"]}
+  - {at: "yields.y[0].$if[1].$ratio[1]", membership: {domain: rat, ne: 0}, when: [[$lt, k, 0]]}
+  - {at: "yields.y[0].$if[2].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$ge, k, 0], [$lt, k, 0]], pruned: true}
+  - {at: "yields.y[0].$if[2].$pow[1]", membership: {domain: int}, when: [[$ge, k, 0]]}
 ```
 
 The second can never apply, since its guards can't both hold, but guards are not solved: it is left out only
@@ -596,7 +591,7 @@ requirement, or a **block condition** ([`levels.md`](levels.md), L2), which is a
 | `variables` | The variables it binds, sorted. |
 | `when` | Present only when it has guards: its case's, as a requirement's. |
 
-For example, with `accepts: {a: [($add h ($mul k w)), ($sub h w)]}` and a parameter `k`, the block binds `h` and `w`, and is
+For example, with `accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]]}` and a parameter `k`, the block binds `h` and `w`, and is
 singular when `k` is `-1`:
 
 ```yaml
@@ -614,7 +609,7 @@ Pruning leaves out no block condition.
 | `wrong_kind` | A YAML node of the wrong kind: a list, a map or a scalar where another is needed. |
 | `unknown_key` | A key that this page doesn't describe. |
 | `missing_key` | A required key is absent. |
-| `syntax` | Malformed S-expression text, or a name position that does not hold a name. |
+| `syntax` | In an expression, a string that is neither a number atom nor a name, a float, or a list that is empty or headed by no operator or relation; or a name position that does not hold a name. |
 | `not_a_number` | A number position holds something else. |
 | `reserved_name` | A name that may not be used. |
 | `unknown_name` | A name that is never defined, including an invocation's unknown `instance` or given shape. |
@@ -645,7 +640,7 @@ file](#the-system) does: a variable by its name, and a quotient or a remainder a
 
 | Key | Holds |
 |----|----|
-| `when` | Present only when the determination is split (L4): the case's guards, each a relation, printed, in split order, as a determinacy condition's. |
+| `when` | Present only when the determination is split (L4): the case's guards, each a relation, written as an expression, in split order, as a determinacy condition's. |
 | `bindings` | Each unknown that an equation binds alone, as `{unknown, at, round}`: the equation's path, and the round that binds it, round 0 being the direct reads. Ordered by round, then by `at`. |
 | `blocks` | Present only when some are (L2): each block, as `{block, unknowns, round}`: its equations' paths in path order, and its unknowns, variables sorted by name, then quotients and remainders by path, a quotient before the remainder of its division. Ordered by round, then by first equation. |
 | `sealed` | Present only with `latent` when some are: each sealed node, as `{node, at, round}`: the node as an operand, a sym's name or `{term: P}`; the path of the equation that sealed it; and the round. Ordered by round, then by `at`. |
@@ -744,8 +739,8 @@ text. In normal form:
   `params` and `instances`, which are written whenever the case writes them, since `params: {}` is a case with
   parameters, and `for_some`, which is required;
 - the entries of each named map are in the order written;
-- each expression is [printed](#syntax), and each number is written reduced, as a result writes it ([Writing
-  YAML](#results));
+- each expression is written in its one form ([Writing an expression](#syntax)), and each number is written
+  reduced, as a result writes it ([Writing YAML](#results));
 - a membership is as written: a named class stays named, and `rem: 0` stays when written. Read expands nothing;
 - an `$if` keeps the short form it is written in.
 
@@ -795,8 +790,8 @@ For example, the case
 contract:
   params: {tile: {domain: int_ge_1}}
   for_some: {h: {domain: int, ge: 1}}
-  accepts: {x: [($add ($mul h tile) 2)]}
-  yields: {y: [($div 64 tile)]}
+  accepts: {x: [[$add, [$mul, h, tile], 2]]}
+  yields: {y: [[$div, 64, tile]]}
 instances:
   t32: {tile: 32}
 ```
@@ -828,7 +823,7 @@ system:
     t32: {tile: 32}
 ```
 
-`($div 64 tile)` reads no variable, so its division is not opened. The example is written compactly, in flow style;
+`[$div, 64, tile]` reads no variable, so its division is not opened. The example is written compactly, in flow style;
 an implementation's layout may differ, since a stage file is compared by structure, not as text.
 
 ## Comparing results
