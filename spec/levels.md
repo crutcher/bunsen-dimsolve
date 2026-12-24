@@ -56,7 +56,7 @@ An implementation's **profile** is its level plus its extensions. For example: `
   such equation in path order, both for information only ([`format.md`](format.md)). The equations are the accepted
   dims and the equality rules. A `let` definition always defines its sym (L0), so it is never such an equation: it
   counts through the equations that read its sym, which read what it reads. With `let: {sq: (^ w 2)}` and
-  `rules: {r: (= h (abs sq))}` at L1, the contract is stuck at `contract.rules.r`; a `let` that no equation reads
+  `rules: {r: (= h (abs sq))}` at L1, the contract is stuck at `rules.r`; a `let` that no equation reads
   leaves what it reads free. A comparison rule is a check, never an equation, since no
   level solves from it (L4), so the rounds are never stuck on one; nor on a declared requirement or a yielded dim.
   This is decided before the under-determined part (L1): the contract is not `undetermined` at a level that could
@@ -111,7 +111,7 @@ inversion.
   L0. A `let` definition always defines its sym, and is never a check. For example, with
   `accepts: {x: [b, b, n]}` and `rules: {wide: (= w (* 2 n))}`, round 0 binds `b := x₀` and `n := x₂`, and round 1
   binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with one failure:
-  `equality` at `contract.accepts.x[1]`, with the value `2`.
+  `equality` at `accepts.x[1]`, with the value `2`.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, including one an operator puts on an operand, or a failed equality. Each
   carries the origin term and the values that reached it.
@@ -250,7 +250,7 @@ Class B of #3: `div`, `mod`, `floor` and `ceil`, solved by opening each division
 - **Opening.** A division is **opened** when its dividend reads a variable and its divisor reads none. Its
   quotient and remainder are then **unknowns**, as the variables are, and every term of it reads them, not its
   dividend: in `(+ (div h 32) w)`, the term `(div h 32)` reads the quotient. Its **defining equation**,
-  `e = c·k + m`, joins the equations, at the path of its first term's first argument (`/0`). A division that is
+  `e = c·k + m`, joins the equations, at the path of its first term's first argument (`.div[0]` or `.mod[0]`). A division that is
   not opened is evaluated forward, as at L2: an unknown under it is not solved through it.
 - **Reference determination:** lowest level first. The rounds of L0, L1 and L2 run as before, over the variables.
   An equation that reads a quotient or a remainder not yet bound defines nothing. An opened division whose dividend
@@ -402,11 +402,11 @@ Class F of #3, and constant powers: `^`, inverted by exact roots and exact discr
   For example, with `for_some: {h: {domain: int, ge: 1}, n: {domain: int}}` and
   `accepts: {a: [(^ h 2), (^ 2 n)]}`, round 0 binds nothing, and the round of inversion binds `h` by `a₀` and `n`
   by `a₁`. `h`'s membership excludes the negative numbers, so `h` is the root at or above 0. Given `[9, 8]`, `h` is
-  3 and `n` is 3. Given `[7, 8]`, the invocation is rejected with `inverse` at `contract.accepts.a[0]`, with the
-  value 7; given `[9, 6]`, with `inverse` at `contract.accepts.a[1]`, with 6. With `h: {domain: int}`, `h`'s sign
+  3 and `n` is 3. Given `[7, 8]`, the invocation is rejected with `inverse` at `accepts.a[0]`, with the
+  value 7; given `[9, 6]`, with `inverse` at `accepts.a[1]`, with 6. With `h: {domain: int}`, `h`'s sign
   isn't known, so the exponent 2 fails `{domain: int, mod: 2, rem: 1}`: `a₀` never defines `h`, and the contract
   is beyond profile. With a parameter `k: {domain: int}` for the exponent, it is a determinacy condition at
-  `contract.accepts.a[0]/1`.
+  `accepts.a[0].^[1]`.
 - **Undetermined and beyond profile:** as at L4.
 - **Results** name no root or log: a failed one is reported at its power.
 
@@ -484,7 +484,7 @@ exposed, and must be determined, as at the level (#5).
 For example, `all-features` ([`format.md`](format.md), Examples) has `gh` and `gw` latent, with
 `{domain: int, ge: 1}`, and `tokens: (* gh gw)`, which `t₁` seals. `gh` and `gw` are left unbound, and are read only
 through `tokens`, so nothing exposes them. `tokens` is a sealed product, so its existence condition is
-`{domain: int, ge: 1}` at `contract.let.tokens`, checked at invoke. With `yields: {z: [gh]}`, `z₀` reads `gh` other
+`{domain: int, ge: 1}` at `let.tokens`, checked at invoke. With `yields: {z: [gh]}`, `z₀` reads `gh` other
 than through `tokens`: the determination is `undetermined`, with `free: [gh]`.
 
 ## Outside every profile
