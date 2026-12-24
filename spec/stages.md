@@ -66,7 +66,7 @@ known.
 
 | Binding time | Its values are known | Examples |
 |----|----|----|
-| **constant** | from the text | `32`, `(* 8 4)` |
+| **constant** | from the text | `32`, `($mul 8 4)` |
 | **parameter** | once a process template is instantiated, then fixed | `tile`, and a `let` sym defined from parameters |
 | **call** | on each invocation: the values of the accepted shapes | the dims of `a` |
 | **solved** | when the schedule assigns it, on each invocation | `h_win`, solved from `a₁` |
@@ -111,7 +111,7 @@ This stage corresponds to fdl's `parse_template`.
 
 ### 2. resolve
 
-- Name resolution, namespaces, `let` order, membership forms, the short forms of `if`, and the placement of
+- Name resolution, namespaces, `let` order, membership forms, the short forms of `$if`, and the placement of
   relations.
 - Purification: each sub-expression gets its implicit `$n` sym, which turns the contract into a system of
   definitional equations. The dims, the `let` definitions and the equality rules all become equations of the
@@ -124,16 +124,16 @@ This stage corresponds to fdl's `parse_template`.
   implementation's level ([`levels.md`](levels.md), What a level cuts).
 
 Resolve also finds the operators' **requirements**. Some operators put a membership on an operand, such as
-`rat_ne_0` on the divisor of `/` ([`format.md`](format.md), Operand memberships). Each such operand, wherever it is
+`rat_ne_0` on the divisor of `$ratio` ([`format.md`](format.md), Operand memberships). Each such operand, wherever it is
 written, gives a requirement:
 
 - **at:** the operand's term path;
 - **membership:** the membership the operator puts on it;
 - **guards:** the relations under which forward evaluation evaluates the operand for this operator, outermost
   first:
-  - each `if` the operand is inside a branch of gives its condition, for the then branch, or its condition negated,
-    for the else branch. Negating swaps `=` and `!=`, `<` and `>=`, and `>` and `<=`;
-  - the base of `^` is last guarded by `(< k 0)`, with `k` the exponent as written.
+  - each `$if` the operand is inside a branch of gives its condition, for the then branch, or its condition negated,
+    for the else branch. Negating swaps `$eq` and `$ne`, `$lt` and `$ge`, and `$gt` and `$le`;
+  - the base of `$pow` is last guarded by `($lt k 0)`, with `k` the exponent as written.
 
 Some positions put a membership on a value too, and each gives a requirement with no guards:
 
@@ -156,7 +156,7 @@ binding time is constant or parameter.
 - **Call-time:** any other requirement is a **call requirement**, checked at invoke, when its operand is
   evaluated.
 - A requirement whose operand is a constant in its membership holds whatever any value is, and is neither: so
-  `(if (> h 0) (/ 1 2) 0)`, with `h` a variable, gives no call requirement.
+  `($if ($gt h 0) ($ratio 1 2) 0)`, with `h` a variable, gives no call requirement.
 
 The written rules and the declared requirements are checked by the same rule. One over constants alone is checked
 here: a rule that doesn't hold, or a declared requirement whose guards hold and whose term is outside its membership,
@@ -172,14 +172,14 @@ it fails, or a node inside it is past the bound (below), and that is the one rep
 a variable, a quotient or a remainder, the terms that an inversion gives values on its way down among them, a
 division's `c·k` and `c·k + m` in its defining equation, at the division's path ([`levels.md`](levels.md), L3), and
 the terms of a block's equations, which take their values forward once the block is solved. So is each partial result
-of a `+` or a `*` with more than two arguments, taken from the left ([`format.md`](format.md), Operators): with
-`n = 2³⁰`, `(* n n (/ 1 n))` is past the bound, since `n·n` is, though its result is `2³⁰`, while
-`(* (/ 1 n) n n)` is not. An inversion's way down goes through the partial results between the top and the
-unknown: when `(+ x a b)` must be `v`, the partial `x + a` is `v − b`, and then `x` is `v − b − a`. The partials
-to the unknown's left are values too, taken forward: in `(+ a b x)`, `a + b` is checked before `x` is
+of a `$add` or a `$mul` with more than two arguments, taken from the left ([`format.md`](format.md), Operators): with
+`n = 2³⁰`, `($mul n n ($ratio 1 n))` is past the bound, since `n·n` is, though its result is `2³⁰`, while
+`($mul ($ratio 1 n) n n)` is not. An inversion's way down goes through the partial results between the top and the
+unknown: when `($add x a b)` must be `v`, the partial `x + a` is `v − b`, and then `x` is `v − b − a`. The partials
+to the unknown's left are values too, taken forward: in `($add a b x)`, `a + b` is checked before `x` is
 `v − (a + b)`. Where any partial is past the bound, the unknown has no value. A partial
 result past the bound is a `bound` failure at its operator's node. Nothing else on the way to a value is one: a
-value is a number, bounded once reduced, so an operation's own arithmetic is not a value (`(* 2/3 3/2)` is 1), and
+value is a number, bounded once reduced, so an operation's own arithmetic is not a value (`($mul 2/3 3/2)` is 1), and
 neither is a block's solve, whose determinant, elimination and factorization are each implementation's own; its
 terms are values. A power's partial powers are bounded when it is, so a power has no partial results to check. A division's quotient
 and remainder don't read each other: when one is past the bound, the other keeps its value.
@@ -194,14 +194,14 @@ A sym is never past the bound by itself: its value is its definition's, so the f
 `let.s.be` in the long form. A node past the bound has no value, as an operator whose requirement fails has none: what reads it is not checked
 (resolve), passed over (instantiate) or tainted (invoke). A term that reads a sym outside its own membership is
 still checked for its bound, as for an operator's requirement. An implementation need not compute a value to know that it
-is past the bound: `(^ 9 (^ 9 9))` is.
+is past the bound: `($pow 9 ($pow 9 9))` is.
 
 Requirements are written over the terms as written, so a guard may name syms. The parameters an implied rule
 **reads** are those its operand and its guards read, through the syms they name.
 
-For example, in `(if (> t 0) (/ 1 t) 0)` with `t` a parameter, the divisor's requirement is `rat_ne_0` at its term
-path, under the guard `(> t 0)`. It always holds, so no value of `t` is refused. Under `(if (> t 0) 0 (/ 1 t))` it
-is guarded by `(<= t 0)`, and `t = 0` is refused.
+For example, in `($if ($gt t 0) ($ratio 1 t) 0)` with `t` a parameter, the divisor's requirement is `rat_ne_0` at its term
+path, under the guard `($gt t 0)`. It always holds, so no value of `t` is refused. Under `($if ($gt t 0) 0 ($ratio 1 t))` it
+is guarded by `($le t 0)`, and `t = 0` is refused.
 
 Together, these make up the **parameter domain**, which the process template publishes, so a caller sees it before
 instantiating:
@@ -236,7 +236,7 @@ profile.
 
 An inversion is admitted on the assumption that its equation is one-to-one in the unknown. Where that depends on
 parameter values, determine records the condition, in the form of a requirement (resolve): a membership at a term
-path, with its guards. For example, `rat_ne_0` at `tile` to solve `h_win` from `(* h_win tile)`;
+path, with its guards. For example, `rat_ne_0` at `tile` to solve `h_win` from `($mul h_win tile)`;
 `{domain: rat, gt: 0, ne: 1}` at `c` in `c ^ e`; or, when `e`'s sign is not known, `{domain: int, mod: 2, rem: 1}`
 at `k` in `e ^ k` ([`levels.md`](levels.md), L5). Evaluating an expression needs none of these: they come from
 solving for a variable, so they are not rules of the parameter domain. They are ordered by `at`. Where the
