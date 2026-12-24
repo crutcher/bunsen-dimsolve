@@ -55,16 +55,16 @@ An implementation's **profile** is its level plus its extensions. For example: `
   is above the level, the contract is beyond profile. Its `needs` is the highest such level, and its `at` the first
   such equation in path order, both for information only ([`format.md`](format.md)). The equations are the accepted
   dims and the equality rules. A `let` definition always defines its sym (L0), so it is never such an equation: it
-  counts through the equations that read its sym, which read what it reads. With `let: {sq: ($pow w 2)}` and
-  `rules: {r: ($eq h ($abs sq))}` at L1, the contract is stuck at `rules.r`; a `let` that no equation reads
+  counts through the equations that read its sym, which read what it reads. With `let: {sq: [$pow, w, 2]}` and
+  `rules: {r: [$eq, h, [$abs, sq]]}` at L1, the contract is stuck at `rules.r`; a `let` that no equation reads
   leaves what it reads free. A comparison rule is a check, never an equation, since no
   level solves from it (L4), so the rounds are never stuck on one; nor on a declared requirement or a yielded dim.
   This is decided before the under-determined part (L1): the contract is not `undetermined` at a level that could
-  not solve through all it reads. With `x: [($abs ($sub w 4)), ($pow w 2)]`, L4 splits the `$abs`, which binds `w` in each
+  not solve through all it reads. With `x: [[$abs, [$sub, w, 4]], [$pow, w, 2]]`, L4 splits the `$abs`, which binds `w` in each
   case, and `x₁` is a check: L4 solves it, though it writes `$pow`.
 
-For example, `x: [h, w, ($max h w)]` with `yields: {y: [($abs ($sub h w))]}` is solved at L0: `h` and `w` are read
-directly, `x₂` is a check, and `y₀` is evaluated forward. `x: [($abs ($sub w 4))]` is beyond profile below L4, which
+For example, `x: [h, w, [$max, h, w]]` with `yields: {y: [[$abs, [$sub, h, w]]]}` is solved at L0: `h` and `w` are read
+directly, `x₂` is a check, and `y₀` is evaluated forward. `x: [[$abs, [$sub, w, 4]]]` is beyond profile below L4, which
 splits the `$abs` into its two cases.
 
 ## The running example
@@ -92,9 +92,9 @@ inversion.
   bounds allowed (`[1, ..)`). Dim positions are implicitly ℤ ∩ [1, ∞).
 - **Operators:** the whole language, evaluated forward only ([What a level cuts](#what-a-level-cuts)). The operators
   L0 introduces are integer and rational literals; variable and sym names; `$add`, `$sub`, `$neg`, `$mul`,
-  and exact `$ratio`, between any expressions; parentheses; and the relation `$eq`.
+  and exact `$ratio`, between any expressions, nested to any depth; and the relation `$eq`.
 - **Binding:** a variable is bound only by a **direct read** (an accepted dim whose expression is that variable
-  alone, so `b := a₀`), or by an **equality rule** with the variable alone on one side, `($eq x e)` or `($eq e x)`, whose
+  alone, so `b := a₀`), or by an **equality rule** with the variable alone on one side, `[$eq, x, e]` or `[$eq, e, x]`, whose
   other side reads, directly or through syms, only constants, parameters and variables already bound.
 - **Reference determination** ([`stages.md`](stages.md), invoke): which equation defines each variable, chosen in
   rounds:
@@ -109,7 +109,7 @@ inversion.
   An accepted dim or an equality rule that binds no variable is a check, and so is the defining equation of an
   opened division ([L3](#l3-quasi-affine)) whose quotient and remainder are bound with its dividend, as they are at
   L0. A `let` definition always defines its sym, and is never a check. For example, with
-  `accepts: {x: [b, b, n]}` and `rules: {wide: ($eq w ($mul 2 n))}`, round 0 binds `b := x₀` and `n := x₂`, and round 1
+  `accepts: {x: [b, b, n]}` and `rules: {wide: [$eq, w, [$mul, 2, n]]}`, round 0 binds `b := x₀` and `n := x₂`, and round 1
   binds `w` by `wide`. `x₁` is a check: given `x: [2, 3, 5]`, the invocation is rejected, with one failure:
   `equality` at `accepts.x[1]`, with the value `2`.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
@@ -161,7 +161,7 @@ The committed *triangular* family: each variable is defined by one equation, fro
   rounds, from the first such equation in path order. Then L0's rounds run again, and so on, until a round of inversion binds
   nothing. A contract that L0 solves gets the same determination at L1, and so the same outcomes.
 
-  For example, with `accepts: {a: [b, ($add x b)]}` and `rules: {twice: ($eq x ($mul 2 b))}`, `b := a₀`, then L0 binds
+  For example, with `accepts: {a: [b, [$add, x, b]]}` and `rules: {twice: [$eq, x, [$mul, 2, b]]}`, `b := a₀`, then L0 binds
   `x` by `twice`, though `a₁` comes first in path order and could be inverted for it. `a₁` is a check.
 
   **Round numbers.** Round 0 is the direct reads, and is numbered 0 even when it binds nothing. Each later round,
@@ -187,9 +187,9 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   `$sub`, `$neg`, `$mul` with at most one factor that holds an unbound variable, and `$ratio` with none in its divisor, counting
   through syms. It is then `Σ cᵥ·v + d = 0`, its left side less its right. Each **coefficient** `cᵥ` and the rest
   `d` read only constants, parameters, bound variables and accepted dims. A variable that occurs more than once has
-  the sum of its coefficients. A term that reads only constants is its value, as at resolve: `($max 1 2)` is 2, not a
+  the sum of its coefficients. A term that reads only constants is its value, as at resolve: `[$max, 1, 2]` is 2, not a
   symbol. A power in a coefficient follows L5's rule for coefficients (Coefficients), at every level from L2. A
-  coefficient with no value as a rational function, such as `1/(k − k)` in `($ratio w ($sub k k))`, makes
+  coefficient with no value as a rational function, such as `1/(k − k)` in `[$ratio, w, [$sub, k, k]]`, makes
   its equation not affine.
 - **Rank:** the rank of a set of affine equations, in the unbound variables, is taken over the values they read
   treated as symbols: each coefficient is a rational function of the parameters and bound variables it reads, and
@@ -203,18 +203,18 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   unknown that occurs more than once in it, or that L1 can't invert.
 
   An equation **reads** a variable here as at every level: where the variable occurs in it, counting through syms,
-  whatever its coefficient. So `($add w ($mul 0 h) 1)` reads `h`, and binds `w` only once `h` is bound: with
-  `accepts: {a: [($add h ($mul k w)), ($add w ($mul 0 h) 1)]}`, no round binds either, and the contract is beyond profile.
+  whatever its coefficient. So `[$add, w, [$mul, 0, h], 1]` reads `h`, and binds `w` only once `h` is bound: with
+  `accepts: {a: [[$add, h, [$mul, k, w]], [$add, w, [$mul, 0, h], 1]]}`, no round binds either, and the contract is beyond profile.
 
-  For example, with `accepts: {a: [($add h w), ($add h w), ($sub h w)]}`, the basis is `a₀` and `a₂`: `a₁` adds no rank. The
+  For example, with `accepts: {a: [[$add, h, w], [$add, h, w], [$sub, h, w]]}`, the basis is `a₀` and `a₂`: `a₁` adds no rank. The
   block `{a₀, a₂}` binds `h` and `w`, and `a₁` is a check.
 - **Solving a block** is exact rational elimination, given every value its equations read. Each variable it binds
   reads all of them, so it is tainted when any is, and its membership checks its integrality.
 - **Determinacy:** a block is nonsingular over its coefficients as symbols. Whether it is nonsingular for given
   values is decided at the earliest stage at which that is known ([`stages.md`](stages.md), rule 1): the stage of
   its determinant's numerator, with the determinant as a rational function in lowest terms. That is constant when
-  the numerator is a constant, and otherwise the latest stage of what it reads. So coefficients `($add k ($sub n n))` and
-  `($ratio ($mul k n) n)`, which are `k`, are known at instantiate, though each is written with a variable bound at the
+  the numerator is a constant, and otherwise the latest stage of what it reads. So coefficients `[$add, k, [$sub, n, n]]` and
+  `[$ratio, [$mul, k, n], n]`, which are `k`, are known at instantiate, though each is written with a variable bound at the
   call; and a determinant `k/n` is decided at instantiate, since its denominator is nonzero by `$ratio`'s requirement.
   - **constant:** it always is;
   - **parameter:** unless its determinant is a nonzero constant, it is a **block condition**, a determinacy
@@ -229,7 +229,7 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   basis of the affine equations left, with an edge wherever a coefficient is not 0, together with the equations
   left that are not affine, with an edge wherever one reads a variable. Its under-determined part gives
   `undetermined`, with `free` its variables. Since L2 sees rank, a contract's `free` can differ between levels:
-  `accepts: {a: [($add h w), ($mul 2 ($add h w)), ($add u v)]}` leaves `u` and `v` free at L1, and `h`, `u`, `v` and `w` at L2,
+  `accepts: {a: [[$add, h, w], [$mul, 2, [$add, h, w]], [$add, u, v]]}` leaves `u` and `v` free at L1, and `h`, `u`, `v` and `w` at L2,
   where `a₁` adds no rank.
 - **Beyond profile:** unbound variables with no under-determined part, when no round binds more: products of unknowns,
   which only `monomial` takes, or worse.
@@ -238,18 +238,18 @@ The committed *linear* family: blocks of equations solved together, by exact rat
 
 Class B of #3: `$div`, `$mod`, `$floor` and `$ceil`, solved by opening each division into a quotient and a remainder.
 
-- **Operators:** `($div e c)`, `($mod e c)`, `($floor e)` and `($ceil e)`, with the floored convention. A divisor `c`
+- **Operators:** `[$div, e, c]`, `[$mod, e, c]`, `[$floor, e]` and `[$ceil, e]`, with the floored convention. A divisor `c`
   must be positive: that is the operator's own requirement, `rat_gt_0` ([`format.md`](format.md)).
 - **Forward:** always.
 - **Divisions.** Dividing a **dividend** `e` by a divisor `c` gives a **quotient** `k` and a **remainder** `m`, with
-  `e = c·k + m`, `k` an integer and `0 ≤ m < c`. `($div e c)` is the quotient, and `($mod e c)` the remainder.
-  `($floor e)` is the quotient of `e` by 1, and `($ceil e)` is the negation of the quotient of `($neg e)` by 1.
+  `e = c·k + m`, `k` an integer and `0 ≤ m < c`. `[$div, e, c]` is the quotient, and `[$mod, e, c]` the remainder.
+  `[$floor, e]` is the quotient of `e` by 1, and `[$ceil, e]` is the negation of the quotient of `[$neg, e]` by 1.
   Terms whose dividends are the same expression, as written, and whose divisors are too, are of one division:
-  `($div h 32)` and `($mod h 32)` share their quotient and remainder, and `($floor x)` is `($div x 1)`. A division's
+  `[$div, h, 32]` and `[$mod, h, 32]` share their quotient and remainder, and `[$floor, x]` is `[$div, x, 1]`. A division's
   **first term** is the first of its terms in path order.
 - **Opening.** A division is **opened** when its dividend reads a variable and its divisor reads none. Its
   quotient and remainder are then **unknowns**, as the variables are, and every term of it reads them, not its
-  dividend: in `($add ($div h 32) w)`, the term `($div h 32)` reads the quotient. Its **defining equation**,
+  dividend: in `[$add, [$div, h, 32], w]`, the term `[$div, h, 32]` reads the quotient. Its **defining equation**,
   `e = c·k + m`, joins the equations, at the path of its first term's first argument (`.$div[0]` or `.$mod[0]`). A division that is
   not opened is evaluated forward, as at L2: an unknown under it is not solved through it.
 - **Reference determination:** lowest level first. The rounds of L0, L1 and L2 run as before, over the variables.
@@ -259,9 +259,9 @@ Class B of #3: `$div`, `$mod`, `$floor` and `$ceil`, solved by opening each divi
   unknowns, and the rounds go on, L0's, inversion and blocks, with the defining equations among the equations,
   until a round of blocks binds nothing again.
 
-  For example, with `accepts: {a: [($div h 32), ($mod h 32)]}`, the rounds over the variables bind nothing. Then a
+  For example, with `accepts: {a: [[$div, h, 32], [$mod, h, 32]]}`, the rounds over the variables bind nothing. Then a
   round of inversion binds the quotient by `a₀` and the remainder by `a₁`, and L0's next round binds `h` by the
-  defining equation, `h = 32·k + m`. With `accepts: {a: [h, ($div h 32)]}`, round 0 binds `h`, the division is bound
+  defining equation, `h = 32·k + m`. With `accepts: {a: [h, [$div, h, 32]]}`, round 0 binds `h`, the division is bound
   with it, and `a₁` is an `equality` check, as at L2.
 - **Ranges.** A quotient or a remainder that an equation or a block binds is checked when it is bound, before
   anything reads it: the quotient must be an integer, and the remainder must lie in `[0, c)`. A failure is
@@ -274,11 +274,11 @@ Class B of #3: `$div`, `$mod`, `$floor` and `$ceil`, solved by opening each divi
 - **Undetermined:** as at L2, over the unknowns, quotients and remainders included, when they have joined. When the
   under-determined part holds only variables, the determination is `undetermined`, with them as `free`. When it holds a
   quotient or a remainder, the accepted shapes leave a stride family, which the quotient's integrality and the
-  remainder's range may still pin (`($floor h)`, with `h` an integer, is `h`). L3 doesn't decide that: the contract
-  is beyond profile, needing `propagate`. With `accepts: {a: [($div h 32)]}` alone, the quotient is bound, and `h`
+  remainder's range may still pin (`[$floor, h]`, with `h` an integer, is `h`). L3 doesn't decide that: the contract
+  is beyond profile, needing `propagate`. With `accepts: {a: [[$div, h, 32]]}` alone, the quotient is bound, and `h`
   and the remainder are left.
 - **Beyond profile:** unknowns left unbound with no under-determined part, as at L2: `monomial`, or worse. A
-  division whose divisor reads a variable is not opened, so `($div h w)` with `w` bound defines nothing.
+  division whose divisor reads a variable is not opened, so `[$div, h, w]` with `w` bound defines nothing.
 - **Results** name no quotient or remainder: a witness, `free`, and a block condition's `variables` hold only
   variables. A block condition's `block` lists a defining equation by its path.
 
@@ -286,7 +286,7 @@ Class B of #3: `$div`, `$mod`, `$floor` and `$ceil`, solved by opening each divi
 
 Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
 
-- **Operators:** `($min e₁ … eₙ)` and `($max e₁ … eₙ)`, with two arguments or more; `($abs e)`; and `($if p e₁ e₂)`,
+- **Operators:** `[$min, e₁, …, eₙ]` and `[$max, e₁, …, eₙ]`, with two arguments or more; `[$abs, e]`; and `[$if, p, e₁, e₂]`,
   with its short forms ([`format.md`](format.md)), where `p` is a relation. Each is a **piecewise term**.
 - **Relations:** `$lt`, `$le`, `$gt`, `$ge` and `$ne`, in rules, in declared requirements' guards, and as an `$if`'s
   condition. A comparison rule is only ever a check: no value is solved from it. `$ne` gives no bound either, so
@@ -294,12 +294,12 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
 - **Forward:** always.
 - **Pieces.** A piecewise term is one of its **pieces** wherever that piece's **guards** hold. The guards of one
   term's pieces never hold together, and one piece's always hold:
-  - `($if p e₁ e₂)` is `e₁` where `p` holds, and `e₂` where its negation does: `($lt a b)` negates to `($ge a b)`,
-    and `($eq a b)` to `($ne a b)`;
-  - `($min e₁ … eₙ)` is `eᵢ` where `eᵢ` is less than each argument before it, and no greater than each after it, so
-    that a tie goes to the first: `($min a b)` is `a` where `($le a b)`, and `b` where `($lt b a)`;
-  - `($max e₁ … eₙ)` likewise, with greater for less: `($max a b)` is `a` where `($ge a b)`, and `b` where `($gt b a)`;
-  - `($abs e)` is `e` where `($ge e 0)`, and `($neg e)` where `($lt e 0)`.
+  - `[$if, p, e₁, e₂]` is `e₁` where `p` holds, and `e₂` where its negation does: `[$lt, a, b]` negates to `[$ge, a, b]`,
+    and `[$eq, a, b]` to `[$ne, a, b]`;
+  - `[$min, e₁, …, eₙ]` is `eᵢ` where `eᵢ` is less than each argument before it, and no greater than each after it, so
+    that a tie goes to the first: `[$min, a, b]` is `a` where `[$le, a, b]`, and `b` where `[$lt, b, a]`;
+  - `[$max, e₁, …, eₙ]` likewise, with greater for less: `[$max, a, b]` is `a` where `[$ge, a, b]`, and `b` where `[$gt, b, a]`;
+  - `[$abs, e]` is `e` where `[$ge, e, 0]`, and `[$neg, e]` where `[$lt, e, 0]`.
 - **Inversion:** none through a piecewise term. An equation that reads one over an unknown not yet bound defines
   nothing through it, and is not affine in that unknown.
 - **Reference determination:** lowest level first. L3's rounds run as before, and a piecewise term whose operands
@@ -311,9 +311,9 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   are stuck, so the cases form a tree. A case's **choices** are the pieces chosen on the way to it, in split
   order, and cases are in **case order**: by their choices, each split's pieces in the order above.
 
-  For example, with `accepts: {x: [($abs ($sub w 4))]}`, the rounds bind nothing, and the `$abs` term is split. In the
-  first case, it is `($sub w 4)`, with the guard `($ge ($sub w 4) 0)`, and L1 binds `w = x₀ + 4`. In the second, it is
-  `($neg ($sub w 4))`, with the guard `($lt ($sub w 4) 0)`, and `w = 4 − x₀`. With `accepts: {x: [h, ($max h 1)]}`, round 0
+  For example, with `accepts: {x: [[$abs, [$sub, w, 4]]]}`, the rounds bind nothing, and the `$abs` term is split. In the
+  first case, it is `[$sub, w, 4]`, with the guard `[$ge, [$sub, w, 4], 0]`, and L1 binds `w = x₀ + 4`. In the second, it is
+  `[$neg, [$sub, w, 4]]`, with the guard `[$lt, [$sub, w, 4], 0]`, and `w = 4 − x₀`. With `accepts: {x: [h, [$max, h, 1]]}`, round 0
   binds `h`, the `$max` is evaluated forward, and `x₁` is an `equality` check, as at L3.
 - **Guards** are checked at the earliest stage that has the values they read ([`stages.md`](stages.md), rule 1):
   of constants, at determine, as above; of parameters, at instantiate, where a case with a false guard is dropped
@@ -351,7 +351,7 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   which a quotient that must be nonzero is 0 holds for no input, and is dropped; when every case is, the instance
   is vacuous.
 - **Undetermined:** as at L3, before any split. A case whose rounds leave unknowns unbound with an
-  under-determined part, as `($max h 1)` does where `($lt h 1)`, leaves a family of values that its guards and the
+  under-determined part, as `[$max, h, 1]` does where `[$lt, h, 1]`, leaves a family of values that its guards and the
   memberships may still pin. L4 doesn't decide that: the contract is beyond profile, needing `propagate`.
 - **Beyond profile:** a case left with an under-determined part, as above; or one left with unknowns unbound, no
   under-determined part, and no term to split, as at L3: `monomial`, or worse.
@@ -362,7 +362,7 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
 
 Class F of #3, and constant powers: `$pow`, inverted by exact roots and exact discrete logs.
 
-- **Operators:** `($pow b e)`, the power, with its operand memberships ([`format.md`](format.md)): the exponent `e` is an
+- **Operators:** `[$pow, b, e]`, the power, with its operand memberships ([`format.md`](format.md)): the exponent `e` is an
   integer, and the base `b` is nonzero where the exponent is negative.
 - **Forward:** always, within ℚ.
 - **Inversion:** L1's inversion goes through `$pow` too, in L1's round. With the value `v` that the power must take:
@@ -389,18 +389,18 @@ Class F of #3, and constant powers: `$pow`, inverted by exact roots and exact di
   `v`, and the unknown has no value. Like a requirement, it is checked on the way down, after the requirements at
   its step, and the way stops there.
 - **Coefficients** (L2): a power whose exponent is a constant integer is a product of its base with itself, or the
-  reciprocal of one, and `($pow b 0)` is 1. Any other power is one symbol, the same for powers written the same way.
+  reciprocal of one, and `[$pow, b, 0]` is 1. Any other power is one symbol, the same for powers written the same way.
 
   A power whose constant exponent `e` is past the bound's exponent limit in magnitude
-  ([`format.md`](format.md), Numbers) is its base when `e` is odd, and its base squared when `e` is even, whatever `e`'s sign, so `($pow k -71)` is `k`: it is
+  ([`format.md`](format.md), Numbers) is its base when `e` is odd, and its base squared when `e` is even, whatever `e`'s sign, so `[$pow, k, -71]` is `k`: it is
   bounded only where its base is 0, 1 or −1, and there that is its value. Its node still takes its value and meets
-  the bound wherever forward evaluation reaches it. So `($pow k 70)` is `k²` in a coefficient, and with `k = 2` the
-  node `($pow k 70)` is past the bound, at instantiate. The rule is exact where the power is bounded, not an identity:
-  `($mul ($pow k 35) ($pow k 35))` is `k⁷⁰`, since each factor is within the limit.
+  the bound wherever forward evaluation reaches it. So `[$pow, k, 70]` is `k²` in a coefficient, and with `k = 2` the
+  node `[$pow, k, 70]` is past the bound, at instantiate. The rule is exact where the power is bounded, not an identity:
+  `[$mul, [$pow, k, 35], [$pow, k, 35]]` is `k⁷⁰`, since each factor is within the limit.
 - **Reference determination:** as at L4, with L1's rounds of inversion going through `$pow`.
 
   For example, with `for_some: {h: {domain: int, ge: 1}, n: {domain: int}}` and
-  `accepts: {a: [($pow h 2), ($pow 2 n)]}`, round 0 binds nothing, and the round of inversion binds `h` by `a₀` and `n`
+  `accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}`, round 0 binds nothing, and the round of inversion binds `h` by `a₀` and `n`
   by `a₁`. `h`'s membership excludes the negative numbers, so `h` is the root at or above 0. Given `[9, 8]`, `h` is
   3 and `n` is 3. Given `[7, 8]`, the invocation is rejected with `inverse` at `accepts.a[0]`, with the
   value 7; given `[9, 6]`, with `inverse` at `accepts.a[1]`, with 6. With `h: {domain: int}`, `h`'s sign
@@ -439,7 +439,7 @@ exposed, and must be determined, as at the level (#5).
   nothing has alone on one side, with no unknown not bound on its other side. It is bound by the first such
   equation in path order, as a variable is bound by an equality rule (L0), and the rounds go on. Its value is the
   other side's, and what reads it reads that value: its definition is not evaluated. For example, with
-  `let: {tokens: ($mul gh gw)}` and `accepts: {t: [b, tokens]}`, `t₁` seals `tokens`.
+  `let: {tokens: [$mul, gh, gw]}` and `accepts: {t: [b, tokens]}`, `t₁` seals `tokens`.
 - **What follows the rounds.** A split (L4), the under-determined part and beyond profile consider only the
   determined variables and the quotients and remainders. Latent variables the rounds leave unbound are left out.
 - **Non-escape.** Every equation, check and yielded dim reads a latent variable that the rounds leave unbound only
@@ -466,10 +466,10 @@ exposed, and must be determined, as at the level (#5).
   existence condition is decided only where its values are a congruence, because **the bounds can't bind:** some
   variables have neither bound, and the greatest common divisor `g` of their coefficients divides every coefficient.
   Those variables alone reach every value `b + g·k`, whatever values the others take, so no bound limits the values:
-  the requirement is `{domain: int}`, with `mod: g, rem: b mod g` when `g > 1`. So `($add ($mul 2 p) ($mul 6 q) 1)`, with `p`
+  the requirement is `{domain: int}`, with `mod: g, rem: b mod g` when `g > 1`. So `[$add, [$mul, 2, p], [$mul, 6, q], 1]`, with `p`
   unbounded, requires `{domain: int, mod: 2, rem: 1}`, whatever `q`'s bounds.
 
-  Every other sealed affine node is beyond profile, where the bounds bind: `($add ($mul 3 h) ($mul 5 w))` with `h, w ≥ 1`
+  Every other sealed affine node is beyond profile, where the bounds bind: `[$add, [$mul, 3, h], [$mul, 5, w]]` with `h, w ≥ 1`
   takes 8, 11, 13, 14, and every integer from 16 on, which no stride-interval describes. Every sealed node must
   be a sealed product or a sealed affine node whose condition is decided: otherwise the determination is beyond
   profile, needing the level and `latent`, at the first sealed node in path order that isn't one. A latent variable left unbound that no sealed node reads is read by
@@ -482,7 +482,7 @@ exposed, and must be determined, as at the level (#5).
 - **Results** give no latent variable's value. A witness holds only determined variables.
 
 For example, `all-features` ([`format.md`](format.md), Examples) has `gh` and `gw` latent, with
-`{domain: int, ge: 1}`, and `tokens: ($mul gh gw)`, which `t₁` seals. `gh` and `gw` are left unbound, and are read only
+`{domain: int, ge: 1}`, and `tokens: [$mul, gh, gw]`, which `t₁` seals. `gh` and `gw` are left unbound, and are read only
 through `tokens`, so nothing exposes them. `tokens` is a sealed product, so its existence condition is
 `{domain: int, ge: 1}` at `let.tokens`, checked at invoke. With `yields: {z: [gh]}`, `z₀` reads `gh` other
 than through `tokens`: the determination is `undetermined`, with `free: [gh]`.
