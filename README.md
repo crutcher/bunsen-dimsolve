@@ -13,7 +13,7 @@ the constraint that failed.
 contract:
   params: {tile: {domain: int, ge: 1}}                          # fixed once per instance
   for_some: {b: {domain: int, ge: 1}, h: {domain: int, ge: 1}}  # solved on each call
-  accepts: {x: [b, ($mul h tile)]}
+  accepts: {x: [b, [$mul, h, tile]]}
   yields: {y: [b, h]}
 instances: {t8: {tile: 8}}
 invocations:
