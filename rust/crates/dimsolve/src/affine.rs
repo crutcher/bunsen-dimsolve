@@ -986,7 +986,7 @@ instances: {}",
         assert_eq!(f.divisors.len(), 1);
         assert_eq!(
             sys.term(f.divisors[0]).at.to_string(),
-            "contract.accepts.a[0]/1/1"
+            "accepts.a[0].+[1]./[1]"
         );
         let mut c = Coefficients::new(&sys);
         // 1 + 1/d is not 0, nor a constant.

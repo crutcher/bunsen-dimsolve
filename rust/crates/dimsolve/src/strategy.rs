@@ -685,14 +685,14 @@ instances: {}
         // n = 1 fails its membership, and a's rest reads it: h and w are
         // tainted, so w's membership, which 4/3 fails, is not reported.
         let call = given(&[&[1], &[8, 3], &[7, 1]]);
-        let reference = vec!["membership contract.for_some.n 1".to_string()];
+        let reference = vec!["membership for_some.n 1".to_string()];
         assert_eq!(
             under_each(FACTORED, &[2], &call),
             [reference.clone(), reference, vec!["bare".into()]]
         );
         // A given that fails the dims' membership taints it too.
         let call = given(&[&[2], &[8, 0], &[7, 1]]);
-        let reference = vec!["membership contract.accepts.a[1] 0".to_string()];
+        let reference = vec!["membership accepts.a[1] 0".to_string()];
         assert_eq!(
             under_each(FACTORED, &[2], &call),
             [reference.clone(), reference, vec!["bare".into()]]
@@ -710,7 +710,7 @@ contract:
         let b = crate::rational::BOUND;
         let t = compile(text, alone(Strategy::Factored));
         assert_eq!(t.sections()[0].factor.len(), 1);
-        let reference = vec!["bound contract.for_some.h".to_string()];
+        let reference = vec!["bound for_some.h".to_string()];
         assert_eq!(
             under_each(text, &[], &given(&[&[b, b]])),
             [reference.clone(), reference, vec!["bare".into()]]
@@ -727,12 +727,9 @@ contract:
     fn a_bare_rejection_is_run_again_through_the_reference_strategy() {
         let call = given(&[&[2], &[9, 3], &[7, 1]]);
         // h + 2w = 7, h - w = 3: w = 4/3, h = 13/3.
-        let reference = [
-            "membership contract.for_some.h 13/3",
-            "membership contract.for_some.w 4/3",
-        ]
-        .map(String::from)
-        .to_vec();
+        let reference = ["membership for_some.h 13/3", "membership for_some.w 4/3"]
+            .map(String::from)
+            .to_vec();
         // With no reference section kept, the reference plan is made from the
         // shared part.
         for target in [

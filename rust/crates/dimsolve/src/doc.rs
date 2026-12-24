@@ -196,13 +196,13 @@ impl Doc {
     /// };
     ///
     /// let d = Doc::map([
-    ///     ("at", Doc::str("contract.accepts.x[1]")),
+    ///     ("at", Doc::str("accepts.x[1]")),
     ///     ("value", Doc::Num("3/2".parse().unwrap())),
     ///     ("count", Doc::Num(Rat::from(2))),
     /// ]);
     /// assert_eq!(
     ///     d.to_yaml(),
-    ///     "at: \"contract.accepts.x[1]\"\nvalue: \"3/2\"\ncount: 2\n"
+    ///     "at: \"accepts.x[1]\"\nvalue: \"3/2\"\ncount: 2\n"
     /// );
     /// ```
     pub fn to_yaml(&self) -> String {
@@ -495,7 +495,7 @@ mod tests {
             (
                 "problems",
                 Doc::List(vec![Doc::map([
-                    ("at", Doc::str("(root)")),
+                    ("at", Doc::str("$case")),
                     ("code", Doc::str("yaml")),
                 ])]),
             ),
@@ -506,7 +506,7 @@ mod tests {
                         "implied",
                         Doc::List(
                             (0..5)
-                                .map(|i| item(&format!("contract.yields.y[{i}]/1")))
+                                .map(|i| item(&format!("yields.y[{i}].*[{i}].if[1]")))
                                 .collect(),
                         ),
                     ),
@@ -519,6 +519,8 @@ mod tests {
                     Doc::str("off"),
                     Doc::str("n"),
                     Doc::str("$values.tile"),
+                    Doc::str("$accept.x[0]"),
+                    Doc::str("$case.contract"),
                     Doc::str(""),
                 ]),
             ),
@@ -539,12 +541,12 @@ mod tests {
         let d = Doc::from_yaml(
             &yaml::read(
                 "
-determination: {outcome: beyond_profile, needs: {level: L1, extensions: []}, at: contract.for_some.d}
+determination: {outcome: beyond_profile, needs: {level: L1, extensions: []}, at: for_some.d}
 template:
   implied: [{at: a, membership: {domain: int}, pruned: true}]
 instances:
-  v: {outcome: vacuous, at: contract.rules.r/0}
-  r: {outcome: refused, check: rule, at: contract.rules.r}
+  v: {outcome: vacuous, at: \"rules.r.=[0]\"}
+  r: {outcome: refused, check: rule, at: rules.r}
 invocations:
   j: {outcome: rejected, failures: [{check: rule, at: x}]}
 ",

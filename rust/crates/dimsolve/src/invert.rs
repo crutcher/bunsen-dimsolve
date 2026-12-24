@@ -273,7 +273,7 @@ pub(crate) fn in_divisor(
 /// let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
 /// let inv = try_define(&sys, eqs[0], h, |_| true).unwrap();
 /// assert_eq!(inv.steps.len(), 2);
-/// assert_eq!(inv.conditions(&sys)[0].at.to_string(), "contract.accepts.a[0]/0/1");
+/// assert_eq!(inv.conditions(&sys)[0].at.to_string(), "accepts.a[0].+[0].*[1]");
 /// // A constant other factor of 0: never defines w.
 /// assert!(try_define(&sys, eqs[1], w, |_| true).is_none());
 /// // h occurs twice.
@@ -441,7 +441,7 @@ impl Inversion {
     /// let inv = try_define(&sys, sys.equations()[0], Unknown::Var(VarId(0)), |_| true).unwrap();
     /// let at: Vec<String> = inv.conditions(&sys).iter().map(|r| r.at.to_string()).collect();
     /// // m, the other parameter factor, then k, the numerator above q.
-    /// assert_eq!(at, ["contract.accepts.a[0]/2", "contract.accepts.a[0]/1/0"]);
+    /// assert_eq!(at, ["accepts.a[0].*[2]", "accepts.a[0].*[1]./[0]"]);
     /// ```
     pub fn conditions(
         &self,
@@ -604,7 +604,7 @@ mod tests {
         // A parameter factor: a determinacy condition at its operand.
         assert_eq!(
             defines(&contract("k: {domain: int}", "(* u k 3)")),
-            Some(vec!["contract.accepts.a[0]/1".to_string()])
+            Some(vec!["accepts.a[0].*[1]".to_string()])
         );
         // A call-time factor: checked at invoke, no condition.
         assert_eq!(defines(&contract("", "(* u w)")), Some(vec![]));
@@ -620,7 +620,7 @@ mod tests {
         // With the unknown in the divisor, the numerator is a requirement.
         assert_eq!(
             defines(&contract("k: {domain: int}", "(/ k u)")),
-            Some(vec!["contract.accepts.a[0]/0".to_string()])
+            Some(vec!["accepts.a[0]./[0]".to_string()])
         );
         assert_eq!(defines(&contract("", "(/ 0 u)")), None);
         assert_eq!(defines(&contract("", "(/ w u)")), Some(vec![]));
@@ -661,7 +661,7 @@ mod tests {
     #[test]
     fn the_way_down_goes_through_syms() {
         let text = "contract: {params: {k: {domain: int}}, for_some: {u: {domain: rat}}, let: {s: (* u k)}, accepts: {a: [(+ s 1)]}}\ninstances: {}";
-        assert_eq!(defines(text), Some(vec!["contract.let.s/1".to_string()]));
+        assert_eq!(defines(text), Some(vec!["let.s.*[1]".to_string()]));
     }
 
     #[test]
@@ -710,7 +710,7 @@ mod tests {
             .iter()
             .map(|r| r.at.to_string())
             .collect();
-        assert_eq!(at, ["contract.accepts.a[0]/0/1"]);
+        assert_eq!(at, ["accepts.a[0].div[0].*[1]"]);
         // Its quotient and remainder must be bound; and it never defines them.
         assert!(try_define(&sys, eq, h, |u| u != k).is_none());
         assert!(try_define(&sys, eq, k, |_| true).is_none());

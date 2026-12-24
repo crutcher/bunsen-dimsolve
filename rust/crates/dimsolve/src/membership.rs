@@ -590,15 +590,15 @@ mod tests {
         assert_eq!(
             errs,
             [
-                vec!["contract.params.p.domain"],
-                vec!["contract.params.q.mod"],
-                vec!["contract.params.r.gt"],
-                vec!["contract.params.s.rem"],
-                vec!["contract.params.t.rem"],
-                vec!["contract.params.u.ge"],
-                vec!["contract.params.v.latent"],
-                vec!["contract.params.w.mod"],
-                vec!["contract.params.x.gt"],
+                vec!["params.p.domain"],
+                vec!["params.q.mod"],
+                vec!["params.r.gt"],
+                vec!["params.s.rem"],
+                vec!["params.t.rem"],
+                vec!["params.u.ge"],
+                vec!["params.v.latent"],
+                vec!["params.w.mod"],
+                vec!["params.x.gt"],
             ]
         );
     }
@@ -614,11 +614,11 @@ mod tests {
         assert_eq!(
             errs,
             [
-                vec!["contract.params.a.mod"],
-                vec!["contract.params.b.mod"],
-                vec!["contract.params.c.mod", "contract.params.c.rem"],
-                vec!["contract.params.d.rem"],
-                vec!["contract.params.e.rem"],
+                vec!["params.a.mod"],
+                vec!["params.b.mod"],
+                vec!["params.c.mod", "params.c.rem"],
+                vec!["params.d.rem"],
+                vec!["params.e.rem"],
             ]
         );
     }

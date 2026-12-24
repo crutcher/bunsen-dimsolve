@@ -195,7 +195,7 @@ impl Reference {
     ///     panic!()
     /// };
     /// let at: Vec<String> = r.conditions(&sys).iter().map(|c| c.requirement.at.to_string()).collect();
-    /// assert_eq!(at, ["contract.accepts.a[0]/1"]);
+    /// assert_eq!(at, ["accepts.a[0].*[1]"]);
     /// ```
     pub fn conditions(
         &self,
@@ -274,7 +274,7 @@ impl Reference {
     ///     .iter()
     ///     .map(|b| b.paths(&sys).iter().map(|p| p.to_string()).collect())
     ///     .collect();
-    /// assert_eq!(blocks, [["contract.accepts.a[0]", "contract.accepts.a[1]"]]);
+    /// assert_eq!(blocks, [["accepts.a[0]", "accepts.a[1]"]]);
     /// ```
     pub fn block_conditions(
         &self,
@@ -1151,7 +1151,7 @@ contract:
             unbound,
             Determination::BeyondProfile {
                 needs: Profile::of_level(Level::L1),
-                at: Some(Path::root().key("contract").key("for_some").key("d")),
+                at: Some(Path::contract().key("for_some").key("d")),
             }
         );
         let latent = determination(
@@ -1202,35 +1202,23 @@ contract:
     fn stuck_above_l0_needs_the_level_of_the_term() {
         // h is read only through `max`: the rounds are stuck on it.
         let stuck = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, (max h w)]}}";
-        assert_eq!(
-            beyond(stuck),
-            (Level::L4, "contract.accepts.x[1]".to_string())
-        );
+        assert_eq!(beyond(stuck), (Level::L4, "accepts.x[1]".to_string()));
         // Through `^`, inside a sym.
         let pow = "contract: {for_some: {h: {domain: int}}, let: {sq: (^ h 2)}, accepts: {x: [(+ sq 1)]}}";
-        assert_eq!(
-            beyond(pow),
-            (Level::L5, "contract.accepts.x[0]".to_string())
-        );
+        assert_eq!(beyond(pow), (Level::L5, "accepts.x[0]".to_string()));
         // A comparison rule, the only rule that reads h, is a check, never
         // an equation: nothing is stuck, and h needs L1.
         let rel = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: (< h w)}, accepts: {x: [w]}}";
-        assert_eq!(beyond(rel), (Level::L1, "contract.for_some.h".to_string()));
+        assert_eq!(beyond(rel), (Level::L1, "for_some.h".to_string()));
         // The first stuck equation in path order: L4 splits the `abs`, which
         // binds w.
         let first =
             "contract: {for_some: {w: {domain: int}}, accepts: {x: [(abs (- w 4)), (^ w 2)]}}";
-        assert_eq!(
-            beyond(first),
-            (Level::L4, "contract.accepts.x[0]".to_string())
-        );
+        assert_eq!(beyond(first), (Level::L4, "accepts.x[0]".to_string()));
         // A term above L0 over bound values alone doesn't make it stuck: h
         // needs an inversion of `*`.
         let inversion = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, (max w 2), (* 2 h)]}}";
-        assert_eq!(
-            beyond(inversion),
-            (Level::L1, "contract.for_some.h".to_string())
-        );
+        assert_eq!(beyond(inversion), (Level::L1, "for_some.h".to_string()));
     }
 
     fn l1() -> Profile {
@@ -1294,7 +1282,7 @@ instances: {}
         assert_eq!(
             sys.equation_at(r.defs.vars[0].equation().unwrap())
                 .to_string(),
-            "contract.accepts.a[0]"
+            "accepts.a[0]"
         );
         assert_eq!(r.dim_checks.len(), 1);
         assert_eq!(r.rule_checks.len(), 1);
@@ -1504,8 +1492,8 @@ contract:
     #[test]
     fn l3_binds_a_division_s_parts_then_its_dividend() {
         // The spec's examples (`spec/levels.md`, L3, Reference determination).
-        let k = "k@contract.accepts.a[0]";
-        let m = "m@contract.accepts.a[0]";
+        let k = "k@accepts.a[0]";
+        let m = "m@accepts.a[0]";
         assert_eq!(
             rounds_at(
                 "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}",
@@ -1518,11 +1506,7 @@ contract:
                 "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (div h 32)]}}",
                 &l3()
             ),
-            [vec![
-                "h",
-                "k@contract.accepts.a[1]",
-                "m@contract.accepts.a[1]"
-            ]]
+            [vec!["h", "k@accepts.a[1]", "m@accepts.a[1]"]]
         );
         // The quotient by a[0], then h by a[1], which reads it, and the
         // remainder by the defining equation.
@@ -1624,17 +1608,11 @@ instances: {}
             blocks_at_l2(BLOCKS),
             [
                 (
-                    vec![
-                        "contract.accepts.a[0]".to_string(),
-                        "contract.accepts.a[1]".to_string()
-                    ],
+                    vec!["accepts.a[0]".to_string(), "accepts.a[1]".to_string()],
                     vec!["h".to_string(), "w".to_string()]
                 ),
                 (
-                    vec![
-                        "contract.accepts.p[0]".to_string(),
-                        "contract.accepts.p[1]".to_string()
-                    ],
+                    vec!["accepts.p[0]".to_string(), "accepts.p[1]".to_string()],
                     vec!["s".to_string(), "t".to_string()]
                 ),
             ]
@@ -1648,7 +1626,7 @@ instances: {}
             .iter()
             .map(|d| sys.accepts[d.shape.0].dims[d.index].at.to_string())
             .collect();
-        assert_eq!(checks, ["contract.accepts.a[2]"]);
+        assert_eq!(checks, ["accepts.a[2]"]);
         assert!(r.rule_checks.is_empty());
         // At L1 it is beyond the profile.
         assert!(matches!(
@@ -1684,7 +1662,7 @@ instances: {}
             at_l2(text),
             Determination::BeyondProfile {
                 needs: Profile::new(Level::L2, [Extension::Monomial]),
-                at: Some(Path::root().key("contract").key("for_some").key("h")),
+                at: Some(Path::contract().key("for_some").key("h")),
             }
         );
         // Once h is bound, a[1] binds w.
@@ -1733,10 +1711,7 @@ instances: {}
             assert_eq!(
                 blocks_at_l2(&text),
                 [(
-                    vec![
-                        "contract.accepts.a[0]".to_string(),
-                        "contract.accepts.a[2]".to_string()
-                    ],
+                    vec!["accepts.a[0]".to_string(), "accepts.a[2]".to_string()],
                     vec!["h".to_string(), "w".to_string()]
                 )]
             );
@@ -1772,7 +1747,7 @@ instances: {}
             at_l2(text),
             Determination::BeyondProfile {
                 needs: Profile::new(Level::L2, [Extension::Monomial]),
-                at: Some(Path::root().key("contract").key("for_some").key("h")),
+                at: Some(Path::contract().key("for_some").key("h")),
             }
         );
         // An L1-undetermined contract may leave more free at L2, by rank.
@@ -1805,15 +1780,7 @@ instances: {}
         let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [(div h 2), (+ h w), (- h w)]}}";
         assert_eq!(
             rounds_at(text, &l2()),
-            [
-                vec![],
-                vec![
-                    "h",
-                    "w",
-                    "k@contract.accepts.x[0]",
-                    "m@contract.accepts.x[0]"
-                ]
-            ]
+            [vec![], vec!["h", "w", "k@accepts.x[0]", "m@accepts.x[0]"]]
         );
     }
 

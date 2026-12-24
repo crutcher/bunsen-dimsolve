@@ -133,7 +133,7 @@ pub struct ResolvedCase {
 /// .unwrap();
 /// let resolved = resolve_case(&case).unwrap();
 /// let implied: Vec<String> = resolved.system.implied.iter().map(|r| r.at.to_string()).collect();
-/// assert_eq!(implied, ["contract.accepts.a[1]/1"]);
+/// assert_eq!(implied, ["accepts.a[1]./[1]"]);
 ///
 /// let bad = read_case("contract: {for_some: {h: {domain: rat}}, accepts: {a: [(/ h (- 2 2)), q]}}").unwrap();
 /// let problems: Vec<String> = resolve_case(&bad)
@@ -144,8 +144,8 @@ pub struct ResolvedCase {
 /// assert_eq!(
 ///     problems,
 ///     [
-///         "contract.accepts.a[0]/1 operand_domain",
-///         "contract.accepts.a[1] unknown_name"
+///         "accepts.a[0]./[1] operand_domain",
+///         "accepts.a[1] unknown_name"
 ///     ]
 /// );
 /// ```
@@ -407,27 +407,27 @@ impl Builder {
                 }
                 None => self.poison(at),
             },
-            Expr::Rel(_, a, b) => {
+            Expr::Rel(rel, a, b) => {
                 self.problems.add(at.clone(), ProblemCode::RelationPosition);
-                self.value(a, &at.arg(0));
-                self.value(b, &at.arg(1));
+                self.value(a, &at.step(rel.word(), 0));
+                self.value(b, &at.step(rel.word(), 1));
                 self.poison(at)
             }
             Expr::Op(Op::If, args) => {
-                let cond = self.relation(&args[0], &at.arg(0));
+                let cond = self.relation(&args[0], &at.step(Op::If.word(), 0));
                 let then = match args.get(1) {
-                    Some(t) => self.value(t, &at.arg(1)),
+                    Some(t) => self.value(t, &at.step(Op::If.word(), 1)),
                     None => self.push(
-                        &at.arg(1),
+                        &at.step(Op::If.word(), 1),
                         TermKind::Num(Rat::one()),
                         BindingTime::Constant,
                         false,
                     ),
                 };
                 let otherwise = match args.get(2) {
-                    Some(t) => self.value(t, &at.arg(2)),
+                    Some(t) => self.value(t, &at.step(Op::If.word(), 2)),
                     None => self.push(
-                        &at.arg(2),
+                        &at.step(Op::If.word(), 2),
                         TermKind::Num(Rat::zero()),
                         BindingTime::Constant,
                         false,
@@ -446,7 +446,7 @@ impl Builder {
                 let ids: Vec<TermId> = args
                     .iter()
                     .enumerate()
-                    .map(|(i, a)| self.value(a, &at.arg(i)))
+                    .map(|(i, a)| self.value(a, &at.step(op.word(), i)))
                     .collect();
                 let bt = ids
                     .iter()
@@ -469,8 +469,8 @@ impl Builder {
             Expr::Rel(rel, a, b) => Relation {
                 at: at.clone(),
                 rel: *rel,
-                lhs: self.value(a, &at.arg(0)),
-                rhs: self.value(b, &at.arg(1)),
+                lhs: self.value(a, &at.step(rel.word(), 0)),
+                rhs: self.value(b, &at.step(rel.word(), 1)),
             },
             _ => {
                 self.problems.add(at.clone(), ProblemCode::RelationPosition);
@@ -863,7 +863,7 @@ fn open_divisions(sys: &mut System) {
             };
             Division {
                 at: first.at.clone(),
-                defining_at: first.at.arg(0),
+                defining_at: first.at.step(op.word(), 0),
                 dividend: args[0],
                 negated: *op == Op::Ceil,
                 divisor: args.get(1).copied(),
@@ -965,7 +965,7 @@ fn givens(
     problems: &mut Problems,
 ) -> (Option<Vec<InstanceValues>>, Vec<GivenInvocation>) {
     let has_params = case.contract.params.is_some();
-    let instances_at = Path::root().key("instances");
+    let instances_at = Path::case().key("instances");
     if has_params != case.instances.is_some() {
         problems.add(instances_at.clone(), ProblemCode::GivenMismatch);
     }
@@ -1096,7 +1096,7 @@ instances: {i: {k: 2}}",
                 )
             })
             .collect();
-        let a = |i: usize| format!("contract.accepts.a[{i}]");
+        let a = |i: usize| format!("accepts.a[{i}]");
         // (div h 4) and (mod h 4) share one division, as do (floor h) and
         // (div h 1); (ceil h) divides (neg h); (div h w) and (div k 2) are not
         // opened; a parameter divisor is opened.
@@ -1113,7 +1113,7 @@ instances: {i: {k: 2}}",
         assert!(sys.divisions[3].negated && sys.divisions[3].divisor.is_none());
         assert_eq!(
             sys.divisions[0].defining_at.to_string(),
-            "contract.accepts.a[0]/0"
+            "accepts.a[0].div[0]"
         );
         for i in [6, 7] {
             assert_eq!(sys.writes(sys.accepts[0].dims[i].term), None);
@@ -1154,14 +1154,14 @@ instances: {i: {k: 1}}
 "
             ),
             [
-                "contract.accepts.a[1]/0 unknown_name",
-                "contract.accepts.a[2]/1 relation_position",
-                "contract.accepts.a[3]/0 relation_position",
-                "contract.for_some.k duplicate_name",
-                "contract.let.early/0 let_order",
-                "contract.let.self/0 let_order",
-                "contract.rules.loud relation_position",
-                "contract.yields.a duplicate_name",
+                "accepts.a[1].+[0] unknown_name",
+                "accepts.a[2].*[1] relation_position",
+                "accepts.a[3].if[0] relation_position",
+                "for_some.k duplicate_name",
+                "let.early.+[0] let_order",
+                "let.self.+[0] let_order",
+                "rules.loud relation_position",
+                "yields.a duplicate_name",
             ]
         );
     }
@@ -1187,27 +1187,27 @@ invocations:
 "
             ),
             [
-                "instances.extra.j given_mismatch",
-                "instances.short given_mismatch",
-                "invocations.empty given_mismatch",
-                "invocations.lost.instance unknown_name",
-                "invocations.narrow.shapes.a given_mismatch",
-                "invocations.none given_mismatch",
-                "invocations.stray.shapes.b unknown_name",
-                "invocations.yielded.shapes.y given_mismatch",
+                "$case.instances.extra.j given_mismatch",
+                "$case.instances.short given_mismatch",
+                "$case.invocations.empty given_mismatch",
+                "$case.invocations.lost.instance unknown_name",
+                "$case.invocations.narrow.shapes.a given_mismatch",
+                "$case.invocations.none given_mismatch",
+                "$case.invocations.stray.shapes.b unknown_name",
+                "$case.invocations.yielded.shapes.y given_mismatch",
             ]
         );
         assert_eq!(
             problems("contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}"),
-            ["instances given_mismatch"]
+            ["$case.instances given_mismatch"]
         );
         assert_eq!(
             problems(
                 "contract: {for_some: {}, yields: {y: [1]}}\ninstances: {}\ninvocations: {v: {instance: i}}"
             ),
             [
-                "instances given_mismatch",
-                "invocations.v.instance unknown_name"
+                "$case.instances given_mismatch",
+                "$case.invocations.v.instance unknown_name"
             ]
         );
     }
@@ -1225,11 +1225,11 @@ contract:
 "
             ),
             [
-                "contract.accepts.a[0]/1 operand_domain",
-                "contract.accepts.a[1]/1 operand_domain",
-                "contract.let.odd operand_domain",
-                "contract.yields.y[0] operand_domain",
-                "contract.yields.y[1]/1/1 operand_domain",
+                "accepts.a[0]./[1] operand_domain",
+                "accepts.a[1]./[1] operand_domain",
+                "let.odd operand_domain",
+                "yields.y[0] operand_domain",
+                "yields.y[1]./[1]./[1] operand_domain",
             ]
         );
     }
@@ -1252,23 +1252,23 @@ instances: {i: {t: 1, k: 1}}
         assert_eq!(
             requirement_lines(sys, &sys.implied),
             [
-                "contract.let.p/1 t {domain: rat, ne: 0} []",
-                "contract.yields.y[0] (if (< k 0) (/ 1 t) (^ t k)) {domain: int, ge: 1} []",
-                "contract.yields.y[0]/1/1 t {domain: rat, ne: 0} [\"(< k 0)\"]",
-                "contract.yields.y[0]/2/0 t {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"]",
-                "contract.yields.y[0]/2/1 k {domain: int} [\"(>= k 0)\"]",
-                "contract.yields.y[1] (if (> t 0) (/ 1 t) 0) {domain: int, ge: 1} []",
-                "contract.yields.y[1]/1/1 t {domain: rat, ne: 0} [\"(> t 0)\"]",
+                "let.p./[1] t {domain: rat, ne: 0} []",
+                "yields.y[0] (if (< k 0) (/ 1 t) (^ t k)) {domain: int, ge: 1} []",
+                "yields.y[0].if[1]./[1] t {domain: rat, ne: 0} [\"(< k 0)\"]",
+                "yields.y[0].if[2].^[0] t {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"]",
+                "yields.y[0].if[2].^[1] k {domain: int} [\"(>= k 0)\"]",
+                "yields.y[1] (if (> t 0) (/ 1 t) 0) {domain: int, ge: 1} []",
+                "yields.y[1].if[1]./[1] t {domain: rat, ne: 0} [\"(> t 0)\"]",
             ]
         );
         assert_eq!(
             requirement_lines(sys, &sys.call),
             [
-                "contract.let.s s {domain: int} []",
-                "contract.requires.d.term/1 h {domain: rat, ne: 0} [\"(> t 0)\"]",
-                "contract.yields.y[2] h {domain: int, ge: 1} []",
-                "contract.yields.y[3] (if (> 1 0) (/ 2 h) 1) {domain: int, ge: 1} []",
-                "contract.yields.y[3]/1/1 h {domain: rat, ne: 0} []",
+                "let.s s {domain: int} []",
+                "requires.d.term./[1] h {domain: rat, ne: 0} [\"(> t 0)\"]",
+                "yields.y[2] h {domain: int, ge: 1} []",
+                "yields.y[3] (if (> 1 0) (/ 2 h) 1) {domain: int, ge: 1} []",
+                "yields.y[3].if[1]./[1] h {domain: rat, ne: 0} []",
             ]
         );
     }
@@ -1291,9 +1291,9 @@ contract:
 "
             ),
             [
-                "contract.requires.half never_holds",
-                "contract.requires.under never_holds",
-                "contract.rules.fails never_holds",
+                "requires.half never_holds",
+                "requires.under never_holds",
+                "rules.fails never_holds",
             ]
         );
     }
@@ -1312,9 +1312,9 @@ contract:
 "
             ),
             [
-                "contract.let.s operand_domain",
-                "contract.requires.inside.term/1 operand_domain",
-                "contract.rules.zero/0/1 operand_domain",
+                "let.s operand_domain",
+                "requires.inside.term./[1] operand_domain",
+                "rules.zero.=[0]./[1] operand_domain",
             ]
         );
     }
@@ -1359,10 +1359,10 @@ contract:
 "
             ),
             [
-                "contract.let.big.be bound",
-                "contract.let.tiny/1 bound",
-                "contract.requires.held.term bound",
-                "contract.yields.y[0] bound",
+                "let.big.be bound",
+                "let.tiny./[1] bound",
+                "requires.held.term bound",
+                "yields.y[0] bound",
             ]
         );
     }
@@ -1390,10 +1390,7 @@ instances: {i: {t: 1}}
             .collect();
         assert_eq!(
             bounds,
-            [
-                "contract.accepts.a[1]/1/1 [\"(> t 0)\"]",
-                "contract.let.p []",
-            ]
+            ["accepts.a[1].+[1].if[1] [\"(> t 0)\"]", "let.p []",]
         );
     }
 

@@ -6,7 +6,7 @@
 //! `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name`,
 //! `arity`, and `bound` for a number written past the bound, and looks no
 //! further into a position that has a problem. `yaml` is reported alone, at
-//! `(root)`.
+//! `$case`.
 
 use crate::{
     case::{
@@ -63,20 +63,14 @@ use crate::{
 ///     .iter()
 ///     .map(|p| format!("{} {}", p.at, p.code))
 ///     .collect();
-/// assert_eq!(
-///     found,
-///     [
-///         "contract.accepts.a[0] arity",
-///         "contract.for_some.h wrong_kind"
-///     ]
-/// );
+/// assert_eq!(found, ["accepts.a[0] arity", "for_some.h wrong_kind"]);
 /// ```
 pub fn read_case(text: &str) -> Result<Case, Problems> {
     let node = match yaml::read(text) {
         Ok(node) => node,
         Err(_) => {
             let mut problems = Problems::default();
-            problems.add(Path::root(), ProblemCode::Yaml);
+            problems.add(Path::case(), ProblemCode::Yaml);
             return Err(problems);
         }
     };
@@ -291,7 +285,7 @@ impl Reader {
         &mut self,
         node: &Node,
     ) -> Option<Case> {
-        let root = Path::root();
+        let root = Path::case();
         let fields = self.fields(
             node,
             &root,
@@ -731,27 +725,29 @@ mod tests {
     fn a_yaml_problem_is_reported_alone() {
         assert_eq!(
             problems("contract: {accepts: {a: [h]}, accepts: {b: [h]}, colour: red}"),
-            ["(root) yaml"]
+            ["$case yaml"]
         );
-        assert_eq!(problems("a: [1"), ["(root) yaml"]);
-        assert_eq!(problems("a: 9007199254740992"), ["(root) yaml"]);
+        assert_eq!(problems("a: [1"), ["$case yaml"]);
+        assert_eq!(problems("a: 9007199254740992"), ["$case yaml"]);
     }
 
     #[test]
     fn the_root_and_the_contract() {
-        assert_eq!(problems("[]"), ["(root) wrong_kind"]);
-        assert_eq!(problems(""), ["(root) wrong_kind"]);
-        assert_eq!(problems("{}"), ["contract missing_key"]);
+        assert_eq!(problems("[]"), ["$case wrong_kind"]);
+        assert_eq!(problems(""), ["$case wrong_kind"]);
+        assert_eq!(problems("{}"), ["$case.contract missing_key"]);
+        assert_eq!(problems("contract: [1]"), ["$case.contract wrong_kind"]);
+        assert_eq!(
+            problems("contract: {for_some: {}, yields: {y: [1]}}\ncolour: red"),
+            ["$case.colour unknown_key"]
+        );
         assert_eq!(
             problems("contract: {for_some: {}}"),
-            ["contract.accepts missing_key"]
+            ["accepts missing_key"]
         );
         assert_eq!(
             problems("contract: {accepts: {a: [1]}, extra: 1}"),
-            [
-                "contract.extra unknown_key",
-                "contract.for_some missing_key"
-            ]
+            ["extra unknown_key", "for_some missing_key"]
         );
     }
 
@@ -783,23 +779,23 @@ invocations:
         assert_eq!(
             problems(text),
             [
-                "contract.accepts.a[1] reserved_name",
-                "contract.accepts.a[2] reserved_name",
-                "contract.accepts.a[3] wrong_kind",
-                "contract.for_some.1x syntax",
-                "contract.for_some.h.domain wrong_kind",
-                "contract.for_some.h.latent wrong_kind",
-                "contract.for_some.true reserved_name",
-                "contract.let.s wrong_kind",
-                "contract.let.t.colour unknown_key",
-                "contract.let.u.be missing_key",
-                "contract.params.k.ge not_a_number",
-                "contract.params.k.le not_a_number",
-                "contract.requires.q.when wrong_kind",
-                "contract.rules.r syntax",
-                "instances.i.k not_a_number",
-                "invocations.v.instance syntax",
-                "invocations.v.shapes.a[1] not_a_number",
+                "$case.instances.i.k not_a_number",
+                "$case.invocations.v.instance syntax",
+                "$case.invocations.v.shapes.a[1] not_a_number",
+                "accepts.a[1] reserved_name",
+                "accepts.a[2] reserved_name",
+                "accepts.a[3] wrong_kind",
+                "for_some.1x syntax",
+                "for_some.h.domain wrong_kind",
+                "for_some.h.latent wrong_kind",
+                "for_some.true reserved_name",
+                "let.s wrong_kind",
+                "let.t.colour unknown_key",
+                "let.u.be missing_key",
+                "params.k.ge not_a_number",
+                "params.k.le not_a_number",
+                "requires.q.when wrong_kind",
+                "rules.r syntax",
             ]
         );
     }
@@ -816,10 +812,10 @@ contract:
 "
             ),
             [
-                "contract.for_some.a.latent wrong_kind",
-                "contract.for_some.b.domain wrong_kind",
-                "contract.for_some.c.latent wrong_kind",
-                "contract.let.s.domain missing_key",
+                "for_some.a.latent wrong_kind",
+                "for_some.b.domain wrong_kind",
+                "for_some.c.latent wrong_kind",
+                "let.s.domain missing_key",
             ]
         );
     }
@@ -831,18 +827,19 @@ contract:
                 "
 contract:
   for_some: {a: {domain: int, ge: 1}, $b: {domain: int}}
-  accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), ()]}
+  accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), (), ((neg a) true)]}
 "
             ),
             [
-                "contract.accepts.x[0]/0 arity",
-                "contract.accepts.x[0]/1 reserved_name",
-                "contract.accepts.x[1] arity",
-                "contract.accepts.x[1]/1 reserved_name",
-                "contract.accepts.x[2] syntax",
-                "contract.accepts.x[2]/0 syntax",
-                "contract.accepts.x[3] syntax",
-                "contract.for_some.$b syntax",
+                "accepts.x[0].+[0] arity",
+                "accepts.x[0].+[1] reserved_name",
+                "accepts.x[1] arity",
+                "accepts.x[1].neg[1] reserved_name",
+                "accepts.x[2] syntax",
+                "accepts.x[2].foo[0] syntax",
+                "accepts.x[3] syntax",
+                "accepts.x[4] syntax",
+                "for_some.$b syntax",
             ]
         );
     }
@@ -861,11 +858,11 @@ invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 90071992547
 "
             ),
             [
-                "contract.accepts.x[1]/1 bound",
-                "contract.for_some.h.le bound",
-                "contract.params.k.ne bound",
-                "instances.i.k bound",
-                "invocations.v.shapes.x[1] bound",
+                "$case.instances.i.k bound",
+                "$case.invocations.v.shapes.x[1] bound",
+                "accepts.x[1].*[1] bound",
+                "for_some.h.le bound",
+                "params.k.ne bound",
             ]
         );
     }
@@ -890,11 +887,11 @@ invocations: {v: {instance: i, shapes: {x: [1, \"3/2\"]}}}
         )
         .unwrap();
         let c = &case.contract;
-        assert_eq!(c.lets[0].value.be.at.to_string(), "contract.let.half.be");
-        assert_eq!(c.lets[1].value.be.at.to_string(), "contract.let.t2");
+        assert_eq!(c.lets[0].value.be.at.to_string(), "let.half.be");
+        assert_eq!(c.lets[1].value.be.at.to_string(), "let.t2");
         assert_eq!(
             c.requires[0].value.when[0].at.to_string(),
-            "contract.requires.q.when[0]"
+            "requires.q.when[0]"
         );
         assert_eq!(c.accepts[0].value[1].value.to_string(), "3/2");
         let inst = &case.instances.as_ref().unwrap()[0].value;

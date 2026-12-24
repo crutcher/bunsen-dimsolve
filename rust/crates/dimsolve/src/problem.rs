@@ -135,9 +135,9 @@ impl PartialOrd for Problem {
 /// };
 ///
 /// let mut ps = Problems::default();
-/// ps.add(Path::root().key("b"), ProblemCode::Syntax);
-/// ps.add(Path::root().key("a"), ProblemCode::Syntax);
-/// ps.add(Path::root().key("a"), ProblemCode::Syntax);
+/// ps.add(Path::contract().key("b"), ProblemCode::Syntax);
+/// ps.add(Path::contract().key("a"), ProblemCode::Syntax);
+/// ps.add(Path::contract().key("a"), ProblemCode::Syntax);
 /// let ats: Vec<String> = ps.iter().map(|p| p.at.to_string()).collect();
 /// assert_eq!(ats, ["a", "b"]);
 /// ```
@@ -185,10 +185,10 @@ mod tests {
     #[test]
     fn problems_order_by_path_then_code_name() {
         let mut ps = Problems::default();
-        let a = Path::root().key("a");
+        let a = Path::contract().key("a");
         ps.add(a.clone(), ProblemCode::Syntax);
         ps.add(a.clone(), ProblemCode::Arity);
-        ps.add(Path::root(), ProblemCode::Yaml);
+        ps.add(Path::case(), ProblemCode::Yaml);
         let got: Vec<_> = ps
             .iter()
             .map(|p| (p.at.to_string(), p.code.name()))
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("(root)".to_string(), "yaml"),
+                ("$case".to_string(), "yaml"),
                 ("a".to_string(), "arity"),
                 ("a".to_string(), "syntax"),
             ]
