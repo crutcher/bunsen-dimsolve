@@ -62,18 +62,18 @@ describe("invoke", () => {
 
   it("reports the failures on the boundary, and none that read a tainted value", () => {
     expect(run(instance(BOUNDARY), { x: [1n, 3n, 5n] })).toEqual([
-      "membership contract.for_some.b 1",
-      "membership contract.for_some.c 3",
+      "membership for_some.b 1",
+      "membership for_some.c 3",
     ]);
-    expect(run(instance(BOUNDARY), { x: [2n, 4n, 5n] })).toEqual(["equality contract.accepts.x[2] 3"]);
+    expect(run(instance(BOUNDARY), { x: [2n, 4n, 5n] })).toEqual(["equality accepts.x[2] 3"]);
   });
 
   it("taints what reads a given dim outside the dims' membership", () => {
     const g = instance(GROUND, { tile: 4n, scale: 2n });
     expect(run(g, { x: [2n, 2n, 6n] })).toEqual(["b=2", "n=6", "w=24"]);
-    expect(run(g, { x: [2n, 3n, 6n] })).toEqual(["equality contract.accepts.x[1] 2"]);
-    expect(run(g, { x: [2n, 2n, 5n] })).toEqual(["membership contract.let.half 5/2"]);
-    expect(run(g, { x: [2n, 2n, 0n] })).toEqual(["membership contract.accepts.x[2] 0"]);
+    expect(run(g, { x: [2n, 3n, 6n] })).toEqual(["equality accepts.x[1] 2"]);
+    expect(run(g, { x: [2n, 2n, 5n] })).toEqual(["membership let.half 5/2"]);
+    expect(run(g, { x: [2n, 2n, 0n] })).toEqual(["membership accepts.x[2] 0"]);
   });
 
   it("reports an operator's requirement at its operand, and taints the operator's value", () => {
@@ -85,8 +85,8 @@ contract:
   yields: {y: [(/ a d), (+ 1 (/ a d))]}
 `;
     expect(run(instance(text), { x: [3n, 1n] })).toEqual([
-      "membership contract.yields.y[0]/1 0",
-      "membership contract.yields.y[1]/1/1 0",
+      "membership yields.y[0]./[1] 0",
+      "membership yields.y[1].+[1]./[1] 0",
     ]);
     expect(run(instance(text), { x: [3n, 4n] })).toEqual(["a=3", "d=3", "e=4"]);
   });
@@ -129,15 +129,15 @@ contract:
     const inst = instance(text);
     expect(run(inst, { x: [3n] })).toEqual(["w=3"]);
     expect(run(inst, { x: [94906266n] })).toEqual([
-      "bound contract.let.sq.be",
-      "bound contract.yields.y[0]",
-      "bound contract.yields.y[2]/1",
-      "bound contract.yields.y[3]/1/1",
+      "bound let.sq.be",
+      "bound yields.y[0]",
+      "bound yields.y[2].if[1]",
+      "bound yields.y[3].+[1].*[1]",
     ]);
     expect(run(inst, { x: [94906265n] })).toEqual([
-      "membership contract.let.sq 9007199136250225",
-      "bound contract.yields.y[2]/1",
-      "bound contract.yields.y[3]/1/1",
+      "membership let.sq 9007199136250225",
+      "bound yields.y[2].if[1]",
+      "bound yields.y[3].+[1].*[1]",
     ]);
   });
 });
@@ -174,7 +174,7 @@ contract:
   accepts: {a: [(+ d 1)], p: [(* s d)]}
   yields: {y: [(* s 2)]}
 `;
-    expect(run(instance1(text), { a: [1n], p: [5n] })).toEqual(["membership contract.accepts.p[0]/1 0"]);
+    expect(run(instance1(text), { a: [1n], p: [5n] })).toEqual(["membership accepts.p[0].*[1] 0"]);
     expect(run(instance1(text), { a: [3n], p: [5n] })).toEqual(["d=2", "s=5/2"]);
   });
 
@@ -187,8 +187,8 @@ contract:
 `;
     // The rule, a check, evaluates (/ h d) forward: d's requirement reads d alone, clean, so it is reported there too.
     expect(run(instance1(text), { a: [1n, 3n] })).toEqual([
-      "membership contract.accepts.a[1]/0/1 0",
-      "membership contract.rules.r/1/0/1 0",
+      "membership accepts.a[1].+[0]./[1] 0",
+      "membership rules.r.=[1].-[0]./[1] 0",
     ]);
   });
 
@@ -200,13 +200,13 @@ contract:
   accepts: {a: [w, (+ n 1)]}
   yields: {y: [(+ q 1)]}
 `;
-    expect(run(instance1(text), { a: [1n, 7n] })).toEqual(["membership contract.rules.ratio/0 0"]);
+    expect(run(instance1(text), { a: [1n, 7n] })).toEqual(["membership rules.ratio.=[0] 0"]);
     expect(run(instance1(text), { a: [4n, 7n] })).toEqual(["w=4", "q=2", "n=6"]);
     // A numerator of 0 fails at the numerator; with the quotient's 0, at the same step, each is reported.
-    expect(run(instance1(text), { a: [4n, 1n] })).toEqual(["membership contract.rules.ratio/0/0 0"]);
+    expect(run(instance1(text), { a: [4n, 1n] })).toEqual(["membership rules.ratio.=[0]./[0] 0"]);
     expect(run(instance1(text), { a: [1n, 1n] })).toEqual([
-      "membership contract.rules.ratio/0 0",
-      "membership contract.rules.ratio/0/0 0",
+      "membership rules.ratio.=[0] 0",
+      "membership rules.ratio.=[0]./[0] 0",
     ]);
   });
 
@@ -218,8 +218,8 @@ contract:
   accepts: {a: [(- s 9007199254740991), (/ w 3)]}
 `;
     expect(run(instance1(text), { a: [9007199254740991n, 9007199254740991n] })).toEqual([
-      "bound contract.for_some.w",
-      "bound contract.let.s",
+      "bound for_some.w",
+      "bound let.s",
     ]);
   });
 
@@ -232,7 +232,7 @@ contract:
   accepts: {a: [w, (+ h w (- 0 w))], b: [v, (+ (- 0 v) g v)]}
 `;
     const big = 9007199254740991n;
-    expect(run(instance1(text), { a: [big, 5n], b: [big, 5n] })).toEqual(["bound contract.accepts.a[1]"]);
+    expect(run(instance1(text), { a: [big, 5n], b: [big, 5n] })).toEqual(["bound accepts.a[1]"]);
     expect(run(instance1(text), { a: [1n, 4n], b: [big, 5n] })).toEqual(["h=4", "g=5", "w=1", "v=9007199254740991"]);
   });
 
@@ -296,34 +296,31 @@ contract:
   it("solves each block by exact elimination, and checks its variables' memberships", () => {
     expect(run(instance2(BLOCKS), { a: [1n, 6n, 3n], p: [4n, 3n] })).toEqual(["h=4", "w=1", "n=1", "s=8/3", "t=-1/3"]);
     expect(run(instance2(BLOCKS), { a: [1n, 7n, 3n], p: [4n, 3n] })).toEqual([
-      "membership contract.for_some.h 13/3",
-      "membership contract.for_some.w 4/3",
+      "membership for_some.h 13/3",
+      "membership for_some.w 4/3",
     ]);
   });
 
   it("fails a block singular at the call as determinacy at its first equation, with no value, and taints its variables", () => {
     const text = `${BLOCKS}  yields: {y: [(+ s 1)]}\n`;
-    expect(run(instance2(text), { a: [4n, 6n, 3n], p: [4n, 3n] })).toEqual(["determinacy contract.accepts.p[0]"]);
+    expect(run(instance2(text), { a: [4n, 6n, 3n], p: [4n, 3n] })).toEqual(["determinacy accepts.p[0]"]);
     // A tainted value the block reads: its own failure alone, not the block's.
-    expect(run(instance2(text), { a: [4n, 6n, 3n], p: [0n, 3n] })).toEqual(["membership contract.accepts.p[0] 0"]);
+    expect(run(instance2(text), { a: [4n, 6n, 3n], p: [0n, 3n] })).toEqual(["membership accepts.p[0] 0"]);
   });
 
   it("fails a divisor of 0 in a coefficient at the divisor, once, and taints the block's variables", () => {
     // conformance/l2/repeated.yaml.
     const text = `contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [(+ d 1), (+ t (/ t d))]}, yields: {y: [(* 3 t)]}}`;
-    expect(run(instance2(text), { a: [1n, 4n] })).toEqual(["membership contract.accepts.a[1]/1/1 0"]);
+    expect(run(instance2(text), { a: [1n, 4n] })).toEqual(["membership accepts.a[1].+[1]./[1] 0"]);
     expect(run(instance2(text), { a: [3n, 4n] })).toEqual(["d=2", "t=8/3"]);
   });
 
   it("fails a variable past the bound at its entry, and a node of a block's equation past it at the node", () => {
     const big = 9007199254740991n;
     const vars = `contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(- (* 3 h) (* 2 w)), (- (* 2 h) w)]}}`;
-    expect(run(instance2(vars), { a: [1n, big] })).toEqual(["bound contract.for_some.h", "bound contract.for_some.w"]);
+    expect(run(instance2(vars), { a: [1n, big] })).toEqual(["bound for_some.h", "bound for_some.w"]);
     const node = `contract: {for_some: {h: {domain: int}}, accepts: {a: [(- (* 3 h) (* 2 h))]}}`;
-    expect(run(instance2(node), { a: [big] })).toEqual([
-      "bound contract.accepts.a[0]/0",
-      "bound contract.accepts.a[0]/1",
-    ]);
+    expect(run(instance2(node), { a: [big] })).toEqual(["bound accepts.a[0].-[0]", "bound accepts.a[0].-[1]"]);
     expect(run(instance2(node), { a: [5n] })).toEqual(["h=5"]);
   });
 
@@ -457,42 +454,42 @@ contract:
   accepts: {a: [(* 2 r), (mod h 4)]}
 `;
     expect(run(instance3(text), { a: [6n, 1n] })).toEqual(["h=13", "r=3"]);
-    expect(run(instance3(text), { a: [5n, 1n] })).toEqual(["membership contract.rules.half/0 5/2"]);
+    expect(run(instance3(text), { a: [5n, 1n] })).toEqual(["membership rules.half.=[0] 5/2"]);
     // A remainder out of [0, c): the dim gives it, and it is a membership failure at the mod.
-    expect(run(instance3(text), { a: [6n, 4n] })).toEqual(["membership contract.accepts.a[1] 4"]);
+    expect(run(instance3(text), { a: [6n, 4n] })).toEqual(["membership accepts.a[1] 4"]);
   });
 
   it("checks a ceil's quotient with the ceil's own value, the quotient negated", () => {
     const text = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [(ceil (/ g 2)), (+ (mod (neg (/ g 2)) 1) 1)]}}`;
     expect(run(instance3(text), { c: [3n, 1n] })).toEqual(["g=6"]);
     // m = 1 is out of [0, 1): the failure is at the mod, with its value.
-    expect(run(instance3(text), { c: [3n, 2n] })).toEqual(["membership contract.accepts.c[1]/0 1"]);
+    expect(run(instance3(text), { c: [3n, 2n] })).toEqual(["membership accepts.c[1].+[0] 1"]);
     // A quotient bound in a block, not an integer: at the ceil, with the ceil's value, -q.
     const block = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [(+ (ceil g) g), (+ (mod (neg g) 1) 1)]}}`;
-    expect(run(instance3(block), { c: [5n, 1n] })).toEqual(["membership contract.accepts.c[0]/0 5/2"]);
+    expect(run(instance3(block), { c: [5n, 1n] })).toEqual(["membership accepts.c[0].+[0] 5/2"]);
   });
 
   it("checks a defining equation that defines nothing, with the value of its dividend", () => {
     // Two divisions of h: a's defining equation binds h, first in path order, and b's is a check.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (+ (mod h 4) 1)], b: [(div h 3), (+ (mod h 3) 1)]}}`;
     expect(run(instance3(text), { a: [2n, 2n], b: [3n, 1n] })).toEqual(["h=9"]);
-    expect(run(instance3(text), { a: [2n, 2n], b: [2n, 1n] })).toEqual(["equality contract.accepts.b[0]/0 9"]);
+    expect(run(instance3(text), { a: [2n, 2n], b: [2n, 1n] })).toEqual(["equality accepts.b[0].div[0] 9"]);
     // A dividend bound first binds its division with it: a dim that disagrees is the failure.
     const forward = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (+ (div h 4) 1), (+ (mod h 4) 1)]}}";
-    expect(run(instance3(forward), { a: [9n, 3n, 1n] })).toEqual(["equality contract.accepts.a[2] 2"]);
+    expect(run(instance3(forward), { a: [9n, 3n, 1n] })).toEqual(["equality accepts.a[2] 2"]);
   });
 
   it("fails a quotient or a remainder computed forward past the bound at its division, and leaves the other clean", () => {
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(+ (mod (/ (- 0 h) 3) 3002399751580336) 1)]}}`;
-    expect(run(instance3(text), { a: [16n] })).toEqual(["bound contract.yields.y[0]/0"]);
+    expect(run(instance3(text), { a: [16n] })).toEqual(["bound yields.y[0].+[0]"]);
     expect(run(instance3(text), { a: [3n] })).toEqual(["h=3"]);
     const quotient = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(+ (mod (* h 9007199254740991) 1/2) 1)]}}`;
-    expect(run(instance3(quotient), { a: [1n] })).toEqual(["bound contract.yields.y[0]/0"]);
+    expect(run(instance3(quotient), { a: [1n] })).toEqual(["bound yields.y[0].+[0]"]);
     // The remainder doesn't read the quotient: it keeps its value, 0, and the dim that gives 1 fails.
     const both = "contract: {for_some: {h: {domain: int}}, accepts: {x: [h, (mod h 1/1000), (div h 1/1000)]}}";
     expect(run(instance3(both), { x: [10000000000000n, 1n, 1n] })).toEqual([
-      "bound contract.accepts.x[1]",
-      "equality contract.accepts.x[1] 0",
+      "bound accepts.x[1]",
+      "equality accepts.x[1] 0",
     ]);
   });
 

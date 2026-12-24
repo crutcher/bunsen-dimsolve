@@ -4,7 +4,7 @@
  *
  * The `yaml` package parses the text; this module applies the rules to its node tree, and gives a {@link YNode}
  * tree that keeps what the format's positions need to tell apart: an integer from a float, a string from a bool
- * or a null. Any text these rules refuse is one {@link YamlFailure}: the case's `yaml` problem, at `(root)`.
+ * or a null. Any text these rules refuse is one {@link YamlFailure}: the case's `yaml` problem, at `$case`.
  *
  * @module
  */

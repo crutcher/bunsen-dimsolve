@@ -170,8 +170,8 @@ function profileData(profile: Profile): ResultMap {
  *
  * @example
  * ```ts
- * invalidResult([{ at: "(root)", code: "yaml" }], { level: "L0", extensions: [] });
- * // { profile: { level: "L0", extensions: [] }, outcome: "invalid", problems: [{ at: "(root)", code: "yaml" }] }
+ * invalidResult([{ at: "$case", code: "yaml" }], { level: "L0", extensions: [] });
+ * // { profile: { level: "L0", extensions: [] }, outcome: "invalid", problems: [{ at: "$case", code: "yaml" }] }
  * ```
  */
 export function invalidResult(problems: readonly StageProblem[], profile: Profile): ResultMap {
@@ -185,7 +185,7 @@ export function invalidResult(problems: readonly StageProblem[], profile: Profil
  * @example
  * ```ts
  * runResolved(resolvedCase(text), { level: "L0", extensions: [] }).determination;
- * // { outcome: "solvable", cases: [{ bindings: [{ unknown: "b", at: "contract.accepts.x[0]", round: 0 }], checks: [] }] }
+ * // { outcome: "solvable", cases: [{ bindings: [{ unknown: "b", at: "accepts.x[0]", round: 0 }], checks: [] }] }
  * ```
  */
 export function runResolved(r: ResolvedCase, profile: Profile, target: TargetConfig = DEFAULT_TARGET): ResultMap {

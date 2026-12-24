@@ -21,7 +21,7 @@ function bindings(text: string): string[] {
 describe("determine at L0", () => {
   it("reads directly in round 0, from the first dim in path order", () => {
     expect(bindings("contract: {for_some: {b: {domain: int}}, accepts: {x: [b], a: [b]}}")).toEqual([
-      "0 b contract.accepts.a[0]",
+      "0 b accepts.a[0]",
     ]);
   });
 
@@ -37,12 +37,7 @@ contract:
   accepts: {x: [b, c, (+ b c)]}
 `;
     // spec/levels.md, L0: `same` reads only b and c, bound in round 0, so it binds w in round 1, before `wide`.
-    expect(bindings(text)).toEqual([
-      "0 b contract.accepts.x[0]",
-      "0 c contract.accepts.x[1]",
-      "1 n contract.rules.half",
-      "1 w contract.rules.same",
-    ]);
+    expect(bindings(text)).toEqual(["0 b accepts.x[0]", "0 c accepts.x[1]", "1 n rules.half", "1 w rules.same"]);
   });
 
   it("binds only from variables bound in earlier rounds", () => {
@@ -52,7 +47,7 @@ contract:
   rules: {a_w: (= w (+ n 1)), b_n: (= n b)}
   accepts: {x: [b]}
 `;
-    expect(bindings(text)).toEqual(["0 b contract.accepts.x[0]", "1 n contract.rules.b_n", "2 w contract.rules.a_w"]);
+    expect(bindings(text)).toEqual(["0 b accepts.x[0]", "1 n rules.b_n", "2 w rules.a_w"]);
   });
 
   it("evaluates operators and relations above L0 forward, over values bound", () => {
@@ -63,19 +58,15 @@ contract:
   rules: {tall: (>= h w), half: (= n (div h 2)), even: (= 0 (mod w 2))}
   accepts: {x: [h, w, big, (^ w 2), (if (> h 4) (abs (- h w)) 1)]}
 `;
-    expect(bindings(text)).toEqual([
-      "0 h contract.accepts.x[0]",
-      "0 w contract.accepts.x[1]",
-      "1 n contract.rules.half",
-    ]);
+    expect(bindings(text)).toEqual(["0 h accepts.x[0]", "0 w accepts.x[1]", "1 n rules.half"]);
   });
 
   it("is beyond L0 for an unknown it can't bind, stuck on a term above the level, and for a latent variable", () => {
     const sys = (t: string) => resolvedCase(t).system;
     const inversion = determine(sys("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h 1)]}}"), L0);
-    expect(inversion).toMatchObject({ outcome: "beyond_profile", needs: { level: "L1" }, at: "contract.for_some.h" });
+    expect(inversion).toMatchObject({ outcome: "beyond_profile", needs: { level: "L1" }, at: "for_some.h" });
     const stuck = determine(sys("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ 1 (abs h))]}}"), L0);
-    expect(stuck).toMatchObject({ outcome: "beyond_profile", needs: { level: "L4" }, at: "contract.accepts.a[0]" });
+    expect(stuck).toMatchObject({ outcome: "beyond_profile", needs: { level: "L4" }, at: "accepts.a[0]" });
     const nested = `
 contract:
   for_some: {h: {domain: int}, w: {domain: int}}
@@ -86,7 +77,7 @@ contract:
     expect(determine(sys(nested), L0)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L5" },
-      at: "contract.rules.r",
+      at: "rules.r",
     });
     const latent = determine(sys("contract: {for_some: {h: {domain: int, latent: true}}, accepts: {a: [h]}}"), L0);
     expect(latent).toMatchObject({ outcome: "beyond_profile", needs: { level: "L2", extensions: ["latent"] } });
@@ -104,11 +95,11 @@ instances: {i: {t: 4}}
 `;
     const d = determine(resolvedCase(text).system, L0);
     expect(d.outcome === "solvable" && d.reference.checks).toEqual([
-      "contract.accepts.x[1]",
-      "contract.rules.fixed",
-      "contract.rules.two",
-      "contract.rules.two/0/0",
-      "contract.yields.y[0]/0",
+      "accepts.x[1]",
+      "rules.fixed",
+      "rules.two",
+      "rules.two.=[0].mod[0]",
+      "yields.y[0].ceil[0]",
     ]);
   });
 });
@@ -137,10 +128,10 @@ describe("determine at L1", () => {
   it("inverts +, -, neg, * and /, either side of a rule, and through syms", () => {
     for (const dim of ["(+ 2 h)", "(- 2 h)", "(- h 2)", "(neg h)", "(* 3 h)", "(/ h 3)", "(/ 3 h)", "s"]) {
       const text = `contract: {for_some: {h: {domain: rat}}, let: {s: (+ h 1)}, accepts: {a: [${JSON.stringify(dim)}]}}`;
-      expect(bindings1(text), dim).toEqual(["1 h contract.accepts.a[0]"]);
+      expect(bindings1(text), dim).toEqual(["1 h accepts.a[0]"]);
     }
     expect(bindings1(`contract: {for_some: {h: {domain: rat}}, rules: {r: (= 4 (* h 2))}, accepts: {a: [1]}}`)).toEqual(
-      ["1 h contract.rules.r"],
+      ["1 h rules.r"],
     );
   });
 
@@ -152,21 +143,16 @@ contract:
   rules: {twice: (= x (* 2 b)), after: (= z (+ y 1))}
   accepts: {a: [b, (+ x b), (* 3 y)]}
 `;
-    expect(bindings1(text)).toEqual([
-      "0 b contract.accepts.a[0]",
-      "1 x contract.rules.twice",
-      "2 y contract.accepts.a[2]",
-      "3 z contract.rules.after",
-    ]);
+    expect(bindings1(text)).toEqual(["0 b accepts.a[0]", "1 x rules.twice", "2 y accepts.a[2]", "3 z rules.after"]);
     const d = at1(text);
-    expect(d.outcome === "solvable" && d.reference.checks).toEqual(["contract.accepts.a[1]"]);
+    expect(d.outcome === "solvable" && d.reference.checks).toEqual(["accepts.a[1]"]);
   });
 
   it("binds each variable from the first equation in path order that defines it", () => {
     expect(bindings1(`contract: {${VARS}, accepts: {b: [(+ h 1), w, n], a: [(* 2 h), (- w n)]}}`)).toEqual([
-      "0 w contract.accepts.b[1]",
-      "0 n contract.accepts.b[2]",
-      "1 h contract.accepts.a[0]",
+      "0 w accepts.b[1]",
+      "0 n accepts.b[2]",
+      "1 h accepts.a[0]",
     ]);
   });
 
@@ -180,9 +166,7 @@ contract:
     expect(beyond("1", "{r: (= (+ (/ 6 h) 1) 1)}")).toBe("beyond_profile");
     expect(beyond("1", "{r: (= (+ (/ 6 h) 1) 2)}")).toBe("solvable");
     // A zero factor, then a later equation in path order that defines h.
-    expect(bindings1(`contract: {${VARS}, accepts: {a: [w, n, (* h 0), (+ h 1)]}}`)).toContain(
-      "1 h contract.accepts.a[3]",
-    );
+    expect(bindings1(`contract: {${VARS}, accepts: {a: [w, n, (* h 0), (+ h 1)]}}`)).toContain("1 h accepts.a[3]");
   });
 
   it("publishes each nonzero over parameters as a determinacy condition, by at, but not a divisor's own", () => {
@@ -195,11 +179,7 @@ contract:
   accepts: {a: [w, (* n tt k 3)], b: [(/ n t)]}
 instances: {i: {t: 1, k: 1}}
 `;
-    expect(conditions1(text)).toEqual([
-      "contract.accepts.a[1]/1",
-      "contract.accepts.a[1]/2",
-      "contract.rules.ratio/0/0",
-    ]);
+    expect(conditions1(text)).toEqual(["accepts.a[1].*[1]", "accepts.a[1].*[2]", "rules.ratio.=[0]./[0]"]);
     // A factor read at the call is checked at the call: no condition.
     expect(conditions1(`contract: {${VARS}, accepts: {a: [w, n, (* h w)]}}`)).toEqual([]);
   });
@@ -234,7 +214,7 @@ contract:
     expect(at1(`contract: {${VARS}, accepts: {a: [n, (max h w)]}}`)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L4" },
-      at: "contract.accepts.a[1]",
+      at: "accepts.a[1]",
     });
   });
 
@@ -368,42 +348,39 @@ contract:
   accepts: {a: [(+ h (* 2 w)), (- h w), (+ h w)], p: [(+ s (* (- n 5) t)), (- s t)]}
 `;
     expect(steps2(text)).toEqual([
-      "1 [h w] contract.accepts.a[0] contract.accepts.a[1]",
-      "2 n contract.rules.sum",
-      "3 [s t] contract.accepts.p[0] contract.accepts.p[1]",
+      "1 [h w] accepts.a[0] accepts.a[1]",
+      "2 n rules.sum",
+      "3 [s t] accepts.p[0] accepts.p[1]",
     ]);
     const d = at2(text);
-    expect(d.outcome === "solvable" && d.reference.checks).toEqual(["contract.accepts.a[2]"]);
+    expect(d.outcome === "solvable" && d.reference.checks).toEqual(["accepts.a[2]"]);
   });
 
   it("takes the first basis in path order: an equation that adds no rank is a check", () => {
     // spec/levels.md, L2: the basis is a₀ and a₂; a₁ adds no rank.
     expect(steps2(`contract: {${VARS}, accepts: {a: [n, (+ h w), (+ h w), (- h w)]}}`)).toEqual([
-      "0 n contract.accepts.a[0]",
-      "1 [h w] contract.accepts.a[1] contract.accepts.a[3]",
+      "0 n accepts.a[0]",
+      "1 [h w] accepts.a[1] accepts.a[3]",
     ]);
     // Rank over the coefficients as symbols: 2(h + w) adds none to h + w, whatever its form.
     expect(steps2(`contract: {${VARS}, accepts: {a: [n, (+ h w), (* 2 (+ w h)), (- (* n h) w)]}}`)).toEqual([
-      "0 n contract.accepts.a[0]",
-      "1 [h w] contract.accepts.a[1] contract.accepts.a[3]",
+      "0 n accepts.a[0]",
+      "1 [h w] accepts.a[1] accepts.a[3]",
     ]);
   });
 
   it("solves an unknown that occurs more than once as a block of one, and binds every block that reads only its own", () => {
     expect(steps2(`contract: {${VARS}, accepts: {a: [(+ h h 1), (+ (* 2 w) (/ w n)), (+ n 1)]}}`)).toEqual([
-      "1 n contract.accepts.a[2]",
-      "2 [h] contract.accepts.a[0]",
-      "2 [w] contract.accepts.a[1]",
+      "1 n accepts.a[2]",
+      "2 [h] accepts.a[0]",
+      "2 [w] accepts.a[1]",
     ]);
   });
 
   it("binds a block that reads another block's unknowns in a later round", () => {
     // a₂ and a₃ read h, which the first block binds: their block waits a round, and n reads both blocks' unknowns.
     const text = `contract: {for_some: {h: {domain: rat}, w: {domain: rat}, z: {domain: rat}, v: {domain: rat}}, accepts: {a: [(+ h w), (- h w), (+ z v h), (- z v)]}}`;
-    expect(steps2(text)).toEqual([
-      "1 [h w] contract.accepts.a[0] contract.accepts.a[1]",
-      "2 [v z] contract.accepts.a[2] contract.accepts.a[3]",
-    ]);
+    expect(steps2(text)).toEqual(["1 [h w] accepts.a[0] accepts.a[1]", "2 [v z] accepts.a[2] accepts.a[3]"]);
   });
 
   it("decides a block's determinacy at the stage of its determinant, as a rational function", () => {
@@ -458,7 +435,7 @@ contract:
     ).toEqual({
       outcome: "beyond_profile",
       needs: { level: "L2", extensions: ["monomial"] },
-      at: "contract.for_some.h",
+      at: "for_some.h",
     });
   });
 
@@ -483,7 +460,7 @@ contract:
     expect(at2(`contract: {${VARS}, accepts: {a: [n, (* h w), (+ h w)]}}`)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L2", extensions: ["monomial"] },
-      at: "contract.for_some.h",
+      at: "for_some.h",
     });
   });
 
@@ -491,7 +468,7 @@ contract:
     expect(at2(`contract: {${VARS}, accepts: {a: [n, (+ h w), (- h (div w 2))]}}`)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L3" },
-      at: "contract.accepts.a[2]",
+      at: "accepts.a[2]",
     });
   });
 
@@ -560,9 +537,9 @@ describe("determine at L3", () => {
   it("solves a division's quotient and remainder, then its dividend's variable by its defining equation", () => {
     // spec/levels.md, L3: a round of inversion binds the quotient and the remainder, and L0's binds h.
     expect(steps3("contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}")).toEqual([
-      "1 quotient contract.accepts.a[0] contract.accepts.a[0]",
-      "1 remainder contract.accepts.a[0] contract.accepts.a[1]",
-      "2 h contract.accepts.a[0]/0",
+      "1 quotient accepts.a[0] accepts.a[0]",
+      "1 remainder accepts.a[0] accepts.a[1]",
+      "2 h accepts.a[0].div[0]",
     ]);
   });
 
@@ -571,8 +548,8 @@ describe("determine at L3", () => {
     for (const level of ["L0", "L3"] as const) {
       const d = determine(resolvedCase(text).system, { level, extensions: [] });
       expect(d.outcome === "solvable" && [d.reference.forward, d.reference.checks]).toEqual([
-        ["contract.accepts.a[1]"],
-        ["contract.accepts.a[1]", "contract.accepts.a[1]/0"],
+        ["accepts.a[1]"],
+        ["accepts.a[1]", "accepts.a[1].div[0]"],
       ]);
     }
   });
@@ -587,13 +564,13 @@ contract:
   accepts: {a: [(* 2 r), (mod h 4)], c: [(ceil (/ g 2)), (+ (mod (neg (/ g 2)) 1) 1)]}
 `;
     expect(steps3(text)).toEqual([
-      "1 r contract.accepts.a[0]",
-      "2 remainder contract.accepts.a[1] contract.accepts.a[1]",
-      "2 quotient contract.accepts.c[0] contract.accepts.c[0]",
-      "2 remainder contract.accepts.c[0] contract.accepts.c[1]",
-      "2 quotient contract.accepts.a[1] contract.rules.half",
-      "3 h contract.accepts.a[1]/0",
-      "4 g contract.accepts.c[0]/0",
+      "1 r accepts.a[0]",
+      "2 remainder accepts.a[1] accepts.a[1]",
+      "2 quotient accepts.c[0] accepts.c[0]",
+      "2 remainder accepts.c[0] accepts.c[1]",
+      "2 quotient accepts.a[1] rules.half",
+      "3 h accepts.a[1].mod[0]",
+      "4 g accepts.c[0].ceil[0]",
     ]);
   });
 
@@ -601,8 +578,8 @@ contract:
     // conformance/l3/block.yaml.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ (div h 4) (* 2 h)), (+ (div h 4) h), (mod h 4)]}}`;
     expect(steps3(text)).toEqual([
-      "1 remainder contract.accepts.a[0]/0 contract.accepts.a[2]",
-      "2 [h, quotient contract.accepts.a[0]/0] contract.accepts.a[0] contract.accepts.a[0]/0/0",
+      "1 remainder accepts.a[0].+[0] accepts.a[2]",
+      "2 [h, quotient accepts.a[0].+[0]] accepts.a[0] accepts.a[0].+[0].div[0]",
     ]);
   });
 
@@ -616,11 +593,11 @@ instances: {i: {t: 4}}
 `;
     const d = determine(resolvedCase(text).system, L3);
     expect(steps3(text)).toEqual([
-      "1 remainder contract.accepts.a[0] contract.accepts.a[0]",
-      "2 h contract.accepts.a[1]",
-      "3 quotient contract.accepts.a[0] contract.accepts.a[0]/0",
+      "1 remainder accepts.a[0] accepts.a[0]",
+      "2 h accepts.a[1]",
+      "3 quotient accepts.a[0] accepts.a[0].mod[0]",
     ]);
-    expect(d.outcome === "solvable" && d.reference.conditions.map((c) => c.at)).toEqual(["contract.accepts.a[0]/1"]);
+    expect(d.outcome === "solvable" && d.reference.conditions.map((c) => c.at)).toEqual(["accepts.a[0].mod[1]"]);
   });
 
   it("is beyond L3, needing propagate, when the under-determined part holds a quotient or a remainder", () => {
@@ -648,7 +625,7 @@ instances: {i: {t: 4}}
     expect(determine(stuck, L3)).toEqual({
       outcome: "beyond_profile",
       needs: { level: "L4", extensions: [] },
-      at: "contract.accepts.a[0]/0",
+      at: "accepts.a[0].div[0]",
     });
   });
 

@@ -32,12 +32,12 @@ contract:
 instances: {i: {k: 1}}
 `;
     expect(problems(text)).toEqual([
-      "contract.accepts.a[1]/0 unknown_name",
-      "contract.accepts.a[2]/1 relation_position",
-      "contract.accepts.a[3]/0 relation_position",
-      "contract.for_some.k duplicate_name",
-      "contract.let.early/0 let_order",
-      "contract.rules.loud relation_position",
+      "accepts.a[1].+[0] unknown_name",
+      "accepts.a[2].*[1] relation_position",
+      "accepts.a[3].if[0] relation_position",
+      "for_some.k duplicate_name",
+      "let.early.+[0] let_order",
+      "rules.loud relation_position",
     ]);
   });
 
@@ -57,13 +57,13 @@ contract:
 instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}}
 `;
     expect(problems(text)).toEqual([
-      "contract.params.p.domain membership_form",
-      "contract.params.q.mod membership_form",
-      "contract.params.r.gt membership_form",
-      "contract.params.s.rem membership_form",
-      "contract.params.t.rem membership_form",
-      "contract.params.u.ge membership_form",
-      "contract.params.v.latent membership_form",
+      "params.p.domain membership_form",
+      "params.q.mod membership_form",
+      "params.r.gt membership_form",
+      "params.s.rem membership_form",
+      "params.t.rem membership_form",
+      "params.u.ge membership_form",
+      "params.v.latent membership_form",
     ]);
   });
 
@@ -79,12 +79,12 @@ contract:
   accepts: {x: [a, b, c, d, e]}
 `;
     expect(problems(text)).toEqual([
-      "contract.for_some.a.mod membership_form",
-      "contract.for_some.b.mod membership_form",
-      "contract.for_some.c.mod membership_form",
-      "contract.for_some.c.rem membership_form",
-      "contract.for_some.d.rem membership_form",
-      "contract.for_some.e.rem membership_form",
+      "for_some.a.mod membership_form",
+      "for_some.b.mod membership_form",
+      "for_some.c.mod membership_form",
+      "for_some.c.rem membership_form",
+      "for_some.d.rem membership_form",
+      "for_some.e.rem membership_form",
     ]);
   });
 
@@ -93,7 +93,7 @@ contract:
       problems(
         "contract: {params: {}, for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {one: {shapes: {x: [3]}}}",
       ),
-    ).toEqual(["instances given_mismatch"]);
+    ).toEqual(["$case.instances given_mismatch"]);
   });
 
   it("reports given values that don't match the contract", () => {
@@ -112,13 +112,13 @@ invocations:
   bare: {shapes: {a: [1, 2]}}
 `;
     expect(problems(text)).toEqual([
-      "instances.extra.j given_mismatch",
-      "instances.short given_mismatch",
-      "invocations.bare given_mismatch",
-      "invocations.lost.instance unknown_name",
-      "invocations.narrow.shapes.a given_mismatch",
-      "invocations.stray.shapes.b unknown_name",
-      "invocations.yielded.shapes.y given_mismatch",
+      "$case.instances.extra.j given_mismatch",
+      "$case.instances.short given_mismatch",
+      "$case.invocations.bare given_mismatch",
+      "$case.invocations.lost.instance unknown_name",
+      "$case.invocations.narrow.shapes.a given_mismatch",
+      "$case.invocations.stray.shapes.b unknown_name",
+      "$case.invocations.yielded.shapes.y given_mismatch",
     ]);
   });
 
@@ -131,11 +131,11 @@ contract:
   yields: {y: [0, (/ 1 0)]}
 `;
     expect(problems(text)).toEqual([
-      "contract.accepts.a[0]/1 operand_domain",
-      "contract.accepts.a[1]/1 operand_domain",
-      "contract.let.bad operand_domain",
-      "contract.yields.y[0] operand_domain",
-      "contract.yields.y[1]/1 operand_domain",
+      "accepts.a[0]./[1] operand_domain",
+      "accepts.a[1]./[1] operand_domain",
+      "let.bad operand_domain",
+      "yields.y[0] operand_domain",
+      "yields.y[1]./[1] operand_domain",
     ]);
   });
 
@@ -156,17 +156,17 @@ instances: {i: {t: 1, k: 1}}
     const show = (list: typeof r.system.implied) =>
       list.map((q) => [q.at, q.guards.map((g) => `${g.rel} ${printTerm(g.lhs)} ${printTerm(g.rhs)}`).join(", ")]);
     expect(show(r.system.implied)).toEqual([
-      ["contract.let.safe/1/1", "> t 0"],
-      ["contract.let.step/1", ""],
-      ["contract.yields.y[1]", ""],
-      ["contract.yields.y[2]", ""],
-      ["contract.yields.y[2]/1/1", "< k 0"],
-      ["contract.yields.y[2]/2/0", ">= k 0, < k 0"],
-      ["contract.yields.y[2]/2/1", ">= k 0"],
+      ["let.safe.if[1]./[1]", "> t 0"],
+      ["let.step./[1]", ""],
+      ["yields.y[1]", ""],
+      ["yields.y[2]", ""],
+      ["yields.y[2].if[1]./[1]", "< k 0"],
+      ["yields.y[2].if[2].^[0]", ">= k 0, < k 0"],
+      ["yields.y[2].if[2].^[1]", ">= k 0"],
     ]);
     expect(show(r.system.call)).toEqual([
-      ["contract.let.half", ""],
-      ["contract.yields.y[0]", ""],
+      ["let.half", ""],
+      ["yields.y[0]", ""],
     ]);
   });
 
@@ -179,7 +179,7 @@ contract:
 instances: {i: {p: 1}}
 `);
     expect(r.system.implied).toEqual([]);
-    expect(r.system.call.map((q) => q.at)).toEqual(["contract.accepts.x[3]/1/1"]);
+    expect(r.system.call.map((q) => q.at)).toEqual(["accepts.x[3].if[1]./[1]"]);
   });
 
   it("refuses a rule or a declared requirement over constants alone that doesn't hold: never_holds", () => {
@@ -197,10 +197,10 @@ contract:
   accepts: {a: [c]}
 `;
     expect(problems(text)).toEqual([
-      "contract.requires.half never_holds",
-      "contract.requires.under never_holds",
-      "contract.rules.fails never_holds",
-      "contract.rules.wrong_way never_holds",
+      "requires.half never_holds",
+      "requires.under never_holds",
+      "rules.fails never_holds",
+      "rules.wrong_way never_holds",
     ]);
   });
 
@@ -213,7 +213,7 @@ contract:
   requires: {q: {term: (* odd 2), domain: int, ge: 5}}
   accepts: {a: [c]}
 `;
-    expect(problems(text)).toEqual(["contract.let.odd operand_domain"]);
+    expect(problems(text)).toEqual(["let.odd operand_domain"]);
   });
 
   it("keeps no rule or declared requirement over constants alone that holds", () => {
@@ -264,16 +264,16 @@ contract:
     x: [h, (+ h (if (< 1 0) (^ 2 60) 0)), (+ h (if (> t 0) (^ 2 60) 0)), (+ h (if (> h 1) (^ 2 60) 0))]
 instances: {i: {t: 1}}
 `;
-    expect(problems(text)).toEqual(["contract.let.big.be bound", "contract.let.short/0 bound"]);
+    expect(problems(text)).toEqual(["let.big.be bound", "let.short.+[0] bound"]);
   });
 
   it("decides a power from sizes, so (^ 9 (^ 9 9)) is past the bound at once", () => {
     const start = Date.now();
     expect(problems("contract: {for_some: {h: {domain: int}}, let: {big: (^ 9 (^ 9 9))}, accepts: {a: [h]}}")).toEqual([
-      "contract.let.big bound",
+      "let.big bound",
     ]);
     expect(problems("contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (^ -1 (^ 9 9)), (^ 1/2 53)]}}")).toEqual(
-      ["contract.accepts.a[2] bound"],
+      ["accepts.a[2] bound"],
     );
     expect(Date.now() - start).toBeLessThan(1000);
   });

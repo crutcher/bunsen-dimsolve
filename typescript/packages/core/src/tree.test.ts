@@ -78,8 +78,8 @@ instances: {}
     expect(readStageData(readCase("contract: {for_some: {h: {domain: 5}}}"))).toEqual({
       outcome: "invalid",
       problems: [
-        { at: "contract.accepts", code: "missing_key" },
-        { at: "contract.for_some.h.domain", code: "wrong_kind" },
+        { at: "accepts", code: "missing_key" },
+        { at: "for_some.h.domain", code: "wrong_kind" },
       ],
     });
   });

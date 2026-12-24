@@ -13,15 +13,12 @@ describe("readCase", () => {
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.tree.contract.accepts[0]?.value.map((e) => e.at)).toEqual([
-      "contract.accepts.a[0]",
-      "contract.accepts.a[1]",
-    ]);
+    expect(r.tree.contract.accepts[0]?.value.map((e) => e.at)).toEqual(["accepts.a[0]", "accepts.a[1]"]);
     expect(r.tree.invocations[0]?.value.shapes[0]?.value.map((v) => v.value.toString())).toEqual(["1", "3/2"]);
   });
 
-  it("reports a YAML problem alone, at (root)", () => {
-    expect(problems("contract: {colour: red}\ncontract: {}")).toEqual(["(root) yaml"]);
+  it("reports a YAML problem alone, at $case", () => {
+    expect(problems("contract: {colour: red}\ncontract: {}")).toEqual(["$case yaml"]);
   });
 
   it("reports every position's problem, ordered by path", () => {
@@ -37,14 +34,14 @@ contract:
     a: ["(+ h", (+ h w $x), (neg h w), (+ h true)]
 `;
     expect(problems(text)).toEqual([
-      "contract.accepts.a[0] syntax",
-      "contract.accepts.a[1]/2 syntax",
-      "contract.accepts.a[2] arity",
-      "contract.accepts.a[3]/1 reserved_name",
-      "contract.for_some.d.domain missing_key",
-      "contract.for_some.h.colour unknown_key",
-      "contract.for_some.w wrong_kind",
-      "contract.params.k.ge not_a_number",
+      "accepts.a[0] syntax",
+      "accepts.a[1].+[2] syntax",
+      "accepts.a[2] arity",
+      "accepts.a[3].+[1] reserved_name",
+      "for_some.d.domain missing_key",
+      "for_some.h.colour unknown_key",
+      "for_some.w wrong_kind",
+      "params.k.ge not_a_number",
     ]);
   });
 
@@ -52,11 +49,11 @@ contract:
     const text =
       "contract: {for_some: {off: {domain: int}, class: {domain: int}, n: {domain: int}}, let: {type: (+ n 1)}, accepts: {a: [off, n], y: [(+ class 1)]}}";
     expect(problems(text)).toEqual([
-      "contract.accepts.a[0] reserved_name",
-      "contract.accepts.y[0]/0 reserved_name",
-      "contract.for_some.class reserved_name",
-      "contract.for_some.off reserved_name",
-      "contract.let.type reserved_name",
+      "accepts.a[0] reserved_name",
+      "accepts.y[0].+[0] reserved_name",
+      "for_some.class reserved_name",
+      "for_some.off reserved_name",
+      "let.type reserved_name",
     ]);
   });
 
@@ -64,19 +61,19 @@ contract:
     const text =
       "contract: {for_some: {_p: {domain: int}, a__b: {domain: int}, c_: {domain: int}, n: {domain: int}}, rules: {On: (= n 1)}, accepts: {a: [n, (+ Off 1)]}}";
     expect(problems(text)).toEqual([
-      "contract.accepts.a[1]/0 syntax",
-      "contract.for_some._p syntax",
-      "contract.for_some.a__b syntax",
-      "contract.for_some.c_ syntax",
-      "contract.rules.On syntax",
+      "accepts.a[1].+[0] syntax",
+      "for_some._p syntax",
+      "for_some.a__b syntax",
+      "for_some.c_ syntax",
+      "rules.On syntax",
     ]);
   });
 
   it("requires a shape, and the kinds of words", () => {
     expect(problems("contract: {for_some: {h: {domain: 5, latent: yes}}}")).toEqual([
-      "contract.accepts missing_key",
-      "contract.for_some.h.domain wrong_kind",
-      "contract.for_some.h.latent wrong_kind",
+      "accepts missing_key",
+      "for_some.h.domain wrong_kind",
+      "for_some.h.latent wrong_kind",
     ]);
   });
 
@@ -87,21 +84,21 @@ contract:
   accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), ()]}
 `;
     expect(problems(text)).toEqual([
-      "contract.accepts.x[0]/0 arity",
-      "contract.accepts.x[0]/1 reserved_name",
-      "contract.accepts.x[1] arity",
-      "contract.accepts.x[1]/1 reserved_name",
-      "contract.accepts.x[2] syntax",
-      "contract.accepts.x[2]/0 syntax",
-      "contract.accepts.x[3] syntax",
-      "contract.for_some.$b syntax",
+      "accepts.x[0].+[0] arity",
+      "accepts.x[0].+[1] reserved_name",
+      "accepts.x[1] arity",
+      "accepts.x[1].neg[1] reserved_name",
+      "accepts.x[2] syntax",
+      "accepts.x[2].foo[0] syntax",
+      "accepts.x[3] syntax",
+      "for_some.$b syntax",
     ]);
   });
 
   it("wants a bool for latent and a domain in a let map", () => {
     expect(
       problems("contract: {for_some: {a: {domain: int, latent: maybe}}, let: {s: {be: (* a 2)}}, accepts: {x: [a]}}"),
-    ).toEqual(["contract.for_some.a.latent wrong_kind", "contract.let.s.domain missing_key"]);
+    ).toEqual(["for_some.a.latent wrong_kind", "let.s.domain missing_key"]);
   });
 
   it("reads any name as an invocation's id, and refuses a capital", () => {
@@ -113,14 +110,14 @@ contract:
       problems(
         "contract: {for_some: {a: {domain: int}}, accepts: {x: [a]}}\ninvocations: {twoAndThree: {shapes: {x: [2]}}}",
       ),
-    ).toEqual(["invocations.twoAndThree syntax"]);
+    ).toEqual(["$case.invocations.twoAndThree syntax"]);
   });
 
   it("reads expressions: a float is syntax, a bool reserved, a list the wrong kind", () => {
     expect(problems("contract: {for_some: {}, accepts: {a: [1.5, true, [1], 4]}}")).toEqual([
-      "contract.accepts.a[0] syntax",
-      "contract.accepts.a[1] reserved_name",
-      "contract.accepts.a[2] wrong_kind",
+      "accepts.a[0] syntax",
+      "accepts.a[1] reserved_name",
+      "accepts.a[2] wrong_kind",
     ]);
   });
 
@@ -132,16 +129,12 @@ contract:
   accepts:
     x: [h, (* h 1/9007199254740992), (* h -18014398509481982/2), (+ h 9007199254740993)]
 `;
-    expect(problems(text)).toEqual([
-      "contract.accepts.x[1]/1 bound",
-      "contract.accepts.x[3]/1 bound",
-      "contract.for_some.h.ge bound",
-    ]);
+    expect(problems(text)).toEqual(["accepts.x[1].*[1] bound", "accepts.x[3].+[1] bound", "for_some.h.ge bound"]);
   });
 
   it("reports a YAML integer past the bound as yaml, and reads one at the bound", () => {
     expect(problems("contract: {for_some: {h: {domain: int, le: 9007199254740992}}, accepts: {a: [h]}}")).toEqual([
-      "(root) yaml",
+      "$case yaml",
     ]);
     expect(problems("contract: {for_some: {h: {domain: int, le: 9007199254740991}}, accepts: {a: [h]}}")).toEqual([]);
   });

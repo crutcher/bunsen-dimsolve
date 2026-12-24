@@ -175,7 +175,7 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
  * ```ts
  * const t = compile(resolved, { level: "L0", extensions: [] });
  * t.determination.outcome; // "solvable"
- * t.template.call.map((i) => [i.requirement.at, i.pruned]); // [["contract.yields.y[0]", true], …]
+ * t.template.call.map((i) => [i.requirement.at, i.pruned]); // [["yields.y[0]", true], …]
  * t.sections; // [{ strategy: "reference" }]
  * compile(resolved, L2, { strategies: [strategy("factored")], select: "first" }).sections[0]?.strategy; // "factored"
  * ```

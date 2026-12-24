@@ -16,7 +16,7 @@
 import { boundChecks, boundTime } from "./bound.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import { Membership } from "./membership.js";
-import { compareText, type Path } from "./path.js";
+import { CASE, compareText, keyPath, type Path, termPath } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import type { At, CaseTree, Entry, MembershipTree } from "./read.js";
@@ -130,9 +130,9 @@ class Resolver {
           const [c, t, f] = e.args as [Expr, Expr | undefined, Expr | undefined];
           const cond = this.rel(c, letIndex);
           const then: Term | undefined =
-            t === undefined ? { kind: "const", value: Rat.ONE, at: `${e.at}/1` } : this.value(t, letIndex);
+            t === undefined ? { kind: "const", value: Rat.ONE, at: termPath(e.at, "if", 1) } : this.value(t, letIndex);
           const els: Term | undefined =
-            f === undefined ? { kind: "const", value: Rat.ZERO, at: `${e.at}/2` } : this.value(f, letIndex);
+            f === undefined ? { kind: "const", value: Rat.ZERO, at: termPath(e.at, "if", 2) } : this.value(f, letIndex);
           if (cond === undefined || then === undefined || els === undefined) return undefined;
           return { kind: "if", cond, then, else: els, at: e.at };
         }
@@ -242,7 +242,7 @@ function byAt(a: { at: Path }, b: { at: Path }): number {
  * ```ts
  * const read = readCase("contract: {for_some: {h: {domain: rat}}, accepts: {a: [(/ h (- 2 2))]}}");
  * if (read.ok) resolveCase(read.tree);
- * // { ok: false, problems: [{ at: "contract.accepts.a[0]/1", code: "operand_domain", … }] }
+ * // { ok: false, problems: [{ at: "accepts.a[0]./[1]", code: "operand_domain", … }] }
  * ```
  */
 export function resolveCase(tree: CaseTree): ResolveOutcome {
@@ -410,7 +410,7 @@ function resolveGivens(
   const hasParams = c.params !== undefined;
   const instances = tree.instances;
   if (hasParams !== (instances !== undefined)) {
-    r.problem("instances", "given_mismatch", "instances are given exactly when the contract has params");
+    r.problem(keyPath(CASE, "instances"), "given_mismatch", "instances are given exactly when the contract has params");
   }
   const instanceNames = new Set<string>();
   const resolvedInstances: InstanceGiven[] = [];

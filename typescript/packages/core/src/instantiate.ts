@@ -26,7 +26,7 @@ import { equationReads } from "./determine.js";
 import { isVariableKey, openSystem } from "./divisions.js";
 import { BindingTimes, Evaluator } from "./evaluate.js";
 import { valuesDown } from "./invert.js";
-import { compareText, type Path } from "./path.js";
+import { compareText, type Path, valuesPath } from "./path.js";
 import type { Rat } from "./rational.js";
 import { type InstanceSection, instantiateSections } from "./strategy.js";
 import { readsVariables } from "./system.js";
@@ -67,7 +67,7 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
   for (const p of byName(system.params)) {
     const v = params.get(p.name);
     if (v !== undefined && !p.membership.contains(v)) {
-      return { outcome: "refused", check: "membership", at: `$values.${p.name}`, value: v };
+      return { outcome: "refused", check: "membership", at: valuesPath(p.name), value: v };
     }
   }
 

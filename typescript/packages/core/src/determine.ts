@@ -285,7 +285,7 @@ function stuckTerms(
  *
  * @example
  * ```ts
- * equations(system).map((e) => e.at); // ["contract.accepts.a[0]", "contract.accepts.a[1]", "contract.rules.after"]
+ * equations(system).map((e) => e.at); // ["accepts.a[0]", "accepts.a[1]", "rules.after"]
  * ```
  */
 export function equations(system: System): Equation[] {
@@ -304,7 +304,7 @@ export function equations(system: System): Equation[] {
  *
  * @example
  * ```ts
- * definingEquations(openSystem(system)).map((e) => e.at); // ["contract.accepts.a[0]/0"], for a: [(div h 4), (mod h 4)]
+ * definingEquations(openSystem(system)).map((e) => e.at); // ["accepts.a[0].div[0]"], for a: [(div h 4), (mod h 4)]
  * ```
  */
 export function definingEquations(opened: OpenedSystem): Equation[] {

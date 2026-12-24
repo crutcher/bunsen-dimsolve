@@ -47,19 +47,19 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.accepts.x[0]": {apply: +, args: [{term: "contract.accepts.x[0]/0"}, 2], time: call}
-    "contract.accepts.x[0]/0": {apply: "*", args: [h, tile], time: call}
-    "contract.yields.y[0]": {apply: div, args: [64, tile], time: parameter}
-  yields: {y: [{term: "contract.yields.y[0]"}]}
+    "accepts.x[0]": {apply: +, args: [{term: "accepts.x[0].+[0]"}, 2], time: call}
+    "accepts.x[0].+[0]": {apply: "*", args: [h, tile], time: call}
+    "yields.y[0]": {apply: div, args: [64, tile], time: parameter}
+  yields: {y: [{term: "yields.y[0]"}]}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
   requirements:
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
-    - {at: "contract.yields.y[0]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "yields.y[0].div[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
   instances:
     t32: {tile: 32}
 `;
@@ -109,33 +109,29 @@ describe("systemData", () => {
   it("names terms by path, gives each its time, and opens divisions whose dividend reads a variable", () => {
     const d = systemData(resolvedCase(RICH));
     expect(Object.keys(d.terms as object)).toEqual([
-      "contract.let.m.be",
-      "contract.let.s",
-      "contract.let.s/1",
-      "contract.requires.q.term",
-      "contract.requires.q.term/0",
-      "contract.requires.q.when[0]/0",
-      "contract.rules.same/1",
-      "contract.yields.y[2]",
-      "contract.yields.y[2]/0",
+      "let.m.be",
+      "let.s",
+      "let.s.if[1]",
+      "requires.q.term",
+      "requires.q.term.ceil[0]",
+      "requires.q.when[0].>[0]",
+      "rules.same.=[1]",
+      "yields.y[2]",
+      "yields.y[2].floor[0]",
     ]);
-    expect((d.terms as Record<string, unknown>)["contract.let.s"]).toEqual({
+    expect((d.terms as Record<string, unknown>)["let.s"]).toEqual({
       apply: "if",
       relation: [">", "k", expect.anything()],
-      args: [{ term: "contract.let.s/1" }, expect.anything()],
+      args: [{ term: "let.s.if[1]" }, expect.anything()],
       time: "call",
     });
-    expect((d.terms as Record<string, unknown>)["contract.rules.same/1"]).toMatchObject({
-      value: { quotient: "contract.let.m.be" },
+    expect((d.terms as Record<string, unknown>)["rules.same.=[1]"]).toMatchObject({
+      value: { quotient: "let.m.be" },
     });
-    expect((d.divisions as { at: string }[]).map((x) => x.at)).toEqual([
-      "contract.let.m.be",
-      "contract.requires.q.term",
-      "contract.yields.y[2]",
-    ]);
+    expect((d.divisions as { at: string }[]).map((x) => x.at)).toEqual(["let.m.be", "requires.q.term", "yields.y[2]"]);
     expect((d.syms as object[])[1]).toEqual({
       name: "m",
-      be: { term: "contract.let.m.be" },
+      be: { term: "let.m.be" },
       membership: { domain: "int", ge: expect.anything() },
       time: "call",
     });
@@ -144,30 +140,30 @@ describe("systemData", () => {
   it("lists checks and requirements by path, each guard a relation over operands", () => {
     const d = systemData(resolvedCase(RICH));
     expect((d.checks as { at: string }[]).map((c) => c.at)).toEqual([
-      "contract.accepts.x[0]",
-      "contract.accepts.x[1]",
-      "contract.for_some.h",
-      "contract.for_some.w",
-      "contract.requires.q",
-      "contract.rules.tall",
+      "accepts.x[0]",
+      "accepts.x[1]",
+      "for_some.h",
+      "for_some.w",
+      "requires.q",
+      "rules.tall",
     ]);
     expect((d.checks as object[])[4]).toMatchObject({
-      when: [[">", { term: "contract.requires.q.when[0]/0" }, expect.anything()]],
+      when: [[">", { term: "requires.q.when[0].>[0]" }, expect.anything()]],
     });
     expect(d.requirements).toEqual([
-      { at: "contract.let.m", of: "m", membership: { domain: "int", ge: expect.anything() }, time: "call" },
+      { at: "let.m", of: "m", membership: { domain: "int", ge: expect.anything() }, time: "call" },
       {
-        at: "contract.let.s/1/1",
+        at: "let.s.if[1]./[1]",
         of: "k",
         membership: { domain: "rat", ne: expect.anything() },
         when: [[">", "k", expect.anything()]],
         time: "parameter",
       },
-      { at: "contract.yields.y[0]", of: "s", membership: { domain: "int", ge: expect.anything() }, time: "call" },
-      { at: "contract.yields.y[1]", of: "m", membership: { domain: "int", ge: expect.anything() }, time: "call" },
+      { at: "yields.y[0]", of: "s", membership: { domain: "int", ge: expect.anything() }, time: "call" },
+      { at: "yields.y[1]", of: "m", membership: { domain: "int", ge: expect.anything() }, time: "call" },
       {
-        at: "contract.yields.y[2]",
-        of: { term: "contract.yields.y[2]" },
+        at: "yields.y[2]",
+        of: { term: "yields.y[2]" },
         membership: { domain: "int", ge: expect.anything() },
         time: "call",
       },
@@ -178,11 +174,11 @@ describe("systemData", () => {
     const d = systemData(resolvedCase(GUARDS));
     const when = (at: string) => (d.requirements as { at: string; when?: unknown }[]).find((r) => r.at === at)?.when;
     const zero = expect.anything();
-    expect(when("contract.requires.q.term/1")).toEqual([[">", { term: "contract.requires.q.when[0]/0" }, zero]]);
-    expect(when("contract.yields.y[0]/1/1")).toEqual([[">", { term: "contract.yields.y[0]/0/0" }, zero]]);
-    expect(when("contract.yields.y[1]/2/1")).toEqual([[">=", { term: "contract.yields.y[1]/0/0" }, zero]]);
-    expect(when("contract.yields.y[2]/0")).toEqual([["<", { term: "contract.yields.y[2]/1" }, zero]]);
-    expect(Object.keys(d.terms as object)).toContain("contract.requires.q.when[0]/0");
+    expect(when("requires.q.term./[1]")).toEqual([[">", { term: "requires.q.when[0].>[0]" }, zero]]);
+    expect(when("yields.y[0].if[1]./[1]")).toEqual([[">", { term: "yields.y[0].if[0].>[0]" }, zero]]);
+    expect(when("yields.y[1].if[2]./[1]")).toEqual([[">=", { term: "yields.y[1].if[0].<[0]" }, zero]]);
+    expect(when("yields.y[2].^[0]")).toEqual([["<", { term: "yields.y[2].^[1]" }, zero]]);
+    expect(Object.keys(d.terms as object)).toContain("requires.q.when[0].>[0]");
   });
 
   it("writes each accepted shape's number of dims, in the order written, a shape with none included", () => {
@@ -211,10 +207,10 @@ describe("systemData", () => {
     );
     expect(d.variables).toEqual({ h: { domain: "int", mod: expect.anything() } });
     expect(d.divisions).toEqual([
-      { at: "contract.accepts.x[1]", dividend: { term: "contract.accepts.x[1]/0" }, divisor: expect.anything() },
+      { at: "accepts.x[1]", dividend: { term: "accepts.x[1].ceil[0]" }, divisor: expect.anything() },
     ]);
     expect(String((d.divisions as { divisor: unknown }[])[0]?.divisor)).toBe("1");
-    expect((d.terms as Record<string, { apply: string }>)["contract.accepts.x[1]"]?.apply).toBe("ceil");
+    expect((d.terms as Record<string, { apply: string }>)["accepts.x[1]"]?.apply).toBe("ceil");
   });
 
   it("writes instances whenever the case does, and invocations only when it has one, each with its shapes", () => {
@@ -248,15 +244,17 @@ describe("arbCaseText", () => {
       if (s.requires.some((q) => q.when.length > 0)) seen.add("a declared requirement's guard");
       for (const r of [...s.implied, ...s.call]) {
         for (const g of r.guards) {
-          // A power's guard is at its exponent, `/1`, which is its left side; the requirement is on its base, `/0`.
-          if (g.at === g.lhs.at && g.at.endsWith("/1") && r.at === `${g.at.slice(0, -2)}/0`) {
+          // A power's guard is at its exponent, `.^[1]`, which is its left side; the requirement is on its base,
+          // `.^[0]`.
+          if (g.at === g.lhs.at && g.at.endsWith(".^[1]") && r.at === `${g.at.slice(0, -".^[1]".length)}.^[0]`) {
             seen.add("a power's base under its exponent's sign");
           }
-          // An if's guard is its condition, at `/0`; the requirement is in its then branch, `/1`, or its else, `/2`.
-          if (g.at.endsWith("/0")) {
-            const branch = g.at.slice(0, -2);
-            if (r.at.startsWith(`${branch}/1`)) seen.add("an if's then branch");
-            if (r.at.startsWith(`${branch}/2`)) seen.add("an if's else branch");
+          // An if's guard is its condition, at `.if[0]`; the requirement is in its then branch, `.if[1]`, or its
+          // else, `.if[2]`.
+          if (g.at.endsWith(".if[0]")) {
+            const branch = g.at.slice(0, -".if[0]".length);
+            if (r.at.startsWith(`${branch}.if[1]`)) seen.add("an if's then branch");
+            if (r.at.startsWith(`${branch}.if[2]`)) seen.add("an if's else branch");
           }
         }
       }
@@ -282,9 +280,9 @@ describe("loadSystem", () => {
   });
 
   it("loads an invalid stage's problems", () => {
-    expect(load("outcome: invalid\nproblems: [{at: instances, code: given_mismatch}]")).toEqual({
+    expect(load("outcome: invalid\nproblems: [{at: $case.instances, code: given_mismatch}]")).toEqual({
       ok: false,
-      problems: [{ at: "instances", code: "given_mismatch" }],
+      problems: [{ at: "$case.instances", code: "given_mismatch" }],
     });
   });
 
@@ -294,20 +292,20 @@ contract: {for_some: {b: {domain: int}, c: {domain: int}}, accepts: {x: [b, c]}}
 invocations: {i: {shapes: {x: [2, 3]}}}
 `;
     const changed = printedSystem(text).replace(
-      '{at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: c}',
-      '{at: "contract.accepts.x[1]", left: {given: "contract.accepts.x[1]"}, right: b}',
+      '{at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: c}',
+      '{at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: b}',
     );
     const loaded = load(
       changed
         .replace("variables: {b: {domain: int}, c: {domain: int}}", "variables: {b: {domain: int}}")
-        .replace("\n    - {at: contract.for_some.c, of: c, membership: {domain: int}}", ""),
+        .replace("\n    - {at: for_some.c, of: c, membership: {domain: int}}", ""),
     );
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
     expect(runResolved(loaded.resolved, L0).invocations).toEqual({
       i: {
         outcome: "rejected",
-        failures: [{ check: "equality", at: "contract.accepts.x[1]", value: expect.anything() }],
+        failures: [{ check: "equality", at: "accepts.x[1]", value: expect.anything() }],
       },
     });
   });
@@ -315,16 +313,14 @@ invocations: {i: {shapes: {x: [2, 3]}}}
   it("refuses a file it can't load, at the place that is wrong", () => {
     const good = printedSystem(RICH);
     expect(loadError(good)).toBe("(loaded)");
-    expect(loadError(good.replace("args: [h, k]", "args: [h, z]"))).toBe("terms.contract.let.s/1.args[1]");
+    expect(loadError(good.replace("args: [h, k]", "args: [h, z]"))).toBe("terms.let.s.if[1].args[1]");
     expect(loadError(good.replace("time: parameter", "time: call"))).toMatch(
       /^system\.requirements|^system\.syms|terms/,
     );
-    expect(loadError(good.replace("{name: s, be: {term: contract.let.s}", "{name: s, be: m"))).toBe(
-      "system.syms[0].be",
+    expect(loadError(good.replace("{name: s, be: {term: let.s}", "{name: s, be: m"))).toBe("system.syms[0].be");
+    expect(loadError(good.replace('"accepts.x[1]", left: {given', '"accepts.x[1]", left: {gift'))).toBe(
+      "system.equations[1].left.gift",
     );
-    expect(
-      loadError(good.replace('"contract.accepts.x[1]", left: {given', '"contract.accepts.x[1]", left: {gift')),
-    ).toBe("system.equations[1].left.gift");
     expect(loadError(good.replace("divisions:\n", "divisions:\n    - {at: x, dividend: h, divisor: 2}\n"))).toBe(
       "system.divisions",
     );
@@ -335,13 +331,13 @@ invocations: {i: {shapes: {x: [2, 3]}}}
     const loaded = load(good);
     expect(loaded.ok).toBe(true);
     if (!loaded.ok) return;
-    const base = loaded.resolved.system.call.find((r) => r.at === "contract.yields.y[2]/0");
+    const base = loaded.resolved.system.call.find((r) => r.at === "yields.y[2].^[0]");
     expect(base?.guards.map((g) => [g.rel, g.lhs.kind, g.lhs.at, g.rhs.kind])).toEqual([
-      ["<", "op", "contract.yields.y[2]/1", "const"],
+      ["<", "op", "yields.y[2].^[1]", "const"],
     ]);
     const declared = loaded.resolved.system.requires[0];
     expect(declared?.when.map((g) => [g.rel, g.lhs.at, g.at])).toEqual([
-      [">", "contract.requires.q.when[0]/0", "contract.requires.q.when[0]"],
+      [">", "requires.q.when[0].>[0]", "requires.q.when[0]"],
     ]);
     expect(compareResults(runCase(GUARDS, L0), runResolved(loaded.resolved, L0), FULL)).toEqual([]);
 
@@ -349,18 +345,18 @@ invocations: {i: {shapes: {x: [2, 3]}}}
       expect(good).toContain(from);
       return loadError(good.replace(from, to));
     };
-    expect(asText('when: [["<", {term: "contract.yields.y[2]/1"}, 0]]', 'when: ["(< (- h h) 0)"]')).toBe(
+    expect(asText('when: [["<", {term: "yields.y[2].^[1]"}, 0]]', 'when: ["(< (- h h) 0)"]')).toBe(
       "system.requirements[6].when[0]",
     );
     expect(
       asText(
-        'membership: {domain: rat}\n      when: [[">", {term: "contract.requires.q.when[0]/0"}, 0]]',
+        'membership: {domain: rat}\n      when: [[">", {term: "requires.q.when[0].>[0]"}, 0]]',
         'membership: {domain: rat}\n      when: ["(> (* h 2) 0)"]',
       ),
     ).toBe("system.checks[2].when[0]");
-    expect(
-      asText('[[">", {term: "contract.yields.y[0]/0/0"}, 0]]', '[["?", {term: "contract.yields.y[0]/0/0"}, 0]]'),
-    ).toBe("system.requirements[2].when[0]");
+    expect(asText('[[">", {term: "yields.y[0].if[0].>[0]"}, 0]]', '[["?", {term: "yields.y[0].if[0].>[0]"}, 0]]')).toBe(
+      "system.requirements[2].when[0]",
+    );
   });
 
   it("builds the accepted shapes from accepts, in the order written, a shape with no dims included", () => {

@@ -95,7 +95,7 @@ export function occurrences(system: Pick<System, "syms">, t: Term, name: string)
  * @example
  * ```ts
  * // With `let: {s: (+ h 1), r: s}`:
- * throughSyms(system, { kind: "sym", name: "r", at: "" }).at; // "contract.let.s"
+ * throughSyms(system, { kind: "sym", name: "r", at: "" }).at; // "let.s"
  * ```
  */
 export function throughSyms(system: Pick<System, "syms">, t: Term): Term {
@@ -178,7 +178,7 @@ export function stepRequirements(step: Pick<Step, "node" | "index">): StepRequir
  *
  * @example
  * ```ts
- * requirementAt(step, { kind: "quotient" }); // "contract.rules.ratio/0"
+ * requirementAt(step, { kind: "quotient" }); // "rules.ratio.=[0]"
  * ```
  */
 export function requirementAt(step: Pick<Step, "node">, r: StepRequirement): Path {

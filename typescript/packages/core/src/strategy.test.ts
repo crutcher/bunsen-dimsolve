@@ -154,7 +154,7 @@ describe("the factored strategy", () => {
   it("taints a block whose rest reads a tainted value, and reports what the reference reports", () => {
     const inst = instanceOf(FACTORED, 1n);
     const { out, blocks } = traced(inst, section(inst, "factored"), [0n, 3n, 9n]);
-    expect(out).toEqual(["membership contract.accepts.a[0] 0"]);
+    expect(out).toEqual(["membership accepts.a[0] 0"]);
     expect(blocks.map((b) => [b.factored, b.result, b.tainted])).toEqual([[true, "solved", true]]);
     expect(show(invokeSection(inst, REFERENCE_SECTION, shapesOf([0n, 3n, 9n])))).toEqual(out);
   });
@@ -162,7 +162,7 @@ describe("the factored strategy", () => {
   it("fails a value past the bound at its variable, as the reference does", () => {
     const inst = instanceOf(FACTORED, 1n);
     const { out, blocks } = traced(inst, section(inst, "factored"), [BIG, 1n, 1n]);
-    expect(out).toEqual(["bound contract.for_some.h", "bound contract.for_some.w"]);
+    expect(out).toEqual(["bound for_some.h", "bound for_some.w"]);
     expect(blocks.map((b) => [b.factored, b.result])).toEqual([[true, "bound"]]);
     expect(show(invokeSection(inst, REFERENCE_SECTION, shapesOf([BIG, 1n, 1n])))).toEqual(out);
   });
@@ -183,7 +183,7 @@ describe("the fast-reject strategy", () => {
     const fast = invokeSection(inst, section(inst, "fast-reject"), bad);
     expect(isBare(fast)).toBe(true);
     expect(fast).toEqual({ outcome: "rejected", failures: undefined });
-    const reference = ["equality contract.accepts.a[2] 12"];
+    const reference = ["equality accepts.a[2] 12"];
     expect(show(invokeSection(inst, REFERENCE_SECTION, bad))).toEqual(reference);
     expect(show(reportByReference(inst, bad))).toEqual(reference);
     // An instance whose first section is fast-reject: invoke reruns its bare rejection.

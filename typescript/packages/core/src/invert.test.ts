@@ -39,10 +39,10 @@ describe("findWay", () => {
     const { system: s, dim } = system("(+ (neg s) 2)", "{s: (* (- w h) t)}");
     const way = findWay(s, dim, "h", time, "call");
     expect(way?.steps.map((x) => [x.node.op, x.index, x.node.at])).toEqual([
-      ["+", 0, "contract.accepts.a[0]"],
-      ["neg", 0, "contract.accepts.a[0]/0"],
-      ["*", 0, "contract.let.s"],
-      ["-", 1, "contract.let.s/0"],
+      ["+", 0, "accepts.a[0]"],
+      ["neg", 0, "accepts.a[0].+[0]"],
+      ["*", 0, "let.s"],
+      ["-", 1, "let.s.*[0]"],
     ]);
   });
 
@@ -69,8 +69,8 @@ describe("stepRequirements", () => {
   it("needs every other factor of a product nonzero", () => {
     const step = { node: op("(* 2 h t)"), index: 1 };
     expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual([
-      "contract.accepts.a[0]/0",
-      "contract.accepts.a[0]/2",
+      "accepts.a[0].*[0]",
+      "accepts.a[0].*[2]",
     ]);
   });
 
@@ -80,10 +80,7 @@ describe("stepRequirements", () => {
 
   it("needs the numerator and the quotient nonzero with the unknown in the divisor", () => {
     const step = { node: op("(/ t h)"), index: 1 };
-    expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual([
-      "contract.accepts.a[0]/0",
-      "contract.accepts.a[0]",
-    ]);
+    expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual(["accepts.a[0]./[0]", "accepts.a[0]"]);
   });
 
   it("needs nothing of a sum, a difference or a negation", () => {
@@ -207,7 +204,7 @@ describe("a division's term in an opened system", () => {
 
   it("is an occurrence of its quotient or its remainder, by key, and goes down to it", () => {
     const { system: s, dim } = opened("(+ (div h 4) (mod h 4) 1)");
-    const q = partKey("quotient", "contract.accepts.a[0]/0");
+    const q = partKey("quotient", "accepts.a[0].+[0]");
     expect(occurrences(s, dim, q)).toBe(1);
     expect(occurrences(s, dim, "h")).toBe(0);
     const way = findWay(s, dim, q, time, "call");
@@ -216,7 +213,7 @@ describe("a division's term in an opened system", () => {
 
   it("goes down through a ceil to its quotient, negated", () => {
     const { system: s, dim } = opened("(+ (ceil g) 1)");
-    const q = partKey("quotient", "contract.accepts.a[0]/0");
+    const q = partKey("quotient", "accepts.a[0].+[0]");
     const way = findWay(s, dim, q, time, "call");
     expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([
       ["+", 0],

@@ -19,7 +19,7 @@ const arbData: fc.Arbitrary<ResultData> = fc.letrec<{ d: ResultData }>((tie) => 
     { depthSize: "small" },
     arbRat,
     fc.constant(Rat.of(2n ** 60n)),
-    fc.constantFrom("valid", "contract.accepts.x[1]", "(< k 0)", "$values.pad", "(root)", "on", "n", "a: b", "#c"),
+    fc.constantFrom("valid", "accepts.x[1]", "(< k 0)", "$values.pad", "$case", "on", "n", "a: b", "#c"),
     fc.boolean(),
     fc.array(tie("d"), { maxLength: 4 }),
     fc.dictionary(fc.constantFrom("at", "y", "n", "value", "x_note", "outcome"), tie("d"), { maxKeys: 4 }),
@@ -145,7 +145,7 @@ describe("runCase", () => {
     expect(runCase(text, { level: "L0", extensions: [] })).toEqual({
       profile: { level: "L0", extensions: [] },
       outcome: "invalid",
-      problems: [{ at: "contract.rules.fails", code: "never_holds" }],
+      problems: [{ at: "rules.fails", code: "never_holds" }],
     });
   });
 
@@ -159,10 +159,9 @@ describe("runCase", () => {
         "signature: {params: {}, rules: [], requires: []}",
         "determination:",
         "  outcome: solvable",
-        '  cases: [{bindings: [{unknown: b, at: "contract.accepts.x[0]", round: 0}], checks: []}]',
+        '  cases: [{bindings: [{unknown: b, at: "accepts.x[0]", round: 0}], checks: []}]',
         "template: {implied: [], determinacy: [], call: []}",
-        "invocations:",
-        "  i: {outcome: rejected, failures: [{check: membership, at: contract.for_some.b, value: 1}]}",
+        "invocations: {i: {outcome: rejected, failures: [{check: membership, at: for_some.b, value: 1}]}}",
         "",
       ].join("\n"),
     );
@@ -202,14 +201,14 @@ instances: {i: {k: 2}}
       cases: [
         {
           bindings: [],
-          blocks: [{ block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], unknowns: ["h", "w"], round: Rat.ONE }],
+          blocks: [{ block: ["accepts.a[0]", "accepts.a[1]"], unknowns: ["h", "w"], round: Rat.ONE }],
           checks: [],
         },
       ],
     });
     expect(r.template).toEqual({
       implied: [],
-      determinacy: [{ block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: ["h", "w"] }],
+      determinacy: [{ block: ["accepts.a[0]", "accepts.a[1]"], variables: ["h", "w"] }],
       call: [],
     });
   });
@@ -229,13 +228,11 @@ invocations:
       outcome: "solvable",
       cases: [
         {
-          bindings: [
-            { unknown: { remainder: "contract.accepts.a[0]/0" }, at: "contract.accepts.a[1]", round: Rat.ONE },
-          ],
+          bindings: [{ unknown: { remainder: "accepts.a[0].+[0]" }, at: "accepts.a[1]", round: Rat.ONE }],
           blocks: [
             {
-              block: ["contract.accepts.a[0]", "contract.accepts.a[0]/0/0"],
-              unknowns: ["h", { quotient: "contract.accepts.a[0]/0" }],
+              block: ["accepts.a[0]", "accepts.a[0].+[0].div[0]"],
+              unknowns: ["h", { quotient: "accepts.a[0].+[0]" }],
               round: Rat.of(2n),
             },
           ],

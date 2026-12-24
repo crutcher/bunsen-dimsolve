@@ -68,17 +68,17 @@ system:
   syms: []
   terms: {}
   yields: {}
-  equations: [{at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: b}]
+  equations: [{at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: b}]
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.b, of: b, membership: {domain: int}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int}}
   requirements: []
   invocations: {i: {shapes: {x: [3]}}}
 `;
   const STAGED_RESULT = RESULT.replace(
     "determination: {outcome: solvable}",
-    'determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: "contract.accepts.x[0]", round: 0}], checks: []}]}',
+    'determination: {outcome: solvable, cases: [{bindings: [{unknown: b, at: "accepts.x[0]", round: 0}], checks: []}]}',
   );
   const corpus = (extra: Record<string, string>) =>
     Object.entries({
@@ -142,10 +142,10 @@ system:
     const r = runCorpus(
       corpus({
         "t/a.yaml": bad,
-        "t/a.read.yaml": "outcome: invalid\nproblems: [{at: contract.for_some.b.domain, code: wrong_kind}]\n",
+        "t/a.read.yaml": "outcome: invalid\nproblems: [{at: for_some.b.domain, code: wrong_kind}]\n",
         "t/a.resolve.yaml": "",
         "t/a.L0.result.yaml":
-          "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.b.domain, code: wrong_kind}]\n",
+          "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: for_some.b.domain, code: wrong_kind}]\n",
       }),
       L0,
       STAGED,
@@ -157,9 +157,9 @@ system:
     const r = runCorpus(
       corpus({
         "t/a.yaml": "contract: {for_some: {b: {domain: 5}}, accepts: {x: [b]}}",
-        "t/a.read.yaml": "outcome: invalid\nproblems: [{at: contract.for_some.b.domain, code: wrong_kind}]\n",
+        "t/a.read.yaml": "outcome: invalid\nproblems: [{at: for_some.b.domain, code: wrong_kind}]\n",
         "t/a.L0.result.yaml":
-          "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: contract.for_some.b.domain, code: wrong_kind}]\n",
+          "profile: {level: L0, extensions: []}\noutcome: invalid\nproblems: [{at: for_some.b.domain, code: wrong_kind}]\n",
       }),
       L0,
       STAGED,

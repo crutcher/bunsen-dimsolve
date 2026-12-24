@@ -96,7 +96,7 @@ export function problemsData(problems: readonly Problem[]): ResultMap {
  *
  * @example
  * ```ts
- * readStageData(readCase("a: 1\na: 2")); // { outcome: "invalid", problems: [{ at: "(root)", code: "yaml" }] }
+ * readStageData(readCase("a: 1\na: 2")); // { outcome: "invalid", problems: [{ at: "$case", code: "yaml" }] }
  * ```
  */
 export function readStageData(r: ReadOutcome): ResultMap {

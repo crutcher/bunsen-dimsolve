@@ -26,10 +26,10 @@ describe("systemTerms", () => {
       "contract: {for_some: {h: {domain: int}}, accepts: {x: [h, (if (< (* 2 h) 9) 1 (+ h 1))]}, yields: {a: [(neg h)]}}",
     ).system;
     expect([...systemTerms(s).keys()]).toEqual([
-      "contract.accepts.x[1]",
-      "contract.accepts.x[1]/0/0",
-      "contract.accepts.x[1]/2",
-      "contract.yields.a[0]",
+      "accepts.x[1]",
+      "accepts.x[1].if[0].<[0]",
+      "accepts.x[1].if[2]",
+      "yields.a[0]",
     ]);
   });
 });
@@ -44,7 +44,7 @@ contract:
   accepts: {x: [h, w, (div s t), (div 64 t), (mod h w)]}
 instances: {i: {t: 2}}
 `;
-    expect(divisions(text)).toEqual(["contract.accepts.x[2] s t contract.accepts.x[2]/0"]);
+    expect(divisions(text)).toEqual(["accepts.x[2] s t accepts.x[2].div[0]"]);
   });
 
   it("makes one division of terms whose dividends and divisors print the same, at the first in path order", () => {
@@ -54,17 +54,17 @@ contract:
   accepts: {x: [h, (mod h 32), (div h 32), (floor h), (div h 1), (ceil h)]}
 `;
     expect(divisions(text)).toEqual([
-      "contract.accepts.x[1] h 32 contract.accepts.x[1]/0",
-      "contract.accepts.x[3] h 1 contract.accepts.x[3]/0",
-      "contract.accepts.x[5] h 1 contract.accepts.x[5]/0",
+      "accepts.x[1] h 32 accepts.x[1].mod[0]",
+      "accepts.x[3] h 1 accepts.x[3].floor[0]",
+      "accepts.x[5] h 1 accepts.x[5].ceil[0]",
     ]);
   });
 });
 
 describe("unknowns", () => {
   it("key a variable by its name and a part by its division, and read the key back", () => {
-    const q = { kind: "part", part: "quotient", division: "contract.accepts.a[0]" } as const;
-    expect(unknownKey(q)).toBe("quotient contract.accepts.a[0]");
+    const q = { kind: "part", part: "quotient", division: "accepts.a[0]" } as const;
+    expect(unknownKey(q)).toBe("quotient accepts.a[0]");
     expect(unknownOf(unknownKey(q))).toEqual(q);
     expect(unknownOf("h")).toEqual({ kind: "variable", name: "h" });
     expect(isVariableKey("h")).toBe(true);
@@ -84,9 +84,9 @@ describe("unknowns", () => {
   });
 
   it("name the nodes written nowhere by their division", () => {
-    expect(syntheticPath("contract.accepts.a[0]", "rest")).toBe("contract.accepts.a[0]#rest");
-    expect(syntheticOwner("contract.accepts.a[0]#rest")).toBe("contract.accepts.a[0]");
-    expect(syntheticOwner("contract.accepts.a[0]/0")).toBeUndefined();
+    expect(syntheticPath("accepts.a[0]", "rest")).toBe("accepts.a[0]#rest");
+    expect(syntheticOwner("accepts.a[0]#rest")).toBe("accepts.a[0]");
+    expect(syntheticOwner("accepts.a[0].div[0]")).toBeUndefined();
   });
 });
 
@@ -111,9 +111,9 @@ instances: {i: {t: 2}}
     // A part prints as written; the remainder of (div h t) is the rule's mod.
     expect(printTerm(o.rules[0]?.rel.rhs as Term)).toBe("(mod h t)");
     expect(o.divisions.map((d) => [d.at, d.terms.map((t) => t.at)])).toEqual([
-      ["contract.accepts.x[1]", ["contract.accepts.x[1]"]],
-      ["contract.let.s/0", ["contract.let.s/0", "contract.rules.r/1"]],
-      ["contract.yields.y[0]", ["contract.yields.y[0]"]],
+      ["accepts.x[1]", ["accepts.x[1]"]],
+      ["let.s.+[0]", ["let.s.+[0]", "rules.r.=[1]"]],
+      ["yields.y[0]", ["yields.y[0]"]],
     ]);
   });
 
@@ -122,21 +122,13 @@ instances: {i: {t: 2}}
       resolvedCase("contract: {for_some: {h: {domain: int}}, accepts: {a: [(div (* 2 h) 3), (ceil h)]}}").system,
     );
     expect(o.divisions.map((d) => [d.equation, printTerm(d.dividend), printTerm(d.rest)])).toEqual([
-      [
-        "contract.accepts.a[0]/0",
-        "(* 2 h)",
-        "(+ (* 3 {quotient: contract.accepts.a[0]}) {remainder: contract.accepts.a[0]})",
-      ],
-      [
-        "contract.accepts.a[1]/0",
-        "(neg h)",
-        "(+ (* 1 {quotient: contract.accepts.a[1]}) {remainder: contract.accepts.a[1]})",
-      ],
+      ["accepts.a[0].div[0]", "(* 2 h)", "(+ (* 3 {quotient: accepts.a[0]}) {remainder: accepts.a[0]})"],
+      ["accepts.a[1].ceil[0]", "(neg h)", "(+ (* 1 {quotient: accepts.a[1]}) {remainder: accepts.a[1]})"],
     ]);
-    expect(o.divisions[1]?.dividend.at).toBe("contract.accepts.a[1]#dividend");
+    expect(o.divisions[1]?.dividend.at).toBe("accepts.a[1]#dividend");
     expect([o.divisions[0]?.quotient, o.divisions[0]?.remainder]).toEqual([
-      "quotient contract.accepts.a[0]",
-      "remainder contract.accepts.a[0]",
+      "quotient accepts.a[0]",
+      "remainder accepts.a[0]",
     ]);
   });
 
@@ -144,8 +136,8 @@ instances: {i: {t: 2}}
     const o = openSystem(
       resolvedCase("contract: {for_some: {h: {domain: int}}, accepts: {a: [(div (div h 4) 2)]}}").system,
     );
-    expect(o.divisions.map((d) => d.at)).toEqual(["contract.accepts.a[0]", "contract.accepts.a[0]/0"]);
+    expect(o.divisions.map((d) => d.at)).toEqual(["accepts.a[0]", "accepts.a[0].div[0]"]);
     const outer = o.divisions[0]?.dividend;
-    expect(outer?.kind === "part" && [outer.part, outer.division]).toEqual(["quotient", "contract.accepts.a[0]/0"]);
+    expect(outer?.kind === "part" && [outer.part, outer.division]).toEqual(["quotient", "accepts.a[0].div[0]"]);
   });
 });

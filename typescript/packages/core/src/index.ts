@@ -18,7 +18,17 @@ export * from "./invert.js";
 export * from "./invoke.js";
 export * from "./matching.js";
 export * from "./membership.js";
-export { compareText, itemPath, keyPath, type Path, ROOT, termPath } from "./path.js";
+export {
+  acceptPath,
+  CASE,
+  CONTRACT,
+  compareText,
+  itemPath,
+  keyPath,
+  type Path,
+  termPath,
+  valuesPath,
+} from "./path.js";
 export * from "./poly.js";
 export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
 export * from "./profile.js";
