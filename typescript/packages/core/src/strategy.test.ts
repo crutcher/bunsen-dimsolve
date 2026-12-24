@@ -36,12 +36,12 @@ const ALL: TargetConfig = {
 };
 const BIG = 9007199254740991n;
 
-/** A block over a parameter `k`, `(/ (+ h (* k w)) 2)` and `(- h w)`, with a surplus dim `(+ h w)`, a check. */
+/** A block over a parameter `k`, `($ratio ($add h ($mul k w)) 2)` and `($sub h w)`, with a surplus dim `($add h w)`, a check. */
 const FACTORED = `
 contract:
   params: {k: {domain: rat}}
   for_some: {h: {domain: rat}, w: {domain: rat}}
-  accepts: {a: [(/ (+ h (* k w)) 2), (- h w), (+ h w)]}
+  accepts: {a: [($ratio ($add h ($mul k w)) 2), ($sub h w), ($add h w)]}
 instances: {i: {k: 1}}
 `;
 
@@ -95,7 +95,7 @@ describe("target configs", () => {
     expect(first.sections.map((s) => s.strategy)).toEqual(["fast-reject"]);
     expect(compile(r, L2, ALL).sections.map((s) => s.strategy)).toEqual(["reference", "factored", "fast-reject"]);
     const undetermined = resolvedCase(
-      "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w)]}}",
+      "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w)]}}",
     );
     const u = compile(undetermined, L2, ALL);
     expect(u.determination.outcome).toBe("undetermined");
@@ -113,15 +113,15 @@ describe("factorable", () => {
   it("is a block whose every coefficient reads only constants and parameters, as written", () => {
     expect(blocks(FACTORED)).toEqual([true]);
     expect(
-      blocks("contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, accepts: {a: [(+ h w), (- h w)]}}"),
+      blocks("contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, accepts: {a: [($add h w), ($sub h w)]}}"),
     ).toEqual([true]);
     // A coefficient that reads a bound variable, even one that cancels to a parameter's value: eliminated at the call.
     const read = (c: string) =>
-      `contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}, accepts: {a: [n, (+ h (* ${c} w)), (- h w)]}}\ninstances: {i: {k: 1}}`;
+      `contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}, accepts: {a: [n, ($add h ($mul ${c} w)), ($sub h w)]}}\ninstances: {i: {k: 1}}`;
     expect(blocks(read("n"))).toEqual([false]);
-    expect(blocks(read("(+ k (- n n))"))).toEqual([false]);
+    expect(blocks(read("($add k ($sub n n))"))).toEqual([false]);
     // A rest that reads a bound variable doesn't matter.
-    expect(blocks(read("k").replace("(- h w)", "(- h (+ w n))"))).toEqual([true]);
+    expect(blocks(read("k").replace("($sub h w)", "($sub h ($add w n))"))).toEqual([true]);
   });
 });
 
@@ -168,7 +168,7 @@ describe("the factored strategy", () => {
   });
 
   it("eliminates at the call a block whose coefficient reads a bound variable", () => {
-    const text = `contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}, accepts: {a: [n, (+ h (* (+ k (- n n)) w)), (- h w)]}}\ninstances: {i: {k: 1}}`;
+    const text = `contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}, accepts: {a: [n, ($add h ($mul ($add k ($sub n n)) w)), ($sub h w)]}}\ninstances: {i: {k: 1}}`;
     const inst = instanceOf(text, 2n);
     const { out, blocks } = traced(inst, section(inst, "factored"), [0n, 6n, 3n]);
     expect(blocks.map((b) => [b.factored, b.tainted])).toEqual([[false, true]]);

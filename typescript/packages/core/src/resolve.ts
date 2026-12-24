@@ -2,7 +2,7 @@
  * Stage 2, resolve (spec/stages.md): the tree of the document to the purified {@link System}, and the case's given
  * values checked against it, or resolve's problems.
  *
- * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `if`'s short forms, checks the
+ * Resolve names every term (spec/format.md, Resolving a case), expands named classes and `$if`'s short forms, checks the
  * memberships' forms and the given values, finds each operator's requirements with their guards, decides the guards and
  * requirements over constants alone (`operand_domain`), and sorts the rest into implied rules and call requirements by
  * their binding times. A requirement whose operand is a constant in its membership is none of these. A constant node
@@ -126,13 +126,15 @@ class Resolver {
           this.problem(e.at, "relation_position", "a relation stands where a value is needed");
           return undefined;
         }
-        if (e.op === "if") {
+        if (e.op === "$if") {
           const [c, t, f] = e.args as [Expr, Expr | undefined, Expr | undefined];
           const cond = this.rel(c, letIndex);
           const then: Term | undefined =
-            t === undefined ? { kind: "const", value: Rat.ONE, at: termPath(e.at, "if", 1) } : this.value(t, letIndex);
+            t === undefined ? { kind: "const", value: Rat.ONE, at: termPath(e.at, "$if", 1) } : this.value(t, letIndex);
           const els: Term | undefined =
-            f === undefined ? { kind: "const", value: Rat.ZERO, at: termPath(e.at, "if", 2) } : this.value(f, letIndex);
+            f === undefined
+              ? { kind: "const", value: Rat.ZERO, at: termPath(e.at, "$if", 2) }
+              : this.value(f, letIndex);
           if (cond === undefined || then === undefined || els === undefined) return undefined;
           return { kind: "if", cond, then, else: els, at: e.at };
         }
@@ -215,7 +217,7 @@ function findRequirements(t: Term, guards: readonly Rel[], out: Found[]): void {
     for (const r of OPERAND_REQUIREMENTS[t.op]) {
       const operand = t.args[r.index] as Term;
       const exponent = t.args[1] as Term;
-      const extra: Rel[] = r.whenExponentNegative ? [{ rel: "<", lhs: exponent, rhs: ZERO, at: exponent.at }] : [];
+      const extra: Rel[] = r.whenExponentNegative ? [{ rel: "$lt", lhs: exponent, rhs: ZERO, at: exponent.at }] : [];
       out.push({ at: operand.at, operand, membership: r.membership, guards: [...guards, ...extra] });
     }
   } else if (t.kind === "if") {
@@ -240,9 +242,9 @@ function byAt(a: { at: Path }, b: { at: Path }): number {
  *
  * @example
  * ```ts
- * const read = readCase("contract: {for_some: {h: {domain: rat}}, accepts: {a: [(/ h (- 2 2))]}}");
+ * const read = readCase("contract: {for_some: {h: {domain: rat}}, accepts: {a: [($ratio h ($sub 2 2))]}}");
  * if (read.ok) resolveCase(read.tree);
- * // { ok: false, problems: [{ at: "accepts.a[0]./[1]", code: "operand_domain", … }] }
+ * // { ok: false, problems: [{ at: "accepts.a[0].$ratio[1]", code: "operand_domain", … }] }
  * ```
  */
 export function resolveCase(tree: CaseTree): ResolveOutcome {

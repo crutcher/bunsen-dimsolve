@@ -38,27 +38,27 @@ function dim(s: System, i = 0): Term {
 const HW = new Set(["h", "w"]);
 
 describe("isAffine", () => {
-  it("takes +, -, neg, * with one factor holding an unknown, and / with none in its divisor, through syms", () => {
+  it("takes $add, $sub, $neg, $mul with one factor holding an unknown, and $ratio with none in its divisor, through syms", () => {
     const s = systemOf(
       [
-        "(+ h (* k w) 1)",
-        "(neg (- h (* 2 (/ w k))))",
-        "(* (+ h w) (max k 1))",
-        "(/ (+ h n) (^ k 2))",
+        "($add h ($mul k w) 1)",
+        "($neg ($sub h ($mul 2 ($ratio w k))))",
+        "($mul ($add h w) ($max k 1))",
+        "($ratio ($add h n) ($pow k 2))",
         "s",
-        "(+ h h)",
-        "(* (- n 1) h)",
-        "(max k n)",
+        "($add h h)",
+        "($mul ($sub n 1) h)",
+        "($max k n)",
       ],
-      "{s: (* 3 (+ h 1))}",
+      "{s: ($mul 3 ($add h 1))}",
     );
     for (const [i, d] of s.accepts[0]?.dims.entries() ?? []) expect(isAffine(s, d, HW), String(i)).toBe(true);
   });
 
   it("refuses a product of unknowns, an unknown in a divisor, and any other operator over one", () => {
     const s = systemOf(
-      ["(* h w)", "(* h s)", "(/ 1 h)", "(max h 1)", "(^ h 2)", "(div h 2)", "(if (> h 0) h 1)"],
-      "{s: (+ w 1)}",
+      ["($mul h w)", "($mul h s)", "($ratio 1 h)", "($max h 1)", "($pow h 2)", "($div h 2)", "($if ($gt h 0) h 1)"],
+      "{s: ($add w 1)}",
     );
     for (const [i, d] of s.accepts[0]?.dims.entries() ?? []) expect(isAffine(s, d, HW), String(i)).toBe(false);
     // With w bound, h · w is affine in h.
@@ -68,7 +68,7 @@ describe("isAffine", () => {
 
 describe("linearize", () => {
   it("sums each unknown's coefficients over its occurrences, and leaves the rest", () => {
-    const s = systemOf(["(+ (* 2 h) (/ (- h w) 4) n 1)"], "{}");
+    const s = systemOf(["($add ($mul 2 h) ($ratio ($sub h w) 4) n 1)"], "{}");
     const ev = new Evaluator(s, { param: () => undefined, variable: (v) => (v === "n" ? Rat.of(5n) : undefined) });
     const f = linearize(
       s,
@@ -82,7 +82,7 @@ describe("linearize", () => {
   });
 
   it("has no form where a leaf has no value, or a divisor is 0", () => {
-    const s = systemOf(["(+ h n)", "(/ h k)"]);
+    const s = systemOf(["($add h n)", "($ratio h k)"]);
     const ev = new Evaluator(s, { param: (p) => (p === "k" ? Rat.ZERO : undefined), variable: () => undefined });
     expect(
       linearize(
@@ -105,7 +105,7 @@ describe("linearize", () => {
 
 describe("affineForm", () => {
   it("gives coefficients as symbols, over the given value's symbol, leaving out those that are zero", () => {
-    const s = systemOf(["(+ h (* k w) (* (- k k) n))", "(- (+ h w) w)"]);
+    const s = systemOf(["($add h ($mul k w) ($mul ($sub k k) n))", "($sub ($add h w) w)"]);
     const [e0, e1] = equations(s);
     const sym = new Symbolic(s);
     const unknowns = new Set(["h", "w", "n"]);
@@ -116,7 +116,11 @@ describe("affineForm", () => {
   });
 
   it("multiplies out a power with a constant exponent, and takes any other term as one symbol, by its print", () => {
-    const s = systemOf(["(- (* (^ k 2) h) (* k k h))", "(- (* (^ k d) h) (* (^ k d) h))", "(* (max k d) h)"]);
+    const s = systemOf([
+      "($sub ($mul ($pow k 2) h) ($mul k k h))",
+      "($sub ($mul ($pow k d) h) ($mul ($pow k d) h))",
+      "($mul ($max k d) h)",
+    ]);
     const sym = new Symbolic(s);
     const [e0, e1, e2] = equations(s);
     expect(affineForm(sym, s, e0 as never, HW)?.size).toBe(0);
@@ -125,12 +129,16 @@ describe("affineForm", () => {
       affineForm(sym, s, e2 as never, HW)
         ?.get("h")
         ?.toString(),
-    ).toBe("-1*(max k d)");
-    expect(sym.term(dim(s, 2)).symbols()).toEqual(["(max k d)", "h"]);
+    ).toBe("-1*($max k d)");
+    expect(sym.term(dim(s, 2)).symbols()).toEqual(["($max k d)", "h"]);
   });
 
   it("takes a term that reads only constants as its value, as at resolve", () => {
-    const s = systemOf(["(* (max 1 2) h)", "(* (- (max 3 4) 2) h)", "(* (- (max k 1) (max k 1)) h)"]);
+    const s = systemOf([
+      "($mul ($max 1 2) h)",
+      "($mul ($sub ($max 3 4) 2) h)",
+      "($mul ($sub ($max k 1) ($max k 1)) h)",
+    ]);
     const sym = new Symbolic(s);
     const [e0, e1, e2] = equations(s);
     expect(
@@ -158,14 +166,14 @@ describe("affineForm", () => {
   });
 
   it("is undefined for an equation that is not affine", () => {
-    const s = systemOf(["(* h w)"]);
+    const s = systemOf(["($mul h w)"]);
     expect(affineForm(new Symbolic(s), s, equations(s)[0] as never, HW)).toBeUndefined();
   });
 });
 
 describe("linearRest", () => {
   it("is the rest alone, the term's value with every unknown 0", () => {
-    const s = systemOf(["(+ (* 2 h) (/ (- 7 w) 4))", "(* k (+ h n 1))"]);
+    const s = systemOf(["($add ($mul 2 h) ($ratio ($sub 7 w) 4))", "($mul k ($add h n 1))"]);
     const ev = new Evaluator(s, { param: (x) => (x === "k" ? Rat.of(2n) : undefined), variable: () => Rat.of(5n) });
     const ops = numeric((t) => ev.term(t));
     expect(linearRest(s, dim(s, 0), HW, ops)?.toString()).toBe("7/4");
@@ -173,18 +181,18 @@ describe("linearRest", () => {
   });
 
   it("gives the rest linearize gives, wherever linearize gives one, over generated affine equations", async () => {
-    const leaf = fc.constantFrom("1", "2", "1/2", "k", "d", "n", "(+ k 1)", "(- n d)");
+    const leaf = fc.constantFrom("1", "2", "1/2", "k", "d", "n", "($add k 1)", "($sub n d)");
     const unknown = fc.constantFrom("h", "w");
     const arbTerm: fc.Arbitrary<string> = fc.letrec<{ t: string }>((tie) => ({
       t: fc.oneof(
         { depthSize: "small" },
         leaf,
         unknown,
-        fc.tuple(tie("t"), tie("t")).map(([a, b]) => `(+ ${a} ${b})`),
-        fc.tuple(tie("t"), tie("t")).map(([a, b]) => `(- ${a} ${b})`),
-        tie("t").map((a) => `(neg ${a})`),
-        fc.tuple(leaf, tie("t")).map(([a, b]) => `(* ${a} ${b})`),
-        fc.tuple(tie("t"), leaf).map(([a, b]) => `(/ ${a} ${b})`),
+        fc.tuple(tie("t"), tie("t")).map(([a, b]) => `($add ${a} ${b})`),
+        fc.tuple(tie("t"), tie("t")).map(([a, b]) => `($sub ${a} ${b})`),
+        tie("t").map((a) => `($neg ${a})`),
+        fc.tuple(leaf, tie("t")).map(([a, b]) => `($mul ${a} ${b})`),
+        fc.tuple(tie("t"), leaf).map(([a, b]) => `($ratio ${a} ${b})`),
       ),
     })).t;
     const values = fc.record({ k: fc.integer({ min: -2, max: 2 }), d: fc.integer({ min: -2, max: 2 }) });
@@ -213,14 +221,14 @@ describe("linearRest", () => {
 });
 
 describe("a division's term in an opened system", () => {
-  it("is affine in its quotient or its remainder, a ceil's with coefficient -1", () => {
+  it("is affine in its quotient or its remainder, a $ceil's with coefficient -1", () => {
     const r = resolvedCase(
-      "contract: {for_some: {g: {domain: rat}}, accepts: {a: [(+ (* 2 (ceil g)) (mod (neg g) 1))]}}",
+      "contract: {for_some: {g: {domain: rat}}, accepts: {a: [($add ($mul 2 ($ceil g)) ($mod ($neg g) 1))]}}",
     );
     const o = openSystem(r.system);
     const dim = o.accepts[0]?.dims[0] as Term;
-    const q = partKey("quotient", "accepts.a[0].+[0].*[1]");
-    const m = partKey("remainder", "accepts.a[0].+[0].*[1]");
+    const q = partKey("quotient", "accepts.a[0].$add[0].$mul[1]");
+    const m = partKey("remainder", "accepts.a[0].$add[0].$mul[1]");
     expect(isAffine(o, dim, new Set([q, m]))).toBe(true);
     const f = linearize(
       o,
@@ -233,9 +241,9 @@ describe("a division's term in an opened system", () => {
 });
 
 describe("a power in a coefficient", () => {
-  /** The symbolic value of `(^ k e)`, and of `(^ d e)` for a rational base, evaluated at a base. */
+  /** The symbolic value of `($pow k e)`, and of `($pow d e)` for a rational base, evaluated at a base. */
   function power(e: bigint, base: Rat): Rat | undefined {
-    const s = systemOf([`(* (^ ${base.isInteger() ? "k" : "d"} ${e}) h)`]);
+    const s = systemOf([`($mul ($pow ${base.isInteger() ? "k" : "d"} ${e}) h)`]);
     const t = (dim(s) as Extract<Term, { kind: "op" }>).args[0] as Term;
     const f = new Symbolic(s).term(t);
     const at = () => base;
@@ -245,8 +253,13 @@ describe("a power in a coefficient", () => {
   }
 
   it("is its base past the exponent limit when the exponent is odd, and its base squared when it is even", () => {
-    // spec/levels.md, L5: Coefficients. (^ k 70) is k², (^ k -71) is k, and within the limit it is multiplied out.
-    const s = systemOf(["(* (^ k 70) h)", "(* (^ k -71) h)", "(* (^ k 52) h)", "(* (^ k -53) h)"]);
+    // spec/levels.md, L5: Coefficients. ($pow k 70) is k², ($pow k -71) is k, and within the limit it is multiplied out.
+    const s = systemOf([
+      "($mul ($pow k 70) h)",
+      "($mul ($pow k -71) h)",
+      "($mul ($pow k 52) h)",
+      "($mul ($pow k -53) h)",
+    ]);
     const sym = new Symbolic(s);
     const base = (i: number) => sym.term((dim(s, i) as Extract<Term, { kind: "op" }>).args[0] as Term).toString();
     expect([base(0), base(1), base(3)]).toEqual(["1*k^2", "1*k", "1*k"]);
@@ -263,7 +276,7 @@ describe("a power in a coefficient", () => {
     const fraction = fc.constantFrom(Rat.of(1n, 2n), Rat.of(-3n, 2n));
     await fc.assert(
       fc.property(exponent, fc.oneof(base, fraction), (e, b) => {
-        const forward = apply("^", [b, Rat.of(e)]);
+        const forward = apply("$pow", [b, Rat.of(e)]);
         fc.pre(forward.kind === "value");
         if (forward.kind === "value") expect(power(e, b)?.toString()).toBe(forward.value.toString());
       }),

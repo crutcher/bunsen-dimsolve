@@ -97,11 +97,11 @@ export class Membership {
 
   /** `{domain: int, ge: 1}`: ℤ ∩ [1, ∞), the implicit membership of dims. */
   static readonly INT_GE_1: Membership = new Membership({ domain: "int", lower: { strict: false, value: Rat.ONE } });
-  /** `{domain: rat, ne: 0}`: the divisor of `/`. */
+  /** `{domain: rat, ne: 0}`: the divisor of `$ratio`. */
   static readonly RAT_NE_0: Membership = new Membership({ domain: "rat", ne: Rat.ZERO });
-  /** `{domain: rat, gt: 0}`: the divisor of `div` and `mod`. */
+  /** `{domain: rat, gt: 0}`: the divisor of `$div` and `$mod`. */
   static readonly RAT_GT_0: Membership = new Membership({ domain: "rat", lower: { strict: true, value: Rat.ZERO } });
-  /** `{domain: int}`: the exponent of `^`. */
+  /** `{domain: int}`: the exponent of `$pow`. */
   static readonly INT: Membership = new Membership({ domain: "int" });
 
   /**

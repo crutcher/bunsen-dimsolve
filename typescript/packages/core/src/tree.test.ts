@@ -24,7 +24,7 @@ describe("treeData", () => {
 invocations: {i: {shapes: {x: [12/8, 2]}, instance: k1}}
 instances: {k1: {tile: 4}}
 contract:
-  yields: {y: [(* b tile)]}
+  yields: {y: [($mul b tile)]}
   accepts: {x: [b, 3]}
   rules: {}
   let: {}
@@ -37,7 +37,7 @@ contract:
         "  params: {tile: {domain: int_ge_1}}",
         "  for_some: {w: {domain: int, latent: false}, b: {domain: int, ge: 1}}",
         "  accepts: {x: [b, 3]}",
-        '  yields: {"y": ["(* b tile)"]}',
+        '  yields: {"y": ["($mul b tile)"]}',
         "instances: {k1: {tile: 4}}",
         'invocations: {i: {instance: k1, shapes: {x: ["3/2", 2]}}}',
         "",
@@ -45,15 +45,15 @@ contract:
     );
   });
 
-  it("keeps a membership as written, an if's short form, and params: {} and instances: {}", () => {
+  it("keeps a membership as written, an $if's short form, and params: {} and instances: {}", () => {
     const t = tree(`
 contract:
   params: {}
   for_some: {h: {domain: int, mod: 4, rem: 0}}
   let:
-    s: (if (< h 4) h)
-    m: {be: ( *  h   6/4 ), domain: rat_ne_0, lt: 9}
-  requires: {q: {when: [(> h 0)], domain: int, term: s}}
+    s: ($if ($lt h 4) h)
+    m: {be: ( $mul  h   6/4 ), domain: rat_ne_0, lt: 9}
+  requires: {q: {when: [($gt h 0)], domain: int, term: s}}
   accepts: {x: [h]}
 instances: {}
 `);
@@ -62,8 +62,8 @@ instances: {}
       contract: {
         params: {},
         for_some: { h: { domain: "int", mod: expect.anything(), rem: expect.anything() } },
-        let: { s: "(if (< h 4) h)", m: { be: "(* h 3/2)", domain: "rat_ne_0", lt: expect.anything() } },
-        requires: { q: { term: "s", domain: "int", when: ["(> h 0)"] } },
+        let: { s: "($if ($lt h 4) h)", m: { be: "($mul h 3/2)", domain: "rat_ne_0", lt: expect.anything() } },
+        requires: { q: { term: "s", domain: "int", when: ["($gt h 0)"] } },
       },
       instances: {},
     });

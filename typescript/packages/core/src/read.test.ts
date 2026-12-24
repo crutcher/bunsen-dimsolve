@@ -31,13 +31,13 @@ contract:
     w: [int]
     d: {ge: 1}
   accepts:
-    a: ["(+ h", (+ h w $x), (neg h w), (+ h true)]
+    a: ["($add h", ($add h w $x), ($neg h w), ($add h true)]
 `;
     expect(problems(text)).toEqual([
       "accepts.a[0] syntax",
-      "accepts.a[1].+[2] syntax",
+      "accepts.a[1].$add[2] syntax",
       "accepts.a[2] arity",
-      "accepts.a[3].+[1] reserved_name",
+      "accepts.a[3].$add[1] reserved_name",
       "for_some.d.domain missing_key",
       "for_some.h.colour unknown_key",
       "for_some.w wrong_kind",
@@ -47,21 +47,27 @@ contract:
 
   it("reserves YAML's words and Python's keywords, as keys and in expressions", () => {
     const text =
-      "contract: {for_some: {off: {domain: int}, class: {domain: int}, n: {domain: int}}, let: {type: (+ n 1)}, accepts: {a: [off, n], y: [(+ class 1)]}}";
+      "contract: {for_some: {off: {domain: int}, class: {domain: int}, n: {domain: int}}, let: {type: ($add n 1)}, accepts: {a: [off, n], y: [($add class 1)]}}";
     expect(problems(text)).toEqual([
       "accepts.a[0] reserved_name",
-      "accepts.y[0].+[0] reserved_name",
+      "accepts.y[0].$add[0] reserved_name",
       "for_some.class reserved_name",
       "for_some.off reserved_name",
       "let.type reserved_name",
     ]);
   });
 
+  it("takes an operator's word as a name, but not if, a Python keyword", () => {
+    const text =
+      "contract: {for_some: {max: {domain: int}, div: {domain: int}, if: {domain: int}}, let: {neg: ($neg max)}, accepts: {a: [($max max div), neg, ($add if 1)]}}";
+    expect(problems(text)).toEqual(["accepts.a[2].$add[0] reserved_name", "for_some.if reserved_name"]);
+  });
+
   it("reads a name that breaks lowercase snake_case as syntax", () => {
     const text =
-      "contract: {for_some: {_p: {domain: int}, a__b: {domain: int}, c_: {domain: int}, n: {domain: int}}, rules: {On: (= n 1)}, accepts: {a: [n, (+ Off 1)]}}";
+      "contract: {for_some: {_p: {domain: int}, a__b: {domain: int}, c_: {domain: int}, n: {domain: int}}, rules: {On: ($eq n 1)}, accepts: {a: [n, ($add Off 1)]}}";
     expect(problems(text)).toEqual([
-      "accepts.a[1].+[0] syntax",
+      "accepts.a[1].$add[0] syntax",
       "for_some._p syntax",
       "for_some.a__b syntax",
       "for_some.c_ syntax",
@@ -81,13 +87,13 @@ contract:
     const text = `
 contract:
   for_some: {a: {domain: int}, $b: {domain: int}}
-  accepts: {x: [(+ (neg a a) true), (neg a true), (foo $x), ()]}
+  accepts: {x: [($add ($neg a a) true), ($neg a true), (foo $x), ()]}
 `;
     expect(problems(text)).toEqual([
-      "accepts.x[0].+[0] arity",
-      "accepts.x[0].+[1] reserved_name",
+      "accepts.x[0].$add[0] arity",
+      "accepts.x[0].$add[1] reserved_name",
       "accepts.x[1] arity",
-      "accepts.x[1].neg[1] reserved_name",
+      "accepts.x[1].$neg[1] reserved_name",
       "accepts.x[2] syntax",
       "accepts.x[2].foo[0] syntax",
       "accepts.x[3] syntax",
@@ -97,7 +103,9 @@ contract:
 
   it("wants a bool for latent and a domain in a let map", () => {
     expect(
-      problems("contract: {for_some: {a: {domain: int, latent: maybe}}, let: {s: {be: (* a 2)}}, accepts: {x: [a]}}"),
+      problems(
+        "contract: {for_some: {a: {domain: int, latent: maybe}}, let: {s: {be: ($mul a 2)}}, accepts: {x: [a]}}",
+      ),
     ).toEqual(["for_some.a.latent wrong_kind", "let.s.domain missing_key"]);
   });
 
@@ -127,9 +135,9 @@ contract:
   for_some:
     h: {domain: int, ge: "-9007199254740992", le: "18014398509481982/2"}
   accepts:
-    x: [h, (* h 1/9007199254740992), (* h -18014398509481982/2), (+ h 9007199254740993)]
+    x: [h, ($mul h 1/9007199254740992), ($mul h -18014398509481982/2), ($add h 9007199254740993)]
 `;
-    expect(problems(text)).toEqual(["accepts.x[1].*[1] bound", "accepts.x[3].+[1] bound", "for_some.h.ge bound"]);
+    expect(problems(text)).toEqual(["accepts.x[1].$mul[1] bound", "accepts.x[3].$add[1] bound", "for_some.h.ge bound"]);
   });
 
   it("reports a YAML integer past the bound as yaml, and reads one at the bound", () => {

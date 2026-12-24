@@ -13,16 +13,16 @@ describe("paths", () => {
   });
 
   it("tags each term step with its operator", () => {
-    expect(termPath(termPath("accepts.a[1]", "+", 0), "*", 1)).toBe("accepts.a[1].+[0].*[1]");
-    expect(termPath(termPath("x", "if", 0), ">", 0)).toBe("x.if[0].>[0]");
+    expect(termPath(termPath("accepts.a[1]", "$add", 0), "$mul", 1)).toBe("accepts.a[1].$add[0].$mul[1]");
+    expect(termPath(termPath("x", "$if", 0), "$gt", 0)).toBe("x.$if[0].$gt[0]");
   });
 
   it("orders a path outside the contract before every contract path, and a term before its steps", () => {
-    expect(["accepts.a[0]", "$case.instances.i", "accepts.a[0].+[0]", "$accept.a[0]"].sort(compareText)).toEqual([
+    expect(["accepts.a[0]", "$case.instances.i", "accepts.a[0].$add[0]", "$accept.a[0]"].sort(compareText)).toEqual([
       "$accept.a[0]",
       "$case.instances.i",
       "accepts.a[0]",
-      "accepts.a[0].+[0]",
+      "accepts.a[0].$add[0]",
     ]);
   });
 });

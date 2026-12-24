@@ -2,7 +2,7 @@
  * The purified system (spec/stages.md, resolve): what resolve gives, and every later stage reads.
  *
  * Every written sub-expression is a node of the system, a {@link Term}, identified by its term path: that is its
- * implicit `$n` sym, in this implementation's numbering. Names are resolved to what they refer to, `if`'s short
+ * implicit `$n` sym, in this implementation's numbering. Names are resolved to what they refer to, `$if`'s short
  * forms are written out, and relations stand only where a relation may. The dims, the `let` definitions and the
  * equality rules are the system's equations; the memberships and the operators' {@link Requirement}s are its
  * checks.
@@ -14,8 +14,8 @@ import type { Path } from "./path.js";
 import type { Rat } from "./rational.js";
 import type { Relation, ValueOperator } from "./syntax.js";
 
-/** A value operator other than `if`, which has a relation for its first argument. */
-export type ArithOperator = Exclude<ValueOperator, "if">;
+/** A value operator other than `$if`, which has a relation for its first argument. */
+export type ArithOperator = Exclude<ValueOperator, "$if">;
 
 /** An operator applied: a compound term. */
 export interface OpTerm {
@@ -37,7 +37,7 @@ export type DivisionPart = "quotient" | "remainder";
  *
  * A `part` is found only in an opened system (divisions.ts), never in what resolve gives: a term of an opened
  * division, which reads its division's quotient or remainder rather than its dividend (spec/levels.md, L3). A
- * `div` or a `floor` is the quotient, a `mod` the remainder, and a `ceil` the quotient negated. A part with no
+ * `$div` or a `$floor` is the quotient, a `$mod` the remainder, and a `$ceil` the quotient negated. A part with no
  * written term is one the division's defining equation reads, written nowhere.
  */
 export type Term =
@@ -77,12 +77,12 @@ export function partKey(part: DivisionPart, division: Path): string {
   return `${part} ${division}`;
 }
 
-/** The sign a part's value takes its unknown with: -1 for a `ceil`, the quotient negated; 1 for any other. */
+/** The sign a part's value takes its unknown with: -1 for a `$ceil`, the quotient negated; 1 for any other. */
 export function partSign(t: PartTerm): 1 | -1 {
-  return t.written?.op === "ceil" ? -1 : 1;
+  return t.written?.op === "$ceil" ? -1 : 1;
 }
 
-/** A relation between two terms: a rule, a guard, or an `if`'s condition. */
+/** A relation between two terms: a rule, a guard, or an `$if`'s condition. */
 export interface Rel {
   /** The relation. */
   readonly rel: Relation;
@@ -212,13 +212,13 @@ export interface System {
 }
 
 /**
- * Prints a term in the result's form, `if` written out long. A part prints as its written term, and one written
+ * Prints a term in the result's form, `$if` written out long. A part prints as its written term, and one written
  * nowhere as the system file names it, `{quotient: P}` or `{remainder: P}`.
  *
  * @example
  * ```ts
- * printTerm({ kind: "op", op: "*", args: [{ kind: "const", value: Rat.of(2n), at: "" }, { kind: "param", name: "pad", at: "" }], at: "" });
- * // "(* 2 pad)"
+ * printTerm({ kind: "op", op: "$mul", args: [{ kind: "const", value: Rat.of(2n), at: "" }, { kind: "param", name: "pad", at: "" }], at: "" });
+ * // "($mul 2 pad)"
  * ```
  */
 export function printTerm(t: Term): string {
@@ -232,13 +232,13 @@ export function printTerm(t: Term): string {
     case "op":
       return `(${[t.op, ...t.args.map(printTerm)].join(" ")})`;
     case "if":
-      return `(if ${printRel(t.cond)} ${printTerm(t.then)} ${printTerm(t.else)})`;
+      return `($if ${printRel(t.cond)} ${printTerm(t.then)} ${printTerm(t.else)})`;
     case "part":
       return t.written === undefined ? `{${t.part}: ${t.division}}` : printTerm(t.written);
   }
 }
 
-/** Prints a relation in the result's form: `(< (* 2 pad) 3/2)`. */
+/** Prints a relation in the result's form: `($lt ($mul 2 pad) 3/2)`. */
 export function printRel(r: Rel): string {
   return `(${r.rel} ${printTerm(r.lhs)} ${printTerm(r.rhs)})`;
 }
@@ -263,7 +263,7 @@ export function eachTerm(t: Term, f: (t: Term) => void): void {
  *
  * @example
  * ```ts
- * readsVariables(system, rule.rel.rhs); // Set { "n" }, for `(= w twice_n)` with `twice_n: (* 2 n)`
+ * readsVariables(system, rule.rel.rhs); // Set { "n" }, for `($eq w twice_n)` with `twice_n: ($mul 2 n)`
  * ```
  */
 export function readsVariables(system: Pick<System, "syms">, t: Term, out = new Set<string>()): Set<string> {

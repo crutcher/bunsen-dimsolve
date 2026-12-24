@@ -2,18 +2,18 @@
  * The system's compound terms, and its opened divisions (spec/levels.md, L3), which resolve gives at every level;
  * and the **opened system**, in which every term of an opened division reads its quotient or its remainder.
  *
- * A **division** divides a dividend by a divisor: `(div e c)` and `(mod e c)` divide `e` by `c`, `(floor e)` divides
- * `e` by 1, and `(ceil e)` divides `(neg e)` by 1. Terms whose dividends print the same, and whose divisors do too,
+ * A **division** divides a dividend by a divisor: `($div e c)` and `($mod e c)` divide `e` by `c`, `($floor e)` divides
+ * `e` by 1, and `($ceil e)` divides `($neg e)` by 1. Terms whose dividends print the same, and whose divisors do too,
  * are of one division, at its **first term**, the first in path order. A division is **opened** when its dividend
  * reads a variable and its divisor reads none. Its **defining equation**, `e = c·k + m`, is at the path of its first
- * term's first argument (`.div[0]`, `.mod[0]`, `.floor[0]` or `.ceil[0]`). Opening changes no value: a division's
+ * term's first argument (`.$div[0]`, `.$mod[0]`, `.$floor[0]` or `.$ceil[0]`). Opening changes no value: a division's
  * quotient and remainder are bound with its dividend at every level, so below L3 each defining equation holds, and
  * defines nothing.
  *
  * {@link openSystem} gives the system determine and the later stages solve: each term of an opened division is a
  * part ({@link Term}), which reads its division's quotient or remainder, an {@link Unknown} beside the variables, and
  * each {@link OpenedDivision} has its defining equation's sides. A side that is not written, `c·k + m`, or the
- * negation a `ceil`'s division divides, is made of nodes at {@link syntheticPath}s, which no written path can be.
+ * negation a `$ceil`'s division divides, is made of nodes at {@link syntheticPath}s, which no written path can be.
  *
  * @module
  */
@@ -33,7 +33,7 @@ import {
 /**
  * Every compound term of a system, an operator applied, by path, in path order: those of the syms' definitions,
  * the accepted dims, the written rules' sides, the declared requirements' terms and their guards' sides, and the
- * yielded dims, an `if`'s relation's sides among them.
+ * yielded dims, an `$if`'s relation's sides among them.
  *
  * @example
  * ```ts
@@ -66,9 +66,9 @@ export function systemTerms(s: System): Map<Path, Term> {
 export interface OpenDivision {
   /** The path of its first term, in path order. */
   readonly at: Path;
-  /** The first term's argument, as written: for a `ceil`, the division is of its negation. */
+  /** The first term's argument, as written: for a `$ceil`, the division is of its negation. */
   readonly dividend: Term;
-  /** Its divisor: `undefined` for `floor` and `ceil`, which divide by 1. */
+  /** Its divisor: `undefined` for `$floor` and `$ceil`, which divide by 1. */
   readonly divisor: Term | undefined;
   /** The path of its defining equation: its first term's first argument. */
   readonly equation: Path;
@@ -88,19 +88,19 @@ export interface OpenDivisions {
  * @example
  * ```ts
  * openDivisions(system, systemTerms(system)).divisions.map((d) => d.at);
- * // ["accepts.x[2]"], for `x: [h, w, (div h 4)]` with `h` a variable
+ * // ["accepts.x[2]"], for `x: [h, w, ($div h 4)]` with `h` a variable
  * ```
  */
 export function openDivisions(system: System, terms: ReadonlyMap<Path, Term>): OpenDivisions {
   const byKey = new Map<string, OpenDivision>();
   const of = new Map<Path, Path>();
   for (const [at, t] of terms) {
-    if (t.kind !== "op" || !(t.op === "div" || t.op === "mod" || t.op === "floor" || t.op === "ceil")) continue;
+    if (t.kind !== "op" || !(t.op === "$div" || t.op === "$mod" || t.op === "$floor" || t.op === "$ceil")) continue;
     const [arg, d] = t.args as [Term, Term | undefined];
-    const divisor = t.op === "div" || t.op === "mod" ? d : undefined;
+    const divisor = t.op === "$div" || t.op === "$mod" ? d : undefined;
     if (readsVariables(system, arg).size === 0) continue;
     if (divisor !== undefined && readsVariables(system, divisor).size > 0) continue;
-    const dividendKey = t.op === "ceil" ? `(neg ${printTerm(arg)})` : printTerm(arg);
+    const dividendKey = t.op === "$ceil" ? `($neg ${printTerm(arg)})` : printTerm(arg);
     const key = `${dividendKey} ${divisor === undefined ? "1" : printTerm(divisor)}`;
     let division = byKey.get(key);
     if (division === undefined) {
@@ -173,9 +173,9 @@ export function compareUnknowns(a: string, b: string): number {
 }
 
 /**
- * The path of a node of an opened division that is written nowhere, by its role: the negation a `ceil`'s division
- * divides, `c·k + m` and its product, the parts the defining equation reads, and the divisor 1 of a `floor` or a
- * `ceil`. No written path holds `#`.
+ * The path of a node of an opened division that is written nowhere, by its role: the negation a `$ceil`'s division
+ * divides, `c·k + m` and its product, the parts the defining equation reads, and the divisor 1 of a `$floor` or a
+ * `$ceil`. No written path holds `#`.
  *
  * @example
  * ```ts
@@ -192,7 +192,7 @@ export function syntheticPath(division: Path, role: string): Path {
  * @example
  * ```ts
  * syntheticOwner("accepts.a[0]#rest"); // "accepts.a[0]"
- * syntheticOwner("accepts.a[0].div[0]"); // undefined
+ * syntheticOwner("accepts.a[0].$div[0]"); // undefined
  * ```
  */
 export function syntheticOwner(at: Path): Path | undefined {
@@ -206,17 +206,17 @@ export interface OpenedDivision {
   readonly at: Path;
   /** Its defining equation's path: its first term's first argument. */
   readonly equation: Path;
-  /** Its terms as written, `div`, `mod`, `floor` and `ceil`, in path order. */
+  /** Its terms as written, `$div`, `$mod`, `$floor` and `$ceil`, in path order. */
   readonly terms: readonly OpTerm[];
   /** Its quotient's key ({@link partKey}). */
   readonly quotient: string;
   /** Its remainder's key ({@link partKey}). */
   readonly remainder: string;
-  /** The defining equation's left side, the dividend, opened: for a `ceil`'s division, its argument negated. */
+  /** The defining equation's left side, the dividend, opened: for a `$ceil`'s division, its argument negated. */
   readonly dividend: Term;
-  /** The divisor, `c`: the first term's, or the constant 1 for a `floor`'s or a `ceil`'s. */
+  /** The divisor, `c`: the first term's, or the constant 1 for a `$floor`'s or a `$ceil`'s. */
   readonly divisor: Term;
-  /** The defining equation's right side, `c·k + m`: `(+ (* c k) m)`, written nowhere. */
+  /** The defining equation's right side, `c·k + m`: `($add ($mul c k) m)`, written nowhere. */
   readonly rest: Term;
 }
 
@@ -234,9 +234,9 @@ export interface OpenedSystem extends System {
  *
  * @example
  * ```ts
- * const opened = openSystem(system); // a: [(div h 4), (mod h 4)]
+ * const opened = openSystem(system); // a: [($div h 4), ($mod h 4)]
  * opened.accepts[0].dims.map((d) => d.kind); // ["part", "part"]
- * printTerm(opened.divisions[0].rest); // "(+ (* 4 {quotient: accepts.a[0]}) {remainder: accepts.a[0]})"
+ * printTerm(opened.divisions[0].rest); // "($add ($mul 4 {quotient: accepts.a[0]}) {remainder: accepts.a[0]})"
  * ```
  */
 export function openSystem(system: System): OpenedSystem {
@@ -247,7 +247,7 @@ export function openSystem(system: System): OpenedSystem {
       case "op": {
         const division = of.get(t.at);
         if (division !== undefined) {
-          return { kind: "part", part: t.op === "mod" ? "remainder" : "quotient", division, written: t, at: t.at };
+          return { kind: "part", part: t.op === "$mod" ? "remainder" : "quotient", division, written: t, at: t.at };
         }
         return { ...t, args: t.args.map(open) };
       }
@@ -269,7 +269,7 @@ export function openSystem(system: System): OpenedSystem {
     const syn = (role: string) => syntheticPath(d.at, role);
     const first = termsOf.get(d.at)?.[0];
     const arg = open(d.dividend);
-    const dividend: Term = first?.op === "ceil" ? { kind: "op", op: "neg", args: [arg], at: syn("dividend") } : arg;
+    const dividend: Term = first?.op === "$ceil" ? { kind: "op", op: "$neg", args: [arg], at: syn("dividend") } : arg;
     const divisor: Term =
       d.divisor === undefined ? { kind: "const", value: Rat.ONE, at: syn("divisor") } : open(d.divisor);
     const leaf = (part: DivisionPart): Term => ({
@@ -279,7 +279,7 @@ export function openSystem(system: System): OpenedSystem {
       written: undefined,
       at: syn(part),
     });
-    const product: Term = { kind: "op", op: "*", args: [divisor, leaf("quotient")], at: syn("product") };
+    const product: Term = { kind: "op", op: "$mul", args: [divisor, leaf("quotient")], at: syn("product") };
     return {
       at: d.at,
       equation: d.equation,
@@ -288,7 +288,7 @@ export function openSystem(system: System): OpenedSystem {
       remainder: partKey("remainder", d.at),
       dividend,
       divisor,
-      rest: { kind: "op", op: "+", args: [product, leaf("remainder")], at: syn("rest") },
+      rest: { kind: "op", op: "$add", args: [product, leaf("remainder")], at: syn("rest") },
     };
   });
   return {

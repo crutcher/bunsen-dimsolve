@@ -6,29 +6,29 @@
  */
 import type { Level } from "./profile.js";
 
-/** The value operators. */
+/** The value operators, each `$` and a word. */
 export const VALUE_OPERATORS = [
-  "+",
-  "*",
-  "-",
-  "neg",
-  "/",
-  "div",
-  "mod",
-  "floor",
-  "ceil",
-  "min",
-  "max",
-  "abs",
-  "if",
-  "^",
+  "$add",
+  "$mul",
+  "$sub",
+  "$neg",
+  "$ratio",
+  "$div",
+  "$mod",
+  "$floor",
+  "$ceil",
+  "$min",
+  "$max",
+  "$abs",
+  "$if",
+  "$pow",
 ] as const;
 
 /** A value operator: the first item of a list that gives a value. */
 export type ValueOperator = (typeof VALUE_OPERATORS)[number];
 
-/** The relations. */
-export const RELATIONS = ["=", "<", "<=", ">", ">=", "!="] as const;
+/** The relations, each `$` and a word. */
+export const RELATIONS = ["$eq", "$lt", "$le", "$gt", "$ge", "$ne"] as const;
 
 /** A relation: the first item of a list that compares two values. */
 export type Relation = (typeof RELATIONS)[number];
@@ -45,29 +45,39 @@ interface OperatorInfo {
 const MANY = Number.POSITIVE_INFINITY;
 
 const INFO: Readonly<Record<Operator, OperatorInfo>> = {
-  "+": { min: 2, max: MANY, level: "L0" },
-  "*": { min: 2, max: MANY, level: "L0" },
-  "-": { min: 2, max: 2, level: "L0" },
-  neg: { min: 1, max: 1, level: "L0" },
-  "/": { min: 2, max: 2, level: "L0" },
-  div: { min: 2, max: 2, level: "L3" },
-  mod: { min: 2, max: 2, level: "L3" },
-  floor: { min: 1, max: 1, level: "L3" },
-  ceil: { min: 1, max: 1, level: "L3" },
-  min: { min: 2, max: MANY, level: "L4" },
-  max: { min: 2, max: MANY, level: "L4" },
-  abs: { min: 1, max: 1, level: "L4" },
-  if: { min: 1, max: 3, level: "L4" },
-  "^": { min: 2, max: 2, level: "L5" },
-  "=": { min: 2, max: 2, level: "L0" },
-  "<": { min: 2, max: 2, level: "L4" },
-  "<=": { min: 2, max: 2, level: "L4" },
-  ">": { min: 2, max: 2, level: "L4" },
-  ">=": { min: 2, max: 2, level: "L4" },
-  "!=": { min: 2, max: 2, level: "L4" },
+  $add: { min: 2, max: MANY, level: "L0" },
+  $mul: { min: 2, max: MANY, level: "L0" },
+  $sub: { min: 2, max: 2, level: "L0" },
+  $neg: { min: 1, max: 1, level: "L0" },
+  $ratio: { min: 2, max: 2, level: "L0" },
+  $div: { min: 2, max: 2, level: "L3" },
+  $mod: { min: 2, max: 2, level: "L3" },
+  $floor: { min: 1, max: 1, level: "L3" },
+  $ceil: { min: 1, max: 1, level: "L3" },
+  $min: { min: 2, max: MANY, level: "L4" },
+  $max: { min: 2, max: MANY, level: "L4" },
+  $abs: { min: 1, max: 1, level: "L4" },
+  $if: { min: 1, max: 3, level: "L4" },
+  $pow: { min: 2, max: 2, level: "L5" },
+  $eq: { min: 2, max: 2, level: "L0" },
+  $lt: { min: 2, max: 2, level: "L4" },
+  $le: { min: 2, max: 2, level: "L4" },
+  $gt: { min: 2, max: 2, level: "L4" },
+  $ge: { min: 2, max: 2, level: "L4" },
+  $ne: { min: 2, max: 2, level: "L4" },
 };
 
-/** Whether a token is an operator or a relation. */
+/**
+ * Whether a token is an operator or a relation. Each is `$` and a word, and no name holds `$`, so an operator never
+ * shares a spelling with a name: `$max` is an operator, and `max` a name.
+ *
+ * @example
+ * ```ts
+ * isOperator("$max"); // true
+ * isOperator("max"); // false
+ * isOperator("$x"); // false
+ * ```
+ */
 export function isOperator(token: string): token is Operator {
   return Object.hasOwn(INFO, token);
 }
@@ -82,8 +92,8 @@ export function isRelation(op: Operator): op is Relation {
  *
  * @example
  * ```ts
- * arityOk("neg", 2); // false
- * arityOk("if", 1); // true
+ * arityOk("$neg", 2); // false
+ * arityOk("$if", 1); // true
  * ```
  */
 export function arityOk(op: Operator, n: number): boolean {
@@ -97,7 +107,7 @@ export function arityOk(op: Operator, n: number): boolean {
  *
  * @example
  * ```ts
- * operatorLevel("abs"); // "L4"
+ * operatorLevel("$abs"); // "L4"
  * ```
  */
 export function operatorLevel(op: Operator): Level {
@@ -105,23 +115,23 @@ export function operatorLevel(op: Operator): Level {
 }
 
 /**
- * The relation that holds exactly where `r` doesn't: `=` and `!=`, `<` and `>=`, `>` and `<=` swap
+ * The relation that holds exactly where `r` doesn't: `$eq` and `$ne`, `$lt` and `$ge`, `$gt` and `$le` swap
  * (spec/stages.md, resolve).
  */
 export function negateRelation(r: Relation): Relation {
   switch (r) {
-    case "=":
-      return "!=";
-    case "!=":
-      return "=";
-    case "<":
-      return ">=";
-    case ">=":
-      return "<";
-    case ">":
-      return "<=";
-    case "<=":
-      return ">";
+    case "$eq":
+      return "$ne";
+    case "$ne":
+      return "$eq";
+    case "$lt":
+      return "$ge";
+    case "$ge":
+      return "$lt";
+    case "$gt":
+      return "$le";
+    case "$le":
+      return "$gt";
   }
 }
 
@@ -133,7 +143,6 @@ export function isNameToken(text: string): boolean {
   return NAME.test(text);
 }
 
-const OPERATOR_WORDS = new Set(["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]);
 const PYTHON_KEYWORDS = new Set([
   "and",
   "as",
@@ -174,16 +183,19 @@ const PYTHON_KEYWORDS = new Set([
 const YAML_WORDS = new Set(["true", "false", "null", "yes", "no", "on", "off"]);
 
 /**
- * Whether a name is reserved (spec/format.md, Reserved names): an operator word, a Python keyword, hard or soft, or
- * a word some YAML reader takes for something other than a string. `y` and `n` are left free.
+ * Whether a name is reserved (spec/format.md, Reserved names): a Python keyword, hard or soft, or a word some YAML
+ * reader takes for something other than a string. `y` and `n` are left free, and so are the operators' words:
+ * `max` is a name, since the operator is `$max`.
  *
  * @example
  * ```ts
  * isReserved("off"); // true
  * isReserved("class"); // true
+ * isReserved("if"); // true: a Python keyword
  * isReserved("n"); // false
+ * isReserved("max"); // false
  * ```
  */
 export function isReserved(name: string): boolean {
-  return OPERATOR_WORDS.has(name) || PYTHON_KEYWORDS.has(name) || YAML_WORDS.has(name);
+  return PYTHON_KEYWORDS.has(name) || YAML_WORDS.has(name);
 }

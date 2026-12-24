@@ -2,8 +2,8 @@
  * Affine equations (spec/levels.md, L2): which equations are affine in the unknowns, and their linear forms, with
  * coefficients as symbols or as values.
  *
- * An equation is **affine** in a set of unknowns when each occurs in it only under `+`, `-`, `neg`, `*` with at
- * most one factor that holds an unknown, and `/` with none in its divisor, counting through syms
+ * An equation is **affine** in a set of unknowns when each occurs in it only under `$add`, `$sub`, `$neg`, `$mul` with at
+ * most one factor that holds an unknown, and `$ratio` with none in its divisor, counting through syms
  * ({@link isAffine}). It is then `Σ cᵥ·v + d = 0`, its left side less its right: a {@link Linear} form, with a
  * coefficient `cᵥ` for each unknown, the sum of its occurrences', and the rest `d`. Both read only what is not an
  * unknown: constants, parameters, bound variables and accepted dims.
@@ -46,17 +46,17 @@ function definition(system: Pick<System, "syms">, name: string): Term | undefine
 }
 
 /**
- * Whether a term is affine in `unknowns`: each occurs in it only under `+`, `-`, `neg`, `*` with at most one
- * factor that holds an unknown, and `/` with none in its divisor, counting through syms. A term that holds no
+ * Whether a term is affine in `unknowns`: each occurs in it only under `$add`, `$sub`, `$neg`, `$mul` with at most one
+ * factor that holds an unknown, and `$ratio` with none in its divisor, counting through syms. A term that holds no
  * unknown is affine, whatever its operators.
  *
  * @example
  * ```ts
  * const u = new Set(["h", "w"]);
- * isAffine(system, parse("(+ (* k h) (/ (- w 1) 2))"), u); // true
- * isAffine(system, parse("(* h w)"), u); // false: a product of unknowns
- * isAffine(system, parse("(/ 1 h)"), u); // false: an unknown in a divisor
- * isAffine(system, parse("(max h 1)"), u); // false
+ * isAffine(system, parse("($add ($mul k h) ($ratio ($sub w 1) 2))"), u); // true
+ * isAffine(system, parse("($mul h w)"), u); // false: a product of unknowns
+ * isAffine(system, parse("($ratio 1 h)"), u); // false: an unknown in a divisor
+ * isAffine(system, parse("($max h 1)"), u); // false
  * ```
  */
 export function isAffine(system: Pick<System, "syms">, t: Term, unknowns: ReadonlySet<string>): boolean {
@@ -71,15 +71,15 @@ export function isAffine(system: Pick<System, "syms">, t: Term, unknowns: Readon
     }
     case "op":
       switch (t.op) {
-        case "+":
-        case "-":
-        case "neg":
+        case "$add":
+        case "$sub":
+        case "$neg":
           return t.args.every((a) => isAffine(system, a, unknowns));
-        case "*": {
+        case "$mul": {
           const holding = t.args.filter((a) => holdsUnknown(system, a, unknowns));
           return holding.length === 1 && isAffine(system, holding[0] as Term, unknowns);
         }
-        case "/":
+        case "$ratio":
           return !holdsUnknown(system, t.args[1] as Term, unknowns) && isAffine(system, t.args[0] as Term, unknowns);
         default:
           return false;
@@ -138,7 +138,7 @@ function negate<C>(ops: LinearOps<C>, a: Linear<C>): Linear<C> {
  *
  * @example
  * ```ts
- * // (+ (* 2 h) (/ (- h w) 4)) in h and w, over the rationals: h·9/4 − w·1/4 + 0.
+ * // ($add ($mul 2 h) ($ratio ($sub h w) 4)) in h and w, over the rationals: h·9/4 − w·1/4 + 0.
  * const f = linearize(system, term, new Set(["h", "w"]), numeric((t) => ev.term(t)));
  * f?.coefs.get("h")?.toString(); // "9/4"
  * ```
@@ -166,7 +166,7 @@ export function linearize<C>(
     case "op": {
       const lin = (a: Term) => linearize(system, a, unknowns, ops);
       switch (t.op) {
-        case "+": {
+        case "$add": {
           let acc: Linear<C> = { coefs: new Map(), rest: zero };
           for (const a of t.args) {
             const f = lin(a);
@@ -175,15 +175,15 @@ export function linearize<C>(
           }
           return acc;
         }
-        case "-": {
+        case "$sub": {
           const [a, b] = [lin(t.args[0] as Term), lin(t.args[1] as Term)];
           return a === undefined || b === undefined ? undefined : combine(ops, a, negate(ops, b));
         }
-        case "neg": {
+        case "$neg": {
           const a = lin(t.args[0] as Term);
           return a === undefined ? undefined : negate(ops, a);
         }
-        case "*": {
+        case "$mul": {
           const holding = t.args.filter((a) => holdsUnknown(system, a, unknowns));
           if (holding.length !== 1) return undefined;
           const inner = lin(holding[0] as Term);
@@ -197,7 +197,7 @@ export function linearize<C>(
           }
           return scaleBy(ops, inner, k);
         }
-        case "/": {
+        case "$ratio": {
           const divisor = t.args[1] as Term;
           if (holdsUnknown(system, divisor, unknowns)) return undefined;
           const inner = lin(t.args[0] as Term);
@@ -226,7 +226,7 @@ function equationSides(e: Equation): { left: Term | "given"; right: Term } {
  *
  * @example
  * ```ts
- * // a: [(+ h h 1)], given 7: 7 − (2h + 1), so h's coefficient is −2 and the rest 6.
+ * // a: [($add h h 1)], given 7: 7 − (2h + 1), so h's coefficient is −2 and the rest 6.
  * equationLinear(system, eq, new Set(["h"]), numeric((t) => ev.term(t)), Rat.of(7n))?.rest.toString(); // "6"
  * ```
  */
@@ -278,7 +278,7 @@ export function blockLinear<C>(
  *
  * @example
  * ```ts
- * // (+ (* 2 h) (/ (- 7 w) 4)) in h and w: 7/4.
+ * // ($add ($mul 2 h) ($ratio ($sub 7 w) 4)) in h and w: 7/4.
  * linearRest(system, term, new Set(["h", "w"]), numeric((t) => ev.term(t)))?.toString(); // "7/4"
  * ```
  */
@@ -301,7 +301,7 @@ export function linearRest<C>(
     }
     case "op":
       switch (t.op) {
-        case "+": {
+        case "$add": {
           let acc = zero;
           for (const a of t.args) {
             const r = rest(a);
@@ -310,15 +310,15 @@ export function linearRest<C>(
           }
           return acc;
         }
-        case "-": {
+        case "$sub": {
           const [a, b] = [rest(t.args[0] as Term), rest(t.args[1] as Term)];
           return a === undefined || b === undefined ? undefined : ops.add(a, ops.neg(b));
         }
-        case "neg": {
+        case "$neg": {
           const a = rest(t.args[0] as Term);
           return a === undefined ? undefined : ops.neg(a);
         }
-        case "*": {
+        case "$mul": {
           const holding = t.args.filter((a) => holdsUnknown(system, a, unknowns));
           if (holding.length !== 1) return undefined;
           const inner = rest(holding[0] as Term);
@@ -332,7 +332,7 @@ export function linearRest<C>(
           }
           return ops.mul(inner, k);
         }
-        case "/": {
+        case "$ratio": {
           const divisor = t.args[1] as Term;
           if (holdsUnknown(system, divisor, unknowns)) return undefined;
           const inner = rest(t.args[0] as Term);
@@ -355,7 +355,7 @@ export function linearRest<C>(
  *
  * @example
  * ```ts
- * // a: [(+ h h 1)], given 7: 7 − (2h + 1), whose rest is 6.
+ * // a: [($add h h 1)], given 7: 7 − (2h + 1), whose rest is 6.
  * equationRest(system, eq, new Set(["h"]), numeric((t) => ev.term(t)), Rat.of(7n))?.toString(); // "6"
  * ```
  */
@@ -380,8 +380,8 @@ export function equationRest<C>(
  *
  * @example
  * ```ts
- * // (+ h (* k w) (* (+ k (- n n)) c)), with k a parameter and n a bound variable: h's is constant, w's parameter,
- * // and c's call, though (+ k (- n n)) is k as a rational function.
+ * // ($add h ($mul k w) ($mul ($add k ($sub n n)) c)), with k a parameter and n a bound variable: h's is constant, w's parameter,
+ * // and c's call, though ($add k ($sub n n)) is k as a rational function.
  * linearize(system, term, new Set(["h", "w", "c"]), timeOps(system))?.coefs.get("c"); // "call"
  * ```
  */
@@ -425,12 +425,12 @@ export function numeric(leaf: (t: Term) => Rat | undefined): LinearOps<Rat> {
 
 /**
  * Converts terms that hold no unknown to rational functions of what they read (spec/levels.md, L2: Rank; L5:
- * Coefficients). A term that reads only constants is its value, as at resolve: `(max 1 2)` is 2. A parameter or a
- * variable is a symbol, by its name; a sym is its definition; `+`, `-`, `neg`, `*`
- * and `/` are the field's operations; a power whose exponent is a constant integer is a product of its base with
- * itself, or the reciprocal of one, and `(^ b 0)` is 1. A power whose constant exponent is past the bound's exponent
+ * Coefficients). A term that reads only constants is its value, as at resolve: `($max 1 2)` is 2. A parameter or a
+ * variable is a symbol, by its name; a sym is its definition; `$add`, `$sub`, `$neg`, `$mul`
+ * and `$ratio` are the field's operations; a power whose exponent is a constant integer is a product of its base with
+ * itself, or the reciprocal of one, and `($pow b 0)` is 1. A power whose constant exponent is past the bound's exponent
  * limit in magnitude ({@link EXPONENT_LIMIT}) is its base when the exponent is odd and its base squared when it is
- * even: its value wherever it is bounded (spec/levels.md, L5: Coefficients), so `(^ k -71)` is `k`. Any other term is
+ * even: its value wherever it is bounded (spec/levels.md, L5: Coefficients), so `($pow k -71)` is `k`. Any other term is
  * one symbol, the same for terms written the same way: its printed form.
  */
 export class Symbolic {
@@ -457,14 +457,14 @@ export class Symbolic {
 
   /**
    * The stage of a determinant (spec/levels.md, L2: Determinacy): that of its numerator, in lowest terms, since its
-   * denominator is nonzero by `/`'s own requirement. That is `constant` when the numerator is a constant, and
+   * denominator is nonzero by `$ratio`'s own requirement. That is `constant` when the numerator is a constant, and
    * otherwise the latest binding time of the symbols it reads.
    *
    * @example
    * ```ts
-   * // k a parameter, n a variable: (+ k (- n n)) is k, and so is (/ (* k n) n); k/n is decided by k.
-   * symbolic.stage(symbolic.term(parse("(+ k (- n n))"))); // "parameter"
-   * symbolic.stage(symbolic.term(parse("(/ k n)"))); // "parameter"
+   * // k a parameter, n a variable: ($add k ($sub n n)) is k, and so is ($ratio ($mul k n) n); k/n is decided by k.
+   * symbolic.stage(symbolic.term(parse("($add k ($sub n n))"))); // "parameter"
+   * symbolic.stage(symbolic.term(parse("($ratio k n)"))); // "parameter"
    * ```
    */
   stage(f: RatFunc): BindingTime {
@@ -487,7 +487,7 @@ export class Symbolic {
    *
    * @example
    * ```ts
-   * new Symbolic(system).term(parse("(* (^ t 2) (/ 1 t))")).toString(); // "(1*t^2) / (1*t)"
+   * new Symbolic(system).term(parse("($mul ($pow t 2) ($ratio 1 t))")).toString(); // "(1*t^2) / (1*t)"
    * ```
    */
   term(t: Term): RatFunc {
@@ -514,17 +514,17 @@ export class Symbolic {
         const args = t.args.map((a) => this.term(a));
         const [a, b] = args as [RatFunc, RatFunc];
         switch (t.op) {
-          case "+":
+          case "$add":
             return args.reduce((x, y) => x.add(y));
-          case "*":
+          case "$mul":
             return args.reduce((x, y) => x.mul(y));
-          case "-":
+          case "$sub":
             return a.sub(b);
-          case "neg":
+          case "$neg":
             return a.neg();
-          case "/":
+          case "$ratio":
             return a.div(b) ?? opaque();
-          case "^": {
+          case "$pow": {
             const exponent = t.args[1] as Term;
             const k = this.times.term(exponent) === "constant" ? this.constants.term(exponent) : undefined;
             if (!k?.isInteger()) return opaque();
@@ -560,7 +560,7 @@ export class Symbolic {
  *
  * @example
  * ```ts
- * // a: [(+ h (* k w))], with k a parameter:
+ * // a: [($add h ($mul k w))], with k a parameter:
  * const f = affineForm(new Symbolic(system), system, eq, new Set(["h", "w"]));
  * [...(f?.keys() ?? [])]; // ["h", "w"]
  * f?.get("w")?.toString(); // "-1*k"
