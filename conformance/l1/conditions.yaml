@@ -16,12 +16,12 @@ contract:
     u: {domain: rat}
     v: {domain: rat}
   let:
-    s: ($mul c 1)
+    s: [$mul, c, 1]
   rules:
-    one: ($eq ($ratio 6 u) k)
-    two: ($eq ($ratio 4 v) k)
+    one: [$eq, [$ratio, 6, u], k]
+    two: [$eq, [$ratio, 4, v], k]
   accepts:
-    a: [($mul s h), ($mul s w)]
+    a: [[$mul, s, h], [$mul, s, w]]
 instances:
   both: {c: 0, k: 0}
   vacuous: {c: 1, k: 0}

@@ -30,7 +30,7 @@ parameter values of one instance.
   at resolve or here (rule 1).
 
 >>> let declared = "params: {tile: {domain: int, ge: 1}, pad: {domain: int, ge: 0}}, for_some: {h: {domain: int}}"
->>> let text = "contract: {" <> declared <> ", rules: {fits: ($lt ($mul 2 pad) tile)}, accepts: {a: [h]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", rules: {fits: [$lt, [$mul, 2, pad], tile]}, accepts: {a: [h]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let refused values = renderRefusal <$> refusal r (Map.fromList [(unsafeName n, v) | (n, v) <- values])
 >>> refused [("tile", 0), ("pad", 1)]
@@ -257,7 +257,7 @@ data ConcreteSchedule = ConcreteSchedule
 is not instantiated, or the concrete schedule of each case an invocation runs,
 in case order.
 
->>> let text = "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, rules: {one: ($eq k 1)}, accepts: {a: [h, k]}}\ninstances: {}"
+>>> let text = "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, rules: {one: [$eq, k, 1]}, accepts: {a: [h, k]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let Solvable cases = determine SolveL0 (purify r)
 >>> let Right (i :| []) = instantiate r cases (Map.fromList [(unsafeName "k", 1)])

@@ -452,7 +452,7 @@ case, then read's output for it.
 contract:
   for_some: {}
   yields:
-    y: ["1"]
+    y: [1]
 -}
 blessedTree :: FilePath -> ByteString -> Text
 blessedTree caseName text = "# Read's output for " <> T.pack caseName <> ".\n" <> renderOut (readOut text)

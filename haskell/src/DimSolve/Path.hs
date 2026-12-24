@@ -8,8 +8,9 @@ Every diagnostic points at the place it is about by a __path__
 * a __contract path__: a section of the contract, then keys joined by @.@ and
   list items as @[i]@, such as @accepts.a[1]@; optionally followed by
 * a __term path__ into the expression held there: a 'TermStep', @.op[i]@, for each
-  list it steps into, naming the list's operator as written and the argument's
-  index, counted from 0, the operator not counted;
+  list it steps into, naming the list's operator or relation and the argument's
+  index, counted from 0, the operator not counted, so one less than the YAML
+  item's index;
 * a caller's value: @$values.<name>@, a parameter's value, in the instance whose
   result reports it, or @$accept.<shape>[i]@, the value given for an accepted
   dim; or
@@ -92,13 +93,13 @@ DocPath ss ./ k = DocPath (ss <> [Key k])
 (.!) :: DocPath -> Int -> DocPath
 DocPath ss .! i = DocPath (ss <> [Index i])
 
-{- | One step of a term path into a list: the list's first token as written,
-its operator or relation, and the index of an argument, counted from 0, with
-the operator not counted.
+{- | One step of a term path into a list: the list's first item, its operator
+or relation, and the index of an argument, counted from 0, with the operator
+not counted.
 -}
 data TermStep = TermStep
     { stepOp :: Text
-    -- ^ The list's first token, as written.
+    -- ^ The list's operator or relation, as written, such as @$add@.
     , stepIndex :: Int
     -- ^ The argument's index.
     }

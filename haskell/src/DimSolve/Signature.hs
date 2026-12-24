@@ -22,7 +22,7 @@ resolve):
   values against them, and every implied rule.
 
 >>> let resolved = either (error . show) id . (resolve <=< readCase)
->>> let contract = "{params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [($ratio 6 t)], b: [($ratio 6 h)]}}"
+>>> let contract = "{params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [[$ratio, 6, t]], b: [[$ratio, 6, h]]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
 >>> (map (renderPath . impliedAt) (discoveredRules r), map (renderPath . impliedAt) (callRequirements r))
 (["accepts.a[0].$ratio[1]"],["accepts.b[0].$ratio[1]"])
@@ -69,15 +69,16 @@ import DimSolve.Operand (
  )
 import DimSolve.Path (DocPath, Path, docRoot, inDocument, inTerm, renderPath, (.!), (./))
 import DimSolve.Resolve
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax (Named)
 
 {- $setup
 >>> import Control.Monad ((<=<))
+>>> import Data.Text.Encoding (encodeUtf8)
 >>> import DimSolve.Expr
 >>> import DimSolve.Path (renderPath)
 >>> import DimSolve.Resolve (resolve)
->>> import DimSolve.SExpr (readSExpr, renderSExpr)
+>>> import DimSolve.Out (renderExpr)
+>>> import DimSolve.Yaml (readYaml)
 >>> import DimSolve.Syntax (readCase)
 -}
 
@@ -142,11 +143,11 @@ readsWith r known = sort . nub . go
 
 {- | A term's binding time.
 
->>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}, let: {s: ($mul t 2)}"
+>>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}, let: {s: [$mul, t, 2]}"
 >>> let text = "contract: {" <> declared <> ", yields: {a: [h]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> let term = either (error . show) id . (readExpr <=< either (error . show) Right . readSExpr)
->>> map (bindingTime r . term) ["($add 1 2)", "s", "($add s h)"]
+>>> let term = either (error . show) id . readExpr . either (error . show) id . readYaml . encodeUtf8
+>>> map (bindingTime r . term) ["[$add, 1, 2]", "s", "[$add, s, h]"]
 [ConstantTime,ParameterTime,CallTime]
 -}
 bindingTime :: Resolved -> Expr -> Time
@@ -187,10 +188,10 @@ whose operand is a constant in its membership, which holds whatever the
 parameters are.
 
 >>> let declared = "params: {t: {domain: rat}}, for_some: {}"
->>> let text = "contract: {" <> declared <> ", accepts: {a: [($if ($gt t 0) ($ratio 1 t) ($ratio 1 2))]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [[$if, [$gt, t, 0], [$ratio, 1, t], [$ratio, 1, 2]]]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> [(renderPath (impliedAt q), map (renderSExpr . exprSExpr) (impliedWhen q)) | q <- discoveredRules r]
-[("accepts.a[0].$if[1].$ratio[1]",["($gt t 0)"])]
+>>> [(renderPath (impliedAt q), map renderExpr (impliedWhen q)) | q <- discoveredRules r]
+[("accepts.a[0].$if[1].$ratio[1]",["[$gt, t, 0]"])]
 >>> [map (fmap renderPath) (impliedGuards q) | q <- discoveredRules r]
 [[Guard {guardRelation = Gt, guardLeft = SideAt "accepts.a[0].$if[0].$gt[0]" (Ref (Name "t")), guardRight = SideAt "accepts.a[0].$if[0].$gt[1]" (Number (0 % 1))}]]
 -}
@@ -201,10 +202,10 @@ discoveredRules = discovered ParameterTime
 call-time value, in the order of their paths as text (@spec/stages.md@,
 resolve). Invoke checks each, when its operand is evaluated.
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [($mul h 2)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [[$mul, h, 2]]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> [(renderPath at, renderSExpr (exprSExpr e)) | ImpliedRule at e _ _ _ <- callRequirements r]
-[("yields.y[0]","($mul h 2)")]
+>>> [(renderPath at, renderExpr e) | ImpliedRule at e _ _ _ <- callRequirements r]
+[("yields.y[0]","[$mul, h, 2]")]
 -}
 callRequirements :: Resolved -> [ImpliedRule]
 callRequirements = discovered CallTime
@@ -285,10 +286,10 @@ The guards are a declared requirement's @when@ items, for its term, and the
 conditions of the @$if@s the term is in ("DimSolve.Operand".'computedTerms').
 
 >>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}"
->>> let text = "contract: {" <> declared <> ", accepts: {a: [($add h ($mul t 2))], b: [($if ($gt t 0) ($pow 2 t) h)]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [[$add, h, [$mul, t, 2]]], b: [[$if, [$gt, t, 0], [$pow, 2, t], h]]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
->>> [(renderPath (boundedAt q), map (renderSExpr . exprSExpr) (boundedWhen q)) | q <- parameterTerms r]
-[("accepts.a[0].$add[1]",[]),("accepts.b[0].$if[1]",["($gt t 0)"])]
+>>> [(renderPath (boundedAt q), map renderExpr (boundedWhen q)) | q <- parameterTerms r]
+[("accepts.a[0].$add[1]",[]),("accepts.b[0].$if[1]",["[$gt, t, 0]"])]
 -}
 parameterTerms :: Resolved -> [BoundedTerm]
 parameterTerms r =
@@ -324,16 +325,14 @@ positions r =
     contractPath = docRoot ./ "contract"
 
 {- | Whether requirement A covers requirement B (@spec/stages.md@, prune):
-their operands print the same, A's guards are among B's, and A's membership
+their operands are written the same, A's guards are among B's, and A's membership
 lies 'within' B's. Each is given as its operand, its guards and its membership.
 -}
 coversRequirement :: (Expr, [Expr], Membership) -> (Expr, [Expr], Membership) -> Bool
 coversRequirement (termA, whenA, a) (termB, whenB, b) =
-    printed termA == printed termB
-        && all ((`elem` map printed whenB) . printed) whenA
+    termA == termB
+        && all (`elem` whenB) whenA
         && within a b
-  where
-    printed = renderSExpr . exprSExpr
 
 {- | The parameter domain as written, which a template publishes, so that a
 caller sees it before instantiating. The implied rules complete it

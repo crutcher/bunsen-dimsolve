@@ -7,8 +7,8 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: ["($add ($mul ($pow t 2) h) w)", "($add ($mul t t h) w)"]
-    b: ["($add ($mul ($pow t k) h) w)", "($add ($mul ($pow t k) h) w)"]
+    a: [[$add, [$mul, [$pow, t, 2], h], w], [$add, [$mul, t, t, h], w]]
+    b: [[$add, [$mul, [$pow, t, k], h], w], [$add, [$mul, [$pow, t, k], h], w]]
 instances:
   cube: {t: 2, k: 3}
   square: {t: 2, k: 2}

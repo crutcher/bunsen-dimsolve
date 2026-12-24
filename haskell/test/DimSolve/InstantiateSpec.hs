@@ -242,10 +242,10 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: rat}, u: {domain: int, ge: 1}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  rules: {big: ($gt t 2)}"
-                        , "  requires: {small: {term: ($ratio 1 t), domain: rat, le: 1/4}}"
-                        , "  accepts: {a: [h, ($ratio h t)]}"
-                        , "  yields: {y: [h, ($ratio 2 ($sub t 4))]}"
+                        , "  rules: {big: [$gt, t, 2]}"
+                        , "  requires: {small: {term: [$ratio, 1, t], domain: rat, le: 1/4}}"
+                        , "  accepts: {a: [h, [$ratio, h, t]]}"
+                        , "  yields: {y: [h, [$ratio, 2, [$sub, t, 4]]]}"
                         , "instances:"
                         , "  all: {t: 0, u: 0}"
                         , "  rule: {t: 0, u: 1}"
@@ -267,7 +267,7 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: rat}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  rules: {big: ($gt ($ratio 1 t) 0)}"
+                        , "  rules: {big: [$gt, [$ratio, 1, t], 0]}"
                         , "  accepts: {a: [h]}"
                         , "instances: {zero: {t: 0}, negative: {t: -1}}"
                         ]
@@ -282,8 +282,8 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int, ge: 0}, u: {domain: rat}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  rules: {small: ($lt u 10)}"
-                        , "  accepts: {a: [h, ($mul h ($pow 2 t))], b: [($mul h ($ratio 1 u))], c: [($mul h ($pow 3 t))]}"
+                        , "  rules: {small: [$lt, u, 10]}"
+                        , "  accepts: {a: [h, [$mul, h, [$pow, 2, t]]], b: [[$mul, h, [$ratio, 1, u]]], c: [[$mul, h, [$pow, 3, t]]]}"
                         , "instances:"
                         , "  member: {t: -1, u: 0}"
                         , "  rule: {t: 60, u: 20}"
@@ -307,9 +307,9 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  let: {s: {be: ($add ($pow 2 t) 1), domain: int, le: 10}}"
-                        , "  rules: {r: ($lt ($mul ($pow 2 t) 2) 5)}"
-                        , "  accepts: {a: [h, ($ratio h s)]}"
+                        , "  let: {s: {be: [$add, [$pow, 2, t], 1], domain: int, le: 10}}"
+                        , "  rules: {r: [$lt, [$mul, [$pow, 2, t], 2], 5]}"
+                        , "  accepts: {a: [h, [$ratio, h, s]]}"
                         , "instances: {big: {t: 60}, small: {t: 1}}"
                         ]
                     )
@@ -321,7 +321,7 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  accepts: {a: [h, ($if ($gt h 0) ($pow 2 t) h), ($if ($lt t 0) ($pow 2 t) h), ($if ($gt t 5) ($pow 2 60) h)]}"
+                        , "  accepts: {a: [h, [$if, [$gt, h, 0], [$pow, 2, t], h], [$if, [$lt, t, 0], [$pow, 2, t], h], [$if, [$gt, t, 5], [$pow, 2, 60], h]]}"
                         , "instances: {call: {t: 60}, constant: {t: 6}}"
                         ]
                     )
@@ -336,7 +336,7 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: int}}"
                         , "  for_some: {h: {domain: int}}"
-                        , "  accepts: {a: [h, ($add h ($pow 9 ($pow t t)))]}"
+                        , "  accepts: {a: [h, [$add, h, [$pow, 9, [$pow, t, t]]]]}"
                         , "instances: {nine: {t: 9}, two: {t: 2}}"
                         ]
                     )
@@ -351,9 +351,9 @@ tests =
                             [ "contract:"
                             , "  params: {k: {domain: int, ge: 1}}"
                             , "  for_some: {h: {domain: int}}"
-                            , "  let: {twice: {be: ($mul 2 k), domain: int}}"
-                            , "  rules: {one: ($eq k 1)}"
-                            , "  requires: {small: {term: k, domain: int, le: 9}, tall: {term: ($sub h k), domain: int, ge: 0}}"
+                            , "  let: {twice: {be: [$mul, 2, k], domain: int}}"
+                            , "  rules: {one: [$eq, k, 1]}"
+                            , "  requires: {small: {term: k, domain: int, le: 9}, tall: {term: [$sub, h, k], domain: int, ge: 0}}"
                             , "  accepts: {a: [h, k]}"
                             , "  yields: {y: [twice, h]}"
                             , "instances: {i: {k: 1}}"
@@ -381,8 +381,8 @@ tests =
                         [ "contract:"
                         , "  params: {t: {domain: rat}, k: {domain: rat}}"
                         , "  for_some: {h: {domain: rat}, z: {domain: rat}, w: {domain: rat}}"
-                        , "  rules: {r: ($eq ($ratio 6 w) t)}"
-                        , "  accepts: {a: [($mul h k), ($add z h)]}"
+                        , "  rules: {r: [$eq, [$ratio, 6, w], t]}"
+                        , "  accepts: {a: [[$mul, h, k], [$add, z, h]]}"
                         , "instances: {base: {t: 2, k: 3}, still: {t: 2, k: 0}, empty: {t: 0, k: 3}}"
                         ]
                     )
@@ -401,8 +401,8 @@ tests =
                         [ "contract:"
                         , "  params: {k: {domain: rat}}"
                         , "  for_some: {h: {domain: rat}, w: {domain: rat}, z: {domain: rat}, b: {domain: rat}}"
-                        , "  rules: {r: ($eq z ($mul 2 h))}"
-                        , "  accepts: {a: [($add h ($mul k w)), ($sub h w), b]}"
+                        , "  rules: {r: [$eq, z, [$mul, 2, h]]}"
+                        , "  accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w], b]}"
                         , "instances: {base: {k: 2}, flat: {k: -1}}"
                         ]
                     )

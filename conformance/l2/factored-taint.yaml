@@ -10,7 +10,7 @@ contract:
     h: {domain: rat}
     w: {domain: rat}
   accepts:
-    a: [($add h ($mul k w)), ($sub h w)]
+    a: [[$add, h, [$mul, k, w]], [$sub, h, w]]
 
 instances:
   two: {k: 2}

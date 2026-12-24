@@ -1,16 +1,16 @@
 # An abs in an equality rule, split after k is bound by inversion. When k is
 # negative, no case is taken: each case's false guard is reported, as rule at
-# the abs, once. When k is 0, the second case's guard, ($lt n 0), is false, so
+# the abs, once. When k is 0, the second case's guard, [$lt, n, 0], is false, so
 # the tie is not ambiguous.
 contract:
   for_some:
     k: {domain: int}
     n: {domain: int}
   rules:
-    r: ($eq k ($abs n))
+    r: [$eq, k, [$abs, n]]
   accepts:
-    x: [($add k 5)]
+    x: [[$add, k, 5]]
 invocations:
-  below: {shapes: {x: [3]}}                     # k = -2: n = -2 where ($ge n 0), and n = 2 where ($lt n 0)
+  below: {shapes: {x: [3]}}                     # k = -2: n = -2 where [$ge, n, 0], and n = 2 where [$lt, n, 0]
   above: {shapes: {x: [7]}}                     # k = 2: n = 2 and n = -2 both hold
   level: {shapes: {x: [5]}}                     # k = 0: n = 0, in the first case alone

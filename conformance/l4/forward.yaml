@@ -7,11 +7,11 @@ contract:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
   rules:
-    tall: ($ge h w)
+    tall: [$ge, h, w]
   accepts:
-    x: [h, w, ($max h w), ($min h w)]
+    x: [h, w, [$max, h, w], [$min, h, w]]
   yields:
-    y: [($if ($gt h 4) ($sub h 4) 0), ($abs ($sub h w))]
+    y: [[$if, [$gt, h, 4], [$sub, h, 4], 0], [$abs, [$sub, h, w]]]
 invocations:
   fits: {shapes: {x: [6, 2, 6, 2]}}
   swapped: {shapes: {x: [2, 6, 6, 2]}}

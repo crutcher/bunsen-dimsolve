@@ -4,10 +4,10 @@ contract:
     h: {domain: int}
     r: {domain: rat}
     g: {domain: int}
-  rules: {half: "($eq ($div h 4) r)"}
+  rules: {half: [$eq, [$div, h, 4], r]}
   accepts:
-    a: ["($mul 2 r)", "($mod h 4)"]
-    c: ["($ceil ($ratio g 2))", "($add ($mod ($neg ($ratio g 2)) 1) 1)"]
+    a: [[$mul, 2, r], [$mod, h, 4]]
+    c: [[$ceil, [$ratio, g, 2]], [$add, [$mod, [$neg, [$ratio, g, 2]], 1], 1]]
 invocations:
   fits:
     shapes:

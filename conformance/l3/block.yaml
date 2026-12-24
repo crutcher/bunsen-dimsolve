@@ -5,7 +5,7 @@ contract:
   for_some:
     h: {domain: int}
   accepts:
-    a: [($add ($div h 4) ($mul 2 h)), ($add ($div h 4) h), ($mod h 4)]
+    a: [[$add, [$div, h, 4], [$mul, 2, h]], [$add, [$div, h, 4], h], [$mod, h, 4]]
 invocations:
   fits:  {shapes: {a: [20, 11, 1]}}
   apart: {shapes: {a: [20, 12, 1]}}

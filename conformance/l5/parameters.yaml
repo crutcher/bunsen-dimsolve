@@ -11,7 +11,7 @@ contract:
     w: {domain: int}
     n: {domain: int}
   accepts:
-    x: [($pow h k), ($pow w k), ($pow c n)]
+    x: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]
 instances:
   odd: {k: 3, c: 2}
   even: {k: 2, c: 2}

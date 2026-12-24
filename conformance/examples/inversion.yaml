@@ -12,13 +12,13 @@ contract:
     n: {domain: int}
     s: {domain: rat}
   rules:
-    after: ($eq n ($add b 1))                        # binds n, as L0 does, though x[0] comes first in path order
+    after: [$eq, n, [$add, b, 1]]                        # binds n, as L0 does, though x[0] comes first in path order
   accepts:
-    a: [b, ($add ($mul h tile) ($mul 2 pad)), ($add d 1)]   # h := (a₁ - 2 pad) / tile, and d := a₂ - 1
-    x: [($sub n 1)]                                # a check: n is bound by after
-    p: [($mul s d)]                                # s := p₀ / d, once d is bound: d != 0 is checked at the call
+    a: [b, [$add, [$mul, h, tile], [$mul, 2, pad]], [$add, d, 1]]   # h := (a₁ - 2 pad) / tile, and d := a₂ - 1
+    x: [[$sub, n, 1]]                                # a check: n is bound by after
+    p: [[$mul, s, d]]                                # s := p₀ / d, once d is bound: d != 0 is checked at the call
   yields:
-    y: [h, n, ($mul s 2)]
+    y: [h, n, [$mul, s, 2]]
 
 instances:
   base: {tile: 4, pad: 1}

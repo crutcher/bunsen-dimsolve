@@ -3,4 +3,4 @@ contract:
   for_some:
     h: {domain: int}
   accepts:
-    a: ["($pow h 2)"]
+    a: [[$pow, h, 2]]

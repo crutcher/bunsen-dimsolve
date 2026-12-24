@@ -6,10 +6,10 @@ contract:
     n: {domain: int}
     q: {domain: rat}
     v: {domain: rat}
-  rules: {fixed: "($eq ($ratio 6 v) k)"}
+  rules: {fixed: [$eq, [$ratio, 6, v], k]}
   accepts:
     a: [n]
-    b: ["($add ($ratio n q) 1)"]
+    b: [[$add, [$ratio, n, q], 1]]
 instances:
   two: {k: 2}
   zero: {k: 0}

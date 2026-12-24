@@ -4,6 +4,6 @@ contract:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
     gd: {domain: int, ge: 1, latent: true}
-  let: {a: "($mul gh gw)", c: "($mul gh gd)"}
+  let: {a: [$mul, gh, gw], c: [$mul, gh, gd]}
   accepts:
     t: [a, c]

@@ -14,6 +14,7 @@ import DimSolve.Expr
 import DimSolve.ExprSpec (genExpr, genName)
 import DimSolve.Membership (Written (..))
 import DimSolve.Number (isBounded, renderNumber)
+import DimSolve.Out (renderExpr)
 import DimSolve.Path (
     DocPath,
     Path,
@@ -25,7 +26,6 @@ import DimSolve.Path (
     (.!),
     (./),
  )
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Syntax
 import DimSolve.Yaml (maxInteger)
 import Test.Tasty (TestTree, testGroup)
@@ -145,9 +145,7 @@ docCase (Case c is ks) =
     number q
         | plainInteger q = DNumber (T.pack (show (numerator q)))
         | otherwise = DNumber ("\"" <> renderNumber q <> "\"")
-    expr = \case
-        Number q | plainInteger q -> DExpr (T.pack (show (numerator q)))
-        e -> DExpr ("\"" <> renderSExpr (exprSExpr e) <> "\"")
+    expr = DExpr . renderExpr
     membership m = DRecord (membershipFields m)
     membershipFields (Written d ge gt le lt ne md rm lat) =
         [("domain", DWord d)]
@@ -279,12 +277,21 @@ tests =
                 injected isRecord $ \path -> \case
                     DRecord kvs -> Just (withExtra kvs, path ./ extra, UnknownKey)
                     _ -> Nothing
-            , testProperty "a list in place of a map" $
+            , testProperty "a list in place of a map, which is an empty term in place of a let entry's long form" $
                 injected isMap $
-                    \path _ -> Just (DList [], path, WrongKind)
-            , testProperty "malformed expression text" $
+                    \path _ -> Just (DList [], path, if isLetEntry path then Syntax else WrongKind)
+            , testProperty "S-expression text in an expression position" $
                 injected isExpr $
-                    \path _ -> Just (DExpr "\"($add a\"", path, Syntax)
+                    \path _ -> Just (DExpr "\"($add a b)\"", path, Syntax)
+            , testProperty "a list headed by no operator, with nothing inside it checked" $
+                injected isExpr $
+                    \path _ -> Just (DExpr "[foo, $x, true]", path, Syntax)
+            , testProperty "a map in an expression position, but for a let entry's, which is its long form" $
+                injected isExpr $
+                    \path _ -> if isLetEntry path then Nothing else Just (DExpr "{b: 1}", path, WrongKind)
+            , testProperty "a map as an argument, at its term path" $
+                injectedWith isExpr $
+                    \path _ -> Just (DExpr "[$add, a, {b: 1}]", inTerm path [TermStep "$add" 1], WrongKind)
             , testProperty "a number position holding something else" $
                 injected isNumber $
                     \path _ -> Just (DNumber "abc", path, NotANumber)
@@ -296,7 +303,7 @@ tests =
                     \path _ -> Just (DNumber ("\"" <> pastAtom path <> "\""), path, Bound)
             , testProperty "an expression holding a number atom past the bound, at its term path" $
                 injectedWith isExpr $
-                    \path _ -> Just (DExpr ("\"($add 1 " <> pastAtom path <> ")\""), inTerm path [TermStep "$add" 1], Bound)
+                    \path _ -> Just (DExpr ("[$add, 1, \"" <> pastAtom path <> "\"]"), inTerm path [TermStep "$add" 1], Bound)
             ]
         , testGroup
             "the bound"
@@ -310,7 +317,9 @@ tests =
                     )
                     ["$case.instances.i.u: bound", "for_some.c.le: bound"]
                 hasProblems
-                    (contractOf ["for_some: {}", "accepts: {a: [($mul 2 9007199254740992), ($neg 18014398509481982/2)]}"])
+                    ( contractOf
+                        ["for_some: {}", "accepts: {a: [[$mul, 2, '9007199254740992'], [$neg, 18014398509481982/2]]}"]
+                    )
                     ["accepts.a[0].$mul[1]: bound"]
             , testCase "a YAML integer past the bound is yaml, not bound" $
                 hasProblems (withBase "instances: {i: {t: 9007199254740992}}") ["$case: yaml"]
@@ -331,9 +340,9 @@ tests =
                     ["$case.invocations.k.shapes: wrong_kind"]
                 hasProblems
                     ( contractOf
-                        ["for_some: {c: {domain: int, latent: 'yes'}}", "accepts: {a: [[]]}"]
+                        ["for_some: {c: {domain: int, latent: 'yes'}}", "accepts: {a: [{b: 1}, [$neg, {b: 1}]]}"]
                     )
-                    ["accepts.a[0]: wrong_kind", "for_some.c.latent: wrong_kind"]
+                    ["accepts.a[0]: wrong_kind", "accepts.a[1].$neg[0]: wrong_kind", "for_some.c.latent: wrong_kind"]
             , testCase "unknown_key" $ do
                 hasProblems (withBase "extra: 1") ["$case.extra: unknown_key"]
                 hasProblems
@@ -353,11 +362,20 @@ tests =
                     ["accepts: missing_key"]
             , testCase "syntax" $ do
                 hasProblems
-                    (contractOf ["for_some: {}", "accepts: {a: [($add a, 1.5, ($add a a-b), (f 1)]}"])
+                    ( contractOf
+                        [ "for_some: {}"
+                        , "accepts: {a: [\"($add a b)\", 1.5, [$add, a, a-b], [f, 1], [$add, a, {b: 1}], [$add, a, true], [], [[$neg, a], b], [$foo, $x]]}"
+                        ]
+                    )
                     [ "accepts.a[0]: syntax"
                     , "accepts.a[1]: syntax"
                     , "accepts.a[2].$add[1]: syntax"
                     , "accepts.a[3]: syntax"
+                    , "accepts.a[4].$add[1]: wrong_kind"
+                    , "accepts.a[5].$add[1]: reserved_name"
+                    , "accepts.a[6]: syntax"
+                    , "accepts.a[7]: syntax"
+                    , "accepts.a[8]: syntax"
                     ]
                 hasProblems
                     ( contractOf
@@ -368,7 +386,7 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {}"
-                        , "accepts: {a: [$x, ($add a $x), ($add a $neg), ($foo a), (add a b), (foo $x), ($lt a $eq)]}"
+                        , "accepts: {a: [$x, [$add, a, $x], [$add, a, $neg], [$foo, a], [add, a, b], [foo, $x], [$lt, a, $eq]]}"
                         ]
                     )
                     [ "accepts.a[0]: syntax"
@@ -377,7 +395,6 @@ tests =
                     , "accepts.a[3]: syntax"
                     , "accepts.a[4]: syntax"
                     , "accepts.a[5]: syntax"
-                    , "accepts.a[5].foo[0]: syntax"
                     , "accepts.a[6].$lt[1]: syntax"
                     ]
                 hasProblems
@@ -387,7 +404,7 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {max: {domain: int}, div: {domain: int}, neg: {domain: int}}"
-                        , "accepts: {a: [($max max div), ($div div 2), ($neg neg)]}"
+                        , "accepts: {a: [[$max, max, div], [$div, div, 2], [$neg, neg]]}"
                         ]
                     )
                     []
@@ -404,7 +421,7 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {yes: {domain: int}, true: {domain: int}}"
-                        , "accepts: {a: [true, ($add a if)]}"
+                        , "accepts: {a: [true, [$add, a, if]]}"
                         ]
                     )
                     [ "accepts.a[0]: reserved_name"
@@ -414,14 +431,14 @@ tests =
                     ]
             , testCase "arity" $
                 hasProblems
-                    (contractOf ["for_some: {}", "accepts: {a: [($neg a b), ($lt a)]}"])
+                    (contractOf ["for_some: {}", "accepts: {a: [[$neg, a, b], [$lt, a]]}"])
                     ["accepts.a[0]: arity", "accepts.a[1]: arity"]
             , testCase "resolve's problems are not read's" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: float, ge: 1, gt: 0}}"
                         , "let: {c: 1}"
-                        , "accepts: {a: [($eq q c)]}"
+                        , "accepts: {a: [[$eq, q, c]]}"
                         ]
                     )
                     []
@@ -502,6 +519,12 @@ atomWithinBound = forAll genNear $ \(n, d, k) ->
     near = do
         j <- chooseInteger (0, 3)
         elements [maxInteger - j, maxInteger + 1 + j, j + 1]
+
+-- | Whether a path is a @let@ entry's: its expression, or its map in the long form.
+isLetEntry :: DocPath -> Bool
+isLetEntry path = case T.splitOn "." (renderPath (inDocument path)) of
+    ["let", _] -> True
+    _ -> False
 
 isRecord, isMap, isExpr, isNumber, isName :: Doc -> Bool
 isRecord = \case

@@ -9,4 +9,4 @@ contract:
     u: {domain: int}
     v: {domain: int}
   accepts:
-    a: [($add h w), ($mul 2 ($add h w)), ($add u v)]
+    a: [[$add, h, w], [$mul, 2, [$add, h, w]], [$add, u, v]]

@@ -265,8 +265,8 @@ systemExample =
             [ "contract:"
             , "  params: {tile: {domain: int_ge_1}}"
             , "  for_some: {h: {domain: int, ge: 1}}"
-            , "  accepts: {x: [($add ($mul h tile) 2)]}"
-            , "  yields: {y: [($div 64 tile)]}"
+            , "  accepts: {x: [[$add, [$mul, h, tile], 2]]}"
+            , "  yields: {y: [[$div, 64, tile]]}"
             , "instances:"
             , "  t32: {tile: 32}"
             ]
@@ -279,9 +279,9 @@ guarded =
         [ "contract:"
         , "  params: {t: {domain: rat}}"
         , "  for_some: {h: {domain: int}}"
-        , "  requires: {q: {term: ($ratio 1 h), domain: rat, when: [($gt ($mul h 2) 0)]}}"
+        , "  requires: {q: {term: [$ratio, 1, h], domain: rat, when: [[$gt, [$mul, h, 2], 0]]}}"
         , "  accepts: {x: [h]}"
-        , "  yields: {y: [($if ($gt ($add t 1) 0) ($ratio 6 t) 1), ($pow h ($sub h h))]}"
+        , "  yields: {y: [[$if, [$gt, [$add, t, 1], 0], [$ratio, 6, t], 1], [$pow, h, [$sub, h, h]]]}"
         , "instances: {i: {t: 1}}"
         ]
 
@@ -353,9 +353,9 @@ rounds =
         "\n"
         [ "contract:"
         , "  for_some: {b: {domain: int, ge: 1}, c: {domain: int, ge: 1}, n: {domain: int, ge: 1}, w: {domain: int, ge: 1}}"
-        , "  let: {twice_n: ($mul 2 n)}"
-        , "  rules: {wide: ($eq twice_n w), half: ($eq ($add b c) n), same: ($eq w ($mul 2 ($add b c)))}"
-        , "  accepts: {x: [b, c, ($add b c)]}"
+        , "  let: {twice_n: [$mul, 2, n]}"
+        , "  rules: {wide: [$eq, twice_n, w], half: [$eq, [$add, b, c], n], same: [$eq, w, [$mul, 2, [$add, b, c]]]}"
+        , "  accepts: {x: [b, c, [$add, b, c]]}"
         , "  yields: {y: [n, w]}"
         ]
 
@@ -400,13 +400,13 @@ tests =
             , testProperty "printing a tree read back gives the same text" treeIdempotent
             , testCase "a key in its place, and a section with no entries left out" $
                 renderOut (readOut "invocations: {}\ncontract: {yields: {y: [1]}, rules: {}, for_some: {}}\n")
-                    @?= "contract:\n  for_some: {}\n  yields:\n    y: [\"1\"]\n"
+                    @?= "contract:\n  for_some: {}\n  yields:\n    y: [1]\n"
             , testCase "a membership as written, and an $if in its short form" $
                 renderOut
                     ( readOut
-                        "contract: {for_some: {v: {domain: int_ge_1, rem: 0, latent: false}}, yields: {y: [($if ($lt v 2))]}}"
+                        "contract: {for_some: {v: {domain: int_ge_1, rem: 0, latent: false}}, yields: {y: [[$if, [$lt, v, 2]]]}}"
                     )
-                    @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, latent: false}\n  yields:\n    y: [\"($if ($lt v 2))\"]\n"
+                    @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, latent: false}\n  yields:\n    y: [[$if, [$lt, v, 2]]]\n"
             , testCase "a tree with problems loads as them" $
                 fmap
                     (\case StagedProblems ps -> Just ps; _ -> Nothing)
@@ -445,7 +445,7 @@ tests =
                         ( encodeUtf8
                             ( T.replace
                                 "\n        - [$gt, {term: \"requires.q.when[0].$gt[0]\"}, 0]"
-                                " [\"($gt ($mul h 2) 0)\"]"
+                                " [\"[$gt, [$mul, h, 2], 0]\"]"
                                 (renderOut (resolveOut (caseOf guarded)))
                             )
                         )

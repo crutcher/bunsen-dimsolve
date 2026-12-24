@@ -15,14 +15,14 @@ determination:
 template:
   implied:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[0].$if[1].$ratio[1]", membership: {domain: rat, ne: 0}, when: ["($gt ($add t 1) 0)"]}
+    - {at: "yields.y[0].$if[1].$ratio[1]", membership: {domain: rat, ne: 0}, when: [[$gt, [$add, t, 1], 0]]}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[1].$if[2].$ratio[1]", membership: {domain: rat, ne: 0}, when: ["($ge ($add t 1) 0)"]}
+    - {at: "yields.y[1].$if[2].$ratio[1]", membership: {domain: rat, ne: 0}, when: [[$ge, [$add, t, 1], 0]]}
   determinacy: []
   call:
-    - {at: "requires.q.term.$ratio[1]", membership: {domain: rat, ne: 0}, when: ["($gt ($mul h 2) 0)"]}
+    - {at: "requires.q.term.$ratio[1]", membership: {domain: rat, ne: 0}, when: [[$gt, [$mul, h, 2], 0]]}
     - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[2].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($lt ($sub h h) 0)"]}
+    - {at: "yields.y[2].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$lt, [$sub, h, h], 0]]}
     - {at: "yields.y[2].$pow[1]", membership: {domain: int}}
 instances:
   i: {outcome: instantiated}

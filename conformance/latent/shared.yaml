@@ -7,7 +7,7 @@ contract:
     gw: {domain: int, ge: 1, latent: true}
     gd: {domain: int, ge: 1, latent: true}
   let:
-    a: ($mul gh gw)
-    c: ($mul gh gd)
+    a: [$mul, gh, gw]
+    c: [$mul, gh, gd]
   accepts:
     t: [a, c]

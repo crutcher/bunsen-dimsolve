@@ -14,7 +14,7 @@ contract:
     w: {domain: rat}
   accepts:
     m: [n]
-    a: [($if ($gt n 1) ($add h ($mul ($ratio 1 d) w)) ($add h w)), ($sub h w)]
+    a: [[$if, [$gt, n, 1], [$add, h, [$mul, [$ratio, 1, d], w]], [$add, h, w]], [$sub, h, w]]
 
 instances:
   zero: {d: 0}

@@ -7,7 +7,7 @@ contract:
     m: {domain: int}
     k: {domain: int, ge: 0}
   accepts:
-    x: [($pow 2 n), ($pow ($ratio 1 2) m), ($pow 3 ($add k 1))]
+    x: [[$pow, 2, n], [$pow, [$ratio, 1, 2], m], [$pow, 3, [$add, k, 1]]]
 invocations:
   logs: {shapes: {x: [8, 4, 27]}}
   none: {shapes: {x: [8, 4, 6]}}

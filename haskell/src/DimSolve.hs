@@ -29,7 +29,7 @@ own, and its own types:
 * "DimSolve.Eval": the operators' meaning over exact rationals, and forward
   evaluation (@spec/levels.md@).
 * "DimSolve.Expr": surface expressions, their operators and relations, and
-  reading them from S-expressions (@spec/format.md@, Expressions).
+  reading them from YAML (@spec/format.md@, Expressions).
 * "DimSolve.Factored": blocks whose coefficients read only constants and
   parameters, factored once at instantiate and solved at each call by
   substitution: the factored strategy's own (@spec/stages.md@, rule 5).
@@ -42,8 +42,8 @@ own, and its own types:
 * "DimSolve.Operand": the memberships operators put on their operands, and
   the guarded requirements they give in an expression (@spec/format.md@,
   Operand memberships).
-* "DimSolve.Out": the YAML values results and stage files are written as
-  (@spec/format.md@, Writing YAML).
+* "DimSolve.Out": the YAML values results and stage files are written as,
+  expressions among them (@spec/format.md@, Writing YAML).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
 * "DimSolve.Plan": the determine stage at L0 to L4: the profile a contract needs,
@@ -57,8 +57,6 @@ own, and its own types:
 * "DimSolve.Run": the invoke stage at L0 to L4: running a concrete schedule on an
   invocation's values, and the failures a rejection reports (@spec/stages.md@,
   invoke); or, as @fast-reject@ runs it, a rejection with no report.
-* "DimSolve.SExpr": S-expression text: the reader, the printer, and term paths
-  (@spec/format.md@, Expressions).
 * "DimSolve.Signature": binding times, implied rules and call requirements,
   and the parameter domain a template publishes (@spec/stages.md@, resolve).
 * "DimSolve.Stages": the stage files: read's tree and resolve's system,
@@ -98,7 +96,6 @@ module DimSolve (
     module DimSolve.Resolve,
     module DimSolve.Result,
     module DimSolve.Run,
-    module DimSolve.SExpr,
     module DimSolve.Signature,
     module DimSolve.Stages,
     module DimSolve.Strategy,
@@ -124,7 +121,6 @@ import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.Result
 import DimSolve.Run
-import DimSolve.SExpr
 import DimSolve.Signature
 import DimSolve.Stages
 import DimSolve.Strategy

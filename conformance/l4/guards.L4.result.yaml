@@ -8,12 +8,12 @@ signature:
 determination:
   outcome: solvable
   cases:
-    - when: ["($ge n 0)"]
+    - when: [[$ge, n, 0]]
       bindings:
         - {unknown: k, at: "accepts.x[0]", round: 1}
         - {unknown: n, at: rules.r, round: 2}
       checks: []
-    - when: ["($lt n 0)"]
+    - when: [[$lt, n, 0]]
       bindings:
         - {unknown: k, at: "accepts.x[0]", round: 1}
         - {unknown: n, at: rules.r, round: 2}

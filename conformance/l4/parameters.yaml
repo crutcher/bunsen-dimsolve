@@ -1,5 +1,5 @@
 # An if over a parameter: each instance drops the case whose guard is false.
-# Where ($le pad 0), h is solved from ($mul s h), so s != 0 is a determinacy
+# Where [$le, pad, 0], h is solved from [$mul, s, h], so s != 0 is a determinacy
 # condition with that guard as its when: flat is undetermined, and padded,
 # where s is 0 too, is not.
 contract:
@@ -9,7 +9,7 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    x: [($if ($gt pad 0) ($add h pad) ($mul s h))]
+    x: [[$if, [$gt, pad, 0], [$add, h, pad], [$mul, s, h]]]
 instances:
   padded: {pad: 2, s: 0}
   scaled: {pad: 0, s: 3}

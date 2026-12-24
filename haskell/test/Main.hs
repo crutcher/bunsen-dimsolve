@@ -18,7 +18,6 @@ import DimSolve.ProfileSpec qualified
 import DimSolve.ResolveSpec qualified
 import DimSolve.ResultSpec qualified
 import DimSolve.RunSpec qualified
-import DimSolve.SExprSpec qualified
 import DimSolve.SignatureSpec qualified
 import DimSolve.StagesSpec qualified
 import DimSolve.StrategySpec qualified
@@ -51,7 +50,6 @@ main =
             , DimSolve.ResolveSpec.tests
             , DimSolve.ResultSpec.tests
             , DimSolve.RunSpec.tests
-            , DimSolve.SExprSpec.tests
             , DimSolve.SignatureSpec.tests
             , DimSolve.StagesSpec.tests
             , DimSolve.StrategySpec.tests

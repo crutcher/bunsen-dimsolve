@@ -11,7 +11,7 @@ contract:
     w: {domain: rat}
     c: {domain: rat}
   accepts:
-    x: [($add ($mul 0 h) w ($mul ($add p 2) c)), ($add h 1), ($add h ($mul 2 w) ($mul 2 c))]
+    x: [[$add, [$mul, 0, h], w, [$mul, [$add, p, 2], c]], [$add, h, 1], [$add, h, [$mul, 2, w], [$mul, 2, c]]]
 
 instances:
   singular: {p: -1}

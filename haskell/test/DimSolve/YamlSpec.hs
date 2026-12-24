@@ -145,7 +145,7 @@ genString =
 traps :: [Text]
 traps =
     ["y", "Y", "n", "N", "yes", "Yes", "YES", "no", "No", "on", "On", "ON", "off", "Off", "OFF"]
-        <> ["12:30", "1_000", "0b101", "0o", "0x", "tRUE", "<<", "=", "3/2", "-129/32", "($add a 1)"]
+        <> ["12:30", "1_000", "0b101", "0o", "0x", "tRUE", "<<", "=", "3/2", "-129/32", "$add"]
         <> [".5.", "1e", "e3", "+", "-0x1", "+0o7", ".Nan", "inf", "nan"]
 
 -- | Any document, with every key of a mapping distinct.

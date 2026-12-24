@@ -3,7 +3,7 @@ contract:
   for_some:
     w: {domain: int, ge: 1, le: 6}
   accepts:
-    x: ["($abs ($sub w 4))"]
+    x: [[$abs, [$sub, w, 4]]]
   yields:
     y: [w]
 invocations:

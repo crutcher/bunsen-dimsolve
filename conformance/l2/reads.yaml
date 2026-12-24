@@ -8,7 +8,7 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: [($add h ($mul k w)), ($add w ($mul 0 h) 1)]
+    a: [[$add, h, [$mul, k, w]], [$add, w, [$mul, 0, h], 1]]
 
 instances:
   two: {k: 2}

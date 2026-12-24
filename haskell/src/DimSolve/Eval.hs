@@ -120,7 +120,7 @@ applyOperator op args = case filter broken (operandRules op) of
 the argument's index, and the other arguments' values in order: the way down
 an inversion takes (@spec/stages.md@, Values past the bound). It goes through
 the partial results between the top and the argument, from the last argument
-back: when @($add x a b)@ must be @v@, the partial @x + a@ is @v − b@, and then
+back: when @[$add, x, a, b]@ must be @v@, the partial @x + a@ is @v − b@, and then
 @x@ is @v − b − a@. The partial results to the argument's left are taken
 forward, from the left, as 'applyOperator' takes them. None when a partial
 result is past the bound, or, for @$mul@, another argument is 0, which an
