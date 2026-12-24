@@ -13,7 +13,7 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.a[1].^[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.a[1].$pow[1]", membership: {domain: int}, pruned: true}
 invocations:
   both:
     outcome: accepted

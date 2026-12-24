@@ -1,6 +1,6 @@
 # A parameter-time term past the bound refuses the instance, `bound`, with no
 # value. The bounds and the implied rules are checked together, in the order of
-# their term paths, so a[1].*[1]'s bound comes before b's divisor, and c's after it.
+# their term paths, so a[1].$mul[1]'s bound comes before b's divisor, and c's after it.
 contract:
   params:
     t: {domain: int, ge: 0}
@@ -8,9 +8,9 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    a: [h, (* h (^ 2 t))]
-    b: [(* h (/ 1 u))]
-    c: [(* h (^ 3 t))]
+    a: [h, ($mul h ($pow 2 t))]
+    b: [($mul h ($ratio 1 u))]
+    c: [($mul h ($pow 3 t))]
 instances:
   bound_first:   {t: 60, u: 0}
   implied_first: {t: 34, u: 0}

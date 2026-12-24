@@ -66,8 +66,8 @@ pub const BOUND: i64 = YAML_INT_LIMIT;
 pub const EXPONENT_LIMIT: u32 = BOUND.ilog2();
 
 /// A fold from the left whose every partial result is bounded
-/// (`spec/format.md`, Operators): the value of a `+` or a `*` of the values
-/// given, in order.
+/// (`spec/format.md`, Operators): the value of a `$add` or a `$mul` of the
+/// values given, in order.
 ///
 /// # Errors
 ///

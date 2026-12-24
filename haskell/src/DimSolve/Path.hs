@@ -18,8 +18,8 @@ Every diagnostic points at the place it is about by a __path__
 A 'DocPath' is kept from the case's root, so the one type serves the case and
 its contract; 'renderPath' writes a path into the contract without its root.
 
->>> renderPath (inTerm (doc [Key "contract", Key "accepts", Key "a", Index 1]) [TermStep "+" 0, TermStep "*" 1])
-"accepts.a[1].+[0].*[1]"
+>>> renderPath (inTerm (doc [Key "contract", Key "accepts", Key "a", Index 1]) [TermStep "$add" 0, TermStep "$mul" 1])
+"accepts.a[1].$add[0].$mul[1]"
 >>> renderPath (inValues "tile")
 "$values.tile"
 >>> renderPath (inDocument (doc [Key "instances", Key "short"]))

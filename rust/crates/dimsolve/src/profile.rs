@@ -32,12 +32,12 @@ pub enum Level {
     L1,
     /// Simultaneous affine systems.
     L2,
-    /// Quasi-affine: `div`, `mod`, `floor` and `ceil`.
+    /// Quasi-affine: `$div`, `$mod`, `$floor` and `$ceil`.
     L3,
-    /// Piecewise quasi-affine: `min`, `max`, `abs`, `if`, and the comparison
-    /// relations.
+    /// Piecewise quasi-affine: `$min`, `$max`, `$abs`, `$if`, and the
+    /// comparison relations.
     L4,
-    /// Powers: `^`.
+    /// Powers: `$pow`.
     L5,
 }
 

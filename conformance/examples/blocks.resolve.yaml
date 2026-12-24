@@ -13,45 +13,45 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
         - h
-        - {term: "accepts.a[0].+[1]"}
+        - {term: "accepts.a[0].$add[1]"}
       time: call
-    "accepts.a[0].+[1]":
-      apply: "*"
+    "accepts.a[0].$add[1]":
+      apply: $mul
       args: [k, w]
       time: call
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args: [h, w]
       time: call
     "accepts.a[2]":
-      apply: +
+      apply: $add
       args: [h, w]
       time: call
     "accepts.p[0]":
-      apply: +
+      apply: $add
       args:
         - s
-        - {term: "accepts.p[0].+[1]"}
+        - {term: "accepts.p[0].$add[1]"}
       time: call
-    "accepts.p[0].+[1]":
-      apply: "*"
+    "accepts.p[0].$add[1]":
+      apply: $mul
       args:
-        - {term: "accepts.p[0].+[1].*[0]"}
+        - {term: "accepts.p[0].$add[1].$mul[0]"}
         - t
       time: call
-    "accepts.p[0].+[1].*[0]":
-      apply: "-"
+    "accepts.p[0].$add[1].$mul[0]":
+      apply: $sub
       args: [n, 5]
       time: call
     "accepts.p[1]":
-      apply: "-"
+      apply: $sub
       args: [s, t]
       time: call
-    "rules.sum.=[1]":
-      apply: +
+    "rules.sum.$eq[1]":
+      apply: $add
       args: [h, w]
       time: call
   yields:
@@ -62,7 +62,7 @@ system:
     - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
     - {at: "accepts.p[0]", left: {given: "$accept.p[0]"}, right: {term: "accepts.p[0]"}}
     - {at: "accepts.p[1]", left: {given: "$accept.p[1]"}, right: {term: "accepts.p[1]"}}
-    - {at: rules.sum, left: n, right: {term: "rules.sum.=[1]"}}
+    - {at: rules.sum, left: n, right: {term: "rules.sum.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}

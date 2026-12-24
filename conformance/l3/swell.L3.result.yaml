@@ -15,8 +15,8 @@ determination:
   at: for_some.a
 template:
   implied:
-    - {at: "accepts.x[3].mod[0].neg[0]./[1]", membership: {domain: rat, ne: 0}}
-    - {at: "rules.r1.=[1].ceil[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.x[3].$mod[0].$neg[0].$ratio[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.r1.$eq[1].$ceil[0].$ratio[1]", membership: {domain: rat, ne: 0}}
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:

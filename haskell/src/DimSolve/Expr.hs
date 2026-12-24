@@ -11,11 +11,11 @@ where a relation may stand: those are the resolve stage's.
 'readExpr' turns the plain tree of "DimSolve.SExpr" into an 'Expr', and reports
 every malformed term by its term path (@spec/format.md@, Reading a case).
 
->>> let e = either (error . show) id (readSExpr "(+ (* h_win tile) 2)")
+>>> let e = either (error . show) id (readSExpr "($add ($mul h_win tile) 2)")
 >>> readExpr e
 Right (Apply Add [Apply Mul [Ref (Name "h_win"),Ref (Name "tile")],Number (2 % 1)])
 >>> renderSExpr . exprSExpr <$> readExpr e
-Right "(+ (* h_win tile) 2)"
+Right "($add ($mul h_win tile) 2)"
 -}
 module DimSolve.Expr (
     -- * Names
@@ -78,11 +78,14 @@ data NameError
 
 {- | A name, if the text is one.
 
->>> map (fmap nameText . mkName) ["h_win", "x2", "n"]
-[Right "h_win",Right "x2",Right "n"]
->>> map mkName ["2x", "a-b", "H", "_p", "a__b", "c_", "Off"]
-[Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName]
->>> map mkName ["div", "off", "class", "type"]
+An operator's word without its @$@ is an ordinary name; @if@ is not, as a
+Python keyword.
+
+>>> map (fmap nameText . mkName) ["h_win", "x2", "n", "max", "div"]
+[Right "h_win",Right "x2",Right "n",Right "max",Right "div"]
+>>> map mkName ["2x", "a-b", "H", "_p", "a__b", "c_", "Off", "$max", "$n"]
+[Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName]
+>>> map mkName ["if", "off", "class", "type"]
 [Left ReservedWord,Left ReservedWord,Left ReservedWord,Left ReservedWord]
 -}
 mkName :: Text -> Either NameError Name
@@ -96,14 +99,14 @@ mkName t = case T.uncons t of
     -- Each run between single underscores is non-empty, of lowercase letters and digits.
     wordOk w = not (T.null w) && T.all (\x -> isAsciiLower x || isDigit x) w
 
-{- | Whether a word is reserved: an operator word, a Python keyword, hard or
-soft, that the grammar allows, or a word that a YAML reader may read as other
-than a string (@spec/format.md@, Reserved names).
+{- | Whether a word is reserved: a Python keyword, hard or soft, that the
+grammar allows, or a word that a YAML reader may read as other than a string
+(@spec/format.md@, Reserved names). An operator is @$@ and a word, and no name
+holds @$@, so an operator's word is not reserved by being one.
 -}
 isReserved :: Text -> Bool
 isReserved t =
-    t `elem` map operatorWord [Neg, Div, Mod, Floor, Ceil, Min, Max, Abs, If]
-        || t `elem` pythonKeywords
+    t `elem` pythonKeywords
         || t `elem` ["true", "false", "null", "yes", "no", "on", "off"]
   where
     pythonKeywords =
@@ -146,85 +149,85 @@ isReserved t =
 
 -- | The operators.
 data Operator
-    = -- | @+@: the sum of all its arguments.
+    = -- | @$add@: the sum of all its arguments.
       Add
-    | -- | @*@: the product of all its arguments.
+    | -- | @$mul@: the product of all its arguments.
       Mul
-    | -- | @-@: the difference.
+    | -- | @$sub@: the difference.
       Sub
-    | -- | @neg@: negation.
+    | -- | @$neg@: negation.
       Neg
-    | -- | @/@: exact division.
+    | -- | @$ratio@: exact division.
       Quot
-    | -- | @div@: the floored quotient.
+    | -- | @$div@: the floored quotient.
       Div
-    | -- | @mod@: the floored remainder.
+    | -- | @$mod@: the floored remainder.
       Mod
-    | -- | @floor@: rounding down to an integer.
+    | -- | @$floor@: rounding down to an integer.
       Floor
-    | -- | @ceil@: rounding up to an integer.
+    | -- | @$ceil@: rounding up to an integer.
       Ceil
-    | -- | @min@: the least of its arguments.
+    | -- | @$min@: the least of its arguments.
       Min
-    | -- | @max@: the greatest of its arguments.
+    | -- | @$max@: the greatest of its arguments.
       Max
-    | -- | @abs@: the absolute value.
+    | -- | @$abs@: the absolute value.
       Abs
-    | -- | @if@: @(if relation then else)@.
+    | -- | @$if@: @($if relation then else)@.
       If
-    | -- | @^@: power.
+    | -- | @$pow@: power.
       Pow
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | An operator's spelling.
 operatorWord :: Operator -> Text
 operatorWord = \case
-    Add -> "+"
-    Mul -> "*"
-    Sub -> "-"
-    Neg -> "neg"
-    Quot -> "/"
-    Div -> "div"
-    Mod -> "mod"
-    Floor -> "floor"
-    Ceil -> "ceil"
-    Min -> "min"
-    Max -> "max"
-    Abs -> "abs"
-    If -> "if"
-    Pow -> "^"
+    Add -> "$add"
+    Mul -> "$mul"
+    Sub -> "$sub"
+    Neg -> "$neg"
+    Quot -> "$ratio"
+    Div -> "$div"
+    Mod -> "$mod"
+    Floor -> "$floor"
+    Ceil -> "$ceil"
+    Min -> "$min"
+    Max -> "$max"
+    Abs -> "$abs"
+    If -> "$if"
+    Pow -> "$pow"
 
 -- | The relations, which compare two expressions.
 data Relation
-    = -- | @=@
+    = -- | @$eq@
       Eq
-    | -- | @<@
+    | -- | @$lt@
       Lt
-    | -- | @<=@
+    | -- | @$le@
       Le
-    | -- | @>@
+    | -- | @$gt@
       Gt
-    | -- | @>=@
+    | -- | @$ge@
       Ge
-    | -- | @!=@
+    | -- | @$ne@
       Ne
     deriving stock (Eq, Ord, Show, Enum, Bounded)
 
 -- | A relation's spelling.
 relationWord :: Relation -> Text
 relationWord = \case
-    Eq -> "="
-    Lt -> "<"
-    Le -> "<="
-    Gt -> ">"
-    Ge -> ">="
-    Ne -> "!="
+    Eq -> "$eq"
+    Lt -> "$lt"
+    Le -> "$le"
+    Gt -> "$gt"
+    Ge -> "$ge"
+    Ne -> "$ne"
 
-{- | The relation that holds exactly when this one doesn't: it swaps @=@ and
-@!=@, @<@ and @>=@, and @>@ and @<=@.
+{- | The relation that holds exactly when this one doesn't: it swaps @$eq@ and
+@$ne@, @$lt@ and @$ge@, and @$gt@ and @$le@.
 
 >>> map (relationWord . negated) [minBound ..]
-["!=",">=",">","<=","<","="]
+["$ne","$ge","$gt","$le","$lt","$eq"]
 -}
 negated :: Relation -> Relation
 negated = \case
@@ -296,22 +299,29 @@ its term path: one 'TermStep' for each list it steps into, naming the list's fir
 token as written and the argument's index, the operator not counted.
 
 * A token that is neither a number atom nor a name: 'Syntax', at its path.
+  An operator or a relation is @$@ and a word, and no name holds @$@, so this
+  covers an operator or a relation anywhere but first, and any other @$@ token.
 * A number atom past the bound, once reduced ("DimSolve.Number".'isBounded'):
   'Bound', at its path.
 * A reserved word as an argument: 'ReservedName', at its path.
-* A list whose first item is not an operator or a relation: 'Syntax', at the
+* A list whose first item is not an operator or a relation, such as a name
+  (@(add a b)@) or a @$@ word that is neither (@($foo a)@): 'Syntax', at the
   list's path. When that item is itself a list, nothing inside the list is
   checked, since a step into it would have no token to name.
 * An operator or a relation with the wrong number of arguments: 'Arity', at the
   list's path.
 
->>> readExpr (List [Atom "+", Atom "a"])
+>>> readExpr (List [Atom "$add", Atom "a"])
 Left [([],Arity)]
->>> readExpr (List [Atom "*", Atom "1.5", List [Atom "neg", Atom "off"], List [Atom "f", Atom "x"]])
-Left [([TermStep {stepOp = "*", stepIndex = 0}],Syntax),([TermStep {stepOp = "*", stepIndex = 1},TermStep {stepOp = "neg", stepIndex = 0}],ReservedName),([TermStep {stepOp = "*", stepIndex = 2}],Syntax)]
->>> readExpr (List [Atom "+", Atom "18014398509481982/2", Atom "1/9007199254740992"])
-Left [([TermStep {stepOp = "+", stepIndex = 1}],Bound)]
->>> readExpr (List [List [Atom "+", Atom "a"], Atom "true"])
+>>> readExpr (List [Atom "$mul", Atom "1.5", List [Atom "$neg", Atom "off"], List [Atom "f", Atom "x"]])
+Left [([TermStep {stepOp = "$mul", stepIndex = 0}],Syntax),([TermStep {stepOp = "$mul", stepIndex = 1},TermStep {stepOp = "$neg", stepIndex = 0}],ReservedName),([TermStep {stepOp = "$mul", stepIndex = 2}],Syntax)]
+>>> readExpr (List [Atom "$add", Atom "18014398509481982/2", Atom "1/9007199254740992"])
+Left [([TermStep {stepOp = "$add", stepIndex = 1}],Bound)]
+>>> readExpr (List [List [Atom "$add", Atom "a"], Atom "true"])
+Left [([],Syntax)]
+>>> readExpr (List [Atom "$add", Atom "a", Atom "$neg"])
+Left [([TermStep {stepOp = "$add", stepIndex = 1}],Syntax)]
+>>> readExpr (List [Atom "add", Atom "a", Atom "max"])
 Left [([],Syntax)]
 -}
 readExpr :: SExpr -> Either [([TermStep], Code)] Expr
@@ -363,7 +373,7 @@ readExpr = go
 expression back.
 
 >>> renderSExpr (exprSExpr (Compare Le (Apply Mul [Number 3, Number (-1/2)]) (Number 0)))
-"(<= (* 3 -1/2) 0)"
+"($le ($mul 3 -1/2) 0)"
 -}
 exprSExpr :: Expr -> SExpr
 exprSExpr = \case
@@ -372,13 +382,13 @@ exprSExpr = \case
     Apply op args -> List (Atom (operatorWord op) : map exprSExpr args)
     Compare rel l r -> List [Atom (relationWord rel), exprSExpr l, exprSExpr r]
 
-{- | An expression with each short form of @if@ written out: @(if p e)@ is
-@(if p e 0)@, and @(if p)@ is @(if p 1 0)@ (@spec/format.md@, Operators).
+{- | An expression with each short form of @$if@ written out: @($if p e)@ is
+@($if p e 0)@, and @($if p)@ is @($if p 1 0)@ (@spec/format.md@, Operators).
 Resolve expands every expression, so no later stage sees a short form.
 
 >>> let p = Compare Lt (Number 0) (Number 1)
 >>> map (renderSExpr . exprSExpr . expandIf) [Apply If [p], Apply If [p, Number 7]]
-["(if (< 0 1) 1 0)","(if (< 0 1) 7 0)"]
+["($if ($lt 0 1) 1 0)","($if ($lt 0 1) 7 0)"]
 -}
 expandIf :: Expr -> Expr
 expandIf = \case

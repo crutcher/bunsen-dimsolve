@@ -12,49 +12,49 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: if
-      relation: [">", pad, 0]
+      apply: $if
+      relation: [$gt, pad, 0]
       args:
-        - {term: "accepts.x[0].if[1]"}
-        - {term: "accepts.x[0].if[2]"}
+        - {term: "accepts.x[0].$if[1]"}
+        - {term: "accepts.x[0].$if[2]"}
       time: call
-    "accepts.x[0].if[1]":
-      apply: +
+    "accepts.x[0].$if[1]":
+      apply: $add
       args:
         - h
-        - {term: "accepts.x[0].if[1].+[1]"}
+        - {term: "accepts.x[0].$if[1].$add[1]"}
       time: call
-    "accepts.x[0].if[1].+[1]":
-      apply: "*"
+    "accepts.x[0].$if[1].$add[1]":
+      apply: $mul
       args: [2, pad]
       time: parameter
-    "accepts.x[0].if[2]":
-      apply: "*"
+    "accepts.x[0].$if[2]":
+      apply: $mul
       args: [s, h]
       time: call
     "accepts.x[1]":
-      apply: abs
+      apply: $abs
       args:
-        - {term: "accepts.x[1].abs[0]"}
+        - {term: "accepts.x[1].$abs[0]"}
       time: call
-    "accepts.x[1].abs[0]":
-      apply: "-"
+    "accepts.x[1].$abs[0]":
+      apply: $sub
       args: [w, 4]
       time: call
     "accepts.x[3]":
-      apply: max
+      apply: $max
       args: [c, h]
       time: call
-    "rules.narrow.<[1]":
-      apply: "*"
+    "rules.narrow.$lt[1]":
+      apply: $mul
       args: [4, h]
       time: call
     "yields.y[0]":
-      apply: min
+      apply: $min
       args: [h, w]
       time: call
     "yields.y[1]":
-      apply: "*"
+      apply: $mul
       args: [c, 2]
       time: call
   yields:
@@ -77,9 +77,9 @@ system:
     - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
     - at: rules.narrow
       relation:
-        - <
+        - $lt
         - w
-        - {term: "rules.narrow.<[1]"}
+        - {term: "rules.narrow.$lt[1]"}
   requirements:
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}

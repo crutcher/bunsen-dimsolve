@@ -235,7 +235,7 @@ factoredBlock = do
                 [ "contract:"
                 , "  params: {k: {domain: int}}"
                 , "  for_some: {h: {domain: int}, w: {domain: int}}"
-                , "  accepts: {a: [(+ h (* k w)), (- h w)]}"
+                , "  accepts: {a: [($add h ($mul k w)), ($sub h w)]}"
                 , "instances: {}"
                 ]
         (s, b) = onlyBlock r
@@ -254,7 +254,7 @@ callTimeCoefficients = do
             caseOf
                 [ "contract:"
                 , "  for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}"
-                , "  accepts: {a: [b, (+ h (* b w)), (- h w)]}"
+                , "  accepts: {a: [b, ($add h ($mul b w)), ($sub h w)]}"
                 ]
         (s, b) = onlyBlock r
     factorable s b @?= False
@@ -267,7 +267,7 @@ singularAtInstantiate = do
                 [ "contract:"
                 , "  params: {k: {domain: int}}"
                 , "  for_some: {h: {domain: int}, w: {domain: int}}"
-                , "  accepts: {a: [(+ h (* k w)), (+ h w)]}"
+                , "  accepts: {a: [($add h ($mul k w)), ($add h w)]}"
                 , "instances: {}"
                 ]
         (s, b) = onlyBlock r
@@ -280,7 +280,7 @@ blockedRest = do
             caseOf
                 [ "contract:"
                 , "  for_some: {h: {domain: int}, w: {domain: int}}"
-                , "  accepts: {a: [(+ h w), (- h w)]}"
+                , "  accepts: {a: [($add h w), ($sub h w)]}"
                 ]
         (s, b) = onlyBlock r
     case factor s (const Nothing) b of
@@ -296,7 +296,7 @@ pastTheBound = do
             caseOf
                 [ "contract:"
                 , "  for_some: {h: {domain: int}, w: {domain: int}}"
-                , "  accepts: {a: [(+ h (* 2 w)), (- w h)]}"
+                , "  accepts: {a: [($add h ($mul 2 w)), ($sub w h)]}"
                 ]
         (s, b) = onlyBlock r
         m = fromInteger maxMagnitude

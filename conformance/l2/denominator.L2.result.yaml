@@ -19,7 +19,7 @@ template:
   determinacy:
     - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}
   call:
-    - {at: "accepts.a[0].+[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[0].$add[0].$ratio[1]", membership: {domain: rat, ne: 0}}
 instances:
   zero:
     outcome: undetermined

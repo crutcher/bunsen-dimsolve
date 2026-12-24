@@ -9,11 +9,11 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: ^
+      apply: $pow
       args: [h, 2]
       time: call
     "accepts.a[1]":
-      apply: ^
+      apply: $pow
       args: [2, n]
       time: call
   yields: {}
@@ -27,7 +27,7 @@ system:
     - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
     - {at: for_some.n, of: n, membership: {domain: int}}
   requirements:
-    - {at: "accepts.a[1].^[1]", of: n, membership: {domain: int}, time: call}
+    - {at: "accepts.a[1].$pow[1]", of: n, membership: {domain: int}, time: call}
   invocations:
     both:
       shapes:

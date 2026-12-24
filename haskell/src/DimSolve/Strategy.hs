@@ -41,7 +41,7 @@ invocation runs. 'instantiateProcess', 'invokeProcess' and 'invokeBare' run
 the first section kept; 'instantiateSection' and 'invokeSection' run any
 one.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}")
 >>> let target = TargetConfig ((FactoredStrategy, NoRestrictions) :| [(ReferenceStrategy, NoRestrictions)]) SelectAll
 >>> let template = compile target (atLevel SolveL2) r
 >>> map sectionStrategy (processSections template)
@@ -252,7 +252,7 @@ plan). The reference and @fast-reject@ plan them as they are; the factored
 strategy also marks each block whose coefficients read only constants and
 parameters ("DimSolve.Factored".'factorable').
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}}, accepts: {a: [b, (+ h (* k w)), (- h w), (+ u (* b v)), (- u v)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}}, accepts: {a: [b, ($add h ($mul k w)), ($sub h w), ($add u ($mul b v)), ($sub u v)]}}\ninstances: {}")
 >>> let Solvable cases = determine SolveL2 (purify r)
 >>> length (plannedFactored (planSection FactoredStrategy cases))
 1
@@ -309,7 +309,7 @@ section. The checks are the same for every strategy ("DimSolve.Instantiate"),
 so its outcome is too. The factored strategy then factors each block it
 planned to, wherever the values let it ("DimSolve.Factored".'factor').
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (+ (* k h) w)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($add ($mul k h) w)]}}\ninstances: {}")
 >>> let Solvable cases = determine SolveL2 (purify r)
 >>> let section = planSection FactoredStrategy cases
 >>> either renderUnsettled (const "instantiated") (instantiateSection r section (Map.fromList [(unsafeName "k", 1)]))
@@ -354,7 +354,7 @@ factored solved by substitution; @fast-reject@ runs the same, and gives a
 rejection with no report ("DimSolve.Run".'runFast'). 'withReport' gives that
 one its report.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}")
 >>> let Solvable cases = determine SolveL2 (purify r)
 >>> let Right section = instantiateSection r (planSection FactoredStrategy cases) (Map.fromList [(unsafeName "k", 2)])
 >>> renderOutcome (invokeSection r section [(unsafeName "a", [7, 1])])
@@ -427,7 +427,7 @@ determination, and, when that is solvable, the section of the first listed
 strategy, or of every one, as the config selects. Every strategy here is
 sufficient for every solvable contract.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}")
 >>> map sectionStrategy (processSections (compile defaultTarget (atLevel SolveL2) r))
 [ReferenceStrategy]
 >>> map sectionStrategy (processSections (compile defaultTarget (atLevel SolveL1) r))
@@ -465,7 +465,7 @@ instantiate): why it is not instantiated, or the instance. Every section
 gives the same outcome; a template with none checks the values against the
 parameter domain alone.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, accepts: {a: [(* h k)]}}\ninstances: {}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int, ge: 1}}, for_some: {h: {domain: int}}, accepts: {a: [($mul h k)]}}\ninstances: {}")
 >>> let template = compile defaultTarget (atLevel SolveL1) r
 >>> either renderUnsettled (const "instantiated") (instantiateProcess template (Map.fromList [(unsafeName "k", 0)]))
 "refused: membership at $values.k: 0"

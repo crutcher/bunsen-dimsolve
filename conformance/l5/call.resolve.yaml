@@ -11,11 +11,11 @@ system:
   syms: []
   terms:
     "accepts.x[2]":
-      apply: ^
+      apply: $pow
       args: [w, k]
       time: call
     "accepts.x[3]":
-      apply: ^
+      apply: $pow
       args: [c, n]
       time: call
   yields: {}
@@ -35,20 +35,20 @@ system:
     - {at: for_some.n, of: n, membership: {domain: int}}
     - {at: for_some.w, of: w, membership: {domain: int}}
   requirements:
-    - at: "accepts.x[2].^[0]"
+    - at: "accepts.x[2].$pow[0]"
       of: w
       membership: {domain: rat, ne: 0}
       when:
-        - [<, k, 0]
+        - [$lt, k, 0]
       time: call
-    - {at: "accepts.x[2].^[1]", of: k, membership: {domain: int}, time: call}
-    - at: "accepts.x[3].^[0]"
+    - {at: "accepts.x[2].$pow[1]", of: k, membership: {domain: int}, time: call}
+    - at: "accepts.x[3].$pow[0]"
       of: c
       membership: {domain: rat, ne: 0}
       when:
-        - [<, n, 0]
+        - [$lt, n, 0]
       time: call
-    - {at: "accepts.x[3].^[1]", of: n, membership: {domain: int}, time: call}
+    - {at: "accepts.x[3].$pow[1]", of: n, membership: {domain: int}, time: call}
   invocations:
     solved:
       shapes:

@@ -11,29 +11,29 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[0].+[0]"}
+        - {term: "accepts.a[0].$add[0]"}
         - w
       time: call
-    "accepts.a[0].+[0]":
-      apply: /
+    "accepts.a[0].$add[0]":
+      apply: $ratio
       args: [h, n]
       time: call
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
         - h
-        - {term: "accepts.a[1].+[1]"}
+        - {term: "accepts.a[1].$add[1]"}
       time: call
-    "accepts.a[1].+[1]":
-      apply: "*"
+    "accepts.a[1].$add[1]":
+      apply: $mul
       args:
-        - {term: "accepts.a[1].+[1].*[0]"}
+        - {term: "accepts.a[1].$add[1].$mul[0]"}
         - w
       time: call
-    "accepts.a[1].+[1].*[0]":
-      apply: +
+    "accepts.a[1].$add[1].$mul[0]":
+      apply: $add
       args: [n, k]
       time: call
   yields: {}
@@ -50,7 +50,7 @@ system:
     - {at: for_some.n, of: n, membership: {domain: int}}
     - {at: for_some.w, of: w, membership: {domain: rat}}
   requirements:
-    - {at: "accepts.a[0].+[0]./[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.a[0].$add[0].$ratio[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
   instances:
     zero: {k: 0}
     one: {k: 1}

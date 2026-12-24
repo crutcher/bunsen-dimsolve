@@ -19,10 +19,10 @@ contract:
     kh: {domain: int}
     kw: {domain: int}
   let:
-    oh: (+ (div (- (- (+ h (* 2 pad)) (* dilation (- kh 1))) 1) stride) 1)
-    ow: (+ (div (- (- (+ w (* 2 pad)) (* dilation (- kw 1))) 1) stride) 1)
+    oh: ($add ($div ($sub ($sub ($add h ($mul 2 pad)) ($mul dilation ($sub kh 1))) 1) stride) 1)
+    ow: ($add ($div ($sub ($sub ($add w ($mul 2 pad)) ($mul dilation ($sub kw 1))) 1) stride) 1)
   accepts:
-    x: [b, (* groups cg), h, w]
+    x: [b, ($mul groups cg), h, w]
     weight: [c_out, cg, kh, kw]
     bias: [c_out]
   yields:

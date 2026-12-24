@@ -9,9 +9,9 @@ contract:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
   let:
-    tokens: (* gh gw)
+    tokens: ($mul gh gw)
   rules:
-    fit: (= tokens n)
+    fit: ($eq tokens n)
   accepts:
     t: [b]
 instances:

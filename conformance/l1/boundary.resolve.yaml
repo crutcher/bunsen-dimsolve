@@ -9,34 +9,34 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args: [d, 1]
       time: call
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[1].+[0]"}
+        - {term: "accepts.a[1].$add[0]"}
         - 1
       time: call
-    "accepts.a[1].+[0]":
-      apply: /
+    "accepts.a[1].$add[0]":
+      apply: $ratio
       args: [h, d]
       time: call
-    "rules.r.=[1]":
-      apply: "-"
+    "rules.r.$eq[1]":
+      apply: $sub
       args:
-        - {term: "rules.r.=[1].-[0]"}
+        - {term: "rules.r.$eq[1].$sub[0]"}
         - 1
       time: call
-    "rules.r.=[1].-[0]":
-      apply: /
+    "rules.r.$eq[1].$sub[0]":
+      apply: $ratio
       args: [h, d]
       time: call
   yields: {}
   equations:
     - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
     - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
-    - {at: rules.r, left: d, right: {term: "rules.r.=[1]"}}
+    - {at: rules.r, left: d, right: {term: "rules.r.$eq[1]"}}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
@@ -44,8 +44,8 @@ system:
     - {at: for_some.d, of: d, membership: {domain: rat}}
     - {at: for_some.h, of: h, membership: {domain: rat}}
   requirements:
-    - {at: "accepts.a[1].+[0]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
-    - {at: "rules.r.=[1].-[0]./[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.a[1].$add[0].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.r.$eq[1].$sub[0].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: call}
   invocations:
     zero:
       shapes:

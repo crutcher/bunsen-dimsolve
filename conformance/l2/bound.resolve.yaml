@@ -11,51 +11,51 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: "-"
+      apply: $sub
       args:
-        - {term: "accepts.a[0].-[0]"}
-        - {term: "accepts.a[0].-[1]"}
+        - {term: "accepts.a[0].$sub[0]"}
+        - {term: "accepts.a[0].$sub[1]"}
       time: call
-    "accepts.a[0].-[0]":
-      apply: "*"
+    "accepts.a[0].$sub[0]":
+      apply: $mul
       args: [3, h]
       time: call
-    "accepts.a[0].-[1]":
-      apply: "*"
+    "accepts.a[0].$sub[1]":
+      apply: $mul
       args: [2, w]
       time: call
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args:
-        - {term: "accepts.a[1].-[0]"}
+        - {term: "accepts.a[1].$sub[0]"}
         - w
       time: call
-    "accepts.a[1].-[0]":
-      apply: "*"
+    "accepts.a[1].$sub[0]":
+      apply: $mul
       args: [2, h]
       time: call
     "accepts.b[0]":
-      apply: "-"
+      apply: $sub
       args:
-        - {term: "accepts.b[0].-[0]"}
+        - {term: "accepts.b[0].$sub[0]"}
         - q
       time: call
-    "accepts.b[0].-[0]":
-      apply: "-"
+    "accepts.b[0].$sub[0]":
+      apply: $sub
       args:
-        - {term: "accepts.b[0].-[0].-[0]"}
-        - {term: "accepts.b[0].-[0].-[1]"}
+        - {term: "accepts.b[0].$sub[0].$sub[0]"}
+        - {term: "accepts.b[0].$sub[0].$sub[1]"}
       time: call
-    "accepts.b[0].-[0].-[0]":
-      apply: "*"
+    "accepts.b[0].$sub[0].$sub[0]":
+      apply: $mul
       args: [3, p]
       time: call
-    "accepts.b[0].-[0].-[1]":
-      apply: "*"
+    "accepts.b[0].$sub[0].$sub[1]":
+      apply: $mul
       args: [2, p]
       time: call
     "accepts.b[1]":
-      apply: +
+      apply: $add
       args: [p, q]
       time: call
   yields: {}

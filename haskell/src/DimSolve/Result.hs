@@ -167,7 +167,7 @@ solveCase = solveCaseWith defaultTarget
 target config: its instances and invocations run by the first section the
 compile kept, each rejection with the reference's report.
 
->>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}\ninvocations: {k: {shapes: {a: [6, 2]}}}"
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}\ninvocations: {k: {shapes: {a: [6, 2]}}}"
 >>> solveCaseWith (onlyStrategy FactoredStrategy) (atLevel SolveL2) text == solveCase (atLevel SolveL2) text
 True
 -}

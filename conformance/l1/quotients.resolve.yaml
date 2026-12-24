@@ -11,24 +11,24 @@ system:
   syms: []
   terms:
     "accepts.b[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.b[0].+[0]"}
+        - {term: "accepts.b[0].$add[0]"}
         - 1
       time: call
-    "accepts.b[0].+[0]":
-      apply: /
+    "accepts.b[0].$add[0]":
+      apply: $ratio
       args: [n, q]
       time: call
-    "rules.fixed.=[0]":
-      apply: /
+    "rules.fixed.$eq[0]":
+      apply: $ratio
       args: [6, v]
       time: call
   yields: {}
   equations:
     - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: n}
     - {at: "accepts.b[0]", left: {given: "$accept.b[0]"}, right: {term: "accepts.b[0]"}}
-    - {at: rules.fixed, left: {term: "rules.fixed.=[0]"}, right: k}
+    - {at: rules.fixed, left: {term: "rules.fixed.$eq[0]"}, right: k}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
@@ -37,8 +37,8 @@ system:
     - {at: for_some.q, of: q, membership: {domain: rat}}
     - {at: for_some.v, of: v, membership: {domain: rat}}
   requirements:
-    - {at: "accepts.b[0].+[0]./[1]", of: q, membership: {domain: rat, ne: 0}, time: call}
-    - {at: "rules.fixed.=[0]./[1]", of: v, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.b[0].$add[0].$ratio[1]", of: q, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.fixed.$eq[0].$ratio[1]", of: v, membership: {domain: rat, ne: 0}, time: call}
   instances:
     two: {k: 2}
     zero: {k: 0}

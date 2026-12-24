@@ -6,4 +6,4 @@ contract:
   accepts:
     a: [n]
   yields:
-    y: ["(div h 32)"]
+    y: ["($div h 32)"]

@@ -33,4 +33,4 @@ instances:
   minus_one:
     outcome: undetermined
     free: [h, p, q, r, s, w]
-  two: {outcome: refused, check: bound, at: "accepts.a[0].+[1].*[0]"}
+  two: {outcome: refused, check: bound, at: "accepts.a[0].$add[1].$mul[0]"}

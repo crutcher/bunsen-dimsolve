@@ -10,7 +10,7 @@ system:
     - {name: s, be: {term: let.s}, time: call}
   terms:
     let.s:
-      apply: +
+      apply: $add
       args: [gh, gw]
       time: call
   yields: {}

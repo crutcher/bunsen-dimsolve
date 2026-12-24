@@ -2,11 +2,12 @@
 outcome: invalid
 problems:
   - {at: "accepts.a[0]", code: reserved_name}
-  - {at: "accepts.y[0].+[0]", code: reserved_name}
+  - {at: "accepts.y[0].$add[0]", code: reserved_name}
   - {at: for_some._p, code: syntax}
   - {at: for_some.a__b, code: syntax}
   - {at: for_some.c_, code: syntax}
   - {at: for_some.class, code: reserved_name}
+  - {at: for_some.if, code: reserved_name}
   - {at: for_some.off, code: reserved_name}
   - {at: let.type, code: reserved_name}
   - {at: rules.On, code: syntax}

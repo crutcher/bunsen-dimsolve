@@ -6,11 +6,11 @@ contract:
     k: {domain: int}
   for_some:
     h: {domain: rat}
-  rules: {fits: "(= tile (* 4 (+ pad 1)))"}
+  rules: {fits: "($eq tile ($mul 4 ($add pad 1)))"}
   requires:
-    whole: {term: "(/ tile 8)", domain: int}
+    whole: {term: "($ratio tile 8)", domain: int}
   accepts:
-    a: [h, "(/ h k)"]
+    a: [h, "($ratio h k)"]
 instances:
   base: {tile: 8, pad: 1, k: 2}
   negative: {tile: 0, pad: -1, k: 2}

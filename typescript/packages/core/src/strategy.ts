@@ -192,12 +192,12 @@ export const REFERENCE_SECTION: InstanceSection = { strategy: "reference" };
 /**
  * Whether a block can be factored at instantiate: every coefficient of its equations, in its scope, reads only
  * constants and parameters, as written, through syms ({@link timeOps}). A coefficient that cancels to a parameter's
- * value, such as `(+ k (- n n))` with `n` a bound variable, still reads `n`, whose taint its variables carry, so its
+ * value, such as `($add k ($sub n n))` with `n` a bound variable, still reads `n`, whose taint its variables carry, so its
  * block is eliminated at the call.
  *
  * @example
  * ```ts
- * // a: [(+ h (* k w)), (- h w)], k a parameter: factorable. a: [(+ h (* n w)), (- h w)], n a variable: not.
+ * // a: [($add h ($mul k w)), ($sub h w)], k a parameter: factorable. a: [($add h ($mul n w)), ($sub h w)], n a variable: not.
  * factorable(system, block); // true
  * ```
  */
@@ -241,7 +241,7 @@ export function planSections(determination: Determination, target: TargetConfig)
  *
  * @example
  * ```ts
- * // a: [(+ h (* k w)), (- h w)], k = 2: [[1, 2], [1, −1]]⁻¹.
+ * // a: [($add h ($mul k w)), ($sub h w)], k = 2: [[1, 2], [1, −1]]⁻¹.
  * factor(system, block, ev)?.inverse.map((r) => r.map(String)); // [["1/3", "2/3"], ["1/3", "-1/3"]]
  * ```
  */

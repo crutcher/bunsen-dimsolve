@@ -8,10 +8,10 @@ contract:
     n: {domain: int}
     s: {domain: rat}
     t: {domain: rat}
-  rules: {sum: "(= n (+ h w))"}
+  rules: {sum: "($eq n ($add h w))"}
   accepts:
-    a: ["(+ h (* k w))", "(- h w)", "(+ h w)"]
-    p: ["(+ s (* (- n 5) t))", "(- s t)"]
+    a: ["($add h ($mul k w))", "($sub h w)", "($add h w)"]
+    p: ["($add s ($mul ($sub n 5) t))", "($sub s t)"]
   yields:
     y: [n]
 instances:

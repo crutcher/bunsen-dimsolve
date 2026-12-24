@@ -9,11 +9,11 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: "*"
+      apply: $mul
       args: [h, w]
       time: call
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args: [h, w]
       time: call
   yields: {}

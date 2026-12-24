@@ -11,61 +11,61 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[0].+[0]"}
+        - {term: "accepts.a[0].$add[0]"}
         - w
       time: call
-    "accepts.a[0].+[0]":
-      apply: "*"
+    "accepts.a[0].$add[0]":
+      apply: $mul
       args:
-        - {term: "accepts.a[0].+[0].*[0]"}
+        - {term: "accepts.a[0].$add[0].$mul[0]"}
         - h
       time: call
-    "accepts.a[0].+[0].*[0]":
-      apply: ^
+    "accepts.a[0].$add[0].$mul[0]":
+      apply: $pow
       args: [t, 2]
       time: parameter
     "accepts.a[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.a[1].+[0]"}
+        - {term: "accepts.a[1].$add[0]"}
         - w
       time: call
-    "accepts.a[1].+[0]":
-      apply: "*"
+    "accepts.a[1].$add[0]":
+      apply: $mul
       args: [t, t, h]
       time: call
     "accepts.b[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.b[0].+[0]"}
+        - {term: "accepts.b[0].$add[0]"}
         - w
       time: call
-    "accepts.b[0].+[0]":
-      apply: "*"
+    "accepts.b[0].$add[0]":
+      apply: $mul
       args:
-        - {term: "accepts.b[0].+[0].*[0]"}
+        - {term: "accepts.b[0].$add[0].$mul[0]"}
         - h
       time: call
-    "accepts.b[0].+[0].*[0]":
-      apply: ^
+    "accepts.b[0].$add[0].$mul[0]":
+      apply: $pow
       args: [t, k]
       time: parameter
     "accepts.b[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.b[1].+[0]"}
+        - {term: "accepts.b[1].$add[0]"}
         - w
       time: call
-    "accepts.b[1].+[0]":
-      apply: "*"
+    "accepts.b[1].$add[0]":
+      apply: $mul
       args:
-        - {term: "accepts.b[1].+[0].*[0]"}
+        - {term: "accepts.b[1].$add[0].$mul[0]"}
         - h
       time: call
-    "accepts.b[1].+[0].*[0]":
-      apply: ^
+    "accepts.b[1].$add[0].$mul[0]":
+      apply: $pow
       args: [t, k]
       time: parameter
   yields: {}
@@ -83,20 +83,20 @@ system:
     - {at: for_some.h, of: h, membership: {domain: int}}
     - {at: for_some.w, of: w, membership: {domain: int}}
   requirements:
-    - at: "accepts.b[0].+[0].*[0].^[0]"
+    - at: "accepts.b[0].$add[0].$mul[0].$pow[0]"
       of: t
       membership: {domain: rat, ne: 0}
       when:
-        - [<, k, 0]
+        - [$lt, k, 0]
       time: parameter
-    - {at: "accepts.b[0].+[0].*[0].^[1]", of: k, membership: {domain: int}, time: parameter}
-    - at: "accepts.b[1].+[0].*[0].^[0]"
+    - {at: "accepts.b[0].$add[0].$mul[0].$pow[1]", of: k, membership: {domain: int}, time: parameter}
+    - at: "accepts.b[1].$add[0].$mul[0].$pow[0]"
       of: t
       membership: {domain: rat, ne: 0}
       when:
-        - [<, k, 0]
+        - [$lt, k, 0]
       time: parameter
-    - {at: "accepts.b[1].+[0].*[0].^[1]", of: k, membership: {domain: int}, time: parameter}
+    - {at: "accepts.b[1].$add[0].$mul[0].$pow[1]", of: k, membership: {domain: int}, time: parameter}
   instances:
     cube: {t: 2, k: 3}
     square: {t: 2, k: 2}

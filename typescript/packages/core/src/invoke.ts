@@ -242,7 +242,7 @@ class Run {
   /**
    * A division's quotient and remainder, computed forward from its dividend and its divisor: bound with its dividend
    * (spec/levels.md, L3). Each reads the dividend and the divisor, not the other. One past the bound, a quotient
-   * such as `(div 10¹³ 1/1000)`'s, or a remainder such as `(mod -16/3 2⁵¹)`'s, fails as `bound` at the division's
+   * such as `($div 10¹³ 1/1000)`'s, or a remainder such as `($mod -16/3 2⁵¹)`'s, fails as `bound` at the division's
    * path, once, and has no value; the other keeps its own.
    */
   private forwardParts(d: OpenedDivision): { quotient: Val; remainder: Val } {
@@ -276,13 +276,13 @@ class Run {
     if (v.value === undefined) return v;
     if (key === d.quotient) {
       if (v.value.isInteger()) return v;
-      const writer = d.terms.find((t) => t.op !== "mod");
-      this.fail(!v.tainted, "membership", writer?.at ?? d.at, writer?.op === "ceil" ? v.value.neg() : v.value);
+      const writer = d.terms.find((t) => t.op !== "$mod");
+      this.fail(!v.tainted, "membership", writer?.at ?? d.at, writer?.op === "$ceil" ? v.value.neg() : v.value);
       return { value: v.value, tainted: true };
     }
     const c = this.term(d.divisor);
     if (c.value === undefined || (v.value.sign() >= 0 && v.value.compare(c.value) < 0)) return v;
-    const writer = d.terms.find((t) => t.op === "mod");
+    const writer = d.terms.find((t) => t.op === "$mod");
     this.fail(!v.tainted && !c.tainted, "membership", writer?.at ?? d.at, v.value);
     return { value: v.value, tainted: true };
   }
@@ -291,7 +291,7 @@ class Run {
    * A variable's value from its defining equation: the value its side must take, then each step of the way down
    * to it (invert.ts). It reads the other side and every other operand on the way. A step whose requirements fail
    * reports each that reads only clean values, and the variable has no value; so does a value past the bound, at
-   * its node: the step's child, or the variable's `for_some` entry; and so does a partial result of a `+` or a `*`
+   * its node: the step's child, or the variable's `for_some` entry; and so does a partial result of a `$add` or a `$mul`
    * past the bound on the way, at the operator's node.
    */
   private inverted(b: Binding): Val {
@@ -566,7 +566,7 @@ class Run {
       if (defining.has(rule.at) || signatureRules.has(rule.name)) continue;
       const r = this.rel(rule.rel);
       if (r.holds !== false) continue;
-      if (rule.rel.rel === "=") this.fail(!r.tainted, "equality", rule.at, r.rhs.value);
+      if (rule.rel.rel === "$eq") this.fail(!r.tainted, "equality", rule.at, r.rhs.value);
       else this.fail(!r.tainted, "rule", rule.at, undefined);
     }
     const signatureRequires = new Set(this.instance.template.signature.requires);

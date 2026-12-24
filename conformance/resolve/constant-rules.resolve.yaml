@@ -9,11 +9,11 @@ system:
   syms: []
   terms:
     "accepts.x[1]":
-      apply: "*"
+      apply: $mul
       args: [h, tile]
       time: call
     requires.small.term:
-      apply: "*"
+      apply: $mul
       args: [tile, 2]
       time: parameter
   yields: {}
@@ -26,7 +26,7 @@ system:
     - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
     - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
     - {at: requires.small, of: {term: requires.small.term}, membership: {domain: int, le: 128}}
-    - {at: rules.tile_fits, relation: [<=, tile, 64]}
+    - {at: rules.tile_fits, relation: [$le, tile, 64]}
   requirements: []
   instances:
     t32: {tile: 32}

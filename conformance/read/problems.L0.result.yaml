@@ -3,9 +3,9 @@ profile: {level: L0, extensions: []}
 outcome: invalid
 problems:
   - {at: "accepts.a[0]", code: syntax}
-  - {at: "accepts.a[1].+[2]", code: syntax}
+  - {at: "accepts.a[1].$add[2]", code: syntax}
   - {at: "accepts.a[2]", code: arity}
-  - {at: "accepts.a[3].+[1]", code: reserved_name}
+  - {at: "accepts.a[3].$add[1]", code: reserved_name}
   - {at: for_some.d.domain, code: missing_key}
   - {at: for_some.h.colour, code: unknown_key}
   - {at: for_some.w, code: wrong_kind}

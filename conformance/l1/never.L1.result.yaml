@@ -9,4 +9,4 @@ determination:
 template:
   implied: []
   call:
-    - {at: "rules.r.=[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.r.$eq[0].$ratio[1]", membership: {domain: rat, ne: 0}}

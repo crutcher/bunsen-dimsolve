@@ -262,7 +262,7 @@ function stuckTerms(
       for (const a of t.args) stuckTerms(system, a, level, unbound, out);
       break;
     case "if":
-      note(operatorLevel("if"), t.at, readsVariables(system, t));
+      note(operatorLevel("$if"), t.at, readsVariables(system, t));
       note(operatorLevel(t.cond.rel), t.cond.at, readsRelVariables(system, t.cond));
       for (const u of [t.cond.lhs, t.cond.rhs, t.then, t.else]) stuckTerms(system, u, level, unbound, out);
       break;
@@ -293,7 +293,7 @@ export function equations(system: System): Equation[] {
     s.dims.map((expr, index) => ({ kind: "dim", at: expr.at, shape: s.name, index, expr }) as const),
   );
   const rules: Equation[] = system.rules
-    .filter((r) => r.rel.rel === "=")
+    .filter((r) => r.rel.rel === "$eq")
     .map((r) => ({ kind: "rule", at: r.at, name: r.name, lhs: r.rel.lhs, rhs: r.rel.rhs }) as const);
   return [...dims, ...rules].sort((a, b) => compareText(a.at, b.at));
 }
@@ -304,7 +304,7 @@ export function equations(system: System): Equation[] {
  *
  * @example
  * ```ts
- * definingEquations(openSystem(system)).map((e) => e.at); // ["accepts.a[0].div[0]"], for a: [(div h 4), (mod h 4)]
+ * definingEquations(openSystem(system)).map((e) => e.at); // ["accepts.a[0].$div[0]"], for a: [($div h 4), ($mod h 4)]
  * ```
  */
 export function definingEquations(opened: OpenedSystem): Equation[] {
@@ -329,13 +329,13 @@ function sides(e: Equation): { side: Term; source: Source }[] {
  *
  * @example
  * ```ts
- * equationReads(system, equations(system)[0]); // Set { "h" }, for `a: [(+ (* h tile) 2)]`
+ * equationReads(system, equations(system)[0]); // Set { "h" }, for `a: [($add ($mul h tile) 2)]`
  * ```
  */
 export function equationReads(system: System, e: Equation): Set<string> {
   return e.kind === "dim"
     ? readsVariables(system, e.expr)
-    : readsRelVariables(system, { rel: "=", lhs: e.lhs, rhs: e.rhs, at: e.at });
+    : readsRelVariables(system, { rel: "$eq", lhs: e.lhs, rhs: e.rhs, at: e.at });
 }
 
 /** What determine needs of a system to decide whether an equation defines an unknown. */

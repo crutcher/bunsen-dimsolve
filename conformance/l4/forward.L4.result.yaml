@@ -29,9 +29,9 @@ invocations:
     outcome: rejected
     failures:
       - {check: rule, at: rules.tall}
-      - {check: membership, at: "yields.y[0]", value: 0}         # (if (> 2 4) (- 2 4) 0)
+      - {check: membership, at: "yields.y[0]", value: 0}         # ($if ($gt 2 4) ($sub 2 4) 0)
   wrong:
     outcome: rejected
     failures:
-      - {check: equality, at: "accepts.x[2]", value: 6}           # (max 6 2)
-      - {check: equality, at: "accepts.x[3]", value: 2}           # (min 6 2)
+      - {check: equality, at: "accepts.x[2]", value: 6}           # ($max 6 2)
+      - {check: equality, at: "accepts.x[3]", value: 2}           # ($min 6 2)

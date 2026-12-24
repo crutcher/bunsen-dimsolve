@@ -16,7 +16,7 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.x[3].+[0].^[0]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.x[3].$add[0].$pow[0]", membership: {domain: rat, ne: 0}, pruned: true}
     - {at: let.s, membership: {domain: int, ge: 0}}
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
@@ -32,4 +32,4 @@ invocations:
     outcome: rejected
     failures:
       - {check: inverse, at: "accepts.x[1]", value: 15}
-      - {check: inverse, at: "accepts.x[3].+[0]", value: 0}
+      - {check: inverse, at: "accepts.x[3].$add[0]", value: 0}

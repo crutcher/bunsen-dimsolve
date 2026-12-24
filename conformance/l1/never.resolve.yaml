@@ -8,18 +8,18 @@ system:
   accepts: {a: 1}
   syms: []
   terms:
-    "rules.r.=[0]":
-      apply: /
+    "rules.r.$eq[0]":
+      apply: $ratio
       args: [6, q]
       time: call
   yields: {}
   equations:
     - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: n}
-    - {at: rules.r, left: {term: "rules.r.=[0]"}, right: 0}
+    - {at: rules.r, left: {term: "rules.r.$eq[0]"}, right: 0}
   divisions: []
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
     - {at: for_some.n, of: n, membership: {domain: int}}
     - {at: for_some.q, of: q, membership: {domain: rat}}
   requirements:
-    - {at: "rules.r.=[0]./[1]", of: q, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "rules.r.$eq[0].$ratio[1]", of: q, membership: {domain: rat, ne: 0}, time: call}

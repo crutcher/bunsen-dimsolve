@@ -7,9 +7,9 @@
 //! module is that arithmetic.
 //!
 //! - A [`Symbol`] is a parameter, a bound variable, or an **atom**: a term that
-//!   is not a rational function of what it reads, such as `(^ t k)` or `(max k
-//!   2)`, named by its printed form, so that terms written the same way are one
-//!   symbol.
+//!   is not a rational function of what it reads, such as `($pow t k)` or
+//!   `($max k 2)`, named by its printed form, so that terms written the same
+//!   way are one symbol.
 //! - A [`Monomial`] is a product of symbols, each to a positive power. Its
 //!   order is lexicographic, a monomial order, so a [`Poly`]'s leading term is
 //!   well defined and exact division terminates.

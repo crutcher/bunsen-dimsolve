@@ -10,7 +10,7 @@ system:
   syms: []
   terms:
     "accepts.a[2]":
-      apply: +
+      apply: $add
       args: [x, pad]
       time: call
   yields: {}

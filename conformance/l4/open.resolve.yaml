@@ -8,7 +8,7 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: max
+      apply: $max
       args: [h, 1]
       time: call
   yields: {}

@@ -9,7 +9,7 @@
  * Invoke meets the call-time ones as it evaluates them.
  *
  * Only operators are checked. A number was checked at read, and a parameter's or a given dim's value too; a sym is
- * never past the bound by itself, since its value is its definition's; an `if` takes the value of a branch, checked
+ * never past the bound by itself, since its value is its definition's; an `$if` takes the value of a branch, checked
  * as a node of its own.
  *
  * @module
@@ -48,11 +48,11 @@ function walk(t: Term, guards: readonly Rel[], out: BoundCheck[]): void {
 /**
  * Every node of a system whose value is checked against the bound, in term-path order: the operators of the syms'
  * definitions, of the rules, of the declared requirements (under their `when`s, each under the ones before it), and
- * of the dims, each under the guards of the `if`s it is in.
+ * of the dims, each under the guards of the `$if`s it is in.
  *
  * @example
  * ```ts
- * boundChecks(system).map((b) => b.at); // ["accepts.a[1]", "accepts.a[1].+[1]", …]
+ * boundChecks(system).map((b) => b.at); // ["accepts.a[1]", "accepts.a[1].$add[1]", …]
  * ```
  */
 export function boundChecks(system: BoundSource): BoundCheck[] {

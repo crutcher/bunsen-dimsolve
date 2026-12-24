@@ -176,7 +176,7 @@ boundedPower a k
 
 {- | An operator with more than two arguments, taken from the left, when every
 partial result and the result are bounded (@spec/format.md@, Operators): for
-@+@, @(a + b) + c@, whose partial result @a + b@ is a value of the node, as
+@$add@, @(a + b) + c@, whose partial result @a + b@ is a value of the node, as
 its result is. The arguments are values already, and are not checked again.
 None for no arguments.
 
@@ -202,7 +202,7 @@ True
 isIntegral :: Rational -> Bool
 isIntegral q = denominator q == 1
 
-{- | The floored quotient, @div@ (@spec/format.md@, Operators): the greatest
+{- | The floored quotient, @$div@ (@spec/format.md@, Operators): the greatest
 integer @k@ with @k · c ≤ e@, for @c > 0@. It is defined for every nonzero
 divisor, and gives 'Nothing' for a zero divisor.
 
@@ -217,7 +217,7 @@ floorDiv :: Rational -> Rational -> Maybe Rational
 floorDiv _ 0 = Nothing
 floorDiv e c = Just (fromInteger (floor (e / c)))
 
-{- | The floored remainder, @mod@: @e - c · floorDiv e c@. For @c > 0@ it lies in
+{- | The floored remainder, @$mod@: @e - c · floorDiv e c@. For @c > 0@ it lies in
 @[0, c)@. It gives 'Nothing' for a zero divisor.
 
 >>> floorMod 130 32

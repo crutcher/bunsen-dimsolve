@@ -20,95 +20,95 @@ system:
     - {name: ow, be: {term: let.ow}, time: call}
   terms:
     let.oh:
-      apply: "-"
+      apply: $sub
       args:
-        - {term: "let.oh.-[0]"}
-        - {term: "let.oh.-[1]"}
+        - {term: "let.oh.$sub[0]"}
+        - {term: "let.oh.$sub[1]"}
       time: call
-    "let.oh.-[0]":
-      apply: +
+    "let.oh.$sub[0]":
+      apply: $add
       args:
-        - {term: "let.oh.-[0].+[0]"}
-        - {term: "let.oh.-[0].+[1]"}
+        - {term: "let.oh.$sub[0].$add[0]"}
+        - {term: "let.oh.$sub[0].$add[1]"}
       time: call
-    "let.oh.-[0].+[0]":
-      apply: +
+    "let.oh.$sub[0].$add[0]":
+      apply: $add
       args:
-        - {term: "let.oh.-[0].+[0].+[0]"}
-        - {term: "let.oh.-[0].+[0].+[1]"}
+        - {term: "let.oh.$sub[0].$add[0].$add[0]"}
+        - {term: "let.oh.$sub[0].$add[0].$add[1]"}
       time: call
-    "let.oh.-[0].+[0].+[0]":
-      apply: "*"
+    "let.oh.$sub[0].$add[0].$add[0]":
+      apply: $mul
       args:
-        - {term: "let.oh.-[0].+[0].+[0].*[0]"}
+        - {term: "let.oh.$sub[0].$add[0].$add[0].$mul[0]"}
         - stride
       time: call
-    "let.oh.-[0].+[0].+[0].*[0]":
-      apply: "-"
+    "let.oh.$sub[0].$add[0].$add[0].$mul[0]":
+      apply: $sub
       args: [h, 1]
       time: call
-    "let.oh.-[0].+[0].+[1]":
-      apply: "*"
+    "let.oh.$sub[0].$add[0].$add[1]":
+      apply: $mul
       args:
         - dilation
-        - {term: "let.oh.-[0].+[0].+[1].*[1]"}
+        - {term: "let.oh.$sub[0].$add[0].$add[1].$mul[1]"}
       time: call
-    "let.oh.-[0].+[0].+[1].*[1]":
-      apply: "-"
+    "let.oh.$sub[0].$add[0].$add[1].$mul[1]":
+      apply: $sub
       args: [kh, 1]
       time: call
-    "let.oh.-[0].+[1]":
-      apply: +
+    "let.oh.$sub[0].$add[1]":
+      apply: $add
       args: [1, pad_out]
       time: parameter
-    "let.oh.-[1]":
-      apply: "*"
+    "let.oh.$sub[1]":
+      apply: $mul
       args: [2, pad]
       time: parameter
     let.ow:
-      apply: "-"
+      apply: $sub
       args:
-        - {term: "let.ow.-[0]"}
-        - {term: "let.ow.-[1]"}
+        - {term: "let.ow.$sub[0]"}
+        - {term: "let.ow.$sub[1]"}
       time: call
-    "let.ow.-[0]":
-      apply: +
+    "let.ow.$sub[0]":
+      apply: $add
       args:
-        - {term: "let.ow.-[0].+[0]"}
-        - {term: "let.ow.-[0].+[1]"}
+        - {term: "let.ow.$sub[0].$add[0]"}
+        - {term: "let.ow.$sub[0].$add[1]"}
       time: call
-    "let.ow.-[0].+[0]":
-      apply: +
+    "let.ow.$sub[0].$add[0]":
+      apply: $add
       args:
-        - {term: "let.ow.-[0].+[0].+[0]"}
-        - {term: "let.ow.-[0].+[0].+[1]"}
+        - {term: "let.ow.$sub[0].$add[0].$add[0]"}
+        - {term: "let.ow.$sub[0].$add[0].$add[1]"}
       time: call
-    "let.ow.-[0].+[0].+[0]":
-      apply: "*"
+    "let.ow.$sub[0].$add[0].$add[0]":
+      apply: $mul
       args:
-        - {term: "let.ow.-[0].+[0].+[0].*[0]"}
+        - {term: "let.ow.$sub[0].$add[0].$add[0].$mul[0]"}
         - stride
       time: call
-    "let.ow.-[0].+[0].+[0].*[0]":
-      apply: "-"
+    "let.ow.$sub[0].$add[0].$add[0].$mul[0]":
+      apply: $sub
       args: [w, 1]
       time: call
-    "let.ow.-[0].+[0].+[1]":
-      apply: "*"
+    "let.ow.$sub[0].$add[0].$add[1]":
+      apply: $mul
       args:
         - dilation
-        - {term: "let.ow.-[0].+[0].+[1].*[1]"}
+        - {term: "let.ow.$sub[0].$add[0].$add[1].$mul[1]"}
       time: call
-    "let.ow.-[0].+[0].+[1].*[1]":
-      apply: "-"
+    "let.ow.$sub[0].$add[0].$add[1].$mul[1]":
+      apply: $sub
       args: [kw, 1]
       time: call
-    "let.ow.-[0].+[1]":
-      apply: +
+    "let.ow.$sub[0].$add[1]":
+      apply: $add
       args: [1, pad_out]
       time: parameter
-    "let.ow.-[1]":
-      apply: "*"
+    "let.ow.$sub[1]":
+      apply: $mul
       args: [2, pad]
       time: parameter
   yields:

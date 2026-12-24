@@ -10,48 +10,48 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: "*"
+      apply: $mul
       args: [2, r]
       time: call
     "accepts.a[1]":
-      apply: mod
+      apply: $mod
       args: [h, 4]
       value: {remainder: "accepts.a[1]"}
       time: call
     "accepts.c[0]":
-      apply: ceil
+      apply: $ceil
       args:
-        - {term: "accepts.c[0].ceil[0]"}
+        - {term: "accepts.c[0].$ceil[0]"}
       value: {quotient: "accepts.c[0]"}
       time: call
-    "accepts.c[0].ceil[0]":
-      apply: /
+    "accepts.c[0].$ceil[0]":
+      apply: $ratio
       args: [g, 2]
       time: call
     "accepts.c[1]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.c[1].+[0]"}
+        - {term: "accepts.c[1].$add[0]"}
         - 1
       time: call
-    "accepts.c[1].+[0]":
-      apply: mod
+    "accepts.c[1].$add[0]":
+      apply: $mod
       args:
-        - {term: "accepts.c[1].+[0].mod[0]"}
+        - {term: "accepts.c[1].$add[0].$mod[0]"}
         - 1
       value: {remainder: "accepts.c[0]"}
       time: call
-    "accepts.c[1].+[0].mod[0]":
-      apply: neg
+    "accepts.c[1].$add[0].$mod[0]":
+      apply: $neg
       args:
-        - {term: "accepts.c[1].+[0].mod[0].neg[0]"}
+        - {term: "accepts.c[1].$add[0].$mod[0].$neg[0]"}
       time: call
-    "accepts.c[1].+[0].mod[0].neg[0]":
-      apply: /
+    "accepts.c[1].$add[0].$mod[0].$neg[0]":
+      apply: $ratio
       args: [g, 2]
       time: call
-    "rules.half.=[0]":
-      apply: div
+    "rules.half.$eq[0]":
+      apply: $div
       args: [h, 4]
       value: {quotient: "accepts.a[1]"}
       time: call
@@ -61,10 +61,10 @@ system:
     - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
     - {at: "accepts.c[0]", left: {given: "$accept.c[0]"}, right: {term: "accepts.c[0]"}}
     - {at: "accepts.c[1]", left: {given: "$accept.c[1]"}, right: {term: "accepts.c[1]"}}
-    - {at: rules.half, left: {term: "rules.half.=[0]"}, right: r}
+    - {at: rules.half, left: {term: "rules.half.$eq[0]"}, right: r}
   divisions:
     - {at: "accepts.a[1]", dividend: h, divisor: 4}
-    - {at: "accepts.c[0]", dividend: {term: "accepts.c[0].ceil[0]"}, divisor: 1}
+    - {at: "accepts.c[0]", dividend: {term: "accepts.c[0].$ceil[0]"}, divisor: 1}
   checks:
     - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
     - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}

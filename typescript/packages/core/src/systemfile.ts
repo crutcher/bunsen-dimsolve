@@ -81,7 +81,7 @@ function whenData(rels: readonly Rel[]): Record<string, ResultData> {
  *
  * @example
  * ```ts
- * const r = resolveCase(tree); // contract: {for_some: {h: {domain: int}}, accepts: {x: [(+ h 2)]}}
+ * const r = resolveCase(tree); // contract: {for_some: {h: {domain: int}}, accepts: {x: [($add h 2)]}}
  * if (r.ok) systemData(r.resolved).equations;
  * // [{ at: "accepts.x[0]", left: { given: "$accept.x[0]" }, right: { term: "accepts.x[0]" } }]
  * ```
@@ -89,8 +89,8 @@ function whenData(rels: readonly Rel[]): Record<string, ResultData> {
 export function systemData(resolved: ResolvedCase): ResultMap {
   const s = resolved.system;
   const times = new BindingTimes(s);
-  const equalities = s.rules.filter((r) => r.rel.rel === "=");
-  const comparisons = s.rules.filter((r) => r.rel.rel !== "=");
+  const equalities = s.rules.filter((r) => r.rel.rel === "$eq");
+  const comparisons = s.rules.filter((r) => r.rel.rel !== "$eq");
   // Each accepted dim, with the path of its given value.
   const dims = s.accepts.flatMap((a) => a.dims.map((d, i) => ({ d, given: acceptPath(a.name, i) })));
 
@@ -101,10 +101,10 @@ export function systemData(resolved: ResolvedCase): ResultMap {
   for (const [at, t] of sorted) {
     const time = times.term(t);
     if (t.kind === "if") {
-      terms[at] = { apply: "if", relation: relationData(t.cond), args: [operand(t.then), operand(t.else)], time };
+      terms[at] = { apply: "$if", relation: relationData(t.cond), args: [operand(t.then), operand(t.else)], time };
     } else if (t.kind === "op") {
       const division = of.get(at);
-      const value = division === undefined ? {} : { value: { [t.op === "mod" ? "remainder" : "quotient"]: division } };
+      const value = division === undefined ? {} : { value: { [t.op === "$mod" ? "remainder" : "quotient"]: division } };
       terms[at] = { apply: t.op, args: t.args.map(operand), ...value, time };
     }
   }
@@ -316,14 +316,14 @@ class Loader {
     const op = apply as ValueOperator;
     const args = items(required(node, at, "args"), `${at}.args`);
     let t: Term;
-    if (op === "if") {
-      if (args.length !== 2) fail(`${at}.args`, "an if has its two branches written out");
+    if (op === "$if") {
+      if (args.length !== 2) fail(`${at}.args`, "an $if has its two branches written out");
       const r = items(required(node, at, "relation"), `${at}.relation`);
-      const cond = this.relation(r, `${at}.relation`, termPath(p, "if", 0));
-      const then = this.operand(args[0], `${at}.args[0]`, termPath(p, "if", 1));
-      t = { kind: "if", cond, then, else: this.operand(args[1], `${at}.args[1]`, termPath(p, "if", 2)), at: p };
+      const cond = this.relation(r, `${at}.relation`, termPath(p, "$if", 0));
+      const then = this.operand(args[0], `${at}.args[0]`, termPath(p, "$if", 1));
+      t = { kind: "if", cond, then, else: this.operand(args[1], `${at}.args[1]`, termPath(p, "$if", 2)), at: p };
     } else {
-      if (field(node, at, "relation") !== undefined) fail(`${at}.relation`, "only an if has a relation");
+      if (field(node, at, "relation") !== undefined) fail(`${at}.relation`, "only an $if has a relation");
       if (!arityOk(op, args.length)) fail(`${at}.args`, `'${op}' doesn't take ${args.length} arguments`);
       t = { kind: "op", op, args: args.map((a, i) => this.operand(a, `${at}.args[${i}]`, termPath(p, op, i))), at: p };
     }
@@ -475,9 +475,9 @@ export function loadSystem(file: YNode): LoadedStage {
       return;
     }
     const name = entryName(at, "rules") ?? fail(`${where}.at`, "an equation is an accepted dim or an equality rule");
-    const lhs = ld.operand(required(n, where, "left"), `${where}.left`, termPath(at, "=", 0));
-    const rhs = ld.operand(required(n, where, "right"), `${where}.right`, termPath(at, "=", 1));
-    rules.push({ name, at, rel: { rel: "=", lhs, rhs, at } });
+    const lhs = ld.operand(required(n, where, "left"), `${where}.left`, termPath(at, "$eq", 0));
+    const rhs = ld.operand(required(n, where, "right"), `${where}.right`, termPath(at, "$eq", 1));
+    rules.push({ name, at, rel: { rel: "$eq", lhs, rhs, at } });
   });
 
   const requires: RequiresDecl[] = [];

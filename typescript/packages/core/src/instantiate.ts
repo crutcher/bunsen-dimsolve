@@ -199,7 +199,7 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
     if (b.source.kind !== "term") continue;
     const source = b.source.term;
     b.way.steps.forEach((step, k) => {
-      if (step.node.op !== "/" || step.index !== 1 || step.time === "call") return;
+      if (step.node.op !== "$ratio" || step.index !== 1 || step.time === "call") return;
       const top = ev.term(source);
       const v = top === undefined ? undefined : valuesDown(b.way, top, (t) => ev.term(t))[k];
       if (v?.isZero()) vacuous.push(step.node.at);

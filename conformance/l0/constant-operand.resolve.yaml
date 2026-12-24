@@ -9,25 +9,25 @@ system:
   syms: []
   terms:
     "accepts.x[1]":
-      apply: if
-      relation: [">", h, 0]
+      apply: $if
+      relation: [$gt, h, 0]
       args:
-        - {term: "accepts.x[1].if[1]"}
+        - {term: "accepts.x[1].$if[1]"}
         - 1
       time: call
-    "accepts.x[1].if[1]":
-      apply: /
+    "accepts.x[1].$if[1]":
+      apply: $ratio
       args: [4, 2]
       time: constant
     "accepts.x[2]":
-      apply: if
-      relation: [">", p, 0]
+      apply: $if
+      relation: [$gt, p, 0]
       args:
-        - {term: "accepts.x[2].if[1]"}
+        - {term: "accepts.x[2].$if[1]"}
         - 1
       time: parameter
-    "accepts.x[2].if[1]":
-      apply: /
+    "accepts.x[2].$if[1]":
+      apply: $ratio
       args: [4, 2]
       time: constant
   yields: {}

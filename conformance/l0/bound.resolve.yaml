@@ -9,15 +9,15 @@ system:
     - {name: sq, be: {term: let.sq.be}, membership: {domain: int, le: 10}, time: call}
   terms:
     let.sq.be:
-      apply: "*"
+      apply: $mul
       args: [w, w]
       time: call
     "yields.y[0]":
-      apply: "*"
+      apply: $mul
       args: [w, w]
       time: call
     "yields.y[1]":
-      apply: +
+      apply: $add
       args: [sq, 1]
       time: call
   yields:

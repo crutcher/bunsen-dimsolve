@@ -13,11 +13,11 @@ contract:
   for_some:
     h: {domain: rat}
   rules:
-    fits: (= tile (* 4 (+ pad 1)))
+    fits: ($eq tile ($mul 4 ($add pad 1)))
   requires:
-    whole: {term: (/ tile 8), domain: int}
+    whole: {term: ($ratio tile 8), domain: int}
   accepts:
-    a: [h, (/ h k)]
+    a: [h, ($ratio h k)]
 instances: {base: {tile: 8, pad: 1, k: 2}}
 `;
 
@@ -34,7 +34,7 @@ describe("instantiate", () => {
     expect(outcome(t, { tile: 0n, pad: -1n, k: 2n })).toBe("membership $values.pad -1");
     expect(outcome(t, { tile: 4n, pad: 1n, k: 0n })).toBe("rule rules.fits");
     expect(outcome(t, { tile: 12n, pad: 2n, k: 2n })).toBe("membership requires.whole 3/2");
-    expect(outcome(t, { tile: 8n, pad: 1n, k: 0n })).toBe("membership accepts.a[1]./[1] 0");
+    expect(outcome(t, { tile: 8n, pad: 1n, k: 0n })).toBe("membership accepts.a[1].$ratio[1] 0");
   });
 
   it("passes over a check whose terms have no value, and reports the implied rule inside it", () => {
@@ -42,12 +42,12 @@ describe("instantiate", () => {
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}}
-  rules: {r: (= (/ 1 k) 1)}
+  rules: {r: ($eq ($ratio 1 k) 1)}
   accepts: {a: [h]}
 instances: {i: {k: 0}}
 `;
     const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
-    expect(outcome(u, { k: 0n })).toBe("membership rules.r.=[0]./[1] 0");
+    expect(outcome(u, { k: 0n })).toBe("membership rules.r.$eq[0].$ratio[1] 0");
   });
 
   it("refuses a parameter-time node past the bound, with the implied rules in term-path order, its bound first", () => {
@@ -55,20 +55,20 @@ instances: {i: {k: 0}}
 contract:
   params: {t: {domain: int, ge: 0}, u: {domain: rat}}
   for_some: {h: {domain: int, ge: 1}}
-  let: {s: {be: (^ 2 t), domain: int, ge: 1}}
-  rules: {r: (< (* t t t) h)}
+  let: {s: {be: ($pow 2 t), domain: int, ge: 1}}
+  rules: {r: ($lt ($mul t t t) h)}
   accepts:
-    a: [h, (* h (^ 2 t)), (* h s)]
-    b: [(* h (/ 1 u)), (* h (if (> u 1) (^ 3 t) 1))]
+    a: [h, ($mul h ($pow 2 t)), ($mul h s)]
+    b: [($mul h ($ratio 1 u)), ($mul h ($if ($gt u 1) ($pow 3 t) 1))]
 instances: {i: {t: 0, u: 1}}
 `;
     const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
-    expect(outcome(u, { t: 60n, u: 0n })).toBe("bound accepts.a[1].*[1]");
-    expect(outcome(u, { t: 40n, u: 0n })).toBe("membership accepts.b[0].*[1]./[1] 0");
+    expect(outcome(u, { t: 60n, u: 0n })).toBe("bound accepts.a[1].$mul[1]");
+    expect(outcome(u, { t: 40n, u: 0n })).toBe("membership accepts.b[0].$mul[1].$ratio[1] 0");
     expect(outcome(u, { t: 40n, u: 1n })).toBe("instantiated");
-    expect(outcome(u, { t: 40n, u: 2n })).toBe("bound accepts.b[1].*[1].if[1]");
-    expect(outcome(u, { t: 300000n, u: 2n })).toBe("bound accepts.a[1].*[1]");
-    expect(outcome(u, { t: 300000n, u: 1n })).toBe("bound accepts.a[1].*[1]");
+    expect(outcome(u, { t: 40n, u: 2n })).toBe("bound accepts.b[1].$mul[1].$if[1]");
+    expect(outcome(u, { t: 300000n, u: 2n })).toBe("bound accepts.a[1].$mul[1]");
+    expect(outcome(u, { t: 300000n, u: 1n })).toBe("bound accepts.a[1].$mul[1]");
   });
 });
 
@@ -78,8 +78,8 @@ describe("instantiate at L1", () => {
 contract:
   params: {tile: {domain: int}, scale: {domain: int, ge: 1}, k: {domain: rat}, j: {domain: rat}}
   for_some: {h: {domain: rat}, n: {domain: rat}, s: {domain: rat}, q: {domain: rat}, p: {domain: rat}, m: {domain: rat}}
-  rules: {after: (= n (+ h 1)), ratio: (= (/ 6 q) k), more: (= m (* n 2)), other: (= (+ (/ 1 p) 1) j)}
-  accepts: {a: [(* h tile), (* s scale)]}
+  rules: {after: ($eq n ($add h 1)), ratio: ($eq ($ratio 6 q) k), more: ($eq m ($mul n 2)), other: ($eq ($add ($ratio 1 p) 1) j)}
+  accepts: {a: [($mul h tile), ($mul s scale)]}
 instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
 `;
   const t = compile(resolvedCase(text), { level: "L1", extensions: [] });
@@ -88,7 +88,7 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   it("publishes the determinacy conditions, and marks what the cover rule leaves out", () => {
     const show = (i: DeterminacyItem) =>
       i.kind === "requirement" ? `${i.requirement.at}${i.pruned ? " pruned" : ""}` : `block ${i.block.unknowns}`;
-    expect(t.template.determinacy?.map(show)).toEqual(["accepts.a[0].*[1]", "accepts.a[1].*[1] pruned"]);
+    expect(t.template.determinacy?.map(show)).toEqual(["accepts.a[0].$mul[1]", "accepts.a[1].$mul[1] pruned"]);
   });
 
   it("is undetermined when a condition fails, with the variables defined from those it frees, directly or not", () => {
@@ -102,11 +102,11 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   it("is vacuous when a quotient whose divisor is solved for must be 0, at the first in path order", () => {
     expect(instantiate(t, new Map(Object.entries({ ...values, k: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
       outcome: "vacuous",
-      at: "rules.ratio.=[0]",
+      at: "rules.ratio.$eq[0]",
     });
-    // (+ (/ 1 p) 1) = 1: the quotient must be 0.
+    // ($add ($ratio 1 p) 1) = 1: the quotient must be 0.
     const both = new Map(Object.entries({ ...values, k: 0n, j: 1n }).map(([k, v]) => [k, Rat.of(v)]));
-    expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "rules.other.=[0].+[0]" });
+    expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "rules.other.$eq[0].$add[0]" });
   });
 
   it("settles the determinacy conditions before vacuity", () => {
@@ -120,8 +120,8 @@ describe("instantiate at L2", () => {
 contract:
   params: {k: {domain: int}, d: {domain: rat}}
   for_some: {h: {domain: rat}, w: {domain: rat}, n: {domain: rat}, s: {domain: rat}, t: {domain: rat}, z: {domain: rat}}
-  rules: {sum: (= n (+ h w)), other: (= z 1)}
-  accepts: {a: [(+ h (* k w)), (- (/ h d) w)], p: [(+ s (* n t)), (- s t)], q: [(+ (* 2 w) h), z]}
+  rules: {sum: ($eq n ($add h w)), other: ($eq z 1)}
+  accepts: {a: [($add h ($mul k w)), ($sub ($ratio h d) w)], p: [($add s ($mul n t)), ($sub s t)], q: [($add ($mul 2 w) h), z]}
 instances: {i: {k: 1, d: 1}}
 `;
   const t = compile(resolvedCase(text), { level: "L2", extensions: [] });
@@ -153,7 +153,7 @@ instances: {i: {k: 1, d: 1}}
 contract:
   params: {p: {domain: int}}
   for_some: {h: {domain: rat}, w: {domain: rat}, c: {domain: rat}}
-  accepts: {x: [(+ (* 0 h) w (* (+ p 2) c)), (+ h 1), (+ h (* 2 w) (* 2 c))]}
+  accepts: {x: [($add ($mul 0 h) w ($mul ($add p 2) c)), ($add h 1), ($add h ($mul 2 w) ($mul 2 c))]}
 instances: {i: {p: 0}}
 `),
       { level: "L2", extensions: [] },
@@ -163,13 +163,13 @@ instances: {i: {p: 0}}
   });
 
   it("settles a block condition on its determinant, though a coefficient is written with a bound variable", () => {
-    // conformance/l2/stage.yaml: (+ k (- n n)) is k, so the determinant, −1 − k, is known here.
+    // conformance/l2/stage.yaml: ($add k ($sub n n)) is k, so the determinant, −1 − k, is known here.
     const t2 = compile(
       resolvedCase(`
 contract:
   params: {k: {domain: int}}
   for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int}}
-  accepts: {m: [n], a: [(+ h (* (+ k (- n n)) w)), (- h w)]}
+  accepts: {m: [n], a: [($add h ($mul ($add k ($sub n n)) w)), ($sub h w)]}
 instances: {i: {k: 1}}
 `),
       { level: "L2", extensions: [] },
@@ -182,7 +182,7 @@ instances: {i: {k: 1}}
     expect(at(-1n, 0n)).toEqual({
       outcome: "refused",
       check: "membership",
-      at: "accepts.a[1].-[0]./[1]",
+      at: "accepts.a[1].$sub[0].$ratio[1]",
       value: Rat.ZERO,
     });
   });

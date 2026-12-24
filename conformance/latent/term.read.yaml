@@ -6,9 +6,9 @@ contract:
     gw: {domain: int, ge: 1, latent: true}
     gd: {domain: int, ge: 1, latent: true}
     ge: {domain: int, ge: 1, latent: true}
-  rules: {half: "(= (* gd ge) (/ b 2))"}
+  rules: {half: "($eq ($mul gd ge) ($ratio b 2))"}
   accepts:
-    t: [b, "(* gh gw)"]
+    t: [b, "($mul gh gw)"]
 invocations:
   even:
     shapes:

@@ -11,43 +11,43 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.x[0].+[0]"}
+        - {term: "accepts.x[0].$add[0]"}
         - w
-        - {term: "accepts.x[0].+[2]"}
+        - {term: "accepts.x[0].$add[2]"}
       time: call
-    "accepts.x[0].+[0]":
-      apply: "*"
+    "accepts.x[0].$add[0]":
+      apply: $mul
       args: [0, h]
       time: call
-    "accepts.x[0].+[2]":
-      apply: "*"
+    "accepts.x[0].$add[2]":
+      apply: $mul
       args:
-        - {term: "accepts.x[0].+[2].*[0]"}
+        - {term: "accepts.x[0].$add[2].$mul[0]"}
         - c
       time: call
-    "accepts.x[0].+[2].*[0]":
-      apply: +
+    "accepts.x[0].$add[2].$mul[0]":
+      apply: $add
       args: [p, 2]
       time: parameter
     "accepts.x[1]":
-      apply: +
+      apply: $add
       args: [h, 1]
       time: call
     "accepts.x[2]":
-      apply: +
+      apply: $add
       args:
         - h
-        - {term: "accepts.x[2].+[1]"}
-        - {term: "accepts.x[2].+[2]"}
+        - {term: "accepts.x[2].$add[1]"}
+        - {term: "accepts.x[2].$add[2]"}
       time: call
-    "accepts.x[2].+[1]":
-      apply: "*"
+    "accepts.x[2].$add[1]":
+      apply: $mul
       args: [2, w]
       time: call
-    "accepts.x[2].+[2]":
-      apply: "*"
+    "accepts.x[2].$add[2]":
+      apply: $mul
       args: [2, c]
       time: call
   yields: {}

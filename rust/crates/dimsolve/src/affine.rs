@@ -1,16 +1,16 @@
 //! Affine equations and their blocks, at L2 and L3.
 //!
 //! An equation is **affine** in the unbound unknowns when each occurs in it
-//! only under `+`, `-`, `neg`, `*` with at most one factor that holds an
-//! unbound unknown, and `/` with none in its divisor, counting through syms
-//! (`spec/levels.md`, L2). It is then `Σ cᵥ·v + d = 0`, its left side less its
-//! right. [`affine_form`] writes an equation so, as an [`Affine`]: each
+//! only under `$add`, `$sub`, `$neg`, `$mul` with at most one factor that holds
+//! an unbound unknown, and `$ratio` with none in its divisor, counting through
+//! syms (`spec/levels.md`, L2). It is then `Σ cᵥ·v + d = 0`, its left side less
+//! its right. [`affine_form`] writes an equation so, as an [`Affine`]: each
 //! coefficient, and the rest `d`, a sum of [`Product`]s of terms that read no
 //! unbound unknown, which forward evaluation gives values at the call.
 //!
 //! From L3 the unknowns include the opened divisions' quotients and remainders
 //! ([`Unknown`]): a term of an opened division is its part, negated for a
-//! `ceil`, and a defining equation `e = c·k + m` is `e − c·k − m = 0`.
+//! `$ceil`, and a defining equation `e = c·k + m` is `e − c·k − m = 0`.
 //!
 //! [`Coefficients`] reads the same products as rational functions of the
 //! parameters and bound variables they read, so that [`crate::poly::rank`] is
@@ -113,8 +113,8 @@ pub struct Affine {
     pub rest: Vec<Product>,
     /// The accepted dim whose given value is subtracted, for an accepted dim.
     pub given: Option<DimRef>,
-    /// The divisor of each `/` whose dividend holds an unbound variable, in
-    /// term order: the operands of the requirements the block checks itself,
+    /// The divisor of each `$ratio` whose dividend holds an unbound variable,
+    /// in term order: the operands of the requirements the block checks itself,
     /// since forward evaluation never applies those divisions.
     pub divisors: Vec<TermId>,
 }
@@ -152,7 +152,7 @@ impl Affine {
 ///
 /// let case = read_case(
 ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-///                 accepts: {a: [(+ h (* k w) h), (* h w), (/ 3 h)]}}\ninstances: {}",
+///                 accepts: {a: [($add h ($mul k w) h), ($mul h w), ($ratio 3 h)]}}\ninstances: {}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -170,8 +170,8 @@ impl Affine {
 /// // With w bound, the product is affine in h.
 /// assert!(affine_form(&sys, eqs[1], |v| v == h).is_some());
 ///
-/// // A defining equation, (* 2 h) = 4·k + m.
-/// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [(ceil (/ (* 2 h) 4))]}}").unwrap();
+/// // A defining equation, ($mul 2 h) = 4·k + m.
+/// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [($ceil ($ratio ($mul 2 h) 4))]}}").unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let f = affine_form(&sys, Equation::Defining(DivId(0)), |_| true).unwrap();
 /// let k = Unknown::Part(DivId(0), Part::Quotient);
@@ -181,7 +181,7 @@ impl Affine {
 /// // w's coefficient, 1/(k - k), has no value.
 /// let case = read_case(
 ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}},
-///                 accepts: {a: [(+ h (/ w (- k k)))]}}\ninstances: {}",
+///                 accepts: {a: [($add h ($ratio w ($sub k k)))]}}\ninstances: {}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -353,7 +353,7 @@ impl<F: Fn(Unknown) -> bool> Form<'_, F> {
                 }
                 self.decompose(inner, p)
             }
-            TermKind::Op(Op::Div, args) => {
+            TermKind::Op(Op::Ratio, args) => {
                 let (dividend, divisor) = (args[0], args[1]);
                 if self.holds_unbound(divisor) {
                     return None;
@@ -403,17 +403,18 @@ pub fn reduced_exponent(e: &BigInt) -> i32 {
 /// A constant term is its value, and so, under parameter values
 /// ([`Coefficients::with_params`]), is a term known at instantiate. A
 /// parameter, a bound variable, and the quotient or remainder that a term of
-/// an opened division gives (negated for a `ceil`), is a symbol. Through `+`,
-/// `-`, `neg`, `*` and `/` a term is the rational function of its arguments,
-/// and through `^` with a constant integer exponent the power of its base
-/// (`spec/levels.md`, L5, Coefficients). A power whose exponent `e` is past the
-/// bound's exponent limit in magnitude ([`EXPONENT_LIMIT`]) is its base when
-/// `e` is odd, and its base squared when `e` is even, whatever `e`'s sign: the
-/// power's value wherever it is bounded. Any other term is an atom, one symbol
-/// for every term that prints the same, through syms: a power with another
-/// exponent, and every other operator. A term has no value as a rational
-/// function when a value it reads has none, when it divides by 0 as a rational
-/// function, or when it raises 0 to a negative power.
+/// an opened division gives (negated for a `$ceil`), is a symbol. Through
+/// `$add`, `$sub`, `$neg`, `$mul` and `$ratio` a term is the rational function
+/// of its arguments, and through `$pow` with a constant integer exponent the
+/// power of its base (`spec/levels.md`, L5, Coefficients). A power whose
+/// exponent `e` is past the bound's exponent limit in magnitude
+/// ([`EXPONENT_LIMIT`]) is its base when `e` is odd, and its base squared when
+/// `e` is even, whatever `e`'s sign: the power's value wherever it is bounded.
+/// Any other term is an atom, one symbol for every term that prints the same,
+/// through syms: a power with another exponent, and every other operator. A
+/// term has no value as a rational function when a value it reads has none,
+/// when it divides by 0 as a rational function, or when it raises 0 to a
+/// negative power.
 ///
 /// ```
 /// use dimsolve::{
@@ -424,7 +425,7 @@ pub fn reduced_exponent(e: &BigInt) -> i32 {
 ///
 /// let case = read_case(
 ///     "contract: {params: {t: {domain: int}, k: {domain: int}}, for_some: {},
-///                 yields: {y: [(^ t 2), (* t t), (^ t k), (^ t k), (max t k)]}}\ninstances: {}",
+///                 yields: {y: [($pow t 2), ($mul t t), ($pow t k), ($pow t k), ($max t k)]}}\ninstances: {}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -471,7 +472,7 @@ impl<'a> Coefficients<'a> {
     ///
     /// let case = read_case(
     ///     "contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}},
-    ///                 yields: {y: [(+ k (* n 2)), (max k 3)]}}\ninstances: {}",
+    ///                 yields: {y: [($add k ($mul n 2)), ($max k 3)]}}\ninstances: {}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -555,7 +556,7 @@ impl<'a> Coefficients<'a> {
                 }
                 acc
             }
-            TermKind::Op(Op::Div, args) => self.term(args[0])?.div(&self.term(args[1])?)?,
+            TermKind::Op(Op::Ratio, args) => self.term(args[0])?.div(&self.term(args[1])?)?,
             TermKind::Op(Op::Pow, args) => {
                 let exponent = (sys.term(args[1]).bt <= self.known)
                     .then(|| self.values.term(args[1]).value)
@@ -627,7 +628,7 @@ fn expanded(
             format!("({} {})", op.word(), args.join(" "))
         }
         TermKind::If(r, a, b) => format!(
-            "(if ({} {} {}) {} {})",
+            "($if ({} {} {}) {} {})",
             r.rel.word(),
             expanded(sys, r.lhs),
             expanded(sys, r.rhs),
@@ -657,7 +658,7 @@ fn expanded(
 ///
 /// let case = read_case(
 ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}},
-///                 accepts: {a: [(+ h w z), (* 2 (+ h w z)), (- h w)]}}",
+///                 accepts: {a: [($add h w z), ($mul 2 ($add h w z)), ($sub h w)]}}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -708,7 +709,7 @@ impl Block {
     /// A block of equations, with their affine forms, over its unknowns: its
     /// stage, and whether it is a block condition. A coefficient written with
     /// a variable bound at the call, but which is the same whatever its value,
-    /// such as `(+ k (- n n))`, is known at instantiate.
+    /// such as `($add k ($sub n n))`, is known at instantiate.
     ///
     /// ```
     /// use dimsolve::{
@@ -727,7 +728,7 @@ impl Block {
     ///
     /// let case = read_case(
     ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-    ///                 accepts: {a: [(+ h (* k w)), (- h w), (+ h (* k w)), w]}}\ninstances: {}",
+    ///                 accepts: {a: [($add h ($mul k w)), ($sub h w), ($add h ($mul k w)), w]}}\ninstances: {}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -795,7 +796,7 @@ impl Block {
     ///
     /// let case = read_case(
     ///     "contract: {for_some: {n: {domain: int}, s: {domain: rat}, t: {domain: rat}},
-    ///                 accepts: {p: [(+ s (* (- n 5) t)), (- s t), n]}}",
+    ///                 accepts: {p: [($add s ($mul ($sub n 5) t)), ($sub s t), n]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -811,7 +812,7 @@ impl Block {
     /// // A variable with a coefficient of 0 is read.
     /// let case = read_case(
     ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}},
-    ///                 accepts: {a: [(+ w (* 0 h) 1)]}}",
+    ///                 accepts: {a: [($add w ($mul 0 h) 1)]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -872,7 +873,7 @@ mod tests {
     #[test]
     fn a_power_past_the_exponent_limit_is_its_base_or_its_square() {
         let sys = system(
-            "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [(^ k 70), (^ k -71), (^ k 52), (^ k -2), (^ k 53)]}}
+            "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [($pow k 70), ($pow k -71), ($pow k 52), ($pow k -2), ($pow k 53)]}}
 instances: {i: {k: 1}}",
         );
         let mut c = Coefficients::new(&sys);
@@ -918,14 +919,14 @@ instances: {i: {k: 1}}",
     fn affinity_by_operator() {
         let sys = system(
             "contract: {for_some: {h: {domain: rat}, w: {domain: rat}, b: {domain: rat}},
-              let: {s: (* 2 h)},
-              accepts: {a: [(+ h (neg w) (- 3 h)), (* 3 (+ h w) 2), (/ (+ h w) b), (/ b h), (* h w),
-                            (max h 1), (^ h 2), (* s w), (+ s s), (div h 2)]}}",
+              let: {s: ($mul 2 h)},
+              accepts: {a: [($add h ($neg w) ($sub 3 h)), ($mul 3 ($add h w) 2), ($ratio ($add h w) b), ($ratio b h), ($mul h w),
+                            ($max h 1), ($pow h 2), ($mul s w), ($add s s), ($div h 2)]}}",
         );
         let unbound = |v: Unknown| v != Unknown::Var(VarId(2));
         let affine: Vec<bool> = forms(&sys, unbound).iter().map(Option::is_some).collect();
         // Path order: a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8],
-        // a[9]. (div h 2) reads its quotient, not h: an unknown, of
+        // a[9]. ($div h 2) reads its quotient, not h: an unknown, of
         // coefficient 1.
         assert_eq!(
             affine,
@@ -950,8 +951,8 @@ instances: {i: {k: 1}}",
     fn coefficients_sum_over_occurrences() {
         let sys = system(
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}},
-              let: {s: (* k h)},
-              rules: {r: (= (+ s h) (- w (* 2 h)))},
+              let: {s: ($mul k h)},
+              rules: {r: ($eq ($add s h) ($sub w ($mul 2 h)))},
               yields: {y: [1]}}
 instances: {}",
         );
@@ -980,13 +981,13 @@ instances: {}",
     #[test]
     fn a_divisor_in_a_coefficient_is_recorded() {
         let sys = system(
-            "contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [(+ t (/ t d)), (+ d 1)]}}",
+            "contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [($add t ($ratio t d)), ($add d 1)]}}",
         );
         let f = affine_form(&sys, sys.equations()[0], |v| v == Unknown::Var(VarId(1))).unwrap();
         assert_eq!(f.divisors.len(), 1);
         assert_eq!(
             sys.term(f.divisors[0]).at.to_string(),
-            "accepts.a[0].+[1]./[1]"
+            "accepts.a[0].$add[1].$ratio[1]"
         );
         let mut c = Coefficients::new(&sys);
         // 1 + 1/d is not 0, nor a constant.
@@ -999,7 +1000,7 @@ instances: {}",
     fn rank_is_exact_not_structural() {
         let sys = system(
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}},
-              accepts: {a: [(+ (* k h) w), (+ (* k k h) (* k w)), (- h w), (* (- k k) h), (+ h w)]}}
+              accepts: {a: [($add ($mul k h) w), ($add ($mul k k h) ($mul k w)), ($sub h w), ($mul ($sub k k) h), ($add h w)]}}
 instances: {}",
         );
         let fs: Vec<Affine> = forms(&sys, |_| true).into_iter().flatten().collect();
@@ -1039,7 +1040,7 @@ instances: {}",
     fn determinacy_by_binding_time() {
         let sys = system(
             "contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}},
-              accepts: {a: [(+ h w), (- h w), (+ h (* k w)), (+ h (* n w)), n]}}
+              accepts: {a: [($add h w), ($sub h w), ($add h ($mul k w)), ($add h ($mul n w)), n]}}
 instances: {}",
         );
         let eqs = sys.equations();
@@ -1075,9 +1076,9 @@ instances: {}",
         let sys = system(
             "contract: {params: {k: {domain: int}},
               for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}},
-              accepts: {a: [(- h w), (+ h (* (+ k (- n n)) w)), (+ h (* (/ (* k n) n) w)),
-                            (+ (* n h) (* n w)), (+ h (* (/ 1 n) w)), (+ h (* (max k n) w)),
-                            (+ h (* (max k 2) w)), n]}}
+              accepts: {a: [($sub h w), ($add h ($mul ($add k ($sub n n)) w)), ($add h ($mul ($ratio ($mul k n) n) w)),
+                            ($add ($mul n h) ($mul n w)), ($add h ($mul ($ratio 1 n) w)), ($add h ($mul ($max k n) w)),
+                            ($add h ($mul ($max k 2) w)), n]}}
 instances: {}",
         );
         let eqs = sys.equations();
@@ -1109,8 +1110,8 @@ instances: {}",
     fn a_coefficient_with_no_value_is_not_affine() {
         let sys = system(
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}},
-              accepts: {a: [(+ h (/ w (- k k))), (+ h (* (^ (- k k) -1) w)), (+ h (/ w (- k 1))),
-                            (+ h (/ (- k k) 1))]}}
+              accepts: {a: [($add h ($ratio w ($sub k k))), ($add h ($mul ($pow ($sub k k) -1) w)), ($add h ($ratio w ($sub k 1))),
+                            ($add h ($ratio ($sub k k) 1))]}}
 instances: {}",
         );
         let affine: Vec<bool> = forms(&sys, |_| true).iter().map(Option::is_some).collect();

@@ -83,7 +83,7 @@ env :: Name -> Maybe Rational
 env n = Just (fromIntegral (length (show n)) % 3)
 
 {- | An expression no evaluation of which can fail: the operators that can't
-divide by zero, and no @if@.
+divide by zero, and no @$if@.
 -}
 genSafe :: Gen Expr
 genSafe = sized go
@@ -122,7 +122,7 @@ tests =
         [ testGroup
             "operators"
             [ testProperty
-                "+ and * take their value from the left: the binary fold's, past the bound exactly when a partial is"
+                "$add and $mul take their value from the left: the binary fold's, past the bound exactly when a partial is"
                 foldFromLeft
             , testProperty
                 "inverting a + or a * through its partial results agrees with evaluating it forward"
@@ -158,13 +158,13 @@ tests =
                         , Right 1
                         ]
             , testProperty "e = c · div + mod, with 0 ≤ mod < c for c > 0" divMod'
-            , testProperty "floor and ceil are the nearest integers below and above" $
+            , testProperty "$floor and $ceil are the nearest integers below and above" $
                 forAll genRational $ \x ->
                     let f = value Floor [x]
                         c = value Ceil [x]
                      in (denominator f, denominator c, f <= x && x < f + 1, c - 1 < x && x <= c)
                             === (1, 1, True, True)
-            , testProperty "min and max are arguments, below and above every argument" $
+            , testProperty "$min and $max are arguments, below and above every argument" $
                 forAll (listOf1 genRational) $ \xs -> forAll genRational $ \x ->
                     let lo = value Min (x : xs)
                         hi = value Max (x : xs)
@@ -181,7 +181,7 @@ tests =
                         , Left (OutsideOperand 1 ratGt0)
                         , Left (OutsideOperand 0 ratNe0)
                         ]
-            , testCase "div and mod refuse a negative divisor" $
+            , testCase "$div and $mod refuse a negative divisor" $
                 map (\op -> applyOperator op [7, -2]) [Div, Mod, Quot]
                     @?= [Left (OutsideOperand 1 ratGt0), Left (OutsideOperand 1 ratGt0), Right (-7 / 2)]
             , testCase "0 to a power" $
@@ -197,7 +197,7 @@ tests =
                     @?= [ [True, False, True, False, True, False]
                         , [False, False, False, True, True, True]
                         ]
-            , testCase "!= is the negation of =" $
+            , testCase "$ne is the negation of $eq" $
                 [holds Ne a b == not (holds Eq a b) | a <- [-1, 0, 1 / 2], b <- [-1, 0, 1 / 2]]
                     @?= replicate 9 True
             ]
@@ -215,20 +215,20 @@ tests =
                     let unbound m = if m == missing then Nothing else env m
                         e' = replaceAt p (Ref missing) e
                      in evalExpr unbound e' === Left (EvalError (tagged (exprSExpr e') p) (Unbound missing))
-            , testCase "if evaluates only the branch its condition picks" $ do
+            , testCase "$if evaluates only the branch its condition picks" $ do
                 let bad = Apply Quot [Number 1, Number 0]
                     pick c = Apply If [Compare Lt (Number c) (Number 1), Number 7, bad]
                 evalExpr env (pick 0) @?= Right 7
-                evalExpr env (pick 2) @?= Left (EvalError [TermStep "if" 2, TermStep "/" 1] (zeroOf ratNe0))
-            , testProperty "a short if is the long one, with then 1 and else 0" $
+                evalExpr env (pick 2) @?= Left (EvalError [TermStep "$if" 2, TermStep "$ratio" 1] (zeroOf ratNe0))
+            , testProperty "a short $if is the long one, with then 1 and else 0" $
                 forAll genSafe $ \a -> forAll genSafe $ \b -> forAll genSafe $ \e ->
                     let p = Compare Lt a b
                      in (evalExpr env (Apply If [p]), evalExpr env (Apply If [p, e]))
                             === (evalExpr env (Apply If [p, Number 1, Number 0]), evalExpr env (Apply If [p, e, Number 0]))
-            , testCase "a short if evaluates its then branch only when its condition holds" $
+            , testCase "a short $if evaluates its then branch only when its condition holds" $
                 evalExpr env (Apply If [Compare Lt (Number 1) (Number 0), Apply Quot [Number 1, Number 0]])
                     @?= Right 0
-            , testCase "a != condition guards a division" $ do
+            , testCase "a $ne condition guards a division" $ do
                 let guarded t =
                         Apply
                             If
@@ -237,13 +237,13 @@ tests =
                 evalExpr env (guarded 4) @?= Right (1 / 4)
             , testCase "a relation in a value's place, and a value in a relation's" $ do
                 evalExpr env (Apply Add [Number 1, Compare Eq (Number 1) (Number 1)])
-                    @?= Left (EvalError [TermStep "+" 1] RelationAsValue)
+                    @?= Left (EvalError [TermStep "$add" 1] RelationAsValue)
                 evalExpr env (Apply If [Number 1, Number 2, Number 3])
-                    @?= Left (EvalError [TermStep "if" 0] ValueAsRelation)
+                    @?= Left (EvalError [TermStep "$if" 0] ValueAsRelation)
                 evalRelation env (Number 1) @?= Left (EvalError [] ValueAsRelation)
             , testCase "a relation's sides are at its steps 0 and 1" $
                 evalRelation env (Compare Le (Number 1) (Apply Quot [Number 1, Number 0]))
-                    @?= Left (EvalError [TermStep "<=" 1, TermStep "/" 1] (zeroOf ratNe0))
+                    @?= Left (EvalError [TermStep "$le" 1, TermStep "$ratio" 1] (zeroOf ratNe0))
             ]
         ]
 
@@ -337,9 +337,9 @@ exactUntilBound = forAll (resize 12 genWideExpr) $ \e ->
                 ([], _ : _) -> Right (snd (last terms))
                 ([], []) -> Right (case e of Number q -> q; _ -> 0)
 
-{- | Arguments of a @+@ or a @*@, two to four, anywhere within the bound,
+{- | Arguments of a @$add@ or a @$mul@, two to four, anywhere within the bound,
 often with a later one undoing an earlier one, so that a partial result can
-be past the bound while the result is within it. For @*@, none is 0.
+be past the bound while the result is within it. For @$mul@, none is 0.
 -}
 genFolded :: Gen (Operator, [Rational])
 genFolded = do

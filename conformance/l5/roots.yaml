@@ -11,11 +11,11 @@ contract:
     r: {domain: rat, gt: 0}
     f: {domain: rat, ge: 0}
   let:
-    s: {be: (+ w 1), domain: int, ge: 0}
+    s: {be: ($add w 1), domain: int, ge: 0}
   accepts:
-    x: [(+ (^ h 2) 1), (^ s 2), (+ (^ c 3) 10), (+ (^ r -2) 1), (* 9 (^ f 2))]
+    x: [($add ($pow h 2) 1), ($pow s 2), ($add ($pow c 3) 10), ($add ($pow r -2) 1), ($mul 9 ($pow f 2))]
   yields:
-    y: [(neg h), (* 2 r), (* 3 f)]
+    y: [($neg h), ($mul 2 r), ($mul 3 f)]
 invocations:
   solved: {shapes: {x: [10, 16, 2, 5, 4]}}
   none: {shapes: {x: [10, 15, 2, 1, 4]}}

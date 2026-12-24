@@ -11,6 +11,6 @@ contract:
     w: [int]
     d: {ge: 1}
   accepts:
-    a: ["(+ h", (+ h w $x), (neg h w), (+ h true)]
+    a: ["($add h", ($add h w $x), ($neg h w), ($add h true)]
 instances:
   i: {k: 1}

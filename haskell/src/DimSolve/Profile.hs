@@ -57,9 +57,9 @@ data Level
       L1
     | -- | Simultaneous affine systems.
       L2
-    | -- | Quasi-affine: @div@, @mod@, @floor@ and @ceil@ by bound constants.
+    | -- | Quasi-affine: @$div@, @$mod@, @$floor@ and @$ceil@ by bound constants.
       L3
-    | -- | Piecewise quasi-affine: @min@, @max@, @abs@ and @if@.
+    | -- | Piecewise quasi-affine: @$min@, @$max@, @$abs@ and @$if@.
       L4
     | -- | Powers: @e ^ k@ and @c ^ e@.
       L5

@@ -9,13 +9,13 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   rules:
-    one_is_less: (< 1 2)
-    tile_fits: (<= tile 64)
+    one_is_less: ($lt 1 2)
+    tile_fits: ($le tile 64)
   requires:
-    whole: {term: (/ 4 2), domain: int}
-    small: {term: (* tile 2), domain: int, le: 128}
+    whole: {term: ($ratio 4 2), domain: int}
+    small: {term: ($mul tile 2), domain: int, le: 128}
   accepts:
-    x: [h, (* h tile)]
+    x: [h, ($mul h tile)]
 instances:
   t32: {tile: 32}
   t65: {tile: 65}

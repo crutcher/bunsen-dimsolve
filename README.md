@@ -13,7 +13,7 @@ the constraint that failed.
 contract:
   params: {tile: {domain: int, ge: 1}}                          # fixed once per instance
   for_some: {b: {domain: int, ge: 1}, h: {domain: int, ge: 1}}  # solved on each call
-  accepts: {x: [b, (* h tile)]}
+  accepts: {x: [b, ($mul h tile)]}
   yields: {y: [b, h]}
 instances: {t8: {tile: 8}}
 invocations:
@@ -31,7 +31,7 @@ The product is a **specification**, not a library:
 - [`spec/`](spec): the language, its levels, the stages a solve goes through, and the result format;
 - [`conformance/`](conformance): cases, each next to the results it must give, which every implementation runs;
 - trial implementations, which show that the spec can be built from its text alone: a Haskell **reference**
-  ([`haskell/`](haskell)), with Rust and TypeScript trials to follow.
+  ([`haskell/`](haskell)), and trials in Rust ([`rust/`](rust)) and TypeScript ([`typescript/`](typescript)).
 
 One implementation is chosen for bunsen only after that. How the work is done is in [`AGENTS.md`](AGENTS.md),
 and the open questions start at [issue #1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
@@ -39,26 +39,27 @@ and the open questions start at [issue #1](https://github.com/crutcher/bunsen-di
 ## Status
 
 <!-- status:begin -->
-*Updated 2026-12-23 20:02 UTC.*
+*Updated 2026-12-24 07:09 UTC.*
 
 **What you can write today.** The language grows in levels, each adding to the one before
 ([`spec/levels.md`](spec/levels.md)). All of these are specified, and the Haskell reference solves them all:
 
 | Level | What it adds | For example |
 |----|----|----|
-| L0 | A dimension that is a variable on its own, and arithmetic whose variables are already known | `x: [b, c]`, `y: [(* 2 c)]` |
-| L1 | Solving one equation for one unknown | `x: [(* h tile)]` gives `h = x₀ / tile` |
-| L2 | Solving several linear equations together | `x: [(+ h w), (- h w)]` |
-| L3 | Integer division and remainders | `x: [(div n 4), (mod n 4)]` gives `n = 4·x₀ + x₁` |
-| L4 | `if`, `abs`, `min` and `max`, by trying each case | `x: [(abs d)]` |
-| L5 | Powers, solved by exact roots and logarithms | `x: [(^ h 2), (^ 2 n)]` |
+| L0 | A dimension that is a variable on its own, and arithmetic whose variables are already known | `x: [b, c]`, `y: [($mul 2 c)]` |
+| L1 | Solving one equation for one unknown | `x: [($mul h tile)]` gives `h = x₀ / tile` |
+| L2 | Solving several linear equations together | `x: [($add h w), ($sub h w)]` |
+| L3 | Integer division and remainders | `x: [($div n 4), ($mod n 4)]` gives `n = 4·x₀ + x₁` |
+| L4 | `$if`, `$abs`, `$min` and `$max`, by trying each case | `x: [($abs d)]` |
+| L5 | Powers, solved by exact roots and logarithms | `x: [($pow h 2), ($pow 2 n)]` |
 
-Names are lowercase, with underscores (`h_win`), and avoid the words that Python or YAML treat specially, so a
-name can be used as written in either. Every value stays within ±(2⁵³ − 1), the largest whole number JavaScript
+Each operator is written with a `$` (`$add`, `$mul`, `$lt`), so it never clashes with a name: `max` can be a
+variable, and `$max` is the operator. Names are lowercase, with underscores (`h_win`), and avoid the words that
+Python or YAML treat specially, so a name can be used as written in either. Every value stays within ±(2⁵³ − 1), the largest whole number JavaScript
 holds exactly; a value past that is reported where it arises.
 
 **Latent variables**, an optional extension, are variables whose values a contract never reveals, only that
-some exist. For example, a token count `(* gh gw)` from a grid of `gh` by `gw` groups: a call passes the count,
+some exist. For example, a token count `($mul gh gw)` from a grid of `gh` by `gw` groups: a call passes the count,
 and dimsolve checks that some `gh` and `gw` give it, without choosing them. This covers products of latent
 variables, and sums like `2p + 6q + 1`, which can be any odd number, when no limit on the variables gets in the
 way.
@@ -72,20 +73,22 @@ The reference and both trials each have three ways: the plain one; one that does
 parameters, so that each call does less; and one that stops at the first problem it finds, and only explains a
 rejection when asked. Tests check that all three always agree.
 
-The conformance suite has 101 cases and 117 expected results, and the reference passes them all.
+The conformance suite has 109 cases and 126 expected results, and the reference passes them all.
 
 **What's happening now.** Two more implementations, in Rust and TypeScript, are written from the spec alone,
-without looking at the reference. Both now handle L0 to L2, solving several equations together, and pass every
-case at those levels. Wherever one of them finds the spec unclear, or finds the reference wrong, the spec or the
-reference gets fixed: at L2 that settled seven questions, and fixed two mistakes in the reference.
+without looking at the reference. Both now handle L0 to L3, integer division included, and pass every case at
+those levels. Wherever one of them finds the spec unclear, or finds the reference wrong, the spec or the reference
+gets fixed.
+
+The file formats are being reviewed with a reader in mind. So far, a place in a contract is now written from the
+contract itself (`accepts.x[0]`, not `contract.accepts.x[0]`), and operators are written as `$` words, so that
+`(+ h 1)` is now `($add h 1)`.
 
 **Still open.**
 - Dimensions of unknown number, like `[batch..., n]`, which a `reshape` of any shape needs.
 - Empty dimensions, and broadcasting, which burn's operations use.
 - Latent sums whose limits do get in the way, such as `3h + 5w` with both at least 1.
 - Two further extensions: solving under bounds (`propagate`) and matching symbolic shapes (`symbolic`).
-- How far a power with a constant exponent is multiplied out when solving, which the implementations don't yet
-  agree on for very large exponents.
 
 Each has an issue under [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
 <!-- status:end -->

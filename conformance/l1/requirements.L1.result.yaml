@@ -20,15 +20,15 @@ determination:
 template:
   implied: []
   determinacy:
-    - {at: "accepts.a[0].*[1]", membership: {domain: rat, ne: 0}}
-    - {at: "accepts.a[1].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[0].$mul[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1].$mul[1]", membership: {domain: rat, ne: 0}, pruned: true}
   call:
-    - {at: "rules.ratio.=[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "rules.ratio.$eq[0].$ratio[1]", membership: {domain: rat, ne: 0}}
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
-  flat: {outcome: vacuous, at: "rules.ratio.=[0]"}
+  flat: {outcome: vacuous, at: "rules.ratio.$eq[0]"}
   free:
     outcome: undetermined
     free: [h, n]

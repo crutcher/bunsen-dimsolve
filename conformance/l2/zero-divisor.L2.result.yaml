@@ -14,7 +14,7 @@ determination:
   at: for_some.h
 template:
   implied:
-    - {at: "accepts.a[0].+[1]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[0].$add[1].$ratio[1]", membership: {domain: rat, ne: 0}}
   call: []
 instances:
-  one: {outcome: refused, check: membership, at: "accepts.a[0].+[1]./[1]", value: 0}
+  one: {outcome: refused, check: membership, at: "accepts.a[0].$add[1].$ratio[1]", value: 0}

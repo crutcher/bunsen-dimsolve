@@ -10,23 +10,23 @@ system:
   syms: []
   terms:
     "accepts.a[0]":
-      apply: +
+      apply: $add
       args:
         - h
-        - {term: "accepts.a[0].+[1]"}
+        - {term: "accepts.a[0].$add[1]"}
       time: call
-    "accepts.a[0].+[1]":
-      apply: /
+    "accepts.a[0].$add[1]":
+      apply: $ratio
       args:
         - w
-        - {term: "accepts.a[0].+[1]./[1]"}
+        - {term: "accepts.a[0].$add[1].$ratio[1]"}
       time: call
-    "accepts.a[0].+[1]./[1]":
-      apply: "-"
+    "accepts.a[0].$add[1].$ratio[1]":
+      apply: $sub
       args: [k, k]
       time: parameter
     "accepts.a[1]":
-      apply: "-"
+      apply: $sub
       args: [h, w]
       time: call
   yields: {}
@@ -40,6 +40,6 @@ system:
     - {at: for_some.h, of: h, membership: {domain: rat}}
     - {at: for_some.w, of: w, membership: {domain: rat}}
   requirements:
-    - {at: "accepts.a[0].+[1]./[1]", of: {term: "accepts.a[0].+[1]./[1]"}, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: "accepts.a[0].$add[1].$ratio[1]", of: {term: "accepts.a[0].$add[1].$ratio[1]"}, membership: {domain: rat, ne: 0}, time: parameter}
   instances:
     one: {k: 1}

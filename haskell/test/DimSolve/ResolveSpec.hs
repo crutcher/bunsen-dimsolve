@@ -39,7 +39,7 @@ import Test.Tasty.QuickCheck (
 name :: Text -> Int -> Name
 name prefix i = either (error . show) id (mkName (prefix <> T.pack (show i)))
 
--- | A value expression over these names: no relation but an @if@'s condition, no division by zero.
+-- | A value expression over these names: no relation but an @$if@'s condition, no division by zero.
 genValue :: [Name] -> Gen Expr
 genValue names = sized go
   where
@@ -170,7 +170,7 @@ positions p@(Case c _ _) =
     beIf path = maybe path (const (path ./ "be"))
     set i x xs = [if j == i then x else y | (j, y) <- zip [0 :: Int ..] xs]
 
--- | The term paths of an expression's leaves outside every @if@'s branches: each always evaluated.
+-- | The term paths of an expression's leaves outside every @$if@'s branches: each always evaluated.
 unguarded :: Expr -> [[Int]]
 unguarded = \case
     Apply If (c : _) -> map (0 :) (unguarded c)
@@ -259,7 +259,7 @@ tests =
                 injected (const (Just (Ref (unsafeName "zz_unknown")))) UnknownName
             , testProperty "a relation in a value's place" $
                 injected (const (Just (Compare Eq (Number 1) (Number 1)))) RelationPosition
-            , testProperty "a constant division by zero, outside every if's branches" $
+            , testProperty "a constant division by zero, outside every $if's branches" $
                 injectedAt unguarded [1] (const (Just (Apply Quot [Number 1, Number 0]))) OperandDomain
             , testProperty "a sym used in its own definition" $
                 injected (fmap Ref) LetOrder
@@ -286,32 +286,32 @@ tests =
                     ( contractOf
                         [ "params: {t: {domain: int}}"
                         , "for_some: {c: {domain: int}}"
-                        , "let: {s: (* c 2)}"
-                        , "accepts: {a: [(+ c q)]}"
+                        , "let: {s: ($mul c 2)}"
+                        , "accepts: {a: [($add c q)]}"
                         ]
                         <> "\ninstances: {i: {t: 1}}"
                         <> "\ninvocations: {k: {instance: j, shapes: {a: [1], z: [2]}}}"
                     )
                     [ "$case.invocations.k.instance: unknown_name"
                     , "$case.invocations.k.shapes.z: unknown_name"
-                    , "accepts.a[0].+[1]: unknown_name"
+                    , "accepts.a[0].$add[1]: unknown_name"
                     ]
             , testCase "let_order" $
                 hasProblems
                     ( contractOf
-                        ["for_some: {}", "let: {s: (+ s t), t: 1, u: t}", "yields: {a: [u]}"]
+                        ["for_some: {}", "let: {s: ($add s t), t: 1, u: t}", "yields: {a: [u]}"]
                     )
-                    ["let.s.+[0]: let_order", "let.s.+[1]: let_order"]
+                    ["let.s.$add[0]: let_order", "let.s.$add[1]: let_order"]
             , testCase "relation_position" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "rules: {r: (+ c 1)}"
-                        , "accepts: {a: [(if c 1 2), (+ c (= c 1))]}"
+                        , "rules: {r: ($add c 1)}"
+                        , "accepts: {a: [($if c 1 2), ($add c ($eq c 1))]}"
                         ]
                     )
-                    [ "accepts.a[0].if[0]: relation_position"
-                    , "accepts.a[1].+[1]: relation_position"
+                    [ "accepts.a[0].$if[0]: relation_position"
+                    , "accepts.a[1].$add[1]: relation_position"
                     , "rules.r: relation_position"
                     ]
             , testCase "membership_form" $
@@ -373,28 +373,28 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {z: (- 2 2), h: (/ c z), g: {be: (div c z), domain: int}, n: (- 2 3), m: (mod c n)}"
-                        , "accepts: {a: [(div 1 c), (^ 0 -1), (^ 2 1/2), (^ 0 1/2)]}"
+                        , "let: {z: ($sub 2 2), h: ($ratio c z), g: {be: ($div c z), domain: int}, n: ($sub 2 3), m: ($mod c n)}"
+                        , "accepts: {a: [($div 1 c), ($pow 0 -1), ($pow 2 1/2), ($pow 0 1/2)]}"
                         ]
                     )
-                    [ "accepts.a[1].^[0]: operand_domain"
-                    , "accepts.a[2].^[1]: operand_domain"
-                    , "accepts.a[3].^[1]: operand_domain"
-                    , "let.g.be.div[1]: operand_domain"
-                    , "let.h./[1]: operand_domain"
-                    , "let.m.mod[1]: operand_domain"
+                    [ "accepts.a[1].$pow[0]: operand_domain"
+                    , "accepts.a[2].$pow[1]: operand_domain"
+                    , "accepts.a[3].$pow[1]: operand_domain"
+                    , "let.g.be.$div[1]: operand_domain"
+                    , "let.h.$ratio[1]: operand_domain"
+                    , "let.m.$mod[1]: operand_domain"
                     ]
             , testCase "never_holds: a rule or a declared requirement over constants alone that doesn't hold" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {two: (+ 1 1)}"
-                        , "rules: {fails: (= 1 2), holds: (< 1 two), reads: (= c 2)}"
+                        , "let: {two: ($add 1 1)}"
+                        , "rules: {fails: ($eq 1 2), holds: ($lt 1 two), reads: ($eq c 2)}"
                         , "requires:"
-                        , "  half: {term: (/ 3 2), domain: int}"
-                        , "  guarded: {term: (/ 3 2), domain: int, when: [(> two 3)]}"
-                        , "  whole: {term: (/ 4 two), domain: int}"
-                        , "  under: {term: (/ 3 2), domain: int, when: [(> two 1)]}"
+                        , "  half: {term: ($ratio 3 2), domain: int}"
+                        , "  guarded: {term: ($ratio 3 2), domain: int, when: [($gt two 3)]}"
+                        , "  whole: {term: ($ratio 4 two), domain: int}"
+                        , "  under: {term: ($ratio 3 2), domain: int, when: [($gt two 1)]}"
                         , "accepts: {a: [c]}"
                         ]
                     )
@@ -406,22 +406,22 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {s: {be: (/ 3 2), domain: int}, t: (* s 2)}"
-                        , "rules: {r: (= s 2), u: (= t 4)}"
-                        , "requires: {q: {term: (* s 2), domain: int, ge: 5}}"
+                        , "let: {s: {be: ($ratio 3 2), domain: int}, t: ($mul s 2)}"
+                        , "rules: {r: ($eq s 2), u: ($eq t 4)}"
+                        , "requires: {q: {term: ($mul s 2), domain: int, ge: 5}}"
                         , "accepts: {a: [c]}"
                         ]
                     )
                     ["let.s: operand_domain"]
-            , testCase "the short forms of if are written out, and guard as the long ones" $ do
+            , testCase "the short forms of $if are written out, and guard as the long ones" $ do
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "accepts: {a: [(+ c (if (< 1 0) (/ 1 0))), (if (> 1 0) (/ 1 0)), (if (< c 0))]}"
+                        , "accepts: {a: [($add c ($if ($lt 1 0) ($ratio 1 0))), ($if ($gt 1 0) ($ratio 1 0)), ($if ($lt c 0))]}"
                         ]
                     )
-                    ["accepts.a[1].if[1]./[1]: operand_domain"]
-                let text = contractOf ["for_some: {c: {domain: int}}", "accepts: {a: [(if (< c 0)), (if (< c 0) c)]}"]
+                    ["accepts.a[1].$if[1].$ratio[1]: operand_domain"]
+                let text = contractOf ["for_some: {c: {domain: int}}", "accepts: {a: [($if ($lt c 0)), ($if ($lt c 0) c)]}"]
                     c = Ref (unsafeName "c")
                     cond = Compare Lt c (Number 0)
                 fmap (map snd . resolvedAccepts) (readCase text >>= resolve)
@@ -431,9 +431,9 @@ tests =
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
                         , "requires:"
-                        , "  a: {term: (< c 1), domain: int}"
-                        , "  b: {term: c, domain: int, when: [c, (< c 1)], latent: false}"
-                        , "  c: {term: zz, domain: int, when: [(< 1 0)]}"
+                        , "  a: {term: ($lt c 1), domain: int}"
+                        , "  b: {term: c, domain: int, when: [c, ($lt c 1)], latent: false}"
+                        , "  c: {term: zz, domain: int, when: [($lt 1 0)]}"
                         , "accepts: {x: [c]}"
                         ]
                     )
@@ -447,63 +447,63 @@ tests =
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
                         , "requires:"
-                        , "  a: {term: (/ 1 0), domain: rat, when: [(< 1 0)]}"
-                        , "  b: {term: (/ 1 0), domain: rat, when: [(> 1 0), (> (/ 1 0) 0)]}"
-                        , "  d: {term: c, domain: rat, when: [(< 1 0), (> (/ 1 0) 0)]}"
+                        , "  a: {term: ($ratio 1 0), domain: rat, when: [($lt 1 0)]}"
+                        , "  b: {term: ($ratio 1 0), domain: rat, when: [($gt 1 0), ($gt ($ratio 1 0) 0)]}"
+                        , "  d: {term: c, domain: rat, when: [($lt 1 0), ($gt ($ratio 1 0) 0)]}"
                         , "accepts: {x: [c]}"
                         ]
                     )
-                    ["requires.b.when[1].>[0]./[1]: operand_domain"]
+                    ["requires.b.when[1].$gt[0].$ratio[1]: operand_domain"]
             , testCase "operand_domain: a constant sym or yielded dim outside its membership" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {h: {be: (/ 1 2), domain: int}, k: {be: 4, domain: int}, m: {be: c, domain: int}}"
+                        , "let: {h: {be: ($ratio 1 2), domain: int}, k: {be: 4, domain: int}, m: {be: c, domain: int}}"
                         , "accepts: {a: [c]}"
-                        , "yields: {y: [0, k, (- k 5), c, (/ 1 0)]}"
+                        , "yields: {y: [0, k, ($sub k 5), c, ($ratio 1 0)]}"
                         ]
                     )
                     [ "let.h: operand_domain"
                     , "yields.y[0]: operand_domain"
                     , "yields.y[2]: operand_domain"
-                    , "yields.y[4]./[1]: operand_domain"
+                    , "yields.y[4].$ratio[1]: operand_domain"
                     ]
             , testCase "operand_domain: only where the guards hold" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "accepts: {a: [(if (< c 0) (mod c 0) 1), (if (< 1 0) (/ 1 0) 2)]}"
-                        , "yields: {y: [(if (> 1 0) 2 (/ 1 0)), (if (> 1 0) (/ 1 0) 2), (^ c (- 1 2))]}"
+                        , "accepts: {a: [($if ($lt c 0) ($mod c 0) 1), ($if ($lt 1 0) ($ratio 1 0) 2)]}"
+                        , "yields: {y: [($if ($gt 1 0) 2 ($ratio 1 0)), ($if ($gt 1 0) ($ratio 1 0) 2), ($pow c ($sub 1 2))]}"
                         ]
                     )
-                    ["yields.y[1].if[1]./[1]: operand_domain"]
+                    ["yields.y[1].$if[1].$ratio[1]: operand_domain"]
             , localOption (mkTimeout 10000000)
                 $ testCase "bound: a constant past the bound, at its term path, and nothing that reads it"
                 $ hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "let: {big: (^ 9 (^ 9 9)), s: {be: (* 4503599627370496 2), domain: int}, t: (+ big 1)}"
-                        , "rules: {r: (< big 1)}"
-                        , "requires: {q: {term: (* 9007199254740991 2), domain: int}}"
-                        , "accepts: {a: [c, (+ c (* 9007199254740991 9007199254740991))]}"
-                        , "yields: {y: [(- 9007199254740991 -1), (+ (* 2 4503599627370496) 1), (/ 1 (- (^ 2 60) (^ 2 60)))]}"
+                        , "let: {big: ($pow 9 ($pow 9 9)), s: {be: ($mul 4503599627370496 2), domain: int}, t: ($add big 1)}"
+                        , "rules: {r: ($lt big 1)}"
+                        , "requires: {q: {term: ($mul 9007199254740991 2), domain: int}}"
+                        , "accepts: {a: [c, ($add c ($mul 9007199254740991 9007199254740991))]}"
+                        , "yields: {y: [($sub 9007199254740991 -1), ($add ($mul 2 4503599627370496) 1), ($ratio 1 ($sub ($pow 2 60) ($pow 2 60)))]}"
                         ]
                     )
-                    [ "accepts.a[1].+[1]: bound"
+                    [ "accepts.a[1].$add[1]: bound"
                     , "let.big: bound"
                     , "let.s.be: bound"
                     , "requires.q.term: bound"
                     , "yields.y[0]: bound"
-                    , "yields.y[1].+[0]: bound"
-                    , "yields.y[2]./[1].-[0]: bound"
-                    , "yields.y[2]./[1].-[1]: bound"
+                    , "yields.y[1].$add[0]: bound"
+                    , "yields.y[2].$ratio[1].$sub[0]: bound"
+                    , "yields.y[2].$ratio[1].$sub[1]: bound"
                     ]
             , testCase "bound: a constant within the bound, at its edge or once reduced, is no problem" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "accepts: {a: [c, (+ c (* 1/2 4503599627370496 2)), (+ 9007199254740991 -1 1)]}"
-                        , "yields: {y: [(^ 2 52), (+ 18014398509481982/2 0)]}"
+                        , "accepts: {a: [c, ($add c ($mul 1/2 4503599627370496 2)), ($add 9007199254740991 -1 1)]}"
+                        , "yields: {y: [($pow 2 52), ($add 18014398509481982/2 0)]}"
                         ]
                     )
                     []
@@ -511,21 +511,21 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
-                        , "accepts: {a: [c, (+ c (* 4503599627370496 2 1/2)), (+ 9007199254740991 1 -1)]}"
+                        , "accepts: {a: [c, ($add c ($mul 4503599627370496 2 1/2)), ($add 9007199254740991 1 -1)]}"
                         ]
                     )
-                    ["accepts.a[1].+[1]: bound", "accepts.a[2]: bound"]
+                    ["accepts.a[1].$add[1]: bound", "accepts.a[2]: bound"]
             , testCase "bound: only where the guards hold, and constant" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
                         , "requires:"
-                        , "  q: {term: (^ 2 60), domain: int, when: [(< 1 0)]}"
-                        , "  w: {term: c, domain: int, when: [(< (^ 2 60) 0)]}"
-                        , "accepts: {a: [(if (< 1 0) (^ 2 60) 1), (if (> 1 0) (^ 2 60) 1), (if (< c 0) (^ 2 60) c)]}"
+                        , "  q: {term: ($pow 2 60), domain: int, when: [($lt 1 0)]}"
+                        , "  w: {term: c, domain: int, when: [($lt ($pow 2 60) 0)]}"
+                        , "accepts: {a: [($if ($lt 1 0) ($pow 2 60) 1), ($if ($gt 1 0) ($pow 2 60) 1), ($if ($lt c 0) ($pow 2 60) c)]}"
                         ]
                     )
-                    ["accepts.a[1].if[1]: bound", "requires.w.when[0].<[0]: bound"]
+                    ["accepts.a[1].$if[1]: bound", "requires.w.when[0].$lt[0]: bound"]
             ]
         ]
 

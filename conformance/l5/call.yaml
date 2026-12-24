@@ -8,7 +8,7 @@ contract:
     w: {domain: int}
     n: {domain: int}
   accepts:
-    x: [k, c, (^ w k), (^ c n)]
+    x: [k, c, ($pow w k), ($pow c n)]
 invocations:
   solved: {shapes: {x: [3, 2, 8, 16]}}
   even: {shapes: {x: [2, 2, 4, 16]}}

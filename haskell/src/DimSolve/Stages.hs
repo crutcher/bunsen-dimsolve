@@ -22,13 +22,13 @@ writes and reads the files that hold those outputs:
 'operandOut' and 'unknownOut' name a system's operands and unknowns as the
 system file does.
 
->>> let text = "contract: {for_some: {h: {domain: int_ge_1}}, accepts: {x: [(* h 2)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int_ge_1}}, accepts: {x: [($mul h 2)]}}"
 >>> T.putStr (renderOut (readOut text))
 contract:
   for_some:
     h: {domain: int_ge_1}
   accepts:
-    x: ["(* h 2)"]
+    x: ["($mul h 2)"]
 >>> T.putStr (renderOut (either (error . show) resolveOut (readCase text)))
 outcome: valid
 system:
@@ -39,7 +39,7 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: "*"
+      apply: $mul
       args: [h, 2]
       time: call
   yields: {}
@@ -161,12 +161,12 @@ format's order, a section with no entries left out, apart from @params@ and
 which every case writes; each expression printed, and each membership as
 written. Reading it gives the same case.
 
->>> let c = either (error . show) id (readCase "contract: {for_some: {}, let: {s: {be: (if (< 1 2)), domain: int}}, yields: {y: [s]}}\ninstances: {}")
+>>> let c = either (error . show) id (readCase "contract: {for_some: {}, let: {s: {be: ($if ($lt 1 2)), domain: int}}, yields: {y: [s]}}\ninstances: {}")
 >>> T.putStr (renderOut (treeOut c))
 contract:
   for_some: {}
   let:
-    s: {be: "(if (< 1 2))", domain: int}
+    s: {be: "($if ($lt 1 2))", domain: int}
   yields:
     y: [s]
 instances: {}
@@ -212,7 +212,7 @@ writtenFields (Written d ge gt le lt ne md rm lat) =
 
 {- | Read's output for a case's text: its tree, or read's problems.
 
->>> T.putStr (renderOut (readOut "contract: {for_some: {}, accepts: {a: [(+ 1)]}}"))
+>>> T.putStr (renderOut (readOut "contract: {for_some: {}, accepts: {a: [($add 1)]}}"))
 outcome: invalid
 problems:
   - {at: "accepts.a[0]", code: arity}
@@ -283,18 +283,18 @@ values, @instances@ whenever the case writes the key. Every node is named by
 its name or its written path, and every guard is a relation over operands,
 @[rel, a, b]@.
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4)]}, yields: {y: [(mod h 4)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4)]}, yields: {y: [($mod h 4)]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let OMap system = systemOut r
 >>> mapM_ (T.putStr . renderOut . OMap . pure) [kv | kv@(k, _) <- system, k `elem` ["terms", "divisions"]]
 terms:
   "accepts.a[0]":
-    apply: div
+    apply: $div
     args: [h, 4]
     value: {quotient: "accepts.a[0]"}
     time: call
   "yields.y[0]":
-    apply: mod
+    apply: $mod
     args: [h, 4]
     value: {remainder: "accepts.a[0]"}
     time: call
@@ -443,7 +443,7 @@ variable's or a sym's name; a written term as @{term: P}@; an accepted dim's
 given value as @{given: P}@; or an opened division's quotient or remainder
 as @{quotient: P}@ or @{remainder: P}@, with @P@ the division's path.
 
->>> let system = purify (either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h 1)]}}"))
+>>> let system = purify (either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [($add h 1)]}}"))
 >>> mapM_ (T.putStr . renderOut . operandOut system) (concat [[equationLeft e, equationRight e] | e <- systemEquations system])
 given: "$accept.a[0]"
 term: "accepts.a[0]"
@@ -462,7 +462,7 @@ operandOut s = \case
 its name, and a quotient or a remainder by its division's path. Any other
 node is named by its path, as a term.
 
->>> let system = purify (either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 2)]}}"))
+>>> let system = purify (either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 2)]}}"))
 >>> mapM_ (T.putStr . renderOut . unknownOut system) [divisionQuotient d | d <- systemDivisions system]
 quotient: "accepts.a[0]"
 -}
@@ -476,7 +476,7 @@ unknownOut s n = case n of
 {- | Reads a system file back: the 'Resolved' case its system is resolve's
 output for, or the problems it gives; or why it is neither ('systemResolved').
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [(* h 2)]}}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, accepts: {a: [($mul h 2)]}}")
 >>> fmap (\case Staged r' -> r' == r; _ -> False) (loadSystem (encodeUtf8 (renderOut (OMap [("outcome", OText "valid"), ("system", systemOut r)]))))
 Right True
 -}
@@ -624,7 +624,7 @@ exprOf terms seen n@(Node _ v) = case v of
             _ -> loadFail "an operand that stands for an expression is a number, a name or {term: P}"
     _ -> loadFail "an operand is a number, a name or a map"
 
--- | A term's expression: its operator applied to its arguments, an @if@ to its relation and branches.
+-- | A term's expression: its operator applied to its arguments, an @$if@ to its relation and branches.
 termOf :: Terms -> [Text] -> Text -> Node -> Load Expr
 termOf terms seen at n = do
     es <- recordOf what ["apply", "args", "relation", "value", "time"] n
@@ -793,7 +793,7 @@ determination), in case order: each one's guards, when it is split; the
 unknown each equation binds alone, with the round; the blocks; the sealed
 nodes; and the equations that define nothing, the checks.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {half: (= n (* 2 b))}, accepts: {x: [b, (+ b n)]}}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {half: ($eq n ($mul 2 b))}, accepts: {x: [b, ($add b n)]}}")
 >>> let Solvable cases = determine SolveL1 (purify r)
 >>> T.putStr (renderOut (casesOut cases))
 - bindings:

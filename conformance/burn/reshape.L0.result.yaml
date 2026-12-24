@@ -17,7 +17,7 @@ determination:
 template:
   implied:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "yields.y[1]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "yields.y[1].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}
   determinacy: []
   call:
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}

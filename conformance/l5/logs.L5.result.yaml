@@ -14,9 +14,9 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.x[0].^[1]", membership: {domain: int}, pruned: true}
-    - {at: "accepts.x[1].^[1]", membership: {domain: int}, pruned: true}
-    - {at: "accepts.x[2].^[1]", membership: {domain: int}}
+    - {at: "accepts.x[0].$pow[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.x[1].$pow[1]", membership: {domain: int}, pruned: true}
+    - {at: "accepts.x[2].$pow[1]", membership: {domain: int}}
 invocations:
   logs:
     outcome: accepted

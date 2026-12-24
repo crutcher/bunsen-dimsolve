@@ -6,7 +6,7 @@ contract:
     w: {domain: int}
     n: {domain: int}
   accepts:
-    x: [k, c, "(^ w k)", "(^ c n)"]
+    x: [k, c, "($pow w k)", "($pow c n)"]
 invocations:
   solved:
     shapes:

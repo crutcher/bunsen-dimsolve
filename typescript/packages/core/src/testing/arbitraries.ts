@@ -34,7 +34,7 @@ export const arbExpr: fc.Arbitrary<Expr> = fc.letrec<{ e: Expr }>((tie) => ({
     arbRat.map((value): Expr => ({ kind: "number", value, at: "" })),
     fc.constantFrom(...NAMES).map((name): Expr => ({ kind: "name", name, at: "" })),
     fc
-      .tuple(fc.constantFrom<Operator>(...VALUE_OPERATORS, "="), fc.array(tie("e"), { minLength: 1, maxLength: 4 }))
+      .tuple(fc.constantFrom<Operator>(...VALUE_OPERATORS, "$eq"), fc.array(tie("e"), { minLength: 1, maxLength: 4 }))
       .filter(([op, args]) => arityOk(op, args.length))
       .map(([op, args]): Expr => ({ kind: "list", op, args, at: "" })),
   ),
@@ -154,16 +154,18 @@ function arbTexts(names: readonly string[]): { e: fc.Arbitrary<string>; r: fc.Ar
       { depthSize: "small", withCrossShrink: true },
       leaf,
       fc
-        .tuple(fc.constantFrom("+", "*", "min", "max"), fc.array(tie("e"), { minLength: 2, maxLength: 3 }))
+        .tuple(fc.constantFrom("$add", "$mul", "$min", "$max"), fc.array(tie("e"), { minLength: 2, maxLength: 3 }))
         .map(([op, args]) => `(${op} ${args.join(" ")})`),
-      fc.tuple(fc.constantFrom("-", "/", "div", "mod"), tie("e"), tie("e")).map(([op, a, b]) => `(${op} ${a} ${b})`),
-      fc.tuple(fc.constantFrom("neg", "abs", "floor", "ceil"), tie("e")).map(([op, a]) => `(${op} ${a})`),
-      fc.tuple(tie("e"), fc.integer({ min: -2, max: 3 })).map(([a, k]) => `(^ ${a} ${k})`),
-      // An exponent that isn't a constant, so that the base's guard, [<, k, 0], is not decided at resolve.
-      fc.tuple(tie("e"), tie("e")).map(([a, k]) => `(^ ${a} ${k})`),
+      fc
+        .tuple(fc.constantFrom("$sub", "$ratio", "$div", "$mod"), tie("e"), tie("e"))
+        .map(([op, a, b]) => `(${op} ${a} ${b})`),
+      fc.tuple(fc.constantFrom("$neg", "$abs", "$floor", "$ceil"), tie("e")).map(([op, a]) => `(${op} ${a})`),
+      fc.tuple(tie("e"), fc.integer({ min: -2, max: 3 })).map(([a, k]) => `($pow ${a} ${k})`),
+      // An exponent that isn't a constant, so that the base's guard, [$lt, k, 0], is not decided at resolve.
+      fc.tuple(tie("e"), tie("e")).map(([a, k]) => `($pow ${a} ${k})`),
       fc
         .tuple(tie("r"), fc.array(tie("e"), { maxLength: 2 }))
-        .map(([r, branches]) => `(if ${[r, ...branches].join(" ")})`),
+        .map(([r, branches]) => `($if ${[r, ...branches].join(" ")})`),
     ),
     r: fc.tuple(fc.constantFrom(...RELATIONS), tie("e"), tie("e")).map(([rel, a, b]) => `(${rel} ${a} ${b})`),
   }));
@@ -180,7 +182,7 @@ function quote(text: string): string {
 /**
  * The text of a case that is likely to be valid: parameters, variables, syms in `let` order, rules, a declared
  * requirement with guards, one or two accepted shapes, the second often with no dims, and a yielded shape over
- * them, and instances and invocations that give what they must. Its `if`s and its powers with an exponent that is
+ * them, and instances and invocations that give what they must. Its `$if`s and its powers with an exponent that is
  * not a constant give requirements under guards of every kind. Some of its numbers are near the bound, so some
  * values pass it, at every binding time.
  * Its expressions use every operator, so resolve may still refuse one: filter on resolve.
@@ -272,10 +274,10 @@ export const arbCaseText: fc.Arbitrary<string> = fc
  * numerator is 0.
  */
 function arbInvertible(target: string, leaves: fc.Arbitrary<string>): fc.Arbitrary<string> {
-  const wrap = fc.tuple(fc.constantFrom("+", "-", "*", "/", "neg"), fc.boolean(), leaves);
+  const wrap = fc.tuple(fc.constantFrom("$add", "$sub", "$mul", "$ratio", "$neg"), fc.boolean(), leaves);
   return fc.array(wrap, { maxLength: 3 }).map((wraps) =>
     wraps.reduce((inner, [op, first, other]) => {
-      if (op === "neg") return `(neg ${inner})`;
+      if (op === "$neg") return `($neg ${inner})`;
       return first ? `(${op} ${inner} ${other})` : `(${op} ${other} ${inner})`;
     }, target),
   );
@@ -322,7 +324,7 @@ export const arbL1CaseText: fc.Arbitrary<string> = fc
             fc.record({ expr: arbInvertible(v, leavesOf(i)), place, other: leavesOf(i), flip: fc.boolean() }),
           ),
         ),
-        surplus: rarely(fc.constant(`(+ ${vars.join(" ")} 1)`)),
+        surplus: rarely(fc.constant(`($add ${vars.join(" ")} 1)`)),
         yields: rarely(arbInvertible(vars[0] as string, leavesOf(vars.length))),
         instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
         invocations: fc.array(fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 5, maxLength: 5 }), {
@@ -337,7 +339,7 @@ export const arbL1CaseText: fc.Arbitrary<string> = fc
         g.defs.forEach((d, i) => {
           if (d.place === "rule") {
             const sides = d.flip ? [d.other, d.expr] : [d.expr, d.other];
-            rules.push(`    r${i}: ${quote(`(= ${sides.join(" ")})`)}`);
+            rules.push(`    r${i}: ${quote(`($eq ${sides.join(" ")})`)}`);
           } else if (d.place === "sym") {
             lets.push(`    s${i}: ${quote(d.expr)}`);
             dims.push(`s${i}`);
@@ -391,15 +393,21 @@ export const arbL2CaseText: fc.Arbitrary<string> = fc
       { arbitrary: fc.integer({ min: 1, max: 3 }).map(String), weight: 6 },
       { arbitrary: fc.integer({ min: -2, max: 0 }).map(String), weight: 1 },
       {
-        arbitrary: fc.constantFrom("1/2", "(/ 3 2)", "(max 1 2)", ...params, ...params.map((p) => `(+ ${p} 1)`)),
+        arbitrary: fc.constantFrom(
+          "1/2",
+          "($ratio 3 2)",
+          "($max 1 2)",
+          ...params,
+          ...params.map((p) => `($add ${p} 1)`),
+        ),
         weight: 2,
       },
       {
         arbitrary: fc.constantFrom(
           "2",
           ...read,
-          ...read.map((v) => `(- ${v} 1)`),
-          ...params.flatMap((p) => read.map((v) => `(+ ${p} (- ${v} ${v}))`)),
+          ...read.map((v) => `($sub ${v} 1)`),
+          ...params.flatMap((p) => read.map((v) => `($add ${p} ($sub ${v} ${v}))`)),
         ),
         weight: 2,
       },
@@ -427,8 +435,8 @@ export const arbL2CaseText: fc.Arbitrary<string> = fc
           ),
         ),
         equations: fc.tuple(...solved.map(() => equation)),
-        surplus: rarely(fc.constant(`(+ ${vars.join(" ")} 0)`)),
-        yields: rarely(fc.constant(`(+ ${vars.join(" ")} 1)`)),
+        surplus: rarely(fc.constant(`($add ${vars.join(" ")} 0)`)),
+        yields: rarely(fc.constant(`($add ${vars.join(" ")} 1)`)),
         instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 4 }))),
         invocations: fc.array(fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 6, maxLength: 6 }), {
           minLength: 1,
@@ -444,12 +452,12 @@ export const arbL2CaseText: fc.Arbitrary<string> = fc
             const v = solved[j] as string;
             // The first variable is always present, so that each equation reads a solved variable.
             if (!t.present && j !== 0) return [];
-            const base = t.coef === "1" ? v : `(* ${t.coef} ${v})`;
-            return [t.repeat ? `(+ ${base} ${v})` : base];
+            const base = t.coef === "1" ? v : `($mul ${t.coef} ${v})`;
+            return [t.repeat ? `($add ${base} ${v})` : base];
           });
-          const sum = `(+ ${[...parts, String(e.constant)].join(" ")})`;
-          const expr = e.halve ? `(/ ${sum} 2)` : sum;
-          if (e.place === "rule") rules.push(`    r${i}: ${quote(`(= ${expr} ${e.other})`)}`);
+          const sum = `($add ${[...parts, String(e.constant)].join(" ")})`;
+          const expr = e.halve ? `($ratio ${sum} 2)` : sum;
+          if (e.place === "rule") rules.push(`    r${i}: ${quote(`($eq ${expr} ${e.other})`)}`);
           else if (e.place === "sym") {
             lets.push(`    s${i}: ${quote(expr)}`);
             dims.push(`s${i}`);
@@ -509,13 +517,13 @@ export function withEdgeDims(arb: fc.Arbitrary<string>): fc.Arbitrary<string> {
 
 /**
  * A case's text from `arb`, made to hold blocks over parameters that are often singular at instantiate: where it
- * has the parameter `p`, some constant coefficients `(* 2 h)` become `(* p h)` or `(* (+ p 1) h)`; its parameters'
+ * has the parameter `p`, some constant coefficients `($mul 2 h)` become `($mul p h)` or `($mul ($add p 1) h)`; its parameters'
  * memberships are widened to `{domain: int}`; and its instance's values are drawn again from -1, 0 and 1, the zeros
  * of those coefficients. It reads the lines {@link arbL2CaseText} writes: a parameter `    p: …`, a membership
  * `{domain: int, ge: 1}`, and an instance `instances: {i: {…}}`.
  */
 export function withSingularBlocks(arb: fc.Arbitrary<string>): fc.Arbitrary<string> {
-  const coef = fc.constantFrom(undefined, "p", "(+ p 1)");
+  const coef = fc.constantFrom(undefined, "p", "($add p 1)");
   return fc
     .tuple(
       arb,
@@ -527,9 +535,9 @@ export function withSingularBlocks(arb: fc.Arbitrary<string>): fc.Arbitrary<stri
       let k = 0;
       const hasP = /^ {4}p: /m.test(text);
       const contract = hasP
-        ? text.replace(/\(\* [123] ([hwcn])\)/g, (whole, v: string) => {
+        ? text.replace(/\(\$mul [123] ([hwcn])\)/g, (whole, v: string) => {
             const by = coefs[c++ % coefs.length];
-            return by === undefined ? whole : `(* ${by} ${v})`;
+            return by === undefined ? whole : `($mul ${by} ${v})`;
           })
         : text;
       const wide = contract.replaceAll("{domain: int, ge: 1}", "{domain: int}");
@@ -546,9 +554,9 @@ export function withSingularBlocks(arb: fc.Arbitrary<string>): fc.Arbitrary<stri
 /**
  * The text of a case that L3 is likely to solve, or to find beyond it: each variable, in a random order, read
  * directly; or opened by a division of an expression over it, its divisor a constant, a fraction or a parameter, whose
- * quotient and remainder the dims give, as a `div` and a `mod`, a `floor` and a `mod` by 1, or a `ceil` and a `mod` of
- * the negation by 1, each remainder written as `(+ (mod …) 1)` so that a dim can hold it; or its quotient given by an
- * equality rule; or in a block with its own quotient, `(+ (div v 4) (* 2 v))`; or inverted from a dim, with a division
+ * quotient and remainder the dims give, as a `$div` and a `$mod`, a `$floor` and a `$mod` by 1, or a `$ceil` and a `$mod` of
+ * the negation by 1, each remainder written as `($add ($mod …) 1)` so that a dim can hold it; or its quotient given by an
+ * equality rule; or in a block with its own quotient, `($add ($div v 4) ($mul 2 v))`; or inverted from a dim, with a division
  * of it as a check; or by its quotient alone, which leaves a stride family. Sometimes a surplus dim and a yielded dim
  * over divisions bound with their dividends; an instance, and invocations with dims from 1 to 9. Its rules are
  * written one to a line, under `  rules:`.
@@ -563,8 +571,8 @@ export const arbL3CaseText: fc.Arbitrary<string> = fc
       "direct",
       "pair",
       "pair",
-      "floor",
-      "ceil",
+      "$floor",
+      "$ceil",
       "rule",
       "block",
       "inverted",
@@ -601,39 +609,39 @@ export const arbL3CaseText: fc.Arbitrary<string> = fc
         const rules: string[] = [];
         g.defs.forEach((d, i) => {
           const v = vars[i] as string;
-          const scaled = d.coef === "1" ? v : `(* ${d.coef} ${v})`;
-          const e = d.other === "0" ? scaled : `(+ ${scaled} ${d.other})`;
+          const scaled = d.coef === "1" ? v : `($mul ${d.coef} ${v})`;
+          const e = d.other === "0" ? scaled : `($add ${scaled} ${d.other})`;
           const pair = (q: string, r: string) => dims.push(...(d.flip ? [r, q] : [q, r]));
           switch (d.style) {
             case "direct":
               dims.push(v);
               break;
             case "pair":
-              pair(`(div ${e} ${d.divisor})`, `(+ (mod ${e} ${d.divisor}) 1)`);
+              pair(`($div ${e} ${d.divisor})`, `($add ($mod ${e} ${d.divisor}) 1)`);
               break;
-            case "floor":
-              pair(`(floor (/ ${e} 2))`, `(+ (mod (/ ${e} 2) 1) 1)`);
+            case "$floor":
+              pair(`($floor ($ratio ${e} 2))`, `($add ($mod ($ratio ${e} 2) 1) 1)`);
               break;
-            case "ceil":
-              pair(`(ceil (/ ${e} 2))`, `(+ (mod (neg (/ ${e} 2)) 1) 1)`);
+            case "$ceil":
+              pair(`($ceil ($ratio ${e} 2))`, `($add ($mod ($neg ($ratio ${e} 2)) 1) 1)`);
               break;
             case "rule":
-              rules.push(`    r${i}: ${quote(`(= (div ${e} ${d.divisor}) ${d.other === "0" ? "2" : d.other})`)}`);
-              dims.push(`(+ (mod ${e} ${d.divisor}) 1)`);
+              rules.push(`    r${i}: ${quote(`($eq ($div ${e} ${d.divisor}) ${d.other === "0" ? "2" : d.other})`)}`);
+              dims.push(`($add ($mod ${e} ${d.divisor}) 1)`);
               break;
             case "block":
-              pair(`(+ (div ${v} 4) (* 2 ${v}))`, `(+ (mod ${v} 4) 1)`);
+              pair(`($add ($div ${v} 4) ($mul 2 ${v}))`, `($add ($mod ${v} 4) 1)`);
               break;
             case "inverted":
-              dims.push(e, `(+ (div ${e} ${d.divisor}) 1)`);
+              dims.push(e, `($add ($div ${e} ${d.divisor}) 1)`);
               break;
             case "stride":
-              dims.push(`(div ${e} ${d.divisor})`);
+              dims.push(`($div ${e} ${d.divisor})`);
               break;
           }
         });
-        const sum = vars.length > 1 ? `(+ ${vars.join(" ")})` : (vars[0] as string);
-        if (g.surplus !== null) dims.push(`(+ (div ${sum} ${g.surplus}) 1)`);
+        const sum = vars.length > 1 ? `($add ${vars.join(" ")})` : (vars[0] as string);
+        if (g.surplus !== null) dims.push(`($add ($div ${sum} ${g.surplus}) 1)`);
         if (dims.length === 0) dims.push("1");
         const lines = ["contract:"];
         if (params.length > 0) {
@@ -645,7 +653,7 @@ export const arbL3CaseText: fc.Arbitrary<string> = fc
         if (rules.length > 0) lines.push("  rules:", ...rules);
         lines.push(`  accepts: {x: [${dims.map(quote).join(", ")}]}`);
         if (g.yields !== null) {
-          lines.push(`  yields: {y: [${quote(`(+ (mod ${vars[0]} ${g.yields}) (ceil (/ ${sum} 2)) 1)`)}]}`);
+          lines.push(`  yields: {y: [${quote(`($add ($mod ${vars[0]} ${g.yields}) ($ceil ($ratio ${sum} 2)) 1)`)}]}`);
         }
         if (params.length > 0) {
           lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);

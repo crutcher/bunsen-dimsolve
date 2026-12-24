@@ -14,8 +14,8 @@ determination:
   at: "accepts.x[0]"
 template:
   implied:                                       # tile > 0, twice, pruned by tile's membership
-    - {at: "accepts.x[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "accepts.x[1].mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.x[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "accepts.x[1].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}

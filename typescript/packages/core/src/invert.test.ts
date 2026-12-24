@@ -28,7 +28,7 @@ const time = (t: Term): BindingTime => (t.kind === "var" ? "call" : t.kind === "
 
 describe("occurrences", () => {
   it("counts a variable's occurrences, through syms", () => {
-    const { system: s, dim } = system("(+ h (* 2 s))", "{s: (+ h h w)}");
+    const { system: s, dim } = system("($add h ($mul 2 s))", "{s: ($add h h w)}");
     expect(occurrences(s, dim, "h")).toBe(3);
     expect(occurrences(s, dim, "w")).toBe(1);
   });
@@ -36,18 +36,18 @@ describe("occurrences", () => {
 
 describe("findWay", () => {
   it("goes down through the operators L1 inverts, and through syms", () => {
-    const { system: s, dim } = system("(+ (neg s) 2)", "{s: (* (- w h) t)}");
+    const { system: s, dim } = system("($add ($neg s) 2)", "{s: ($mul ($sub w h) t)}");
     const way = findWay(s, dim, "h", time, "call");
     expect(way?.steps.map((x) => [x.node.op, x.index, x.node.at])).toEqual([
-      ["+", 0, "accepts.a[0]"],
-      ["neg", 0, "accepts.a[0].+[0]"],
-      ["*", 0, "let.s"],
-      ["-", 1, "let.s.*[0]"],
+      ["$add", 0, "accepts.a[0]"],
+      ["$neg", 0, "accepts.a[0].$add[0]"],
+      ["$mul", 0, "let.s"],
+      ["$sub", 1, "let.s.$mul[0]"],
     ]);
   });
 
   it("gives each node the binding time of the value it must take", () => {
-    const { system: s, dim } = system("(+ (* (- h w) t) 2)");
+    const { system: s, dim } = system("($add ($mul ($sub h w) t) 2)");
     expect(findWay(s, dim, "h", time, "constant")?.steps.map((x) => x.time)).toEqual([
       "constant",
       "constant",
@@ -56,7 +56,7 @@ describe("findWay", () => {
   });
 
   it("finds none through an operator L1 doesn't invert", () => {
-    for (const dim of ["(div h 2)", "(+ (abs h) 1)", "(^ h 2)", "(if (> w 0) h 1)"]) {
+    for (const dim of ["($div h 2)", "($add ($abs h) 1)", "($pow h 2)", "($if ($gt w 0) h 1)"]) {
       const { system: s, dim: d } = system(dim);
       expect(findWay(s, d, "h", time, "call"), dim).toBeUndefined();
     }
@@ -67,26 +67,29 @@ describe("stepRequirements", () => {
   const op = (text: string) => system(text).dim as OpTerm;
 
   it("needs every other factor of a product nonzero", () => {
-    const step = { node: op("(* 2 h t)"), index: 1 };
+    const step = { node: op("($mul 2 h t)"), index: 1 };
     expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual([
-      "accepts.a[0].*[0]",
-      "accepts.a[0].*[2]",
+      "accepts.a[0].$mul[0]",
+      "accepts.a[0].$mul[2]",
     ]);
   });
 
   it("needs a divisor nonzero with the unknown in the numerator: the operator's own", () => {
-    expect(stepRequirements({ node: op("(/ h t)"), index: 0 })).toEqual([{ kind: "divisor", index: 1 }]);
+    expect(stepRequirements({ node: op("($ratio h t)"), index: 0 })).toEqual([{ kind: "divisor", index: 1 }]);
   });
 
   it("needs the numerator and the quotient nonzero with the unknown in the divisor", () => {
-    const step = { node: op("(/ t h)"), index: 1 };
-    expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual(["accepts.a[0]./[0]", "accepts.a[0]"]);
+    const step = { node: op("($ratio t h)"), index: 1 };
+    expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual([
+      "accepts.a[0].$ratio[0]",
+      "accepts.a[0]",
+    ]);
   });
 
   it("needs nothing of a sum, a difference or a negation", () => {
-    expect(stepRequirements({ node: op("(+ h t)"), index: 0 })).toEqual([]);
-    expect(stepRequirements({ node: op("(- t h)"), index: 1 })).toEqual([]);
-    expect(stepRequirements({ node: op("(neg h)"), index: 0 })).toEqual([]);
+    expect(stepRequirements({ node: op("($add h t)"), index: 0 })).toEqual([]);
+    expect(stepRequirements({ node: op("($sub t h)"), index: 1 })).toEqual([]);
+    expect(stepRequirements({ node: op("($neg h)"), index: 0 })).toEqual([]);
   });
 });
 
@@ -94,30 +97,30 @@ describe("invertStep", () => {
   const r = (n: bigint, d = 1n) => Rat.of(n, d);
 
   it("inverts each operator for each argument", () => {
-    expect(invertStep("+", 1, r(10n), [r(3n), r(0n), r(4n)])?.toString()).toBe("3");
-    expect(invertStep("-", 0, r(3n), [r(0n), r(4n)])?.toString()).toBe("7");
-    expect(invertStep("-", 1, r(3n), [r(10n), r(0n)])?.toString()).toBe("7");
-    expect(invertStep("neg", 0, r(3n), [r(0n)])?.toString()).toBe("-3");
-    expect(invertStep("*", 2, r(6n), [r(2n), r(4n), r(0n)])?.toString()).toBe("3/4");
-    expect(invertStep("/", 0, r(3n), [r(0n), r(4n)])?.toString()).toBe("12");
-    expect(invertStep("/", 1, r(3n), [r(6n), r(0n)])?.toString()).toBe("2");
+    expect(invertStep("$add", 1, r(10n), [r(3n), r(0n), r(4n)])?.toString()).toBe("3");
+    expect(invertStep("$sub", 0, r(3n), [r(0n), r(4n)])?.toString()).toBe("7");
+    expect(invertStep("$sub", 1, r(3n), [r(10n), r(0n)])?.toString()).toBe("7");
+    expect(invertStep("$neg", 0, r(3n), [r(0n)])?.toString()).toBe("-3");
+    expect(invertStep("$mul", 2, r(6n), [r(2n), r(4n), r(0n)])?.toString()).toBe("3/4");
+    expect(invertStep("$ratio", 0, r(3n), [r(0n), r(4n)])?.toString()).toBe("12");
+    expect(invertStep("$ratio", 1, r(3n), [r(6n), r(0n)])?.toString()).toBe("2");
   });
 
   it("has no value where a requirement fails", () => {
-    expect(invertStep("*", 0, r(6n), [r(0n), r(0n)])).toBeUndefined();
-    expect(invertStep("/", 0, r(6n), [r(0n), r(0n)])).toBeUndefined();
-    expect(invertStep("/", 1, r(6n), [r(0n), r(0n)])).toBeUndefined();
-    expect(invertStep("/", 1, r(0n), [r(6n), r(0n)])).toBeUndefined();
+    expect(invertStep("$mul", 0, r(6n), [r(0n), r(0n)])).toBeUndefined();
+    expect(invertStep("$ratio", 0, r(6n), [r(0n), r(0n)])).toBeUndefined();
+    expect(invertStep("$ratio", 1, r(6n), [r(0n), r(0n)])).toBeUndefined();
+    expect(invertStep("$ratio", 1, r(0n), [r(6n), r(0n)])).toBeUndefined();
   });
 
   it("gives a value that forward evaluation takes back to the value the operator must take", async () => {
     const arbStep = fc
       .tuple(
-        fc.constantFrom<ArithOperator>("+", "-", "neg", "*", "/"),
+        fc.constantFrom<ArithOperator>("$add", "$sub", "$neg", "$mul", "$ratio"),
         fc.array(arbRat, { minLength: 3, maxLength: 3 }),
       )
       .chain(([op, args]) => {
-        const arity = op === "neg" ? 1 : op === "-" || op === "/" ? 2 : 3;
+        const arity = op === "$neg" ? 1 : op === "$sub" || op === "$ratio" ? 2 : 3;
         return fc.tuple(fc.constant(op), fc.constant(args.slice(0, arity)), fc.nat({ max: arity - 1 }), arbRat);
       });
     await fc.assert(
@@ -143,16 +146,16 @@ describe("invertStep", () => {
       fc.bigInt({ min: -BOUND, max: BOUND }).map((n) => Rat.of(n)),
     );
     const arbFold = fc
-      .tuple(fc.constantFrom<"+" | "*">("+", "*"), fc.array(value, { minLength: 3, maxLength: 5 }), value)
+      .tuple(fc.constantFrom<"$add" | "$mul">("$add", "$mul"), fc.array(value, { minLength: 3, maxLength: 5 }), value)
       .chain(([op, args, v]) =>
         fc.tuple(fc.constant(op), fc.constant(args), fc.nat({ max: args.length - 1 }), fc.constant(v)),
       );
     await fc.assert(
       fc.property(arbFold, ([op, args, index, v]) => {
         const others = args.filter((_, j) => j !== index);
-        fc.pre(op === "+" || others.every((a) => !a.isZero()));
+        fc.pre(op === "$add" || others.every((a) => !a.isZero()));
         // The exact value the argument must take, with no bound.
-        const x = others.reduce((acc, a) => (op === "+" ? acc.sub(a) : (acc.div(a) as Rat)), v);
+        const x = others.reduce((acc, a) => (op === "$add" ? acc.sub(a) : (acc.div(a) as Rat)), v);
         const r = invertBounded(op, index, v, args);
         const withX = args.map((a, j) => (j === index ? x : a));
         if (r.kind === "value") {
@@ -172,17 +175,17 @@ describe("invertStep", () => {
 
   it("checks the partials between the top and the unknown, and those to its left, forward", () => {
     const big = Rat.of(BOUND);
-    // spec/stages.md: when (+ x a b) must be v, x + a is v − b; in (+ a b x), a + b is checked first.
-    expect(invertBounded("+", 0, r(5n), [r(0n), big, big.neg()])).toEqual({ kind: "bound", reads: [0, 2] });
-    expect(invertBounded("+", 1, r(5n), [big.neg(), r(0n), big])).toEqual({ kind: "value", value: r(5n) });
-    expect(invertBounded("+", 2, r(5n), [big, big, r(0n)])).toEqual({ kind: "bound", reads: [0, 1] });
-    expect(invertBounded("*", 0, r(6n), [r(0n), r(2n), r(0n)])).toEqual({ kind: "none" });
+    // spec/stages.md: when ($add x a b) must be v, x + a is v − b; in ($add a b x), a + b is checked first.
+    expect(invertBounded("$add", 0, r(5n), [r(0n), big, big.neg()])).toEqual({ kind: "bound", reads: [0, 2] });
+    expect(invertBounded("$add", 1, r(5n), [big.neg(), r(0n), big])).toEqual({ kind: "value", value: r(5n) });
+    expect(invertBounded("$add", 2, r(5n), [big, big, r(0n)])).toEqual({ kind: "bound", reads: [0, 1] });
+    expect(invertBounded("$mul", 0, r(6n), [r(0n), r(2n), r(0n)])).toEqual({ kind: "none" });
   });
 });
 
 describe("valuesDown", () => {
   it("gives the value each node on the way must take, the unknown's last", () => {
-    const { system: s, dim } = system("(+ (* h t) 2)");
+    const { system: s, dim } = system("($add ($mul h t) 2)");
     const way = findWay(s, dim, "h", time, "call");
     if (way === undefined) throw new Error("no way");
     const t4 = (t: Term) => (t.kind === "param" ? Rat.of(4n) : t.kind === "const" ? t.value : undefined);
@@ -203,21 +206,21 @@ describe("a division's term in an opened system", () => {
   }
 
   it("is an occurrence of its quotient or its remainder, by key, and goes down to it", () => {
-    const { system: s, dim } = opened("(+ (div h 4) (mod h 4) 1)");
-    const q = partKey("quotient", "accepts.a[0].+[0]");
+    const { system: s, dim } = opened("($add ($div h 4) ($mod h 4) 1)");
+    const q = partKey("quotient", "accepts.a[0].$add[0]");
     expect(occurrences(s, dim, q)).toBe(1);
     expect(occurrences(s, dim, "h")).toBe(0);
     const way = findWay(s, dim, q, time, "call");
-    expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([["+", 0]]);
+    expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([["$add", 0]]);
   });
 
-  it("goes down through a ceil to its quotient, negated", () => {
-    const { system: s, dim } = opened("(+ (ceil g) 1)");
-    const q = partKey("quotient", "accepts.a[0].+[0]");
+  it("goes down through a $ceil to its quotient, negated", () => {
+    const { system: s, dim } = opened("($add ($ceil g) 1)");
+    const q = partKey("quotient", "accepts.a[0].$add[0]");
     const way = findWay(s, dim, q, time, "call");
     expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([
-      ["+", 0],
-      ["ceil", 0],
+      ["$add", 0],
+      ["$ceil", 0],
     ]);
     if (way === undefined) throw new Error("no way");
     const leaf = (t: Term) => (t.kind === "const" ? t.value : undefined);

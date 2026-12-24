@@ -29,4 +29,4 @@ invocations:
     failures:
       - {check: bound, at: for_some.h}
       - {check: bound, at: let.sq.be}
-      - {check: bound, at: "yields.y[2].+[0]"}
+      - {check: bound, at: "yields.y[2].$add[0]"}

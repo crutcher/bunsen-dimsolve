@@ -14,14 +14,14 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.a[0].+[2].-[0]./[1]", membership: {domain: rat, ne: 0}}
-    - {at: "accepts.a[0].+[2].-[1]./[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[0].$add[2].$sub[0].$ratio[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[0].$add[2].$sub[1].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}
 invocations:
   zero:
     outcome: rejected
     failures:
-      - {check: membership, at: "accepts.a[0].+[2].-[0]./[1]", value: 0}
-      - {check: membership, at: "accepts.a[0].+[2].-[1]./[1]", value: 0}
+      - {check: membership, at: "accepts.a[0].$add[2].$sub[0].$ratio[1]", value: 0}
+      - {check: membership, at: "accepts.a[0].$add[2].$sub[1].$ratio[1]", value: 0}
   two:
     outcome: accepted
     witness: {d: 2, h: 3, w: 1}

@@ -352,7 +352,7 @@ mod tests {
 contract:
   params: {t: {domain: rat}, k: {domain: rat}}
   for_some: {}
-  yields: {y: [(if (< k 0) (/ 1 t) (^ t k))]}
+  yields: {y: [($if ($lt k 0) ($ratio 1 t) ($pow t k))]}
 instances: {i: {t: 1, k: 1}}
 ",
         );
@@ -360,13 +360,14 @@ instances: {i: {t: 1, k: 1}}
             lines(&t.implied),
             [
                 "yields.y[0] {domain: int, ge: 1} []",
-                "yields.y[0].if[1]./[1] {domain: rat, ne: 0} [\"(< k 0)\"]",
-                "yields.y[0].if[2].^[0] {domain: rat, ne: 0} [\"(>= k 0)\", \"(< k 0)\"] pruned",
-                "yields.y[0].if[2].^[1] {domain: int} [\"(>= k 0)\"]",
+                "yields.y[0].$if[1].$ratio[1] {domain: rat, ne: 0} [\"($lt k 0)\"]",
+                "yields.y[0].$if[2].$pow[0] {domain: rat, ne: 0} [\"($ge k 0)\", \"($lt k 0)\"] pruned",
+                "yields.y[0].$if[2].$pow[1] {domain: int} [\"($ge k 0)\"]",
             ]
         );
-        // `if`, `<` and `^` are above L0, and read only parameters: they are
-        // evaluated forward, so L0 solves it, with no determinacy condition.
+        // `$if`, `$lt` and `$pow` are above L0, and read only parameters: they
+        // are evaluated forward, so L0 solves it, with no determinacy
+        // condition.
         assert_eq!(t.determinacy, Some(vec![]));
     }
 
@@ -377,11 +378,11 @@ instances: {i: {t: 1, k: 1}}
 contract:
   params: {tile: {domain: int_ge_1}, d: {domain: int}}
   for_some: {n: {domain: int, ge: 1}}
-  let: {half: {be: (/ n 2), domain: int}, q: (/ 1 d)}
-  rules: {zz: (= tile 4), aa: (= d 2), wide: (= n tile)}
-  requires: {nz: {term: d, domain: rat, ne: 0}, ordered: {term: (- n 1), domain: int, ge: 0}}
+  let: {half: {be: ($ratio n 2), domain: int}, q: ($ratio 1 d)}
+  rules: {zz: ($eq tile 4), aa: ($eq d 2), wide: ($eq n tile)}
+  requires: {nz: {term: d, domain: rat, ne: 0}, ordered: {term: ($sub n 1), domain: int, ge: 0}}
   accepts: {x: [n]}
-  yields: {y: [n, half, tile, (- n 1)]}
+  yields: {y: [n, half, tile, ($sub n 1)]}
 instances: {i: {tile: 4, d: 2}}
 ",
         );
@@ -392,7 +393,7 @@ instances: {i: {tile: 4, d: 2}}
         assert_eq!(
             lines(&t.implied),
             [
-                "let.q./[1] {domain: rat, ne: 0} [] pruned",
+                "let.q.$ratio[1] {domain: rat, ne: 0} [] pruned",
                 "yields.y[2] {domain: int, ge: 1} [] pruned",
             ]
         );
@@ -414,9 +415,9 @@ instances: {i: {tile: 4, d: 2}}
 contract:
   params: {tile: {domain: int_ge_1}}
   for_some: {h: {domain: int_ge_1}}
-  rules: {one_is_less: (< 1 2), tile_fits: (<= tile 64)}
-  requires: {whole: {term: (/ 4 2), domain: int}, small: {term: (* tile 2), domain: int, le: 128}}
-  accepts: {x: [h, (* h tile)]}
+  rules: {one_is_less: ($lt 1 2), tile_fits: ($le tile 64)}
+  requires: {whole: {term: ($ratio 4 2), domain: int}, small: {term: ($mul tile 2), domain: int, le: 128}}
+  accepts: {x: [h, ($mul h tile)]}
 instances: {}
 ",
         );
@@ -427,7 +428,7 @@ instances: {}
     #[test]
     fn no_determinacy_list_beyond_profile() {
         let (_, t) = template(
-            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* h w), (+ h w)]}}",
+            "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($mul h w), ($add h w)]}}",
         );
         assert_eq!(t.determinacy, None);
     }
@@ -442,8 +443,8 @@ instances: {}
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}, u: {domain: rat}}
-  rules: {sum: (= n (+ h w))}
-  accepts: {a: [(+ h (* k w)), (- h w), (+ h w)], p: [(+ s (* (- n 5) t)), (- s t)], b: [(* u k)]}
+  rules: {sum: ($eq n ($add h w))}
+  accepts: {a: [($add h ($mul k w)), ($sub h w), ($add h w)], p: [($add s ($mul ($sub n 5) t)), ($sub s t)], b: [($mul u k)]}
 instances: {}
 ",
         );
@@ -464,7 +465,7 @@ instances: {}
             items,
             [
                 "[\"accepts.a[0]\", \"accepts.a[1]\"] [\"h\", \"w\"]",
-                "accepts.b[0].*[1] pruned: false",
+                "accepts.b[0].$mul[1] pruned: false",
             ]
         );
     }
@@ -478,8 +479,8 @@ instances: {}
 contract:
   params: {{tile: {{domain: {tile}}}}}
   for_some: {{b: {{domain: int, ge: 1}}, h_win: {{domain: int, ge: 1}}, w_win: {{domain: int, ge: 1}}, c: {{domain: int, ge: 1}}}}
-  accepts: {{a: [b, (+ (* h_win tile) 2), (+ (* w_win tile) 2), c]}}
-  yields: {{b: [b, h_win, w_win, (* c 8)]}}
+  accepts: {{a: [b, ($add ($mul h_win tile) 2), ($add ($mul w_win tile) 2), c]}}
+  yields: {{b: [b, h_win, w_win, ($mul c 8)]}}
 instances: {{}}
 "
             )
@@ -488,8 +489,8 @@ instances: {{}}
         assert_eq!(
             lines(&requirements(&t)),
             [
-                "accepts.a[1].+[0].*[1] {domain: rat, ne: 0} [] pruned",
-                "accepts.a[2].+[0].*[1] {domain: rat, ne: 0} [] pruned",
+                "accepts.a[1].$add[0].$mul[1] {domain: rat, ne: 0} [] pruned",
+                "accepts.a[2].$add[0].$mul[1] {domain: rat, ne: 0} [] pruned",
             ]
         );
         // With tile an int, nothing covers the first, and the first covers the
@@ -498,8 +499,8 @@ instances: {{}}
         assert_eq!(
             lines(&requirements(&t)),
             [
-                "accepts.a[1].+[0].*[1] {domain: rat, ne: 0} []",
-                "accepts.a[2].+[0].*[1] {domain: rat, ne: 0} [] pruned",
+                "accepts.a[1].$add[0].$mul[1] {domain: rat, ne: 0} []",
+                "accepts.a[2].$add[0].$mul[1] {domain: rat, ne: 0} [] pruned",
             ]
         );
     }

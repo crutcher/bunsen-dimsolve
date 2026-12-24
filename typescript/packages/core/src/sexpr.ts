@@ -94,10 +94,10 @@ function classify(t: Tree, at: Path, problems: Problem[]): Expr | undefined {
  *
  * @example
  * ```ts
- * parseExpr("(+ (* h_win tile) 2)", "accepts.a[1]");
- * // { expr: { kind: "list", op: "+", args: [{ kind: "list", op: "*", at: "accepts.a[1].+[0]", … }, …], … } }
+ * parseExpr("($add ($mul h_win tile) 2)", "accepts.a[1]");
+ * // { expr: { kind: "list", op: "+", args: [{ kind: "list", op: "*", at: "accepts.a[1].$add[0]", … }, …], … } }
  * parseExpr("(foo $x)", "x").problems; // [{ at: "x", code: "syntax", … }, { at: "x.foo[0]", code: "syntax", … }]
- * parseExpr("(neg h w)", "x").problems; // [{ at: "x", code: "arity", … }]
+ * parseExpr("($neg h w)", "x").problems; // [{ at: "x", code: "arity", … }]
  * ```
  */
 export function parseExpr(text: string, at: Path): { readonly expr: Expr } | { readonly problems: Problem[] } {
@@ -116,8 +116,8 @@ export function parseExpr(text: string, at: Path): { readonly expr: Expr } | { r
  *
  * @example
  * ```ts
- * const r = parseExpr("( <  (* 2 pad)  6/4 )", "x");
- * if ("expr" in r) printExpr(r.expr); // "(< (* 2 pad) 3/2)"
+ * const r = parseExpr("( $lt  ($mul 2 pad)  6/4 )", "x");
+ * if ("expr" in r) printExpr(r.expr); // "($lt ($mul 2 pad) 3/2)"
  * ```
  */
 export function printExpr(e: Expr): string {

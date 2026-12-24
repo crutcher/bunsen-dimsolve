@@ -5,7 +5,7 @@ contract:
     w: {domain: int, le: 4, latent: true}
     p: {domain: int, latent: true}
     q: {domain: int, ge: 1, le: 3, latent: true}
-  let: {rows: "(+ (* 2 h) 1)", cols: "(- 14 (* 3 w))", mix: "(+ (* 2 p) (* 6 q) 1)"}
+  let: {rows: "($add ($mul 2 h) 1)", cols: "($sub 14 ($mul 3 w))", mix: "($add ($mul 2 p) ($mul 6 q) 1)"}
   accepts:
     x: [rows, cols, mix]
 invocations:

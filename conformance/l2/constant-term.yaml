@@ -1,9 +1,9 @@
 # A term that reads only constants is its value in a coefficient, not a
-# symbol: (max 1 2) is 2, so a₀ and a₁ have the same coefficients, a₁ adds no
+# symbol: ($max 1 2) is 2, so a₀ and a₁ have the same coefficients, a₁ adds no
 # rank, and h and w are free.
 contract:
   for_some:
     h: {domain: rat}
     w: {domain: rat}
   accepts:
-    a: [(+ h (* (max 1 2) w)), (+ h (* 2 w))]
+    a: [($add h ($mul ($max 1 2) w)), ($add h ($mul 2 w))]

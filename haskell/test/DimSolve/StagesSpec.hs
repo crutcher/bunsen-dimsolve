@@ -44,7 +44,7 @@ import Test.Tasty.QuickCheck (
 
 -- * The tree
 
--- | Whether an expression writes an @if@ in a short form.
+-- | Whether an expression writes an @$if@ in a short form.
 shortIf :: Expr -> Bool
 shortIf = \case
     Apply If args | length args < 3 -> True
@@ -68,7 +68,7 @@ treeReadsBack = forAll genCase $ \c ->
             . cover 30 (isJust (caseInstances c)) "instances"
             . cover 30 (isJust (contractParams (caseContract c))) "params"
             . cover 30 (not (null (caseInvocations c))) "invocations"
-            . cover 5 (any shortIf (written c)) "an if in a short form"
+            . cover 5 (any shortIf (written c)) "an $if in a short form"
             . cover 30 (any (isJust . definitionMembership . snd) (contractLet (caseContract c))) "a long let"
             . counterexample (T.unpack text)
             $ readCase (encodeUtf8 text) === Right c
@@ -87,7 +87,7 @@ name = either (error . show) id . mkName
 {- | A contract that some level solves, from the generators of
 "DimSolve.PlanSpec", with more around it: a yielded shape, a comparison rule,
 a declared requirement under a guard, whose side may be a compound term, a
-sym with a membership, a requirement under an @if@'s guard or a @^@'s, the
+sym with a membership, a requirement under an @$if@'s guard or a @$pow@'s, the
 accepted shapes in either order, @params: {}@ and @instances: {}@ when there
 are no parameters, and an invocation.
 -}
@@ -117,13 +117,13 @@ decorate (Case c instances _) = do
     guardedDim <-
         elements
             [ Nothing
-            , -- The divisor v, under the guard [>, {term: g[0]/0/0}, 0].
+            , -- The divisor v, under the guard [$gt, {term: g[0]/0/0}, 0].
               Just
                 ( Apply
                     If
                     [Compare Gt (Apply Add [Ref v, Number 1]) (Number 0), Apply Quot [Number 6, Ref v], Number 1]
                 )
-            , -- The base, under the guard [<, {term: g[0]/1}, 0].
+            , -- The base, under the guard [$lt, {term: g[0]/1}, 0].
               Just (Apply Pow [Apply Add [Ref v, Number 1], Apply Sub [Ref v, Ref v]])
             ]
     emptyInstances <- elements [False, True]
@@ -187,8 +187,8 @@ systemLoads = forAll genStaged $ \(kind, c) ->
             . cover 30 (not (null (contractRequires contract'))) "a declared requirement"
             . cover 8 (length (contractAccepts contract') > 1) "two accepted shapes"
             . cover 10 (caseInstances c == Just []) "instances: {}"
-            . cover 10 (any ifGuard guards) "a requirement under an if's guard, a side a term"
-            . cover 10 (any powerGuard guards) "a requirement under a ^'s guard, a side a term"
+            . cover 10 (any ifGuard guards) "a requirement under an $if's guard, a side a term"
+            . cover 10 (any powerGuard guards) "a requirement under a $pow's guard, a side a term"
             . cover
                 10
                 (any compoundSide (concat [declaredWhen q | (_, q) <- contractRequires contract']))
@@ -204,7 +204,7 @@ systemLoads = forAll genStaged $ \(kind, c) ->
         _ -> False
     guardsOf r = concatMap impliedGuards (discoveredRules r <> callRequirements r)
     ifGuard = \case
-        Guard _ (SideAt at (Apply _ _)) _ -> case T.breakOnEnd ".if[0]." (renderPath at) of
+        Guard _ (SideAt at (Apply _ _)) _ -> case T.breakOnEnd ".$if[0]." (renderPath at) of
             (before, rel) -> not (T.null before) && "[0]" `T.isSuffixOf` rel && not ("." `T.isInfixOf` rel)
         _ -> False
     powerGuard = \case
@@ -240,9 +240,9 @@ systemExample =
             , "  accepts: {x: 1}"
             , "  syms: []"
             , "  terms:"
-            , "    \"accepts.x[0]\": {apply: +, args: [{term: \"accepts.x[0].+[0]\"}, 2], time: call}"
-            , "    \"accepts.x[0].+[0]\": {apply: \"*\", args: [h, tile], time: call}"
-            , "    \"yields.y[0]\": {apply: div, args: [64, tile], time: parameter}"
+            , "    \"accepts.x[0]\": {apply: $add, args: [{term: \"accepts.x[0].$add[0]\"}, 2], time: call}"
+            , "    \"accepts.x[0].$add[0]\": {apply: $mul, args: [h, tile], time: call}"
+            , "    \"yields.y[0]\": {apply: $div, args: [64, tile], time: parameter}"
             , "  yields: {y: [{term: \"yields.y[0]\"}]}"
             , "  equations:"
             , "    - {at: \"accepts.x[0]\", left: {given: \"$accept.x[0]\"}, right: {term: \"accepts.x[0]\"}}"
@@ -252,7 +252,7 @@ systemExample =
             , "    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}"
             , "  requirements:"
             , "    - {at: \"yields.y[0]\", of: {term: \"yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
-            , "    - {at: \"yields.y[0].div[1]\", of: tile, membership: {domain: rat, gt: 0}, time: parameter}"
+            , "    - {at: \"yields.y[0].$div[1]\", of: tile, membership: {domain: rat, gt: 0}, time: parameter}"
             , "  instances:"
             , "    t32: {tile: 32}"
             ]
@@ -265,13 +265,13 @@ systemExample =
             [ "contract:"
             , "  params: {tile: {domain: int_ge_1}}"
             , "  for_some: {h: {domain: int, ge: 1}}"
-            , "  accepts: {x: [(+ (* h tile) 2)]}"
-            , "  yields: {y: [(div 64 tile)]}"
+            , "  accepts: {x: [($add ($mul h tile) 2)]}"
+            , "  yields: {y: [($div 64 tile)]}"
             , "instances:"
             , "  t32: {tile: 32}"
             ]
 
--- | A case with a guard of each kind: a declared requirement's, an @if@'s and a @^@'s, each with a side a term.
+-- | A case with a guard of each kind: a declared requirement's, an @$if@'s and a @$pow@'s, each with a side a term.
 guarded :: B.ByteString
 guarded =
     B.intercalate
@@ -279,9 +279,9 @@ guarded =
         [ "contract:"
         , "  params: {t: {domain: rat}}"
         , "  for_some: {h: {domain: int}}"
-        , "  requires: {q: {term: (/ 1 h), domain: rat, when: [(> (* h 2) 0)]}}"
+        , "  requires: {q: {term: ($ratio 1 h), domain: rat, when: [($gt ($mul h 2) 0)]}}"
         , "  accepts: {x: [h]}"
-        , "  yields: {y: [(if (> (+ t 1) 0) (/ 6 t) 1), (^ h (- h h))]}"
+        , "  yields: {y: [($if ($gt ($add t 1) 0) ($ratio 6 t) 1), ($pow h ($sub h h))]}"
         , "instances: {i: {t: 1}}"
         ]
 
@@ -302,7 +302,7 @@ guardsAsRelations = do
             [ "checks:"
             , "  - {at: \"accepts.x[0]\", of: {given: \"$accept.x[0]\"}, membership: {domain: int, ge: 1}}"
             , "  - {at: for_some.h, of: h, membership: {domain: int}}"
-            , "  - {at: requires.q, of: {term: requires.q.term}, membership: {domain: rat}, when: [[\">\", {term: \"requires.q.when[0].>[0]\"}, 0]]}"
+            , "  - {at: requires.q, of: {term: requires.q.term}, membership: {domain: rat}, when: [[$gt, {term: \"requires.q.when[0].$gt[0]\"}, 0]]}"
             ]
         )
         @?= []
@@ -311,12 +311,12 @@ guardsAsRelations = do
         ( B.intercalate
             "\n"
             [ "requirements:"
-            , "  - {at: \"requires.q.term./[1]\", of: h, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"requires.q.when[0].>[0]\"}, 0]], time: call}"
+            , "  - {at: \"requires.q.term.$ratio[1]\", of: h, membership: {domain: rat, ne: 0}, when: [[$gt, {term: \"requires.q.when[0].$gt[0]\"}, 0]], time: call}"
             , "  - {at: \"yields.y[0]\", of: {term: \"yields.y[0]\"}, membership: {domain: int, ge: 1}, time: parameter}"
-            , "  - {at: \"yields.y[0].if[1]./[1]\", of: t, membership: {domain: rat, ne: 0}, when: [[\">\", {term: \"yields.y[0].if[0].>[0]\"}, 0]], time: parameter}"
+            , "  - {at: \"yields.y[0].$if[1].$ratio[1]\", of: t, membership: {domain: rat, ne: 0}, when: [[$gt, {term: \"yields.y[0].$if[0].$gt[0]\"}, 0]], time: parameter}"
             , "  - {at: \"yields.y[1]\", of: {term: \"yields.y[1]\"}, membership: {domain: int, ge: 1}, time: call}"
-            , "  - {at: \"yields.y[1].^[0]\", of: h, membership: {domain: rat, ne: 0}, when: [[<, {term: \"yields.y[1].^[1]\"}, 0]], time: call}"
-            , "  - {at: \"yields.y[1].^[1]\", of: {term: \"yields.y[1].^[1]\"}, membership: {domain: int}, time: call}"
+            , "  - {at: \"yields.y[1].$pow[0]\", of: h, membership: {domain: rat, ne: 0}, when: [[$lt, {term: \"yields.y[1].$pow[1]\"}, 0]], time: call}"
+            , "  - {at: \"yields.y[1].$pow[1]\", of: {term: \"yields.y[1].$pow[1]\"}, membership: {domain: int}, time: call}"
             ]
         )
         @?= []
@@ -325,13 +325,13 @@ guardsAsRelations = do
         ( B.intercalate
             "\n"
             [ "terms:"
-            , "  requires.q.term: {apply: /, args: [1, h], time: call}"
-            , "  \"requires.q.when[0].>[0]\": {apply: \"*\", args: [h, 2], time: call}"
-            , "  \"yields.y[0]\": {apply: if, relation: [\">\", {term: \"yields.y[0].if[0].>[0]\"}, 0], args: [{term: \"yields.y[0].if[1]\"}, 1], time: parameter}"
-            , "  \"yields.y[0].if[0].>[0]\": {apply: +, args: [t, 1], time: parameter}"
-            , "  \"yields.y[0].if[1]\": {apply: /, args: [6, t], time: parameter}"
-            , "  \"yields.y[1]\": {apply: ^, args: [h, {term: \"yields.y[1].^[1]\"}], time: call}"
-            , "  \"yields.y[1].^[1]\": {apply: \"-\", args: [h, h], time: call}"
+            , "  requires.q.term: {apply: $ratio, args: [1, h], time: call}"
+            , "  \"requires.q.when[0].$gt[0]\": {apply: $mul, args: [h, 2], time: call}"
+            , "  \"yields.y[0]\": {apply: $if, relation: [$gt, {term: \"yields.y[0].$if[0].$gt[0]\"}, 0], args: [{term: \"yields.y[0].$if[1]\"}, 1], time: parameter}"
+            , "  \"yields.y[0].$if[0].$gt[0]\": {apply: $add, args: [t, 1], time: parameter}"
+            , "  \"yields.y[0].$if[1]\": {apply: $ratio, args: [6, t], time: parameter}"
+            , "  \"yields.y[1]\": {apply: $pow, args: [h, {term: \"yields.y[1].$pow[1]\"}], time: call}"
+            , "  \"yields.y[1].$pow[1]\": {apply: $sub, args: [h, h], time: call}"
             ]
         )
         @?= []
@@ -353,9 +353,9 @@ rounds =
         "\n"
         [ "contract:"
         , "  for_some: {b: {domain: int, ge: 1}, c: {domain: int, ge: 1}, n: {domain: int, ge: 1}, w: {domain: int, ge: 1}}"
-        , "  let: {twice_n: (* 2 n)}"
-        , "  rules: {wide: (= twice_n w), half: (= (+ b c) n), same: (= w (* 2 (+ b c)))}"
-        , "  accepts: {x: [b, c, (+ b c)]}"
+        , "  let: {twice_n: ($mul 2 n)}"
+        , "  rules: {wide: ($eq twice_n w), half: ($eq ($add b c) n), same: ($eq w ($mul 2 ($add b c)))}"
+        , "  accepts: {x: [b, c, ($add b c)]}"
         , "  yields: {y: [n, w]}"
         ]
 
@@ -401,12 +401,12 @@ tests =
             , testCase "a key in its place, and a section with no entries left out" $
                 renderOut (readOut "invocations: {}\ncontract: {yields: {y: [1]}, rules: {}, for_some: {}}\n")
                     @?= "contract:\n  for_some: {}\n  yields:\n    y: [\"1\"]\n"
-            , testCase "a membership as written, and an if in its short form" $
+            , testCase "a membership as written, and an $if in its short form" $
                 renderOut
                     ( readOut
-                        "contract: {for_some: {v: {domain: int_ge_1, rem: 0, latent: false}}, yields: {y: [(if (< v 2))]}}"
+                        "contract: {for_some: {v: {domain: int_ge_1, rem: 0, latent: false}}, yields: {y: [($if ($lt v 2))]}}"
                     )
-                    @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, latent: false}\n  yields:\n    y: [\"(if (< v 2))\"]\n"
+                    @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, latent: false}\n  yields:\n    y: [\"($if ($lt v 2))\"]\n"
             , testCase "a tree with problems loads as them" $
                 fmap
                     (\case StagedProblems ps -> Just ps; _ -> Nothing)
@@ -444,8 +444,8 @@ tests =
                     ( loadSystem
                         ( encodeUtf8
                             ( T.replace
-                                "\n        - [\">\", {term: \"requires.q.when[0].>[0]\"}, 0]"
-                                " [\"(> (* h 2) 0)\"]"
+                                "\n        - [$gt, {term: \"requires.q.when[0].$gt[0]\"}, 0]"
+                                " [\"($gt ($mul h 2) 0)\"]"
                                 (renderOut (resolveOut (caseOf guarded)))
                             )
                         )
@@ -486,7 +486,7 @@ tests =
                     )
             , testCase "a system whose case has problems" $
                 refusedWith
-                    "the file isn't a system that resolve gives: its case has problems: let.twice_n.*[1]: unknown_name"
+                    "the file isn't a system that resolve gives: its case has problems: let.twice_n.$mul[1]: unknown_name"
                     (loadChanged (T.replace "args: [2, n]" "args: [2, m]"))
             ]
         , testGroup

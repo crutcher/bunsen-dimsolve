@@ -13,63 +13,63 @@ system:
     - {name: s, be: {term: let.s.be}, membership: {domain: int, ge: 0}, time: call}
   terms:
     "accepts.x[0]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.x[0].+[0]"}
+        - {term: "accepts.x[0].$add[0]"}
         - 1
       time: call
-    "accepts.x[0].+[0]":
-      apply: ^
+    "accepts.x[0].$add[0]":
+      apply: $pow
       args: [h, 2]
       time: call
     "accepts.x[1]":
-      apply: ^
+      apply: $pow
       args: [s, 2]
       time: call
     "accepts.x[2]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.x[2].+[0]"}
+        - {term: "accepts.x[2].$add[0]"}
         - 10
       time: call
-    "accepts.x[2].+[0]":
-      apply: ^
+    "accepts.x[2].$add[0]":
+      apply: $pow
       args: [c, 3]
       time: call
     "accepts.x[3]":
-      apply: +
+      apply: $add
       args:
-        - {term: "accepts.x[3].+[0]"}
+        - {term: "accepts.x[3].$add[0]"}
         - 1
       time: call
-    "accepts.x[3].+[0]":
-      apply: ^
+    "accepts.x[3].$add[0]":
+      apply: $pow
       args: [r, -2]
       time: call
     "accepts.x[4]":
-      apply: "*"
+      apply: $mul
       args:
         - 9
-        - {term: "accepts.x[4].*[1]"}
+        - {term: "accepts.x[4].$mul[1]"}
       time: call
-    "accepts.x[4].*[1]":
-      apply: ^
+    "accepts.x[4].$mul[1]":
+      apply: $pow
       args: [f, 2]
       time: call
     let.s.be:
-      apply: +
+      apply: $add
       args: [w, 1]
       time: call
     "yields.y[0]":
-      apply: neg
+      apply: $neg
       args: [h]
       time: call
     "yields.y[1]":
-      apply: "*"
+      apply: $mul
       args: [2, r]
       time: call
     "yields.y[2]":
-      apply: "*"
+      apply: $mul
       args: [3, f]
       time: call
   yields:
@@ -96,7 +96,7 @@ system:
     - {at: for_some.r, of: r, membership: {domain: rat, gt: 0}}
     - {at: for_some.w, of: w, membership: {domain: int}}
   requirements:
-    - {at: "accepts.x[3].+[0].^[0]", of: r, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "accepts.x[3].$add[0].$pow[0]", of: r, membership: {domain: rat, ne: 0}, time: call}
     - {at: let.s, of: s, membership: {domain: int, ge: 0}, time: call}
     - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
     - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}

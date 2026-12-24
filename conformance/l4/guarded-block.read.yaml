@@ -8,7 +8,7 @@ contract:
     w: {domain: rat}
   accepts:
     m: [n]
-    a: ["(if (> n 1) (+ h (* (/ 1 d) w)) (+ h w))", "(- h w)"]
+    a: ["($if ($gt n 1) ($add h ($mul ($ratio 1 d) w)) ($add h w))", "($sub h w)"]
 instances:
   zero: {d: 0}
   two: {d: 2}

@@ -482,7 +482,7 @@ mod tests {
                     "membership",
                     Doc::map([("domain", Doc::str("int")), ("ge", Doc::Num(Rat::from(1)))]),
                 ),
-                ("when", Doc::List(vec![Doc::str("(< k 0)")])),
+                ("when", Doc::List(vec![Doc::str("($lt k 0)")])),
                 ("pruned", Doc::Bool(true)),
             ])
         };
@@ -506,7 +506,7 @@ mod tests {
                         "implied",
                         Doc::List(
                             (0..5)
-                                .map(|i| item(&format!("yields.y[{i}].*[{i}].if[1]")))
+                                .map(|i| item(&format!("yields.y[{i}].$mul[{i}].$if[1]")))
                                 .collect(),
                         ),
                     ),
@@ -545,7 +545,7 @@ determination: {outcome: beyond_profile, needs: {level: L1, extensions: []}, at:
 template:
   implied: [{at: a, membership: {domain: int}, pruned: true}]
 instances:
-  v: {outcome: vacuous, at: \"rules.r.=[0]\"}
+  v: {outcome: vacuous, at: \"rules.r.$eq[0]\"}
   r: {outcome: refused, check: rule, at: rules.r}
 invocations:
   j: {outcome: rejected, failures: [{check: rule, at: x}]}

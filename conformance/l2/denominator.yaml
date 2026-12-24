@@ -11,7 +11,7 @@ contract:
     w: {domain: rat}
   accepts:
     m: [n]
-    a: [(+ (/ h n) w), (+ h (* (+ n k) w))]
+    a: [($add ($ratio h n) w), ($add h ($mul ($add n k) w))]
 
 instances:
   zero: {k: 0}

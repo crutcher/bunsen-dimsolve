@@ -10,8 +10,8 @@ determination:
         - {unknown: {remainder: "accepts.a[0]"}, at: "accepts.a[1]", round: 1}
         - {unknown: {quotient: "accepts.a[2]"}, at: "accepts.a[2]", round: 1}
         - {unknown: {remainder: "accepts.a[2]"}, at: "accepts.a[3]", round: 1}
-        - {unknown: h, at: "accepts.a[0].div[0]", round: 2}
-      checks: ["accepts.a[2].div[0]"]
+        - {unknown: h, at: "accepts.a[0].$div[0]", round: 2}
+      checks: ["accepts.a[2].$div[0]"]
 template: {implied: [], determinacy: [], call: []}
 invocations:
   fits:
@@ -22,4 +22,4 @@ invocations:
   apart:
     outcome: rejected
     failures:
-      - {check: equality, at: "accepts.a[2].div[0]", value: 12}
+      - {check: equality, at: "accepts.a[2].$div[0]", value: 12}

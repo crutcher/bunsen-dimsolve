@@ -7,6 +7,6 @@ contract:
     a: {domain: int, latent: maybe}
     b: {domain: true}
   let:
-    s: {be: (* a 2)}
+    s: {be: ($mul a 2)}
   accepts:
     x: [a, b]

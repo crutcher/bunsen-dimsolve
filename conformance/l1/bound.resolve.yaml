@@ -10,21 +10,21 @@ system:
     - {name: sq, be: {term: let.sq.be}, membership: {domain: int, le: 10}, time: call}
   terms:
     "accepts.a[0]":
-      apply: /
+      apply: $ratio
       args: [h, 3]
       time: call
     let.sq.be:
-      apply: "*"
+      apply: $mul
       args: [w, w]
       time: call
     "yields.y[2]":
-      apply: +
+      apply: $add
       args:
-        - {term: "yields.y[2].+[0]"}
+        - {term: "yields.y[2].$add[0]"}
         - 1
       time: call
-    "yields.y[2].+[0]":
-      apply: "*"
+    "yields.y[2].$add[0]":
+      apply: $mul
       args: [w, w]
       time: call
   yields:

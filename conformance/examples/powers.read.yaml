@@ -4,7 +4,7 @@ contract:
     h: {domain: int, ge: 1}
     n: {domain: int}
   accepts:
-    a: ["(^ h 2)", "(^ 2 n)"]
+    a: ["($pow h 2)", "($pow 2 n)"]
 invocations:
   both:
     shapes:

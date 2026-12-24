@@ -22,10 +22,10 @@ resolve):
   values against them, and every implied rule.
 
 >>> let resolved = either (error . show) id . (resolve <=< readCase)
->>> let contract = "{params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [(/ 6 t)], b: [(/ 6 h)]}}"
+>>> let contract = "{params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [($ratio 6 t)], b: [($ratio 6 h)]}}"
 >>> let r = resolved ("contract: " <> contract <> "\ninstances: {}")
 >>> (map (renderPath . impliedAt) (discoveredRules r), map (renderPath . impliedAt) (callRequirements r))
-(["accepts.a[0]./[1]"],["accepts.b[0]./[1]"])
+(["accepts.a[0].$ratio[1]"],["accepts.b[0].$ratio[1]"])
 -}
 module DimSolve.Signature (
     -- * Binding times
@@ -142,11 +142,11 @@ readsWith r known = sort . nub . go
 
 {- | A term's binding time.
 
->>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}, let: {s: (* t 2)}"
+>>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}, let: {s: ($mul t 2)}"
 >>> let text = "contract: {" <> declared <> ", yields: {a: [h]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> let term = either (error . show) id . (readExpr <=< either (error . show) Right . readSExpr)
->>> map (bindingTime r . term) ["(+ 1 2)", "s", "(+ s h)"]
+>>> map (bindingTime r . term) ["($add 1 2)", "s", "($add s h)"]
 [ConstantTime,ParameterTime,CallTime]
 -}
 bindingTime :: Resolved -> Expr -> Time
@@ -187,12 +187,12 @@ whose operand is a constant in its membership, which holds whatever the
 parameters are.
 
 >>> let declared = "params: {t: {domain: rat}}, for_some: {}"
->>> let text = "contract: {" <> declared <> ", accepts: {a: [(if (> t 0) (/ 1 t) (/ 1 2))]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [($if ($gt t 0) ($ratio 1 t) ($ratio 1 2))]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath (impliedAt q), map (renderSExpr . exprSExpr) (impliedWhen q)) | q <- discoveredRules r]
-[("accepts.a[0].if[1]./[1]",["(> t 0)"])]
+[("accepts.a[0].$if[1].$ratio[1]",["($gt t 0)"])]
 >>> [map (fmap renderPath) (impliedGuards q) | q <- discoveredRules r]
-[[Guard {guardRelation = Gt, guardLeft = SideAt "accepts.a[0].if[0].>[0]" (Ref (Name "t")), guardRight = SideAt "accepts.a[0].if[0].>[1]" (Number (0 % 1))}]]
+[[Guard {guardRelation = Gt, guardLeft = SideAt "accepts.a[0].$if[0].$gt[0]" (Ref (Name "t")), guardRight = SideAt "accepts.a[0].$if[0].$gt[1]" (Number (0 % 1))}]]
 -}
 discoveredRules :: Resolved -> [ImpliedRule]
 discoveredRules = discovered ParameterTime
@@ -201,10 +201,10 @@ discoveredRules = discovered ParameterTime
 call-time value, in the order of their paths as text (@spec/stages.md@,
 resolve). Invoke checks each, when its operand is evaluated.
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [(* h 2)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [($mul h 2)]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath at, renderSExpr (exprSExpr e)) | ImpliedRule at e _ _ _ <- callRequirements r]
-[("yields.y[0]","(* h 2)")]
+[("yields.y[0]","($mul h 2)")]
 -}
 callRequirements :: Resolved -> [ImpliedRule]
 callRequirements = discovered CallTime
@@ -282,13 +282,13 @@ parameters are bound, and not all from the text, in the order of their paths
 as text: the parameter-time terms, whose bounds instantiate checks. A term
 under a constant guard that doesn't hold is never computed, and gives none.
 The guards are a declared requirement's @when@ items, for its term, and the
-conditions of the @if@s the term is in ("DimSolve.Operand".'computedTerms').
+conditions of the @$if@s the term is in ("DimSolve.Operand".'computedTerms').
 
 >>> let declared = "params: {t: {domain: int}}, for_some: {h: {domain: int}}"
->>> let text = "contract: {" <> declared <> ", accepts: {a: [(+ h (* t 2))], b: [(if (> t 0) (^ 2 t) h)]}}\ninstances: {}"
+>>> let text = "contract: {" <> declared <> ", accepts: {a: [($add h ($mul t 2))], b: [($if ($gt t 0) ($pow 2 t) h)]}}\ninstances: {}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
 >>> [(renderPath (boundedAt q), map (renderSExpr . exprSExpr) (boundedWhen q)) | q <- parameterTerms r]
-[("accepts.a[0].+[1]",[]),("accepts.b[0].if[1]",["(> t 0)"])]
+[("accepts.a[0].$add[1]",[]),("accepts.b[0].$if[1]",["($gt t 0)"])]
 -}
 parameterTerms :: Resolved -> [BoundedTerm]
 parameterTerms r =

@@ -10,18 +10,18 @@ system:
   syms: []
   terms:
     "accepts.x[0]":
-      apply: if
-      relation: [">", pad, 0]
+      apply: $if
+      relation: [$gt, pad, 0]
       args:
-        - {term: "accepts.x[0].if[1]"}
-        - {term: "accepts.x[0].if[2]"}
+        - {term: "accepts.x[0].$if[1]"}
+        - {term: "accepts.x[0].$if[2]"}
       time: call
-    "accepts.x[0].if[1]":
-      apply: +
+    "accepts.x[0].$if[1]":
+      apply: $add
       args: [h, pad]
       time: call
-    "accepts.x[0].if[2]":
-      apply: "*"
+    "accepts.x[0].$if[2]":
+      apply: $mul
       args: [s, h]
       time: call
   yields: {}

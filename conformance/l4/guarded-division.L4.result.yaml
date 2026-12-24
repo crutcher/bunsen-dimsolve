@@ -12,20 +12,20 @@ determination:
   cases:
     - bindings:
         - {unknown: h, at: "accepts.x[0]", round: 0}
-      checks: ["yields.y[0].if[1].div[0]"]
+      checks: ["yields.y[0].$if[1].$div[0]"]
 template:
   implied:
-    - {at: "yields.z[0].if[1].div[1]", membership: {domain: rat, gt: 0}, when: ["(> u 1)"]}
+    - {at: "yields.z[0].$if[1].$div[1]", membership: {domain: rat, gt: 0}, when: ["($gt u 1)"]}
   determinacy: []
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[0].if[1].div[1]", membership: {domain: rat, gt: 0}, when: ["(> h 3)"]}
+    - {at: "yields.y[0].$if[1].$div[1]", membership: {domain: rat, gt: 0}, when: ["($gt h 3)"]}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
-    - {at: "yields.y[1].if[1].mod[1]", membership: {domain: rat, gt: 0}, when: ["(> h 5)"]}
+    - {at: "yields.y[1].$if[1].$mod[1]", membership: {domain: rat, gt: 0}, when: ["($gt h 5)"]}
     - {at: "yields.z[0]", membership: {domain: int, ge: 1}}
 instances:
   zero: {outcome: instantiated}
-  zero_taken: {outcome: refused, check: membership, at: "yields.z[0].if[1].div[1]", value: 0}
+  zero_taken: {outcome: refused, check: membership, at: "yields.z[0].$if[1].$div[1]", value: 0}
   two: {outcome: instantiated}
 invocations:
   small:
@@ -38,12 +38,12 @@ invocations:
   one:
     outcome: rejected
     failures:
-      - {check: membership, at: "yields.y[0].if[1].div[1]", value: 0}
+      - {check: membership, at: "yields.y[0].$if[1].$div[1]", value: 0}
   both:
     outcome: rejected
     failures:
-      - {check: membership, at: "yields.y[0].if[1].div[1]", value: 0}
-      - {check: membership, at: "yields.y[1].if[1].mod[1]", value: 0}
+      - {check: membership, at: "yields.y[0].$if[1].$div[1]", value: 0}
+      - {check: membership, at: "yields.y[1].$if[1].$mod[1]", value: 0}
   fits:
     outcome: accepted
     witness: {h: 7}

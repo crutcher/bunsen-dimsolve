@@ -12,20 +12,20 @@ leave ℚ, and on a value past the bound (@spec/format.md@, Numbers).
 'applyOperator' is the one place where an operator's value is computed, at
 every stage, so it is the one place where a computed value is checked against
 the bound ("DimSolve.Number".'bounded'): a value past it is no value, as an
-operand outside its membership gives none. A @+@ or a @*@ with more than two
+operand outside its membership gives none. A @$add@ or a @$mul@ with more than two
 arguments is taken from the left, and each of its partial results is a value
 of the node, checked as its result is ('boundedFold'); a power is decided from
 sizes before it is computed ('boundedPower'). No other step on the way to a
 value is checked: an operation's own arithmetic is not a value.
 
-'evalExpr' evaluates @if@ lazily: only the branch its condition picks.
+'evalExpr' evaluates @$if@ lazily: only the branch its condition picks.
 
 >>> let env n = lookup (nameText n) [("h_win", 4), ("tile", 32)]
 >>> let e = Apply Add [Apply Mul [Ref (unsafeName "h_win"), Ref (unsafeName "tile")], Number 2]
 >>> evalExpr env e
 Right (130 % 1)
 >>> either (Left . evalAt) Right (evalExpr env (Apply Add [Number 1, Apply Quot [Number 2, Number 0]]))
-Left [TermStep {stepOp = "+", stepIndex = 1},TermStep {stepOp = "/", stepIndex = 1}]
+Left [TermStep {stepOp = "$add", stepIndex = 1},TermStep {stepOp = "$ratio", stepIndex = 1}]
 -}
 module DimSolve.Eval (
     -- * Operators and relations
@@ -60,7 +60,7 @@ data OperatorError
       OutsideOperand Int Membership
     | -- | A number of arguments the operator does not take, which 'readExpr' never gives.
       WrongArgumentCount
-    | -- | @if@, which takes a relation: 'evalExpr' evaluates it.
+    | -- | @$if@, which takes a relation: 'evalExpr' evaluates it.
       NotAValueOperator
     | -- | The value is past the bound ('DimSolve.Number.isBounded').
       ResultPastBound
@@ -116,14 +116,14 @@ applyOperator op args = case filter broken (operandRules op) of
     -- The divisor is above 0, so the quotient is defined.
     byPositive f a b = maybe (Left WrongArgumentCount) Right (f a b)
 
-{- | The value of one argument of a @+@ or a @*@, given the operator's value,
+{- | The value of one argument of a @$add@ or a @$mul@, given the operator's value,
 the argument's index, and the other arguments' values in order: the way down
 an inversion takes (@spec/stages.md@, Values past the bound). It goes through
 the partial results between the top and the argument, from the last argument
-back: when @(+ x a b)@ must be @v@, the partial @x + a@ is @v − b@, and then
+back: when @($add x a b)@ must be @v@, the partial @x + a@ is @v − b@, and then
 @x@ is @v − b − a@. The partial results to the argument's left are taken
 forward, from the left, as 'applyOperator' takes them. None when a partial
-result is past the bound, or, for @*@, another argument is 0, which an
+result is past the bound, or, for @$mul@, another argument is 0, which an
 inversion's needs refuse first. The argument's own value is not checked here:
 it is the operand's, which its inversion checks.
 
@@ -194,7 +194,7 @@ data EvalProblem
     deriving stock (Eq, Show)
 
 {- | Evaluates an expression, given the values of its names. Arguments are
-evaluated from first to last, and the first fault is reported; @if@ evaluates
+evaluated from first to last, and the first fault is reported; @$if@ evaluates
 only the branch its condition picks, and a short form's missing then branch is
 1, its missing else branch 0 ('expandIf').
 

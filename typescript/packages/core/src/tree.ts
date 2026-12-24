@@ -3,7 +3,7 @@
  *
  * {@link treeData} writes a {@link CaseTree} as the case document that reading gives it back from: keys in the
  * format's order, named maps' entries in the order written, expressions printed, numbers reduced, memberships as
- * written (a named class stays named, a written `rem: 0` stays), `if`'s short forms kept. A section with no entries
+ * written (a named class stays named, a written `rem: 0` stays), `$if`'s short forms kept. A section with no entries
  * is left out, apart from `params` and `instances`, which are written whenever the case writes them, and
  * `for_some`, which is required. {@link readStageData} is the whole file's data: the tree, or read's problems.
  *
@@ -62,9 +62,9 @@ function invocationData(i: InvocationTree): ResultData {
  *
  * @example
  * ```ts
- * const r = readCase("contract: {for_some: {h: {domain: int_ge_1}}, let: {}, accepts: {a: [(if (< h 4) h)]}}");
+ * const r = readCase("contract: {for_some: {h: {domain: int_ge_1}}, let: {}, accepts: {a: [($if ($lt h 4) h)]}}");
  * if (r.ok) treeData(r.tree);
- * // { contract: { for_some: { h: { domain: "int_ge_1" } }, accepts: { a: ["(if (< h 4) h)"] } } }
+ * // { contract: { for_some: { h: { domain: "int_ge_1" } }, accepts: { a: ["($if ($lt h 4) h)"] } } }
  * ```
  */
 export function treeData(t: CaseTree): ResultMap {

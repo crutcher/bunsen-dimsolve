@@ -1,5 +1,5 @@
 # A divisor inside terms that cancel is still checked. In a₀, the coefficient
-# of h is 1 + 1/d - 1/d, which is 1, but the terms (/ h d) take their values
+# of h is 1 + 1/d - 1/d, which is 1, but the terms ($ratio h d) take their values
 # forward, so each divisor's requirement is a call requirement: in zero, d is
 # 0 and fails it, and h and w are tainted. two is accepted.
 contract:
@@ -8,8 +8,8 @@ contract:
     h: {domain: rat}
     w: {domain: rat}
   accepts:
-    m: [(+ d 1)]
-    a: [(+ h w (- (/ h d) (/ h d))), (- h w)]
+    m: [($add d 1)]
+    a: [($add h w ($sub ($ratio h d) ($ratio h d))), ($sub h w)]
 
 invocations:
   zero: {shapes: {m: [1], a: [4, 2]}}

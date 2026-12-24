@@ -1,5 +1,5 @@
 # Resolve's output for operand-domain.yaml.
 outcome: invalid
 problems:
-  - {at: "accepts.a[0]./[1]", code: operand_domain}
-  - {at: "accepts.a[1]./[1]", code: operand_domain}
+  - {at: "accepts.a[0].$ratio[1]", code: operand_domain}
+  - {at: "accepts.a[1].$ratio[1]", code: operand_domain}

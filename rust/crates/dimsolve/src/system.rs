@@ -4,8 +4,8 @@
 //! [`TermId`]: that is its implicit `$n` sym (`spec/stages.md`, resolve), and
 //! the arena is the system of definitional equations. A term knows
 //! its path, its kind and its [`BindingTime`]. Names are resolved to
-//! [`NameRef`]s, `if`'s short forms are written out, and every relation is in a
-//! relation's place.
+//! [`NameRef`]s, `$if`'s short forms are written out, and every relation is in
+//! a relation's place.
 //!
 //! The system also holds the operators' and the positions' [`Requirement`]s,
 //! classified by binding time into the implied rules and the call requirements
@@ -64,7 +64,7 @@ pub struct RuleId(pub usize);
 pub enum Equation {
     /// An accepted dim.
     Dim(DimRef),
-    /// A rule; an equation only when its relation is `=`.
+    /// A rule; an equation only when its relation is `$eq`.
     Rule(RuleId),
     /// An opened division's defining equation: its dividend is its divisor
     /// times its quotient, plus its remainder.
@@ -81,9 +81,9 @@ pub struct DivId(pub usize);
 /// integer and `0 ≤ m < c`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Part {
-    /// The quotient: what `div` and `floor` give, and `ceil` negated.
+    /// The quotient: what `$div` and `$floor` give, and `$ceil` negated.
     Quotient,
-    /// The remainder: what `mod` gives.
+    /// The remainder: what `$mod` gives.
     Remainder,
 }
 
@@ -101,11 +101,11 @@ pub enum Unknown {
     Part(DivId, Part),
 }
 
-/// An opened division (`spec/levels.md`, L3): the terms `div`, `mod`, `floor`
-/// and `ceil` whose dividends print the same, and whose divisors do too, when
-/// the dividend reads a variable and the divisor reads none. `(floor e)` is the
-/// division of `e` by 1, and `(ceil e)` the negation of the quotient of
-/// `(neg e)` by 1.
+/// An opened division (`spec/levels.md`, L3): the terms `$div`, `$mod`,
+/// `$floor` and `$ceil` whose dividends print the same, and whose divisors do
+/// too, when the dividend reads a variable and the divisor reads none.
+/// `($floor e)` is the division of `e` by 1, and `($ceil e)` the negation of
+/// the quotient of `($neg e)` by 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Division {
     /// The path of its first term in path order.
@@ -115,25 +115,25 @@ pub struct Division {
     /// Its first term's first argument: the dividend, or, when
     /// [`negated`](Division::negated), the dividend's negation.
     pub dividend: TermId,
-    /// Whether the first term is a `ceil`, whose dividend is the negation of
+    /// Whether the first term is a `$ceil`, whose dividend is the negation of
     /// its argument.
     pub negated: bool,
     /// The divisor, the first term's second argument; `None` for 1, the
-    /// divisor of `floor` and `ceil`.
+    /// divisor of `$floor` and `$ceil`.
     pub divisor: Option<TermId>,
     /// Its terms, in path order.
     pub terms: Vec<TermId>,
 }
 
 /// What a term of an opened division gives: its division's quotient or
-/// remainder, negated for a `ceil`'s quotient.
+/// remainder, negated for a `$ceil`'s quotient.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Writes {
     /// The division.
     pub division: DivId,
     /// The part the term gives.
     pub part: Part,
-    /// Whether the term is the part's negation: a `ceil`.
+    /// Whether the term is the part's negation: a `$ceil`.
     pub negated: bool,
 }
 
@@ -189,14 +189,14 @@ pub enum TermKind {
     Num(Rat),
     /// A name.
     Ref(NameRef),
-    /// An operator other than `if`, applied to its arguments.
+    /// An operator other than `$if`, applied to its arguments.
     Op(Op, Vec<TermId>),
-    /// `(if p then else)`, with its short forms written out.
+    /// `($if p then else)`, with its short forms written out.
     If(Relation, TermId, TermId),
 }
 
 /// A relation between two terms, in a relation's place: a rule, a guard of
-/// `when`, or an `if`'s condition.
+/// `when`, or an `$if`'s condition.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Relation {
     /// The relation's path.
@@ -303,7 +303,7 @@ pub enum Operand {
     Sym(SymId),
 }
 
-/// One side of a guard: a term, or the constant 0 of `^`'s base guard.
+/// One side of a guard: a term, or the constant 0 of `$pow`'s base guard.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GuardSide {
     /// A written term.
@@ -412,7 +412,7 @@ impl System {
     }
 
     /// A printer for a term: its printed form (`spec/format.md`, Printing),
-    /// with `if`'s long form.
+    /// with `$if`'s long form.
     pub fn print(
         &self,
         id: TermId,
@@ -520,7 +520,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ (div h 4) w)]}}",
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add ($div h 4) w)]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -561,12 +561,12 @@ impl System {
     ///     },
     /// };
     ///
-    /// // (ceil h) is the negation of the quotient of (neg h) by 1, and
-    /// // (mod (neg h) 1) is that division's remainder; (div h w) is not
+    /// // ($ceil h) is the negation of the quotient of ($neg h) by 1, and
+    /// // ($mod ($neg h) 1) is that division's remainder; ($div h w) is not
     /// // opened, since its divisor reads a variable.
     /// let case = read_case(
     ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}},
-    ///                 accepts: {a: [(ceil h), (mod (neg h) 1), (div h w), w]}}",
+    ///                 accepts: {a: [($ceil h), ($mod ($neg h) 1), ($div h w), w]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -612,7 +612,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [(mod h 4), (div h 4), (floor (/ h 3))]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [($mod h 4), ($div h 4), ($floor ($ratio h 3))]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -622,7 +622,7 @@ impl System {
     ///     .map(|e| sys.equation_at(e).to_string())
     ///     .collect();
     /// // Each at its division's first term's first argument.
-    /// assert_eq!(at, ["accepts.a[0].mod[0]", "accepts.a[2].floor[0]"]);
+    /// assert_eq!(at, ["accepts.a[0].$mod[0]", "accepts.a[2].$floor[0]"]);
     /// ```
     pub fn defining_equations(&self) -> Vec<Equation> {
         (0..self.divisions.len())
@@ -648,7 +648,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ (mod h 4) h)]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [($add ($mod h 4) h)]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -712,7 +712,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, let: {s: (* h 2)}, accepts: {a: [(+ s h (div h 2))]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: ($mul h 2)}, accepts: {a: [($add s h ($div h 2))]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -739,7 +739,7 @@ impl System {
     }
 
     /// The written equations of the system, in path order: every accepted dim,
-    /// and every rule whose relation is `=`. A comparison rule is a check,
+    /// and every rule whose relation is `$eq`. A comparison rule is a check,
     /// never an equation. The defining equations, which join them from L3, are
     /// [`defining_equations`](System::defining_equations).
     ///
@@ -754,7 +754,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: (= w (* 2 h)), c: (< h w)},
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: ($eq w ($mul 2 h)), c: ($lt h w)},
     ///                 accepts: {x: [h, h], a: [w]}}",
     /// )
     /// .unwrap();
@@ -792,12 +792,12 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, let: {s: (* h 2), t: s}, accepts: {a: [t]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: ($mul h 2), t: s}, accepts: {a: [t]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let dim = sys.accepts[0].dims[0].term;
-    /// assert_eq!(sys.print(sys.through_syms(dim)).to_string(), "(* h 2)");
+    /// assert_eq!(sys.print(sys.through_syms(dim)).to_string(), "($mul h 2)");
     /// ```
     pub fn through_syms(
         &self,
@@ -908,7 +908,7 @@ impl fmt::Display for Printed<'_> {
             }
             TermKind::If(r, t, e) => write!(
                 f,
-                "(if {} {} {})",
+                "($if {} {} {})",
                 s.print_relation(r),
                 s.print(*t),
                 s.print(*e)
@@ -929,15 +929,15 @@ mod tests {
     fn printing_writes_if_in_full_and_reads_through_syms() {
         let sys = resolve_case(
             &read_case(
-                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {s: (* 2 w)},
-                 accepts: {a: [h, w]}, yields: {y: [(+ (if (< h 6/4)) s)]}}",
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {s: ($mul 2 w)},
+                 accepts: {a: [h, w]}, yields: {y: [($add ($if ($lt h 6/4)) s)]}}",
             )
             .unwrap(),
         )
         .unwrap()
         .system;
         let y = sys.yields[0].dims[0].term;
-        assert_eq!(sys.print(y).to_string(), "(+ (if (< h 3/2) 1 0) s)");
+        assert_eq!(sys.print(y).to_string(), "($add ($if ($lt h 3/2) 1 0) s)");
         let names: Vec<&str> = sys
             .vars_read(y)
             .iter()

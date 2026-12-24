@@ -1,5 +1,5 @@
 # A block's stage is its determinant's in lowest terms. The coefficient
-# (/ (* k n) n) reads n, bound at the call, but it is k, so the determinant,
+# ($ratio ($mul k n) n) reads n, bound at the call, but it is k, so the determinant,
 # -1 - k, is decided at instantiate: a block condition, and the instance with
 # k = -1 is undetermined. n's divisor requirement is still checked at the call.
 contract:
@@ -11,7 +11,7 @@ contract:
     w: {domain: int}
   accepts:
     m: [n]
-    a: [(+ h (* (/ (* k n) n) w)), (- h w)]
+    a: [($add h ($mul ($ratio ($mul k n) n) w)), ($sub h w)]
 
 instances:
   flat: {k: -1}

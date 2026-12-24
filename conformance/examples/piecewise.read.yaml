@@ -7,11 +7,11 @@ contract:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
     c: {domain: int, ge: 1}
-  rules: {narrow: "(< w (* 4 h))"}
+  rules: {narrow: "($lt w ($mul 4 h))"}
   accepts:
-    x: ["(if (> pad 0) (+ h (* 2 pad)) (* s h))", "(abs (- w 4))", c, "(max c h)"]
+    x: ["($if ($gt pad 0) ($add h ($mul 2 pad)) ($mul s h))", "($abs ($sub w 4))", c, "($max c h)"]
   yields:
-    y: ["(min h w)", "(* c 2)"]
+    y: ["($min h w)", "($mul c 2)"]
 instances:
   padded: {pad: 1, s: 0}
   bare: {pad: 0, s: 1}

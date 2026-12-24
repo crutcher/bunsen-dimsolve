@@ -8,7 +8,7 @@ determination:
     - bindings:
         - {unknown: h, at: "accepts.x[0]", round: 0}
         - {unknown: w, at: "accepts.x[1]", round: 0}
-      checks: ["accepts.x[2]", "accepts.x[2].div[0]", "accepts.x[3]", "accepts.x[4]", "accepts.x[5]", rules.even, "rules.even.=[1].mod[0]", "yields.y[0].ceil[0]", "yields.y[2].floor[0]"]
+      checks: ["accepts.x[2]", "accepts.x[2].$div[0]", "accepts.x[3]", "accepts.x[4]", "accepts.x[5]", rules.even, "rules.even.$eq[1].$mod[0]", "yields.y[0].$ceil[0]", "yields.y[2].$floor[0]"]
 template:
   implied: []
   determinacy: []

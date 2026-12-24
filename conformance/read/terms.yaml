@@ -2,11 +2,15 @@
 # its own among them: x[0]'s `neg` has two arguments, and `true` beside it is
 # reserved; x[1]'s `neg` is both wrong in arity and holds a reserved word;
 # x[2]'s head is no operator, and `$x` is no name; x[3] is an empty list; x[4]'s
-# head is a list, so nothing inside it is checked, `true` included.
-# A `$` is outside the name grammar in a name position too: `$b` is `syntax`.
+# head is a list, so nothing inside it is checked, `true` included. Only a
+# `$`-word is an operator: x[5]'s `$neg` is an operator where a value goes,
+# x[6]'s `$foo` is no operator, and x[7]'s `add` is a name, not `$add`; each
+# is `syntax`. A `$` is outside the name grammar in a name position too: `$b`
+# is `syntax`.
 contract:
   for_some:
     a: {domain: int, ge: 1}
     $b: {domain: int}
   accepts:
-    x: [(+ (neg a a) true), (neg a true), (foo $x), (), ((neg a) true)]
+    x: [($add ($neg a a) true), ($neg a true), (foo $x), (), (($neg a) true), ($add a $neg),
+        ($foo a), (add a a)]

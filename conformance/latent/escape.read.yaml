@@ -4,8 +4,8 @@ contract:
     h: {domain: int}
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
-  let: {tokens: "(* gh gw)"}
+  let: {tokens: "($mul gh gw)"}
   accepts:
     t: [tokens]
   yields:
-    z: ["(+ gh h)"]
+    z: ["($add gh h)"]

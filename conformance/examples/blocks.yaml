@@ -11,10 +11,10 @@ contract:
     s: {domain: rat}
     t: {domain: rat}
   rules:
-    sum: (= n (+ h w))                         # binds n, at L0, once the block binds h and w
+    sum: ($eq n ($add h w))                         # binds n, at L0, once the block binds h and w
   accepts:
-    a: [(+ h (* k w)), (- h w), (+ h w)]       # a block: a₀ and a₁ bind h and w; a₂ adds no rank, and is a check
-    p: [(+ s (* (- n 5) t)), (- s t)]          # a block over n, bound at the call: singular when n is 4
+    a: [($add h ($mul k w)), ($sub h w), ($add h w)]       # a block: a₀ and a₁ bind h and w; a₂ adds no rank, and is a check
+    p: [($add s ($mul ($sub n 5) t)), ($sub s t)]          # a block over n, bound at the call: singular when n is 4
   yields:
     y: [n]
 

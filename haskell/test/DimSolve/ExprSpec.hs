@@ -33,11 +33,11 @@ import Test.Tasty.QuickCheck (
     (===),
  )
 
--- | Any name.
+-- | Any name, an operator's word without its @$@ among them.
 genName :: Gen Name
 genName =
     frequency
-        [ (3, elements [n | Right n <- map mkName ["a", "b", "h_win", "tile", "DIV", "y", "n"]])
+        [ (3, elements [n | Right n <- map mkName ["a", "b", "h_win", "tile", "max", "div", "y", "n"]])
         , (1, genFresh)
         ]
   where
@@ -121,15 +121,19 @@ tests =
                     @?= map Right ["h_win", "x1", "a_1_b", "n"]
                 map mkName ["_", "_p", "c_", "a__b", "H", "hWin", "Off", "2x", "a-b", "", "$1", "λ"]
                     @?= replicate 12 (Left NotAName)
-            , testCase "the reserved words: operator words, Python's keywords, YAML's words" $ do
+            , testCase "the reserved words: Python's keywords, YAML's words" $ do
                 filter isReserved ["true", "false", "null", "yes", "no", "on", "off"]
                     @?= ["true", "false", "null", "yes", "no", "on", "off"]
                 filter isReserved ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
-                    @?= ["neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if"]
+                    @?= ["if"]
                 filter isReserved ["class", "lambda", "yield", "async", "match", "case", "type"]
                     @?= ["class", "lambda", "yield", "async", "match", "case", "type"]
                 filter isReserved ["y", "n", "print", "len", "int", "self"] @?= []
-                map mkName ["off", "class", "type"] @?= replicate 3 (Left ReservedWord)
+                map mkName ["off", "class", "type", "if"] @?= replicate 4 (Left ReservedWord)
+            , testCase "an operator's word is a name, and the operator is not" $ do
+                map (fmap nameText . mkName) ["max", "div", "neg", "ratio", "add"]
+                    @?= map Right ["max", "div", "neg", "ratio", "add"]
+                map mkName ["$max", "$div", "$add", "$x", "$"] @?= replicate 5 (Left NotAName)
             , testProperty "a name's text is a name" $
                 forAll genName $
                     \n -> mkName (nameText n) === Right n
@@ -138,24 +142,24 @@ tests =
             "operators"
             [ testCase "the spec's table: spelling, arity and level" $
                 [(operatorWord o, operatorArity o, operatorLevel o) | o <- [minBound ..]]
-                    @?= [ ("+", AtLeast 2, L0)
-                        , ("*", AtLeast 2, L0)
-                        , ("-", Exactly 2, L0)
-                        , ("neg", Exactly 1, L0)
-                        , ("/", Exactly 2, L0)
-                        , ("div", Exactly 2, L3)
-                        , ("mod", Exactly 2, L3)
-                        , ("floor", Exactly 1, L3)
-                        , ("ceil", Exactly 1, L3)
-                        , ("min", AtLeast 2, L4)
-                        , ("max", AtLeast 2, L4)
-                        , ("abs", Exactly 1, L4)
-                        , ("if", Between 1 3, L4)
-                        , ("^", Exactly 2, L5)
+                    @?= [ ("$add", AtLeast 2, L0)
+                        , ("$mul", AtLeast 2, L0)
+                        , ("$sub", Exactly 2, L0)
+                        , ("$neg", Exactly 1, L0)
+                        , ("$ratio", Exactly 2, L0)
+                        , ("$div", Exactly 2, L3)
+                        , ("$mod", Exactly 2, L3)
+                        , ("$floor", Exactly 1, L3)
+                        , ("$ceil", Exactly 1, L3)
+                        , ("$min", AtLeast 2, L4)
+                        , ("$max", AtLeast 2, L4)
+                        , ("$abs", Exactly 1, L4)
+                        , ("$if", Between 1 3, L4)
+                        , ("$pow", Exactly 2, L5)
                         ]
             , testCase "the relations" $
                 [(relationWord r, relationLevel r) | r <- [minBound ..]]
-                    @?= [("=", L0), ("<", L4), ("<=", L4), (">", L4), (">=", L4), ("!=", L4)]
+                    @?= [("$eq", L0), ("$lt", L4), ("$le", L4), ("$gt", L4), ("$ge", L4), ("$ne", L4)]
             ]
         , testGroup
             "reading"
@@ -165,20 +169,40 @@ tests =
                     let text = renderSExpr (exprSExpr e)
                      in (readExpr =<< either (const (Left [])) Right (readSExpr text)) === Right e
             , testProperty "a reserved word as an argument is reserved_name, at its path" $
-                replaced (elements ["div", "true", "off", "class", "type"]) ReservedName
+                replaced (elements ["if", "true", "off", "class", "type"]) ReservedName
             , testProperty "a token that is no atom is syntax, at its path" $
-                replaced (elements ["1.5", "007", "a-b", "+", "3/0", "λ", "Off", "NULL", "_p", "a__b"]) Syntax
+                replaced
+                    ( elements
+                        [ "1.5"
+                        , "007"
+                        , "a-b"
+                        , "+"
+                        , "3/0"
+                        , "λ"
+                        , "Off"
+                        , "NULL"
+                        , "_p"
+                        , "a__b"
+                        , "$x"
+                        , "$foo"
+                        , "$add"
+                        , "$neg"
+                        , "$lt"
+                        ]
+                    )
+                    Syntax
             , testProperty "a wrong number of arguments is arity, at the list's path" wrongArity
             , testProperty "a list headed by no operator is syntax, at its path" $
                 forAll genApplied $ \e ->
                     let s = exprSExpr e
                      in forAll (elements (listPaths s)) $ \p ->
-                            readExpr (modifyAt p unhead s) === Left [(tagged s p, Syntax)]
+                            forAll (elements ["f", "add", "max", "if", "1", "$foo", "$x", "+"]) $ \h ->
+                                readExpr (modifyAt p (unhead h) s) === Left [(tagged s p, Syntax)]
             , testCase "the spec's examples" $ do
                 let read' t = either (const (Left [])) readExpr (readSExpr t)
-                read' "(<= (* area c) 1048576)"
+                read' "($le ($mul area c) 1048576)"
                     @?= Right (Compare Le (Apply Mul [ref "area", ref "c"]) (Number 1048576))
-                read' "(if (< offset 0) (+ pad (neg offset)) pad)"
+                read' "($if ($lt offset 0) ($add pad ($neg offset)) pad)"
                     @?= Right
                         ( Apply
                             If
@@ -188,18 +212,29 @@ tests =
                             ]
                         )
                 read' "-129/32" @?= Right (Number (-129 % 32))
-                read' "(= a)" @?= Left [([], Arity)]
-                read' "(if (< a 0))" @?= Right (Apply If [Compare Lt (ref "a") (Number 0)])
-                read' "(if (< a 0) a)" @?= Right (Apply If [Compare Lt (ref "a") (Number 0), ref "a"])
-                map read' ["(if)", "(if (< a 0) 1 2 3)"] @?= [Left [([], Arity)], Left [([], Arity)]]
-                read' "(+ (= a b) c)"
+                read' "($eq a)" @?= Left [([], Arity)]
+                read' "($if ($lt a 0))" @?= Right (Apply If [Compare Lt (ref "a") (Number 0)])
+                read' "($if ($lt a 0) a)" @?= Right (Apply If [Compare Lt (ref "a") (Number 0), ref "a"])
+                map read' ["($if)", "($if ($lt a 0) 1 2 3)"] @?= [Left [([], Arity)], Left [([], Arity)]]
+                read' "($add ($eq a b) c)"
                     @?= Right (Apply Add [Compare Eq (ref "a") (ref "b"), ref "c"])
+            , testCase "the first token is the operator or relation, and only it is" $ do
+                let read' t = either (const (Left [])) readExpr (readSExpr t)
+                read' "($add a $x)" @?= Left [([TermStep "$add" 1], Syntax)]
+                read' "($add a $neg)" @?= Left [([TermStep "$add" 1], Syntax)]
+                read' "($foo a)" @?= Left [([], Syntax)]
+                read' "(add a b)" @?= Left [([], Syntax)]
+                read' "(foo $x)" @?= Left [([], Syntax), ([TermStep "foo" 0], Syntax)]
+                read' "$add" @?= Left [([], Syntax)]
+                read' "($max max div)" @?= Right (Apply Max [ref "max", ref "div"])
+                read' "($div div 2)" @?= Right (Apply Div [ref "div", Number 2])
+                read' "($add if 1)" @?= Left [([TermStep "$add" 0], ReservedName)]
             ]
         ]
   where
     ref t = either (error . show) Ref (mkName t)
-    unhead = \case
-        List (_ : args) -> List (Atom "f" : args)
+    unhead h = \case
+        List (_ : args) -> List (Atom h : args)
         other -> other
 
 roundTrip :: Property

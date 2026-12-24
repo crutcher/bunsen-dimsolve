@@ -4,7 +4,7 @@
  * Paths are contract-relative. A contract path starts at one of the contract's sections, with no root, joins keys
  * with `.` and list items as `[i]`: `accepts.a[1]`. A term path adds a step `.op[i]` for each list it steps into,
  * with `op` the list's first token as written and `i` the argument's index, the operator not counted:
- * `accepts.a[1].+[0].*[1]`. A path outside the contract starts with `$`: a caller's values, `$values.<name>` and
+ * `accepts.a[1].$add[0].$mul[1]`. A path outside the contract starts with `$`: a caller's values, `$values.<name>` and
  * `$accept.<shape>[i]`, and the case document, `$case` and `$case.<keys>`. Every list a result gives (problems,
  * requirements, failures) is ordered by its paths compared as text, by code point, which {@link compareText} gives.
  *
@@ -55,8 +55,8 @@ export function itemPath(parent: Path, i: number): Path {
  *
  * @example
  * ```ts
- * termPath("accepts.a[1]", "+", 0); // "accepts.a[1].+[0]"
- * termPath(termPath("accepts.a[1]", "+", 0), "*", 1); // "accepts.a[1].+[0].*[1]"
+ * termPath("accepts.a[1]", "+", 0); // "accepts.a[1].$add[0]"
+ * termPath(termPath("accepts.a[1]", "+", 0), "*", 1); // "accepts.a[1].$add[0].$mul[1]"
  * ```
  */
 export function termPath(parent: Path, op: string, i: number): Path {

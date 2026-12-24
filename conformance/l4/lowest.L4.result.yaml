@@ -8,12 +8,12 @@ signature:
 determination:
   outcome: solvable
   cases:
-    - when: ["(>= (* 2 w) (+ w h))"]
+    - when: ["($ge ($mul 2 w) ($add w h))"]
       bindings:
         - {unknown: h, at: "accepts.x[0]", round: 1}
         - {unknown: w, at: "accepts.x[1]", round: 2}
       checks: []
-    - when: ["(> (+ w h) (* 2 w))"]
+    - when: ["($gt ($add w h) ($mul 2 w))"]
       bindings:
         - {unknown: h, at: "accepts.x[0]", round: 1}
         - {unknown: w, at: "accepts.x[1]", round: 2}

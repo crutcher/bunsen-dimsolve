@@ -4,7 +4,7 @@
  *
  * An equation **defines** an unknown when the unknown occurs in it once, counting through syms, every other
  * variable it reads is bound, and each operator on the way down from the side that holds it can be inverted for
- * it: `+`, `-` and `neg` always; `*` when every other factor is nonzero; `/` with the unknown in the numerator when
+ * it: `$add`, `$sub` and `$neg` always; `$mul` when every other factor is nonzero; `$ratio` with the unknown in the numerator when
  * the divisor is nonzero, and with the unknown in the divisor when the numerator is nonzero. With the unknown in the
  * divisor, the value the quotient must take must be nonzero too. {@link findWay} finds the way, {@link
  * stepRequirements} lists each step's requirements, and {@link invertStep} gives the value one step down.
@@ -29,7 +29,7 @@ import {
 } from "./system.js";
 
 /** The operators L1 inverts. */
-export const INVERTIBLE: ReadonlySet<ArithOperator> = new Set(["+", "-", "neg", "*", "/"]);
+export const INVERTIBLE: ReadonlySet<ArithOperator> = new Set(["$add", "$sub", "$neg", "$mul", "$ratio"]);
 
 /** One step on the way down: an operator, and the argument that holds the unknown. */
 export interface Step {
@@ -52,11 +52,11 @@ export interface Way {
 
 /** A requirement that inverting one step puts on a value, beside the operator's own. */
 export type StepRequirement =
-  /** The operand at `index` must be nonzero: an other factor of `*`, or the numerator of `/`. */
+  /** The operand at `index` must be nonzero: an other factor of `$mul`, or the numerator of `$ratio`. */
   | { readonly kind: "operand"; readonly index: number }
-  /** The divisor of `/`, with the unknown in the numerator, must be nonzero: the operator's own requirement. */
+  /** The divisor of `$ratio`, with the unknown in the numerator, must be nonzero: the operator's own requirement. */
   | { readonly kind: "divisor"; readonly index: 1 }
-  /** The value the quotient must take must be nonzero: `/`, with the unknown in the divisor. */
+  /** The value the quotient must take must be nonzero: `$ratio`, with the unknown in the divisor. */
   | { readonly kind: "quotient" };
 
 /**
@@ -65,7 +65,7 @@ export type StepRequirement =
  *
  * @example
  * ```ts
- * // With `let: {s: (+ h h)}` and `accepts: {a: [(+ h (* 2 s))]}`:
+ * // With `let: {s: ($add h h)}` and `accepts: {a: [($add h ($mul 2 s))]}`:
  * occurrences(system, system.accepts[0].dims[0], "h"); // 3
  * ```
  */
@@ -94,7 +94,7 @@ export function occurrences(system: Pick<System, "syms">, t: Term, name: string)
  *
  * @example
  * ```ts
- * // With `let: {s: (+ h 1), r: s}`:
+ * // With `let: {s: ($add h 1), r: s}`:
  * throughSyms(system, { kind: "sym", name: "r", at: "" }).at; // "let.s"
  * ```
  */
@@ -116,9 +116,9 @@ export function throughSyms(system: Pick<System, "syms">, t: Term): Term {
  *
  * @example
  * ```ts
- * // With `accepts: {a: [(+ (* h tile) 2)]}`:
+ * // With `accepts: {a: [($add ($mul h tile) 2)]}`:
  * findWay(system, system.accepts[0].dims[0], "h", (t) => times.term(t), "call")?.steps.map((s) => [s.node.op, s.index]);
- * // [["+", 0], ["*", 0]]
+ * // [["$add", 0], ["$mul", 0]]
  * ```
  */
 export function findWay(
@@ -135,8 +135,8 @@ export function findWay(
     if (t.kind === "var") return t.name === name ? { steps } : undefined;
     if (t.kind === "part") {
       if (partKey(t.part, t.division) !== name) return undefined;
-      // A ceil is its quotient negated: one more step, with no operand but the unknown.
-      if (t.written?.op === "ceil") steps.push({ node: t.written, index: 0, time: valueTime });
+      // A `$ceil` is its quotient negated: one more step, with no operand but the unknown.
+      if (t.written?.op === "$ceil") steps.push({ node: t.written, index: 0, time: valueTime });
       return { steps };
     }
     if (t.kind !== "op" || !INVERTIBLE.has(t.op)) return undefined;
@@ -155,18 +155,18 @@ export function findWay(
  *
  * @example
  * ```ts
- * stepRequirements({ node: productOf2HK, index: 1 }); // (* 2 h k), for h
+ * stepRequirements({ node: productOf2HK, index: 1 }); // ($mul 2 h k), for h
  * // [{ kind: "operand", index: 0 }, { kind: "operand", index: 2 }]
- * stepRequirements({ node: quotientOf6Q, index: 1 }); // (/ 6 q), for q
+ * stepRequirements({ node: quotientOf6Q, index: 1 }); // ($ratio 6 q), for q
  * // [{ kind: "operand", index: 0 }, { kind: "quotient" }]
  * ```
  */
 export function stepRequirements(step: Pick<Step, "node" | "index">): StepRequirement[] {
   const { node, index } = step;
   switch (node.op) {
-    case "*":
+    case "$mul":
       return node.args.flatMap((_, j) => (j === index ? [] : [{ kind: "operand", index: j } as const]));
-    case "/":
+    case "$ratio":
       return index === 0 ? [{ kind: "divisor", index: 1 }] : [{ kind: "operand", index: 0 }, { kind: "quotient" }];
     default:
       return [];
@@ -178,7 +178,7 @@ export function stepRequirements(step: Pick<Step, "node" | "index">): StepRequir
  *
  * @example
  * ```ts
- * requirementAt(step, { kind: "quotient" }); // "rules.ratio.=[0]"
+ * requirementAt(step, { kind: "quotient" }); // "rules.ratio.$eq[0]"
  * ```
  */
 export function requirementAt(step: Pick<Step, "node">, r: StepRequirement): Path {
@@ -191,9 +191,9 @@ export function requirementAt(step: Pick<Step, "node">, r: StepRequirement): Pat
  *
  * @example
  * ```ts
- * invertStep("-", 1, Rat.of(3n), [Rat.of(10n), Rat.ZERO])?.toString(); // "7": 10 - 7 = 3
- * invertStep("/", 1, Rat.of(3n), [Rat.of(6n), Rat.ZERO])?.toString(); // "2": 6 / 2 = 3
- * invertStep("*", 0, Rat.of(6n), [Rat.ZERO, Rat.ZERO]); // undefined: the other factor is 0
+ * invertStep("$sub", 1, Rat.of(3n), [Rat.of(10n), Rat.ZERO])?.toString(); // "7": 10 - 7 = 3
+ * invertStep("$ratio", 1, Rat.of(3n), [Rat.of(6n), Rat.ZERO])?.toString(); // "2": 6 / 2 = 3
+ * invertStep("$mul", 0, Rat.of(6n), [Rat.ZERO, Rat.ZERO]); // undefined: the other factor is 0
  * ```
  */
 export function invertStep(op: ArithOperator, index: number, v: Rat, args: readonly Rat[]): Rat | undefined {
@@ -211,33 +211,33 @@ export type Inverted =
   | { readonly kind: "bound"; readonly reads: readonly number[] };
 
 /**
- * Inverts one step, through the partial results of a `+` or a `*` (spec/stages.md, Values past the bound). The way
- * down goes through the partials between the top and the unknown: when `(+ x a b)` must be `v`, the partial `x + a`
- * is `v − b`, and then `x` is `v − b − a`. The partials to the unknown's left are taken forward: in `(+ a b x)`,
+ * Inverts one step, through the partial results of a `$add` or a `$mul` (spec/stages.md, Values past the bound). The way
+ * down goes through the partials between the top and the unknown: when `($add x a b)` must be `v`, the partial `x + a`
+ * is `v − b`, and then `x` is `v − b − a`. The partials to the unknown's left are taken forward: in `($add a b x)`,
  * `a + b` is checked before `x` is `v − (a + b)`. Each partial is a value, and one past the bound leaves the unknown
  * with none. The value the argument itself must take is not checked here: it is the next node's.
  *
  * @example
  * ```ts
  * const big = Rat.of(2n ** 53n - 1n);
- * invertBounded("+", 0, Rat.of(5n), [Rat.ZERO, big, big.neg()]); // { kind: "bound", reads: [0, 2] }: x + big = 5 + big
- * invertBounded("+", 1, Rat.of(5n), [big.neg(), Rat.ZERO, big]); // { kind: "value", value: 5 }
+ * invertBounded("$add", 0, Rat.of(5n), [Rat.ZERO, big, big.neg()]); // { kind: "bound", reads: [0, 2] }: x + big = 5 + big
+ * invertBounded("$add", 1, Rat.of(5n), [big.neg(), Rat.ZERO, big]); // { kind: "value", value: 5 }
  * ```
  */
 export function invertBounded(op: ArithOperator, index: number, v: Rat, args: readonly Rat[]): Inverted {
-  if ((op === "+" || op === "*") && args.length > 2) return invertFold(op, index, v, args);
+  if ((op === "$add" || op === "$mul") && args.length > 2) return invertFold(op, index, v, args);
   const value = invertBinary(op, index, v, args);
   return value === undefined ? { kind: "none" } : { kind: "value", value };
 }
 
-function invertFold(op: "+" | "*", index: number, v: Rat, args: readonly Rat[]): Inverted {
-  const undo = (x: Rat, y: Rat) => (op === "+" ? x.sub(y) : x.div(y));
+function invertFold(op: "$add" | "$mul", index: number, v: Rat, args: readonly Rat[]): Inverted {
+  const undo = (x: Rat, y: Rat) => (op === "$add" ? x.sub(y) : x.div(y));
   const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
   // The partials to the unknown's left, forward: a₀ ∘ a₁, …, up to a₀ ∘ … ∘ a_{index−1}.
   let left: Rat | undefined;
   for (let k = 0; k < index; k++) {
     const a = args[k] as Rat;
-    left = left === undefined ? a : op === "+" ? left.add(a) : left.mul(a);
+    left = left === undefined ? a : op === "$add" ? left.add(a) : left.mul(a);
     if (!left.isBounded()) return { kind: "bound", reads: range(0, k + 1) };
   }
   // Down from the top: the partial through a_{k−1} is the one through a_k, undone by a_k.
@@ -254,16 +254,16 @@ function invertFold(op: "+" | "*", index: number, v: Rat, args: readonly Rat[]):
 function invertBinary(op: ArithOperator, index: number, v: Rat, args: readonly Rat[]): Rat | undefined {
   const others = args.filter((_, j) => j !== index);
   switch (op) {
-    case "+":
+    case "$add":
       return others.reduce((x, y) => x.sub(y), v);
-    case "-":
+    case "$sub":
       return index === 0 ? v.add(args[1] as Rat) : (args[0] as Rat).sub(v);
-    case "neg":
-    case "ceil":
+    case "$neg":
+    case "$ceil":
       return v.neg();
-    case "*":
+    case "$mul":
       return others.reduce<Rat | undefined>((x, y) => x?.div(y), v);
-    case "/":
+    case "$ratio":
       if (index === 0) return (args[1] as Rat).isZero() ? undefined : v.mul(args[1] as Rat);
       // The divisor b with a / b = v: none when a or v is 0.
       return (args[0] as Rat).isZero() ? undefined : (args[0] as Rat).div(v);
@@ -279,7 +279,7 @@ function invertBinary(op: ArithOperator, index: number, v: Rat, args: readonly R
  *
  * @example
  * ```ts
- * valuesDown(way, Rat.of(14n), (t) => ev.term(t)).map(String); // ["14", "12", "3"], for (+ (* h 4) 2) = 14
+ * valuesDown(way, Rat.of(14n), (t) => ev.term(t)).map(String); // ["14", "12", "3"], for ($add ($mul h 4) 2) = 14
  * ```
  */
 export function valuesDown(way: Way, top: Rat, operand: (t: Term) => Rat | undefined): Rat[] {

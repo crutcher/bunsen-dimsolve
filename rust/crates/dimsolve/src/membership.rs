@@ -135,12 +135,12 @@ impl Membership {
         Membership::of(Domain::Int).with_lower(Rat::one(), false)
     }
 
-    /// `rat_ne_0`: the divisor of `/`.
+    /// `rat_ne_0`: the divisor of `$ratio`.
     pub fn rat_ne_0() -> Membership {
         Membership::of(Domain::Rat).with_ne(Rat::zero())
     }
 
-    /// `rat_gt_0`: the divisor of `div` and `mod`.
+    /// `rat_gt_0`: the divisor of `$div` and `$mod`.
     pub fn rat_gt_0() -> Membership {
         Membership::of(Domain::Rat).with_lower(Rat::zero(), true)
     }

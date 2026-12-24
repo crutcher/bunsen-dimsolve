@@ -20,11 +20,11 @@ determination:
         - {unknown: b, at: "accepts.x[0]", round: 0}
         - {unknown: h, at: "accepts.x[2]", round: 0}
         - {unknown: w, at: "accepts.x[3]", round: 0}
-      checks: ["accepts.weight[0]", "accepts.x[1]", "let.oh.+[0].div[0]", "let.ow.+[0].div[0]"]
+      checks: ["accepts.weight[0]", "accepts.x[1]", "let.oh.$add[0].$div[0]", "let.ow.$add[0].$div[0]"]
 template:
   implied:
-    - {at: "let.oh.+[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
-    - {at: "let.ow.+[0].div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "let.oh.$add[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+    - {at: "let.ow.$add[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
   determinacy: []
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}

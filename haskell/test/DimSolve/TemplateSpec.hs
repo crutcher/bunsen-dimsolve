@@ -48,7 +48,7 @@ tests =
                         SolveL0
                         [ "for_some: {h: {domain: int, ge: 1}, w: {domain: int}}"
                         , "accepts: {a: [h, w]}"
-                        , "yields: {y: [h, w, (+ h 1)]}"
+                        , "yields: {y: [h, w, ($add h 1)]}"
                         ]
                     )
                 )
@@ -58,7 +58,7 @@ tests =
                 ( templateCall
                     ( templateAt
                         SolveL0
-                        ["for_some: {h: {domain: int}}", "accepts: {a: [h]}", "yields: {y: [(* h 2), (* h 2)]}"]
+                        ["for_some: {h: {domain: int}}", "accepts: {a: [h]}", "yields: {y: [($mul h 2), ($mul h 2)]}"]
                     )
                 )
                 @?= [("yields.y[0]", False), ("yields.y[1]", True)]
@@ -68,12 +68,12 @@ tests =
                         SolveL2
                         [ "params: {k: {domain: int}, tile: {domain: int, ge: 1}}"
                         , "for_some: {h: {domain: rat}, w: {domain: rat}, v: {domain: rat}}"
-                        , "accepts: {a: [(+ h (* k w)), (- h w), (* v tile)]}"
+                        , "accepts: {a: [($add h ($mul k w)), ($sub h w), ($mul v tile)]}"
                         ]
             fmap (marks (renderPath . publishedAt)) (templateDeterminacy t)
-                @?= Just [("accepts.a[0]", False), ("accepts.a[2].*[1]", True)]
+                @?= Just [("accepts.a[0]", False), ("accepts.a[2].$mul[1]", True)]
         , testCase "there are no determinacy conditions unless the determination is solvable" $ do
-            let r = contractOf ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [(+ h w)]}"]
+            let r = contractOf ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [($add h w)]}"]
                 d = determine SolveL1 (purify r)
             (isSolvable d, templateDeterminacy (completeTemplate r d)) @?= (False, Nothing)
         ]

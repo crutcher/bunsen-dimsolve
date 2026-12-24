@@ -1,0 +1,14 @@
+# Read's output for operator-words.yaml.
+contract:
+  for_some:
+    max: {domain: int, ge: 1}
+    div: {domain: int, ge: 1}
+  let: {abs: "($add max div)"}
+  accepts:
+    x: [max, div]
+  yields:
+    y: ["($max max div)", abs]
+invocations:
+  pair:
+    shapes:
+      x: [3, 5]

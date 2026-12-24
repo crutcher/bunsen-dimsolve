@@ -1,0 +1,24 @@
+# The result of operator-words.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: max, at: "accepts.x[0]", round: 0}
+        - {unknown: div, at: "accepts.x[1]", round: 0}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+invocations:
+  pair:
+    outcome: accepted
+    witness: {div: 5, max: 3}
+    shapes:
+      x: [3, 5]
+      y: [5, 8]

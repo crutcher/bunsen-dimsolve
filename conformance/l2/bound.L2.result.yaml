@@ -20,5 +20,5 @@ invocations:
   node:
     outcome: rejected
     failures:
-      - {check: bound, at: "accepts.b[0].-[0].-[0]"}
-      - {check: bound, at: "accepts.b[0].-[0].-[1]"}
+      - {check: bound, at: "accepts.b[0].$sub[0].$sub[0]"}
+      - {check: bound, at: "accepts.b[0].$sub[0].$sub[1]"}

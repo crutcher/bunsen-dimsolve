@@ -24,33 +24,33 @@ use crate::{
 /// A value operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Op {
-    /// `+`: the sum of two or more arguments.
+    /// `$add`: the sum of two or more arguments.
     Add,
-    /// `*`: the product of two or more arguments.
+    /// `$mul`: the product of two or more arguments.
     Mul,
-    /// `-`: the difference of two.
+    /// `$sub`: the difference of two.
     Sub,
-    /// `neg`: negation.
+    /// `$neg`: negation.
     Neg,
-    /// `/`: exact division.
-    Div,
-    /// `div`: the floored quotient, by a positive divisor.
+    /// `$ratio`: exact division.
+    Ratio,
+    /// `$div`: the floored quotient, by a positive divisor.
     Quot,
-    /// `mod`: the floored remainder, by a positive divisor.
+    /// `$mod`: the floored remainder, by a positive divisor.
     Rem,
-    /// `floor`.
+    /// `$floor`.
     Floor,
-    /// `ceil`.
+    /// `$ceil`.
     Ceil,
-    /// `min` of two or more.
+    /// `$min` of two or more.
     Min,
-    /// `max` of two or more.
+    /// `$max` of two or more.
     Max,
-    /// `abs`.
+    /// `$abs`.
     Abs,
-    /// `if`: a relation, then up to two branches.
+    /// `$if`: a relation, then up to two branches.
     If,
-    /// `^`: a power.
+    /// `$pow`: a power.
     Pow,
 }
 
@@ -86,7 +86,7 @@ impl Op {
         Op::Mul,
         Op::Sub,
         Op::Neg,
-        Op::Div,
+        Op::Ratio,
         Op::Quot,
         Op::Rem,
         Op::Floor,
@@ -101,20 +101,20 @@ impl Op {
     /// The operator's spelling.
     pub fn word(self) -> &'static str {
         match self {
-            Op::Add => "+",
-            Op::Mul => "*",
-            Op::Sub => "-",
-            Op::Neg => "neg",
-            Op::Div => "/",
-            Op::Quot => "div",
-            Op::Rem => "mod",
-            Op::Floor => "floor",
-            Op::Ceil => "ceil",
-            Op::Min => "min",
-            Op::Max => "max",
-            Op::Abs => "abs",
-            Op::If => "if",
-            Op::Pow => "^",
+            Op::Add => "$add",
+            Op::Mul => "$mul",
+            Op::Sub => "$sub",
+            Op::Neg => "$neg",
+            Op::Ratio => "$ratio",
+            Op::Quot => "$div",
+            Op::Rem => "$mod",
+            Op::Floor => "$floor",
+            Op::Ceil => "$ceil",
+            Op::Min => "$min",
+            Op::Max => "$max",
+            Op::Abs => "$abs",
+            Op::If => "$if",
+            Op::Pow => "$pow",
         }
     }
 
@@ -127,7 +127,7 @@ impl Op {
     pub fn arity(self) -> Arity {
         match self {
             Op::Add | Op::Mul | Op::Min | Op::Max => Arity::AtLeast(2),
-            Op::Sub | Op::Div | Op::Quot | Op::Rem | Op::Pow => Arity::Exactly(2),
+            Op::Sub | Op::Ratio | Op::Quot | Op::Rem | Op::Pow => Arity::Exactly(2),
             Op::Neg | Op::Floor | Op::Ceil | Op::Abs => Arity::Exactly(1),
             Op::If => Arity::Between(1, 3),
         }
@@ -138,7 +138,7 @@ impl Op {
     /// evaluates it forward.
     pub fn level(self) -> Level {
         match self {
-            Op::Add | Op::Mul | Op::Sub | Op::Neg | Op::Div => Level::L0,
+            Op::Add | Op::Mul | Op::Sub | Op::Neg | Op::Ratio => Level::L0,
             Op::Quot | Op::Rem | Op::Floor | Op::Ceil => Level::L3,
             Op::Min | Op::Max | Op::Abs | Op::If => Level::L4,
             Op::Pow => Level::L5,
@@ -149,17 +149,17 @@ impl Op {
 /// A relation between two expressions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Rel {
-    /// `=`.
+    /// `$eq`.
     Eq,
-    /// `<`.
+    /// `$lt`.
     Lt,
-    /// `<=`.
+    /// `$le`.
     Le,
-    /// `>`.
+    /// `$gt`.
     Gt,
-    /// `>=`.
+    /// `$ge`.
     Ge,
-    /// `!=`.
+    /// `$ne`.
     Ne,
 }
 
@@ -170,12 +170,12 @@ impl Rel {
     /// The relation's spelling.
     pub fn word(self) -> &'static str {
         match self {
-            Rel::Eq => "=",
-            Rel::Lt => "<",
-            Rel::Le => "<=",
-            Rel::Gt => ">",
-            Rel::Ge => ">=",
-            Rel::Ne => "!=",
+            Rel::Eq => "$eq",
+            Rel::Lt => "$lt",
+            Rel::Le => "$le",
+            Rel::Gt => "$gt",
+            Rel::Ge => "$ge",
+            Rel::Ne => "$ne",
         }
     }
 
@@ -194,7 +194,8 @@ impl Rel {
         }
     }
 
-    /// Its negation: `=` and `!=`, `<` and `>=`, and `>` and `<=` swap.
+    /// Its negation: `$eq` and `$ne`, `$lt` and `$ge`, and `$gt` and `$le`
+    /// swap.
     ///
     /// ```
     /// use dimsolve::sexp::Rel;
@@ -290,27 +291,28 @@ pub fn is_name(text: &str) -> bool {
         })
 }
 
-/// Whether `text` is a reserved word: an operator word, a Python keyword, hard
-/// or soft, or a word that a YAML reader may read as something other than a
-/// string (`spec/format.md`, Reserved names).
+/// Whether `text` is a reserved word: a Python keyword, hard or soft, or a
+/// word that a YAML reader may read as something other than a string
+/// (`spec/format.md`, Reserved names).
 ///
 /// A token starting with `$` is not a `name` at all ([`is_name`]), so it is
 /// `syntax` wherever a name is read, in an expression or in a name position.
+/// An operator is `$` and a word, so its word is free as a name: `max` is a
+/// name, and `$max` the operator. `if` is reserved as a Python keyword.
 ///
 /// ```
 /// use dimsolve::sexp::is_reserved;
 ///
-/// assert!(is_reserved("neg"));
 /// assert!(is_reserved("off"));
 /// assert!(is_reserved("class"));
 /// assert!(is_reserved("type"));
+/// assert!(is_reserved("if"));
+/// assert!(!is_reserved("max"));
+/// assert!(!is_reserved("div"));
 /// assert!(!is_reserved("n"));
 /// assert!(!is_reserved("y"));
 /// ```
 pub fn is_reserved(text: &str) -> bool {
-    const OPERATOR_WORDS: [&str; 9] = [
-        "neg", "div", "mod", "floor", "ceil", "min", "max", "abs", "if",
-    ];
     const PYTHON_KEYWORDS: [&str; 35] = [
         "and", "as", "assert", "async", "await", "break", "case", "class", "continue", "def",
         "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import", "in",
@@ -318,7 +320,7 @@ pub fn is_reserved(text: &str) -> bool {
         "while", "with", "yield",
     ];
     const YAML_WORDS: [&str; 7] = ["true", "false", "null", "yes", "no", "on", "off"];
-    OPERATOR_WORDS.contains(&text) || PYTHON_KEYWORDS.contains(&text) || YAML_WORDS.contains(&text)
+    PYTHON_KEYWORDS.contains(&text) || YAML_WORDS.contains(&text)
 }
 
 /// A token tree: atoms and balanced lists.
@@ -333,11 +335,12 @@ enum Raw<'a> {
 /// # Errors
 ///
 /// The problems, when there are any: `syntax` at `path` for text that is not
-/// one S-expression, or at a term path for a bad token or a list whose first
-/// item is not an operator or a relation; `arity` at a list's term
-/// path; `reserved_name` at an argument's term path. Every term is checked,
-/// the arguments of a list with a problem of its own among them, except
-/// inside a list whose first item is a list. A term path's steps are
+/// one S-expression, or at a term path for a list whose first item is not an
+/// operator or a relation, or for a token after the first that is neither a
+/// number nor a name, such as an operator or any other `$` token; `arity` at a
+/// list's term path; `reserved_name` at an argument's term path. Every term is
+/// checked, the arguments of a list with a problem of its own among them,
+/// except inside a list whose first item is a list. A term path's steps are
 /// `.op[i]`, with `op` the list's first token as written.
 ///
 /// ```
@@ -347,15 +350,18 @@ enum Raw<'a> {
 /// };
 ///
 /// let at = Path::contract().key("rules").key("e");
-/// let e = parse("(+ (* h_win  tile) 6/4)", &at).unwrap();
-/// assert_eq!(e.to_string(), "(+ (* h_win tile) 3/2)");
+/// let e = parse("($add ($mul h_win  tile) 6/4)", &at).unwrap();
+/// assert_eq!(e.to_string(), "($add ($mul h_win tile) 3/2)");
 ///
-/// let problems = parse("(+ h true $x)", &at).unwrap_err();
+/// let problems = parse("($add h true $x)", &at).unwrap_err();
 /// let found: Vec<String> = problems
 ///     .iter()
 ///     .map(|p| format!("{} {}", p.at, p.code))
 ///     .collect();
-/// assert_eq!(found, ["rules.e.+[1] reserved_name", "rules.e.+[2] syntax"]);
+/// assert_eq!(
+///     found,
+///     ["rules.e.$add[1] reserved_name", "rules.e.$add[2] syntax"]
+/// );
 /// ```
 pub fn parse(
     text: &str,
@@ -506,59 +512,104 @@ mod tests {
 
     #[test]
     fn read_problems() {
-        assert_eq!(problems_of("(+ h"), ["e syntax"]);
+        assert_eq!(problems_of("($add h"), ["e syntax"]);
         assert_eq!(problems_of("a b"), ["e syntax"]);
         assert_eq!(problems_of(""), ["e syntax"]);
         assert_eq!(problems_of(")"), ["e syntax"]);
         assert_eq!(problems_of("()"), ["e syntax"]);
         assert_eq!(problems_of("(h 1 2)"), ["e syntax"]);
-        assert_eq!(problems_of("((+ 1 2) 3)"), ["e syntax"]);
-        assert_eq!(problems_of("(+ h w $x)"), ["e.+[2] syntax"]);
-        assert_eq!(problems_of("(neg h w)"), ["e arity"]);
+        assert_eq!(problems_of("(($add 1 2) 3)"), ["e syntax"]);
+        assert_eq!(problems_of("($add h w $x)"), ["e.$add[2] syntax"]);
+        assert_eq!(problems_of("($neg h w)"), ["e arity"]);
         assert_eq!(
-            problems_of("(neg h true)"),
-            ["e arity", "e.neg[1] reserved_name"]
+            problems_of("($neg h true)"),
+            ["e arity", "e.$neg[1] reserved_name"]
         );
         assert_eq!(problems_of("(foo $x)"), ["e syntax", "e.foo[0] syntax"]);
         assert_eq!(
-            problems_of("(+ (neg h h) true)"),
-            ["e.+[0] arity", "e.+[1] reserved_name"]
+            problems_of("($add ($neg h h) true)"),
+            ["e.$add[0] arity", "e.$add[1] reserved_name"]
         );
-        assert_eq!(problems_of("((neg) (abs on))"), ["e syntax"]);
-        assert_eq!(problems_of("((+ 1 2) true)"), ["e syntax"]);
+        assert_eq!(problems_of("(($neg) ($abs on))"), ["e syntax"]);
+        assert_eq!(problems_of("(($add 1 2) true)"), ["e syntax"]);
         assert_eq!(
             problems_of("($x true)"),
             ["e syntax", "e.$x[0] reserved_name"]
         );
         assert_eq!(
-            problems_of("(if (> h on) 1)"),
-            ["e.if[0].>[1] reserved_name"]
+            problems_of("($if ($gt h on) 1)"),
+            ["e.$if[0].$gt[1] reserved_name"]
         );
         assert_eq!(
-            problems_of("(if (> h 3) (div h true) 1)"),
-            ["e.if[1].div[1] reserved_name"]
+            problems_of("($if ($gt h 3) ($div h true) 1)"),
+            ["e.$if[1].$div[1] reserved_name"]
         );
-        assert_eq!(problems_of("(if)"), ["e arity"]);
-        assert_eq!(problems_of("(+ h true)"), ["e.+[1] reserved_name"]);
+        assert_eq!(problems_of("($if)"), ["e arity"]);
+        assert_eq!(problems_of("($add h true)"), ["e.$add[1] reserved_name"]);
         assert_eq!(problems_of("off"), ["e reserved_name"]);
-        assert_eq!(problems_of("(+ 007 1)"), ["e.+[0] syntax"]);
-        assert_eq!(problems_of("(+ 1.5 1)"), ["e.+[0] syntax"]);
-        assert_eq!(problems_of("(+ h 9007199254740992)"), ["e.+[1] bound"]);
-        assert_eq!(problems_of("(+ h -1/9007199254740992)"), ["e.+[1] bound"]);
+        assert_eq!(problems_of("($add 007 1)"), ["e.$add[0] syntax"]);
+        assert_eq!(problems_of("($add 1.5 1)"), ["e.$add[0] syntax"]);
+        assert_eq!(
+            problems_of("($add h 9007199254740992)"),
+            ["e.$add[1] bound"]
+        );
+        assert_eq!(
+            problems_of("($add h -1/9007199254740992)"),
+            ["e.$add[1] bound"]
+        );
         assert_eq!(problems_of("9007199254740992"), ["e bound"]);
-        assert!(problems_of("(+ h -9007199254740991 18014398509481982/2)").is_empty());
-        assert!(problems_of("(if (< 1 0) (/ 1 0) 2)").is_empty());
-        assert!(problems_of("  (+\n h\t1)  ").is_empty());
+        assert!(problems_of("($add h -9007199254740991 18014398509481982/2)").is_empty());
+        assert!(problems_of("($if ($lt 1 0) ($ratio 1 0) 2)").is_empty());
+        assert!(problems_of("  ($add\n h\t1)  ").is_empty());
+    }
+
+    #[test]
+    fn operators_are_dollar_words_and_first_only() {
+        // An operator or a relation as an argument, or any other `$` token,
+        // is `syntax`; so is a first token that is neither.
+        assert_eq!(problems_of("($add a $x)"), ["e.$add[1] syntax"]);
+        assert_eq!(problems_of("($add a $neg)"), ["e.$add[1] syntax"]);
+        assert_eq!(problems_of("($add a $lt)"), ["e.$add[1] syntax"]);
+        assert_eq!(problems_of("$add"), ["e syntax"]);
+        assert_eq!(problems_of("($foo a)"), ["e syntax"]);
+        assert_eq!(problems_of("(add a b)"), ["e syntax"]);
+        assert_eq!(problems_of("(+ a b)"), ["e syntax"]);
+        assert_eq!(problems_of("(< a b)"), ["e syntax"]);
+        // The operator words are names; `if` is a Python keyword.
+        assert!(problems_of("($max max div)").is_empty());
+        assert!(problems_of("($div div mod)").is_empty());
+        assert_eq!(problems_of("($add if 1)"), ["e.$add[0] reserved_name"]);
+        assert_eq!(problems_of("if"), ["e reserved_name"]);
+        assert_eq!(
+            parse("($max max 1)", &Path::contract()),
+            Ok(Expr::Op(
+                Op::Max,
+                vec![Expr::Name("max".to_string()), Expr::Num(Rat::from(1))]
+            ))
+        );
     }
 
     #[test]
     fn printing_normalizes_space_and_numbers() {
-        let e = parse("( <  (* 2 pad)   6/4 )", &Path::contract()).unwrap();
-        assert_eq!(e.to_string(), "(< (* 2 pad) 3/2)");
+        let e = parse("( $lt  ($mul 2 pad)   6/4 )", &Path::contract()).unwrap();
+        assert_eq!(e.to_string(), "($lt ($mul 2 pad) 3/2)");
     }
 
+    /// A name: often an operator's word without its `$`, which is a name
+    /// like any other, unless it is reserved (`if`).
     fn name() -> impl Strategy<Value = String> {
-        "[a-z][a-z0-9]{0,2}(_[a-z0-9]{1,2}){0,2}".prop_filter("not reserved", |n| !is_reserved(n))
+        let words: Vec<String> = Op::ALL
+            .iter()
+            .map(|op| op.word())
+            .chain(Rel::ALL.iter().map(|r| r.word()))
+            .map(|w| w.trim_start_matches('$').to_string())
+            .filter(|w| !is_reserved(w))
+            .collect();
+        prop_oneof![
+            "[a-z][a-z0-9]{0,2}(_[a-z0-9]{1,2}){0,2}"
+                .prop_filter("not reserved", |n| !is_reserved(n)),
+            prop::sample::select(words),
+        ]
     }
 
     fn number() -> impl Strategy<Value = Rat> {
@@ -570,13 +621,17 @@ mod tests {
         let leaf = prop_oneof![number().prop_map(Expr::Num), name().prop_map(Expr::Name)];
         leaf.prop_recursive(4, 32, 4, |inner| {
             prop_oneof![
-                (
-                    prop::sample::select(Op::ALL.to_vec()),
-                    prop::collection::vec(inner.clone(), 1..5)
-                )
-                    .prop_filter_map("arity", |(op, args)| {
-                        op.arity().admits(args.len()).then_some(Expr::Op(op, args))
-                    }),
+                (prop::sample::select(Op::ALL.to_vec()), Just(inner.clone())).prop_flat_map(
+                    |(op, inner)| {
+                        let (lo, hi) = match op.arity() {
+                            Arity::Exactly(k) => (k, k),
+                            Arity::AtLeast(k) => (k, k + 2),
+                            Arity::Between(lo, hi) => (lo, hi),
+                        };
+                        prop::collection::vec(inner, lo..=hi)
+                            .prop_map(move |args| Expr::Op(op, args))
+                    }
+                ),
                 (
                     prop::sample::select(Rel::ALL.to_vec()),
                     inner.clone(),

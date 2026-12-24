@@ -16,10 +16,10 @@ determination:
       checks: []
 template:
   implied:
-    - {at: "accepts.a[1].-[0]./[1]", membership: {domain: rat, ne: 0}}
+    - {at: "accepts.a[1].$sub[0].$ratio[1]", membership: {domain: rat, ne: 0}}
   determinacy:
     - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}
   call: []
 instances:
-  zero: {outcome: refused, check: membership, at: "accepts.a[1].-[0]./[1]", value: 0}
+  zero: {outcome: refused, check: membership, at: "accepts.a[1].$sub[0].$ratio[1]", value: 0}
   two: {outcome: instantiated}

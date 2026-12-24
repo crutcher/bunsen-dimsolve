@@ -1,6 +1,6 @@
 # A block's values and its terms meet the bound. In big, the block gives h and
 # w values past it: bound at each for_some entry. In node, it gives h = 2⁵²
-# and w = 2⁵² - 1, both within the bound, but the terms (* 3 h) and (* 2 h) of
+# and w = 2⁵² - 1, both within the bound, but the terms ($mul 3 h) and ($mul 2 h) of
 # b₀, which take their values forward once the block is solved, are past it.
 contract:
   for_some:
@@ -9,8 +9,8 @@ contract:
     p: {domain: int}
     q: {domain: int}
   accepts:
-    a: [(- (* 3 h) (* 2 w)), (- (* 2 h) w)]
-    b: [(- (- (* 3 p) (* 2 p)) q), (+ p q)]
+    a: [($sub ($mul 3 h) ($mul 2 w)), ($sub ($mul 2 h) w)]
+    b: [($sub ($sub ($mul 3 p) ($mul 2 p)) q), ($add p q)]
 
 invocations:
   big: {shapes: {a: [1, 9007199254740991], b: [1, 1]}}

@@ -22,7 +22,7 @@
 //! A level cuts only the determination (`spec/levels.md`, What a level cuts):
 //! every operator and relation, whatever its level, may appear wherever forward
 //! evaluation reaches it from values already bound, and an equation that reads
-//! one over bound values alone is a check. So `x: [h, w, (max h w)]` is solved
+//! one over bound values alone is a check. So `x: [h, w, ($max h w)]` is solved
 //! at L0, with `x₂` a check.
 //!
 //! When the rounds leave a variable unbound, the determination is beyond
@@ -187,7 +187,7 @@ impl Reference {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {params: {tile: {domain: int}}, for_some: {h: {domain: int}}, accepts: {a: [(* h tile)]}}\ninstances: {}",
+    ///     "contract: {params: {tile: {domain: int}}, for_some: {h: {domain: int}}, accepts: {a: [($mul h tile)]}}\ninstances: {}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -195,7 +195,7 @@ impl Reference {
     ///     panic!()
     /// };
     /// let at: Vec<String> = r.conditions(&sys).iter().map(|c| c.requirement.at.to_string()).collect();
-    /// assert_eq!(at, ["accepts.a[0].*[1]"]);
+    /// assert_eq!(at, ["accepts.a[0].$mul[1]"]);
     /// ```
     pub fn conditions(
         &self,
@@ -262,7 +262,7 @@ impl Reference {
     ///
     /// let case = read_case(
     ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-    ///                 accepts: {a: [(+ h (* k w)), (- h w)]}}\ninstances: {}",
+    ///                 accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -332,7 +332,7 @@ impl std::error::Error for Unsupported {}
 /// };
 ///
 /// let case = read_case(
-///     "contract: {for_some: {b: {domain: int}, w: {domain: int}}, rules: {wide: (= w (* 2 b))}, accepts: {x: [b, b]}}",
+///     "contract: {for_some: {b: {domain: int}, w: {domain: int}}, rules: {wide: ($eq w ($mul 2 b))}, accepts: {x: [b, b]}}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -391,7 +391,7 @@ fn latent_profile(
     ))
 }
 
-/// The level that introduces a term's operator, when it applies one: `if` is
+/// The level that introduces a term's operator, when it applies one: `$if` is
 /// L4, as its condition's relation is at most.
 fn term_level(kind: &TermKind) -> Option<Level> {
     match kind {
@@ -1091,9 +1091,9 @@ mod tests {
         let text = "
 contract:
   for_some: {b: {domain: int}, c: {domain: int}, n: {domain: int}, w: {domain: int}}
-  let: {twice_n: (* 2 n)}
-  rules: {wide: (= twice_n w), half: (= (+ b c) n), same: (= w (* 2 (+ b c)))}
-  accepts: {x: [b, c, (+ b c)]}
+  let: {twice_n: ($mul 2 n)}
+  rules: {wide: ($eq twice_n w), half: ($eq ($add b c) n), same: ($eq w ($mul 2 ($add b c)))}
+  accepts: {x: [b, c, ($add b c)]}
 ";
         // `same` binds w in round 1, from b and c: it comes before `wide` in
         // path order, and `wide` reads n, which round 1 binds.
@@ -1101,8 +1101,8 @@ contract:
         let text = "
 contract:
   for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}
-  let: {twice_n: (* 2 n)}
-  rules: {wide: (= twice_n w), half: (= b n)}
+  let: {twice_n: ($mul 2 n)}
+  rules: {wide: ($eq twice_n w), half: ($eq b n)}
   accepts: {x: [b]}
 ";
         assert_eq!(rounds(text), [vec!["b"], vec!["n"], vec!["w"]]);
@@ -1145,7 +1145,7 @@ contract:
     #[test]
     fn beyond_l0() {
         let unbound = determination(
-            "contract: {for_some: {b: {domain: int}, h: {domain: int}, d: {domain: int}}, accepts: {a: [b, (* h 2), (+ d 1)]}}",
+            "contract: {for_some: {b: {domain: int}, h: {domain: int}, d: {domain: int}}, accepts: {a: [b, ($mul h 2), ($add d 1)]}}",
         );
         assert_eq!(
             unbound,
@@ -1165,14 +1165,15 @@ contract:
 
     #[test]
     fn operators_above_l0_over_bound_values_are_checks() {
-        // `max`, `div`, `^` and `if` read only h and w, which round 0 binds:
-        // each dim that applies one is a check, as is the comparison rule.
+        // `$max`, `$div`, `$pow` and `$if` read only h and w, which round 0
+        // binds: each dim that applies one is a check, as is the comparison
+        // rule.
         let text = "
 contract:
   for_some: {h: {domain: int}, w: {domain: int}}
-  rules: {tall: (>= h w), even: (= 0 (mod w 2))}
-  accepts: {x: [h, w, (max h w), (div h 4), (^ w 2), (if (> h 4) (- h 4) 1)]}
-  yields: {y: [(abs (- h w)), (ceil (/ h 3))]}
+  rules: {tall: ($ge h w), even: ($eq 0 ($mod w 2))}
+  accepts: {x: [h, w, ($max h w), ($div h 4), ($pow w 2), ($if ($gt h 4) ($sub h 4) 1)]}
+  yields: {y: [($abs ($sub h w)), ($ceil ($ratio h 3))]}
 ";
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         let Determination::Solvable(r) = determine(&sys, &l0()) else {
@@ -1192,7 +1193,7 @@ contract:
         let text = "
 contract:
   for_some: {h: {domain: int}, w: {domain: int}}
-  rules: {wide: (= w (max h 2))}
+  rules: {wide: ($eq w ($max h 2))}
   accepts: {x: [h]}
 ";
         assert_eq!(rounds(text), [vec!["h"], vec!["w"]]);
@@ -1200,24 +1201,23 @@ contract:
 
     #[test]
     fn stuck_above_l0_needs_the_level_of_the_term() {
-        // h is read only through `max`: the rounds are stuck on it.
-        let stuck = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, (max h w)]}}";
+        // h is read only through `$max`: the rounds are stuck on it.
+        let stuck = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, ($max h w)]}}";
         assert_eq!(beyond(stuck), (Level::L4, "accepts.x[1]".to_string()));
-        // Through `^`, inside a sym.
-        let pow = "contract: {for_some: {h: {domain: int}}, let: {sq: (^ h 2)}, accepts: {x: [(+ sq 1)]}}";
+        // Through `$pow`, inside a sym.
+        let pow = "contract: {for_some: {h: {domain: int}}, let: {sq: ($pow h 2)}, accepts: {x: [($add sq 1)]}}";
         assert_eq!(beyond(pow), (Level::L5, "accepts.x[0]".to_string()));
         // A comparison rule, the only rule that reads h, is a check, never
         // an equation: nothing is stuck, and h needs L1.
-        let rel = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: (< h w)}, accepts: {x: [w]}}";
+        let rel = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: ($lt h w)}, accepts: {x: [w]}}";
         assert_eq!(beyond(rel), (Level::L1, "for_some.h".to_string()));
-        // The first stuck equation in path order: L4 splits the `abs`, which
+        // The first stuck equation in path order: L4 splits the `$abs`, which
         // binds w.
-        let first =
-            "contract: {for_some: {w: {domain: int}}, accepts: {x: [(abs (- w 4)), (^ w 2)]}}";
+        let first = "contract: {for_some: {w: {domain: int}}, accepts: {x: [($abs ($sub w 4)), ($pow w 2)]}}";
         assert_eq!(beyond(first), (Level::L4, "accepts.x[0]".to_string()));
         // A term above L0 over bound values alone doesn't make it stuck: h
-        // needs an inversion of `*`.
-        let inversion = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, (max w 2), (* 2 h)]}}";
+        // needs an inversion of `$mul`.
+        let inversion = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [w, ($max w 2), ($mul 2 h)]}}";
         assert_eq!(beyond(inversion), (Level::L1, "for_some.h".to_string()));
     }
 
@@ -1234,7 +1234,7 @@ contract:
     fn l0_rounds_come_before_inversion() {
         // levels.md's example: twice binds x in an L0 round, though a[1] comes
         // first in path order and could be inverted for it.
-        let text = "contract: {for_some: {b: {domain: int}, x: {domain: int}}, rules: {twice: (= x (* 2 b))}, accepts: {a: [b, (+ x b)]}}";
+        let text = "contract: {for_some: {b: {domain: int}, x: {domain: int}}, rules: {twice: ($eq x ($mul 2 b))}, accepts: {a: [b, ($add x b)]}}";
         assert_eq!(rounds_at(text, &l1()), [vec!["b"], vec!["x"]]);
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         let Determination::Solvable(r) = determine(&sys, &l1()) else {
@@ -1253,8 +1253,8 @@ contract:
 contract:
   params: {tile: {domain: int}, pad: {domain: int, ge: 0}}
   for_some: {b: {domain: int, ge: 1}, h: {domain: int, ge: 1}, d: {domain: int, ge: 0}, n: {domain: int}, s: {domain: rat}}
-  rules: {after: (= n (+ b 1))}
-  accepts: {a: [b, (+ (* h tile) (* 2 pad)), (+ d 1)], x: [(- n 1)], p: [(* s d)]}
+  rules: {after: ($eq n ($add b 1))}
+  accepts: {a: [b, ($add ($mul h tile) ($mul 2 pad)), ($add d 1)], x: [($sub n 1)], p: [($mul s d)]}
 instances: {}
 ";
         assert_eq!(
@@ -1268,13 +1268,13 @@ instances: {}
         ));
         // With no direct read, round 0 binds nothing, and the first round of
         // inversion is round 1.
-        let text = "contract: {for_some: {h: {domain: rat}, n: {domain: rat}}, rules: {after: (= n (+ h 1))}, accepts: {a: [(* h 2)]}}";
+        let text = "contract: {for_some: {h: {domain: rat}, n: {domain: rat}}, rules: {after: ($eq n ($add h 1))}, accepts: {a: [($mul h 2)]}}";
         assert_eq!(rounds_at(text, &l1()), [vec![], vec!["h"], vec!["n"]]);
     }
 
     #[test]
     fn the_first_defining_equation_in_path_order_defines() {
-        let text = "contract: {for_some: {h: {domain: rat}}, rules: {r: (= 4 (* 2 h))}, accepts: {b: [(+ h 1)], a: [(- h 1)]}}";
+        let text = "contract: {for_some: {h: {domain: rat}}, rules: {r: ($eq 4 ($mul 2 h))}, accepts: {b: [($add h 1)], a: [($sub h 1)]}}";
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         let Determination::Solvable(r) = determine(&sys, &l1()) else {
             panic!()
@@ -1291,7 +1291,7 @@ instances: {}
     #[test]
     fn undetermined_names_the_under_determined_part() {
         // h and w occur only in their sum; z is defined from h by a rule.
-        let text = "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}, rules: {same: (= z h)}, accepts: {a: [b, (+ h w)]}}";
+        let text = "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}, rules: {same: ($eq z h)}, accepts: {a: [b, ($add h w)]}}";
         assert_eq!(
             at_l1(text),
             Determination::Undetermined {
@@ -1308,7 +1308,7 @@ instances: {}
         );
         // With an under-determined part and a block, it is undetermined, with
         // the part's variables alone.
-        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}, z: {domain: int}}, accepts: {a: [(+ h w), (- h w), (+ u v z)]}}";
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}, z: {domain: int}}, accepts: {a: [($add h w), ($sub h w), ($add u v z)]}}";
         assert_eq!(
             at_l1(text),
             Determination::Undetermined {
@@ -1326,26 +1326,26 @@ instances: {}
         // A block of two equations.
         assert_eq!(
             needs(
-                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (- h w)]}}"
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}"
             ),
             Level::L2
         );
         // An unknown that occurs twice in its equation.
         assert_eq!(
-            needs("contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ h h 1)]}}"),
+            needs("contract: {for_some: {h: {domain: int}}, accepts: {a: [($add h h 1)]}}"),
             Level::L2
         );
         // A quotient that must be 0: the rule never defines q.
         assert_eq!(
             needs(
-                "contract: {for_some: {q: {domain: rat}}, rules: {r: (= (/ 6 q) 0)}, yields: {y: [1]}}"
+                "contract: {for_some: {q: {domain: rat}}, rules: {r: ($eq ($ratio 6 q) 0)}, yields: {y: [1]}}"
             ),
             Level::L2
         );
         // Stuck on a term above L1, before the under-determined part.
         assert_eq!(
             needs(
-                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [(max h w)]}}"
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [($max h w)]}}"
             ),
             Level::L4
         );
@@ -1356,9 +1356,9 @@ instances: {}
         let text = "
 contract:
   for_some: {b: {domain: int}, c: {domain: int}, n: {domain: int}, w: {domain: int}}
-  let: {twice_n: (* 2 n)}
-  rules: {wide: (= twice_n w), half: (= (+ b c) n), same: (= w (* 2 (+ b c)))}
-  accepts: {x: [b, c, (+ b c)]}
+  let: {twice_n: ($mul 2 n)}
+  rules: {wide: ($eq twice_n w), half: ($eq ($add b c) n), same: ($eq w ($mul 2 ($add b c)))}
+  accepts: {x: [b, c, ($add b c)]}
 ";
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         assert_eq!(determine(&sys, &l0()), determine(&sys, &l1()));
@@ -1496,14 +1496,14 @@ contract:
         let m = "m@accepts.a[0]";
         assert_eq!(
             rounds_at(
-                "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}",
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 32), ($mod h 32)]}}",
                 &l3()
             ),
             [vec![], vec![k, m], vec!["h"]]
         );
         assert_eq!(
             rounds_at(
-                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, (div h 32)]}}",
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, ($div h 32)]}}",
                 &l3()
             ),
             [vec!["h", "k@accepts.a[1]", "m@accepts.a[1]"]]
@@ -1512,7 +1512,7 @@ contract:
         // remainder by the defining equation.
         assert_eq!(
             rounds_at(
-                "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 4), (+ h (div h 4))]}}",
+                "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4), ($add h ($div h 4))]}}",
                 &l3()
             ),
             [vec![], vec![k], vec!["h"], vec![m]]
@@ -1522,7 +1522,7 @@ contract:
     #[test]
     fn a_stride_left_by_l3_needs_propagate() {
         let sys = resolve_case(
-            &read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32)]}}")
+            &read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 32)]}}")
                 .unwrap(),
         )
         .unwrap()
@@ -1539,7 +1539,7 @@ contract:
         // under-determined part holds variables alone: undetermined, as at L2.
         let sys = resolve_case(
             &read_case(
-                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(+ h w), (div h 2), (mod h 2)]}}",
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($div h 2), ($mod h 2)]}}",
             )
             .unwrap(),
         )
@@ -1548,7 +1548,7 @@ contract:
         assert!(matches!(determine(&sys, &l3()), Determination::Solvable(_)));
         let sys = resolve_case(
             &read_case(
-                "contract: {for_some: {h: {domain: int}, w: {domain: int}, v: {domain: int}}, accepts: {a: [(+ h w v), (div h 2), (mod h 2)]}}",
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}, v: {domain: int}}, accepts: {a: [($add h w v), ($div h 2), ($mod h 2)]}}",
             )
             .unwrap(),
         )
@@ -1588,8 +1588,8 @@ contract:
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}
-  rules: {sum: (= n (+ h w))}
-  accepts: {a: [(+ h (* k w)), (- h w), (+ h w)], p: [(+ s (* (- n 5) t)), (- s t)]}
+  rules: {sum: ($eq n ($add h w))}
+  accepts: {a: [($add h ($mul k w)), ($sub h w), ($add h w)], p: [($add s ($mul ($sub n 5) t)), ($sub s t)]}
   yields: {y: [n]}
 instances: {}
 ";
@@ -1640,14 +1640,14 @@ instances: {}
         // {a[0], a[1]} binds h and w; {a[2], a[3]} reads h too, so it binds
         // u and v in the next round of blocks.
         let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}},
-                     accepts: {a: [(+ h w), (- h w), (+ h u v), (- u v)]}}";
+                     accepts: {a: [($add h w), ($sub h w), ($add h u v), ($sub u v)]}}";
         assert_eq!(
             rounds_at(text, &l2()),
             [vec![], vec!["h", "w"], vec!["u", "v"]]
         );
         // Two independent blocks bind in one round.
         let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}},
-                     accepts: {a: [(+ u v), (+ h w), (- h w), (- u v)]}}";
+                     accepts: {a: [($add u v), ($add h w), ($sub h w), ($sub u v)]}}";
         assert_eq!(rounds_at(text, &l2()), [vec![], vec!["u", "v", "h", "w"]]);
     }
 
@@ -1657,7 +1657,7 @@ instances: {}
         // w before h, nor h before w.
         let text =
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-                     accepts: {a: [(+ h (* k w)), (+ w (* 0 h) 1)]}}\ninstances: {}";
+                     accepts: {a: [($add h ($mul k w)), ($add w ($mul 0 h) 1)]}}\ninstances: {}";
         assert_eq!(
             at_l2(text),
             Determination::BeyondProfile {
@@ -1667,7 +1667,7 @@ instances: {}
         );
         // Once h is bound, a[1] binds w.
         let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}},
-                     accepts: {a: [h, (+ w (* 0 h) 1)]}}";
+                     accepts: {a: [h, ($add w ($mul 0 h) 1)]}}";
         assert_eq!(rounds_at(text, &l2()), [vec!["h"], vec!["w"]]);
     }
 
@@ -1676,7 +1676,7 @@ instances: {}
         // l2/zero-divisor: w's coefficient in a[0] is 1/(k - k).
         let text =
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}},
-                     accepts: {a: [(+ h (/ w (- k k))), (- h w)]}}\ninstances: {}";
+                     accepts: {a: [($add h ($ratio w ($sub k k))), ($sub h w)]}}\ninstances: {}";
         assert!(matches!(
             at_l2(text),
             Determination::BeyondProfile { needs, .. } if needs == Profile::new(Level::L2, [Extension::Monomial])
@@ -1688,12 +1688,11 @@ instances: {}
         // repeated.yaml: d by inversion; h, which occurs twice, and t, whose
         // coefficient is 1 + 1/d, each a block of one.
         let text = "contract: {for_some: {h: {domain: int}, d: {domain: rat}, t: {domain: rat}},
-                     accepts: {a: [(+ h h 1), (+ d 1), (+ t (/ t d))]}}";
+                     accepts: {a: [($add h h 1), ($add d 1), ($add t ($ratio t d))]}}";
         assert_eq!(rounds_at(text, &l2()), [vec![], vec!["d"], vec!["h", "t"]]);
         assert_eq!(blocks_at_l2(text).len(), 2);
         // A sym named twice is two occurrences.
-        let text =
-            "contract: {for_some: {h: {domain: rat}}, let: {s: (* 3 h)}, accepts: {a: [(- s h)]}}";
+        let text = "contract: {for_some: {h: {domain: rat}}, let: {s: ($mul 3 h)}, accepts: {a: [($sub s h)]}}";
         assert_eq!(rounds_at(text, &l2()), [vec![], vec!["h"]]);
     }
 
@@ -1702,8 +1701,8 @@ instances: {}
         // Of a sum and its double, the first in path order is in the basis,
         // and the other is a check.
         for dims in [
-            "[(+ h w), (* 2 (+ h w)), (- h w)]",
-            "[(* 2 (+ h w)), (+ h w), (- h w)]",
+            "[($add h w), ($mul 2 ($add h w)), ($sub h w)]",
+            "[($mul 2 ($add h w)), ($add h w), ($sub h w)]",
         ] {
             let text = format!(
                 "contract: {{for_some: {{h: {{domain: rat}}, w: {{domain: rat}}}}, accepts: {{a: {dims}}}}}"
@@ -1724,7 +1723,7 @@ instances: {}
         // three unknowns. L1, which sees only which variables each equation
         // reads, finds a perfect matching.
         let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}},
-                     accepts: {a: [(+ h w z), (* 2 (+ h w z)), (- h w)]}}";
+                     accepts: {a: [($add h w z), ($mul 2 ($add h w z)), ($sub h w)]}}";
         assert_eq!(
             at_l2(text),
             Determination::Undetermined {
@@ -1733,7 +1732,7 @@ instances: {}
         );
         assert!(matches!(at_l1(text), Determination::BeyondProfile { .. }));
         // A coefficient of a constant 0 is no edge.
-        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* 0 h), w]}}";
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($mul 0 h), w]}}";
         assert_eq!(
             at_l2(text),
             Determination::Undetermined {
@@ -1742,7 +1741,7 @@ instances: {}
         );
         // An equation that is not affine still counts, by what it reads:
         // product.yaml is beyond the profile, needing monomial.
-        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [(* h w), (+ h w)]}}";
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($mul h w), ($add h w)]}}";
         assert_eq!(
             at_l2(text),
             Determination::BeyondProfile {
@@ -1752,7 +1751,7 @@ instances: {}
         );
         // An L1-undetermined contract may leave more free at L2, by rank.
         let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, u: {domain: int}, v: {domain: int}},
-                     accepts: {a: [(+ h w), (* 2 (+ h w)), (+ u v)]}}";
+                     accepts: {a: [($add h w), ($mul 2 ($add h w)), ($add u v)]}}";
         assert_eq!(
             at_l1(text),
             Determination::Undetermined {
@@ -1769,15 +1768,15 @@ instances: {}
 
     #[test]
     fn stuck_above_l2() {
-        // h is read only through `div`, above L2.
-        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [(div h 2), w]}}";
+        // h is read only through `$div`, above L2.
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [($div h 2), w]}}";
         assert!(matches!(
             at_l2(text),
             Determination::BeyondProfile { needs, .. } if needs.level() == Level::L3
         ));
-        // Once a block binds h, the division is bound with it, and the `div`
+        // Once a block binds h, the division is bound with it, and the `$div`
         // is evaluated forward: a check.
-        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [(div h 2), (+ h w), (- h w)]}}";
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [($div h 2), ($add h w), ($sub h w)]}}";
         assert_eq!(
             rounds_at(text, &l2()),
             [vec![], vec!["h", "w", "k@accepts.x[0]", "m@accepts.x[0]"]]

@@ -1,5 +1,5 @@
 # A div and mod pair, by a parameter, in either order: the quotient and the
-# remainder from the dims, then h by the defining equation, at a[0].mod[0]. The
+# remainder from the dims, then h by the defining equation, at a[0].$mod[0]. The
 # remainder must lie in [0, tile), checked at the term that writes it; h,
 # which reads it, is then tainted. Under L2 it is beyond the profile.
 contract:
@@ -8,9 +8,9 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    a: [(mod h tile), (div h tile)]
+    a: [($mod h tile), ($div h tile)]
   yields:
-    y: [(- h 1)]
+    y: [($sub h 1)]
 instances:
   base: {tile: 8}
 invocations:

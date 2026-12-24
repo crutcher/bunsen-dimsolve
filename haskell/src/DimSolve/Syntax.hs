@@ -18,11 +18,11 @@ Every map that holds named things keeps its entries in document order, as a
 'Named' list: the order of @let@ matters, and results are written in a
 specified order, never a hash order.
 
->>> let doc = "contract: {for_some: {c: {domain: int}}, accepts: {a: [(* c 8)]}}"
+>>> let doc = "contract: {for_some: {c: {domain: int}}, accepts: {a: [($mul c 8)]}}"
 >>> either (error . show) (contractAccepts . caseContract) (readCase doc)
 [(Name "a",[Apply Mul [Ref (Name "c"),Number (8 % 1)]])]
 >>> let problems = either (map renderDiagnostic) (const []) . readCase
->>> problems "contract: {accepts: {a: [(* c)]}, for: 1}"
+>>> problems "contract: {accepts: {a: [($mul c)]}, for: 1}"
 ["accepts.a[0]: arity","for: unknown_key","for_some: missing_key"]
 -}
 module DimSolve.Syntax (

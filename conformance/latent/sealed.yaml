@@ -8,13 +8,13 @@ contract:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
   let:
-    tokens: (* gh gw)
+    tokens: ($mul gh gw)
   rules:
-    fit: (= tokens (- b 3))
+    fit: ($eq tokens ($sub b 3))
   accepts:
     t: [b]
   yields:
-    z: [(* 2 tokens)]
+    z: [($mul 2 tokens)]
 invocations:
   six: {shapes: {t: [9]}}
   none: {shapes: {t: [3]}}

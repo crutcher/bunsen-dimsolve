@@ -6,26 +6,26 @@
 contract:
   params:
     pad: {domain: int, ge: 0}
-    s: {domain: int}                            # may be 0: s != 0 is a determinacy condition where (<= pad 0)
+    s: {domain: int}                            # may be 0: s != 0 is a determinacy condition where ($le pad 0)
   for_some:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
     c: {domain: int, ge: 1}
   rules:
-    narrow: (< w (* 4 h))                       # a check
+    narrow: ($lt w ($mul 4 h))                       # a check
   accepts:
     # c := x₂ in round 0. Then the if at x[0] is split, over pad: h := x₀ - 2·pad
-    # where (> pad 0), and h := x₀ / s where (<= pad 0). Then the abs at x[1]
-    # is split: w := x₁ + 4 where (>= (- w 4) 0), and w := 4 - x₁ where
-    # (< (- w 4) 0). The max at x[3] is evaluated forward: x[3] is a check.
-    x: [(if (> pad 0) (+ h (* 2 pad)) (* s h)), (abs (- w 4)), c, (max c h)]
+    # where ($gt pad 0), and h := x₀ / s where ($le pad 0). Then the abs at x[1]
+    # is split: w := x₁ + 4 where ($ge ($sub w 4) 0), and w := 4 - x₁ where
+    # ($lt ($sub w 4) 0). The max at x[3] is evaluated forward: x[3] is a check.
+    x: [($if ($gt pad 0) ($add h ($mul 2 pad)) ($mul s h)), ($abs ($sub w 4)), c, ($max c h)]
   yields:
-    y: [(min h w), (* c 2)]
+    y: [($min h w), ($mul c 2)]
 
 instances:
-  padded: {pad: 1, s: 0}                        # drops the cases where (<= pad 0), and with them s != 0
+  padded: {pad: 1, s: 0}                        # drops the cases where ($le pad 0), and with them s != 0
   bare: {pad: 0, s: 1}
-  flat: {pad: 0, s: 0}                          # undetermined: h is not determined where (<= pad 0)
+  flat: {pad: 0, s: 0}                          # undetermined: h is not determined where ($le pad 0)
 
 invocations:
   fits: {instance: padded, shapes: {x: [7, 5, 2, 5]}}     # w = 9, or w = -1, which fails w's membership

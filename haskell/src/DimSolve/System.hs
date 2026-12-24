@@ -20,7 +20,7 @@ on:
   none, is opened (@spec/levels.md@, L3): its quotient and remainder are
   input nodes, which each of its terms reads ('Opened'); its defining
   equation, @c·k + m = e@, is an equation; and their ranges are checks.
-* A piecewise term, a @min@, @max@, @abs@ or @if@, has 'pieces'
+* A piecewise term, a @$min@, @$max@, @$abs@ or @$if@, has 'pieces'
   (@spec/levels.md@, L4). 'choose' gives the system of a case in which the
   term is one of them, with that piece's guards as checks ('GuardCheck').
 
@@ -29,10 +29,10 @@ whatever fails is reported at a written term or at a given value.
 
 'evaluate' gives the nodes' values from the inputs: the parameters, the
 variables and the accepted dims. It evaluates a node only when its value is
-needed, so an @if@ evaluates only the branch its condition picks, as forward
+needed, so an @$if@ evaluates only the branch its condition picks, as forward
 evaluation does ("DimSolve.Eval").
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(+ (* h 2) 1)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($add ($mul h 2) 1)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map equationRight (systemEquations system)
 [Of (Term 1)]
@@ -132,15 +132,15 @@ data Operand
 
 -- | How a node's value is computed from operands.
 data Formula
-    = -- | An operator, never @if@, applied to its operands in order.
+    = -- | An operator, never @$if@, applied to its operands in order.
       Applied Operator [Operand]
-    | -- | @(if (rel a b) then else)@: the relation, its two sides, then the two branches.
+    | -- | @($if (rel a b) then else)@: the relation, its two sides, then the two branches.
       Chosen Relation Operand Operand Operand Operand
     | -- | The operand itself: a sym or a yielded dim written as a name or a number.
       Same Operand
     | {- | A term of an opened division: its operator and operands, as written,
       and the division's quotient or remainder, whose value it takes, negated
-      for a @ceil@. Evaluated forward, it is the operator applied.
+      for a @$ceil@. Evaluated forward, it is the operator applied.
       -}
       Opened Operator [Operand] Node
     deriving stock (Eq, Show)
@@ -205,7 +205,7 @@ node's existence condition (@spec/levels.md@, @latent@).
 data Check
     = -- | A node's membership, reported at the path.
       MemberCheck Node Membership Path
-    | -- | A comparison rule (any relation but @=@): its name, its relation, and its two sides.
+    | -- | A comparison rule (any relation but @$eq@): its name, its relation, and its two sides.
       RuleCheck Name Relation Operand Operand
     | -- | A declared requirement: its name, membership, term, and guards, each with its two sides.
       RequiredCheck Name Membership Operand [(Relation, Operand, Operand)]
@@ -230,13 +230,13 @@ data Piece = Piece
     }
     deriving stock (Eq, Show)
 
-{- | The pieces of a piecewise term's formula, in order: an @if@'s then branch
-and its else branch; each argument of a @min@ or a @max@, a tie going to the
-first; and an @abs@'s argument, then its negation. None for any other formula.
+{- | The pieces of a piecewise term's formula, in order: an @$if@'s then branch
+and its else branch; each argument of a @$min@ or a @$max@, a tie going to the
+first; and an @$abs@'s argument, then its negation. None for any other formula.
 
 >>> let o = Of . VarNode . either (error . show) id . mkName
 >>> [map (relationWord . (\(r, _, _) -> r)) (pieceGuards p) | Just ps <- [pieces (Applied Min [o "a", o "b", o "c"])], p <- ps]
-[["<=","<="],["<","<="],["<","<"]]
+[["$le","$le"],["$lt","$le"],["$lt","$lt"]]
 >>> map pieceFormula <$> pieces (Applied Abs [o "a"])
 Just [Same (Of (VarNode (Name "a"))),Applied Neg [Of (VarNode (Name "a"))]]
 -}
@@ -298,7 +298,7 @@ withChecks :: [Check] -> System -> System
 withChecks cs s = s{systemChecks = systemChecks s <> cs}
 
 {- | A division whose dividend reads a variable, and whose divisor reads none:
-each set of @div@, @mod@, @floor@ and @ceil@ terms whose dividends are the
+each set of @$div@, @$mod@, @$floor@ and @$ceil@ terms whose dividends are the
 same expression, and whose divisors are.
 -}
 data Division = Division
@@ -307,9 +307,9 @@ data Division = Division
     , divisionRemainder :: Node
     -- ^ Its remainder.
     , divisionDividend :: Operand
-    -- ^ Its dividend: its first term's first operand, negated for a @ceil@.
+    -- ^ Its dividend: its first term's first operand, negated for a @$ceil@.
     , divisionDivisor :: Operand
-    -- ^ Its divisor: 1 for @floor@ and @ceil@.
+    -- ^ Its divisor: 1 for @$floor@ and @$ceil@.
     , divisionAt :: Path
     -- ^ Its first term, in path order.
     }
@@ -379,10 +379,10 @@ contract = docRoot ./ "contract"
 variable or a sym, a number for a constant, and a term's expression rebuilt
 from its formula. A dim stands for no expression.
 
->>> let text = "contract: {params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [(+ (* h t) 1)]}}\ninstances: {}"
+>>> let text = "contract: {params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [($add ($mul h t) 1)]}}\ninstances: {}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> renderSExpr . exprSExpr <$> operandExpr system (equationRight (head (systemEquations system)))
-Just "(+ (* h t) 1)"
+Just "($add ($mul h t) 1)"
 -}
 operandExpr :: System -> Operand -> Maybe Expr
 operandExpr s = \case
@@ -407,7 +407,7 @@ operandExpr s = \case
 
 {- | Purifies a resolved contract.
 
->>> let declared = "for_some: {c: {domain: int}}, rules: {big: (> c 2)}"
+>>> let declared = "for_some: {c: {domain: int}}, rules: {big: ($gt c 2)}"
 >>> let text = "contract: {" <> declared <> ", yields: {y: [c, 4]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map definedNode (systemDefinitions system)
@@ -526,12 +526,12 @@ indexTimes = foldl time Map.empty
 {- | Opens each division whose dividend reads a variable, and whose divisor
 reads none (@spec/levels.md@, L3).
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [(div h 32), (mod h 32)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 32), ($mod h 32)]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map (renderPath . divisionAt) (systemDivisions system)
 ["accepts.a[0]"]
 >>> [renderPath at | Equation (DivisionEquation _) _ _ at <- systemEquations system]
-["accepts.a[0].div[0]"]
+["accepts.a[0].$div[0]"]
 >>> [(n, renderPath at) | RangeCheck n _ at _ <- systemChecks system]
 [(Quotient 0,"accepts.a[0]"),(Remainder 0,"accepts.a[1]")]
 -}
@@ -612,7 +612,7 @@ openDivisions s =
     part i = \case
         Mod -> Remainder i
         _ -> Quotient i
-    -- The terms of the defining equation's sides, written at the first term: its dividend, for a ceil,
+    -- The terms of the defining equation's sides, written at the first term: its dividend, for a $ceil,
     -- and c·k and c·k + m.
     synthetic (i, g, k) =
         let (first, op, divisor) = head g
@@ -697,15 +697,15 @@ data SystemError
 {- | The value of a node, given the values of the inputs: the parameters, the
 variables and the accepted dims. A defined node is evaluated only when its
 value is needed, and at most once for each application of
-@evaluate system inputs@; an @if@ evaluates only the branch its condition
+@evaluate system inputs@; an @$if@ evaluates only the branch its condition
 picks. Operands are evaluated in order, and the first fault is reported.
 
->>> let text = "contract: {for_some: {c: {domain: int}}, yields: {y: [(+ 1 (/ c (- c c)))]}}"
+>>> let text = "contract: {for_some: {c: {domain: int}}, yields: {y: [($add 1 ($ratio c ($sub c c)))]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> let y = YieldedDim (either (error . show) id (mkName "y")) 0
 >>> let inputs = \case VarNode _ -> Just 2; _ -> Nothing
 >>> case evaluate system inputs y of Left (Faulted at (OperandOutside _ v)) -> Just (renderPath at, v); _ -> Nothing
-Just ("yields.y[0].+[1]./[1]",0 % 1)
+Just ("yields.y[0].$add[1].$ratio[1]",0 % 1)
 -}
 evaluate :: System -> (Node -> Maybe Rational) -> Node -> Either SystemError Rational
 evaluate s inputs = value

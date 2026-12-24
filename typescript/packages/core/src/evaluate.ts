@@ -22,25 +22,25 @@ export interface OperandRequirement {
   readonly index: number;
   /** The membership the operand must be in. */
   readonly membership: Membership;
-  /** Whether it applies only where the exponent, argument 1, is negative: the base of `^`. */
+  /** Whether it applies only where the exponent, argument 1, is negative: the base of `$pow`. */
   readonly whenExponentNegative: boolean;
 }
 
 /** The requirements each operator puts on its operands, in the order forward evaluation checks them. */
 export const OPERAND_REQUIREMENTS: Readonly<Record<ArithOperator, readonly OperandRequirement[]>> = {
-  "+": [],
-  "*": [],
-  "-": [],
-  neg: [],
-  "/": [{ index: 1, membership: Membership.RAT_NE_0, whenExponentNegative: false }],
-  div: [{ index: 1, membership: Membership.RAT_GT_0, whenExponentNegative: false }],
-  mod: [{ index: 1, membership: Membership.RAT_GT_0, whenExponentNegative: false }],
-  floor: [],
-  ceil: [],
-  min: [],
-  max: [],
-  abs: [],
-  "^": [
+  $add: [],
+  $mul: [],
+  $sub: [],
+  $neg: [],
+  $ratio: [{ index: 1, membership: Membership.RAT_NE_0, whenExponentNegative: false }],
+  $div: [{ index: 1, membership: Membership.RAT_GT_0, whenExponentNegative: false }],
+  $mod: [{ index: 1, membership: Membership.RAT_GT_0, whenExponentNegative: false }],
+  $floor: [],
+  $ceil: [],
+  $min: [],
+  $max: [],
+  $abs: [],
+  $pow: [
     { index: 1, membership: Membership.INT, whenExponentNegative: false },
     { index: 0, membership: Membership.RAT_NE_0, whenExponentNegative: true },
   ],
@@ -74,7 +74,7 @@ export type Applied =
   | { readonly kind: "value"; readonly value: Rat }
   | { readonly kind: "operand"; readonly index: number }
   /**
-   * The value, or a partial result of a `+` or a `*` taken from the left, is past the bound. `reads` is the number
+   * The value, or a partial result of a `$add` or a `$mul` taken from the left, is past the bound. `reads` is the number
    * of operands, from the first, that the first value past the bound is computed from: all of them for the result.
    */
   | { readonly kind: "bound"; readonly reads: number };
@@ -91,22 +91,22 @@ function powerPastBound(base: Rat, exponent: bigint): boolean {
 }
 
 /**
- * A `+` or a `*` taken from the left (spec/format.md, Operators): `(+ a b c)` is `(a + b) + c`, and each partial
+ * A `$add` or a `$mul` taken from the left (spec/format.md, Operators): `($add a b c)` is `(a + b) + c`, and each partial
  * result, here `a + b`, is a value, bounded as the result is. Gives the result, or the first value past the bound,
  * with the number of operands it reads.
  *
  * @example
  * ```ts
  * const n = Rat.of(2n ** 30n);
- * boundedFold("*", [n, n, Rat.ONE.div(n) as Rat]); // { kind: "bound", reads: 2 }: n·n is past the bound
- * boundedFold("*", [Rat.ONE.div(n) as Rat, n, n]); // { kind: "value", value: 2^30 }
+ * boundedFold("$mul", [n, n, Rat.ONE.div(n) as Rat]); // { kind: "bound", reads: 2 }: n·n is past the bound
+ * boundedFold("$mul", [Rat.ONE.div(n) as Rat, n, n]); // { kind: "value", value: 2^30 }
  * ```
  */
-export function boundedFold(op: "+" | "*", args: readonly Rat[]): Applied {
+export function boundedFold(op: "$add" | "$mul", args: readonly Rat[]): Applied {
   let acc = args[0] as Rat;
   for (const [i, x] of args.entries()) {
     if (i === 0) continue;
-    acc = op === "+" ? acc.add(x) : acc.mul(x);
+    acc = op === "$add" ? acc.add(x) : acc.mul(x);
     if (!acc.isBounded()) return { kind: "bound", reads: i + 1 };
   }
   return { kind: "value", value: acc };
@@ -116,56 +116,56 @@ export function boundedFold(op: "+" | "*", args: readonly Rat[]): Applied {
 function compute(op: ArithOperator, args: readonly Rat[]): Rat {
   const [a, b] = args as [Rat, Rat];
   switch (op) {
-    case "+":
+    case "$add":
       return args.reduce((x, y) => x.add(y));
-    case "*":
+    case "$mul":
       return args.reduce((x, y) => x.mul(y));
-    case "-":
+    case "$sub":
       return a.sub(b);
-    case "neg":
+    case "$neg":
       return a.neg();
-    case "/":
+    case "$ratio":
       return a.div(b) ?? Rat.ZERO;
-    case "div":
+    case "$div":
       return floorDiv(a, b);
-    case "mod":
+    case "$mod":
       return a.sub(b.mul(floorDiv(a, b)));
-    case "floor":
+    case "$floor":
       return Rat.of(a.floor());
-    case "ceil":
+    case "$ceil":
       return Rat.of(-a.neg().floor());
-    case "min":
+    case "$min":
       return args.reduce((x, y) => (y.compare(x) < 0 ? y : x));
-    case "max":
+    case "$max":
       return args.reduce((x, y) => (y.compare(x) > 0 ? y : x));
-    case "abs":
+    case "$abs":
       return a.abs();
-    case "^":
+    case "$pow":
       return a.pow(b.num) ?? Rat.ZERO;
   }
 }
 
 /**
  * Applies an operator to its operands' values, each bounded: its value, the first operand that fails its
- * requirement, or that its value is past the bound. A `+` or a `*` is taken from the left, and each partial result
+ * requirement, or that its value is past the bound. A `$add` or a `$mul` is taken from the left, and each partial result
  * is a value, bounded as the result is ({@link boundedFold}). Nothing else on the way to a value is one: an
- * operation's own arithmetic is not, so `(* 2/3 3/2)` is 1. A power is decided from sizes before it is computed, so
- * `(^ 9 (^ 9 9))` is past the bound at once; its partial powers are bounded when it is.
+ * operation's own arithmetic is not, so `($mul 2/3 3/2)` is 1. A power is decided from sizes before it is computed, so
+ * `($pow 9 ($pow 9 9))` is past the bound at once; its partial powers are bounded when it is.
  *
  * @example
  * ```ts
- * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "bound", reads: 2 }
- * apply("*", [Rat.of(2n ** 30n), Rat.of(2n ** 30n), Rat.of(1n, 2n ** 30n)]); // { kind: "bound", reads: 2 }
- * apply("*", [Rat.of(1n, 2n ** 30n), Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "value", value: 2^30 }
- * apply("/", [Rat.ONE, Rat.ZERO]); // { kind: "operand", index: 1 }
+ * apply("$mul", [Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "bound", reads: 2 }
+ * apply("$mul", [Rat.of(2n ** 30n), Rat.of(2n ** 30n), Rat.of(1n, 2n ** 30n)]); // { kind: "bound", reads: 2 }
+ * apply("$mul", [Rat.of(1n, 2n ** 30n), Rat.of(2n ** 30n), Rat.of(2n ** 30n)]); // { kind: "value", value: 2^30 }
+ * apply("$ratio", [Rat.ONE, Rat.ZERO]); // { kind: "operand", index: 1 }
  * ```
  */
 export function apply(op: ArithOperator, args: readonly Rat[]): Applied {
   const failed = failedOperand(op, args);
   if (failed !== undefined) return { kind: "operand", index: failed };
-  if (op === "+" || op === "*") return boundedFold(op, args);
+  if (op === "$add" || op === "$mul") return boundedFold(op, args);
   const all: Applied = { kind: "bound", reads: args.length };
-  if (op === "^" && powerPastBound(args[0] as Rat, (args[1] as Rat).num)) return all;
+  if (op === "$pow" && powerPastBound(args[0] as Rat, (args[1] as Rat).num)) return all;
   const value = compute(op, args);
   return value.isBounded() ? { kind: "value", value } : all;
 }
@@ -176,10 +176,10 @@ export function apply(op: ArithOperator, args: readonly Rat[]): Applied {
  *
  * @example
  * ```ts
- * applyOperator("/", [Rat.of(3n), Rat.of(2n)])?.toString(); // "3/2"
- * applyOperator("/", [Rat.of(3n), Rat.ZERO]); // undefined
- * applyOperator("mod", [Rat.of(-7n), Rat.of(3n)])?.toString(); // "2": floored
- * applyOperator("^", [Rat.of(9n), Rat.of(387420489n)]); // undefined: past the bound
+ * applyOperator("$ratio", [Rat.of(3n), Rat.of(2n)])?.toString(); // "3/2"
+ * applyOperator("$ratio", [Rat.of(3n), Rat.ZERO]); // undefined
+ * applyOperator("$mod", [Rat.of(-7n), Rat.of(3n)])?.toString(); // "2": floored
+ * applyOperator("$pow", [Rat.of(9n), Rat.of(387420489n)]); // undefined: past the bound
  * ```
  */
 export function applyOperator(op: ArithOperator, args: readonly Rat[]): Rat | undefined {
@@ -192,23 +192,23 @@ export function applyOperator(op: ArithOperator, args: readonly Rat[]): Rat | un
  *
  * @example
  * ```ts
- * holds("<=", Rat.ONE, Rat.ONE); // true
+ * holds("$le", Rat.ONE, Rat.ONE); // true
  * ```
  */
 export function holds(rel: Relation, a: Rat, b: Rat): boolean {
   const c = a.compare(b);
   switch (rel) {
-    case "=":
+    case "$eq":
       return c === 0;
-    case "!=":
+    case "$ne":
       return c !== 0;
-    case "<":
+    case "$lt":
       return c < 0;
-    case "<=":
+    case "$le":
       return c <= 0;
-    case ">":
+    case "$gt":
       return c > 0;
-    case ">=":
+    case "$ge":
       return c >= 0;
   }
 }

@@ -14,9 +14,9 @@ stand, its memberships typed, and its given values matching.
 
 >>> let read' = either (error . show) id . readCase
 >>> let problems = either (map renderDiagnostic) (const []) . resolve . read'
->>> let text = "contract: {for_some: {}, accepts: {a: [(+ 1 d)]}, yields: {a: [(< 2 1)]}}"
+>>> let text = "contract: {for_some: {}, accepts: {a: [($add 1 d)]}, yields: {a: [($lt 2 1)]}}"
 >>> mapM_ print (problems text)
-"accepts.a[0].+[1]: unknown_name"
+"accepts.a[0].$add[1]: unknown_name"
 "yields.a: duplicate_name"
 "yields.a[0]: relation_position"
 -}
@@ -118,7 +118,7 @@ data ResolvedInvocation = ResolvedInvocation
 variables and syms are distinct, and so are its shapes'. Every name an
 expression uses is defined, a sym's only earlier ones. A relation stands only
 as a rule's whole expression, as a declared requirement's guard, or as the
-first argument of an @if@. Only
+first argument of an @$if@. Only
 'resolve' makes one: its fields are read-only.
 -}
 data Resolved = Resolved
@@ -158,9 +158,9 @@ a declared requirement's expressions have guards: each of its @when@ items is
 evaluated where the items before it hold, and its term where all of them hold.
 Each guard is a @when@ item, its sides at @.rel[0]@ and @.rel[1]@ of it, with @rel@ its relation.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, requires: {q: {term: h, domain: int, when: [(> h 0)]}}, accepts: {x: [h]}}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, requires: {q: {term: h, domain: int, when: [($gt h 0)]}}, accepts: {x: [h]}}")
 >>> [(renderPath (inDocument at), map (fmap renderPath) guards) | (at, guards@(_ : _), _) <- expressions r]
-[("requires.q.term",[Guard {guardRelation = Gt, guardLeft = SideAt "requires.q.when[0].>[0]" (Ref (Name "h")), guardRight = SideAt "requires.q.when[0].>[1]" (Number (0 % 1))}])]
+[("requires.q.term",[Guard {guardRelation = Gt, guardLeft = SideAt "requires.q.when[0].$gt[0]" (Ref (Name "h")), guardRight = SideAt "requires.q.when[0].$gt[1]" (Number (0 % 1))}])]
 -}
 expressions :: Resolved -> [(DocPath, [Guard Path], Expr)]
 expressions r =
@@ -189,7 +189,7 @@ data Scoped = ScopedParam | ScopedVariable | ScopedSym Int
 -- | Where a value or a relation is expected.
 data Expected = AValue | ARelation
 
--- | Checks a case, and gives it resolved, with the short forms of @if@ written out ('expandIf'), or gives its problems.
+-- | Checks a case, and gives it resolved, with the short forms of @$if@ written out ('expandIf'), or gives its problems.
 resolve :: Case -> Either [Diagnostic] Resolved
 resolve (Case written instances invocations) =
     runChecked $
@@ -206,7 +206,7 @@ resolve (Case written instances invocations) =
                     <*> pure [(k, ResolvedInvocation i s) | (k, Invocation i s) <- invocations]
                )
   where
-    -- Every expression with the short forms of @if@ written out: no later check sees one.
+    -- Every expression with the short forms of @$if@ written out: no later check sees one.
     c =
         written
             { contractLet = [(n, d{definitionBe = expandIf (definitionBe d)}) | (n, d) <- contractLet written]
