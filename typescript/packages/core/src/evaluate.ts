@@ -91,7 +91,7 @@ function powerPastBound(base: Rat, exponent: bigint): boolean {
 }
 
 /**
- * A `$add` or a `$mul` taken from the left (spec/format.md, Operators): `($add a b c)` is `(a + b) + c`, and each partial
+ * A `$add` or a `$mul` taken from the left (spec/format.md, Operators): `[$add, a, b, c]` is `(a + b) + c`, and each partial
  * result, here `a + b`, is a value, bounded as the result is. Gives the result, or the first value past the bound,
  * with the number of operands it reads.
  *
@@ -149,8 +149,8 @@ function compute(op: ArithOperator, args: readonly Rat[]): Rat {
  * Applies an operator to its operands' values, each bounded: its value, the first operand that fails its
  * requirement, or that its value is past the bound. A `$add` or a `$mul` is taken from the left, and each partial result
  * is a value, bounded as the result is ({@link boundedFold}). Nothing else on the way to a value is one: an
- * operation's own arithmetic is not, so `($mul 2/3 3/2)` is 1. A power is decided from sizes before it is computed, so
- * `($pow 9 ($pow 9 9))` is past the bound at once; its partial powers are bounded when it is.
+ * operation's own arithmetic is not, so `[$mul, 2/3, 3/2]` is 1. A power is decided from sizes before it is computed, so
+ * `[$pow, 9, [$pow, 9, 9]]` is past the bound at once; its partial powers are bounded when it is.
  *
  * @example
  * ```ts

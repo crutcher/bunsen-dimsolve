@@ -26,9 +26,9 @@ describe("resolveCase", () => {
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}, k: {domain: int}}
-  let: {early: ($add late 1), late: ($mul h 2)}
-  rules: {loud: ($add h 1)}
-  accepts: {a: [h, ($add q 1), ($mul 2 ($lt h 3)), ($if h 1 2)]}
+  let: {early: [$add, late, 1], late: [$mul, h, 2]}
+  rules: {loud: [$add, h, 1]}
+  accepts: {a: [h, [$add, q, 1], [$mul, 2, [$lt, h, 3]], [$if, h, 1, 2]]}
 instances: {i: {k: 1}}
 `;
     expect(problems(text)).toEqual([
@@ -101,8 +101,8 @@ contract:
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}}
-  accepts: {a: [h, ($add h k)]}
-  yields: {y: [($mul 2 h)]}
+  accepts: {a: [h, [$add, h, k]]}
+  yields: {y: [[$mul, 2, h]]}
 instances: {short: {}, extra: {k: 1, j: 2}}
 invocations:
   lost: {instance: missing, shapes: {a: [1, 2]}}
@@ -126,9 +126,9 @@ invocations:
     const text = `
 contract:
   for_some: {h: {domain: rat}}
-  let: {none: ($sub 3 3), bad: {be: ($sub 1 2), domain: int_ge_1}}
-  accepts: {a: [($ratio h ($sub 2 2)), ($ratio h none), ($add h ($if ($lt 1 0) ($ratio 1 0) 2))]}
-  yields: {y: [0, ($ratio 1 0)]}
+  let: {none: [$sub, 3, 3], bad: {be: [$sub, 1, 2], domain: int_ge_1}}
+  accepts: {a: [[$ratio, h, [$sub, 2, 2]], [$ratio, h, none], [$add, h, [$if, [$lt, 1, 0], [$ratio, 1, 0], 2]]]}
+  yields: {y: [0, [$ratio, 1, 0]]}
 `;
     expect(problems(text)).toEqual([
       "accepts.a[0].$ratio[1] operand_domain",
@@ -145,12 +145,12 @@ contract:
   params: {t: {domain: rat}, k: {domain: rat}}
   for_some: {n: {domain: int}}
   let:
-    half: {be: ($ratio n 2), domain: int}
-    step: ($ratio 1 t)
-    safe: ($if ($gt t 0) ($ratio 1 t) 0)
-    fixed: ($if ($gt t 0) ($ratio 1 2) 0)
+    half: {be: [$ratio, n, 2], domain: int}
+    step: [$ratio, 1, t]
+    safe: [$if, [$gt, t, 0], [$ratio, 1, t], 0]
+    fixed: [$if, [$gt, t, 0], [$ratio, 1, 2], 0]
   accepts: {x: [n]}
-  yields: {y: [n, step, ($if ($lt k 0) ($ratio 1 t) ($pow t k))]}
+  yields: {y: [n, step, [$if, [$lt, k, 0], [$ratio, 1, t], [$pow, t, k]]]}
 instances: {i: {t: 1, k: 1}}
 `);
     const show = (list: typeof r.system.implied) =>
@@ -175,7 +175,7 @@ instances: {i: {t: 1, k: 1}}
 contract:
   params: {p: {domain: int}}
   for_some: {h: {domain: int}}
-  accepts: {x: [h, ($if ($gt h 0) ($ratio 4 2) 1), ($if ($gt p 0) ($ratio 4 2) 1), ($if ($gt h 0) ($ratio 1 0) 1)]}
+  accepts: {x: [h, [$if, [$gt, h, 0], [$ratio, 4, 2], 1], [$if, [$gt, p, 0], [$ratio, 4, 2], 1], [$if, [$gt, h, 0], [$ratio, 1, 0], 1]]}
 instances: {i: {p: 1}}
 `);
     expect(r.system.implied).toEqual([]);
@@ -186,14 +186,14 @@ instances: {i: {p: 1}}
     const text = `
 contract:
   for_some: {c: {domain: int}}
-  let: {two: ($add 1 1)}
-  rules: {fails: ($eq 1 2), holds: ($lt 1 two), reads: ($eq c 2), wrong_way: ($gt 1 two)}
+  let: {two: [$add, 1, 1]}
+  rules: {fails: [$eq, 1, 2], holds: [$lt, 1, two], reads: [$eq, c, 2], wrong_way: [$gt, 1, two]}
   requires:
-    half: {term: ($ratio 3 2), domain: int}
-    guarded: {term: ($ratio 3 2), domain: int, when: [($gt two 3)]}
-    whole: {term: ($ratio 4 two), domain: int}
-    under: {term: ($ratio 3 2), domain: int, when: [($gt two 1)]}
-    unreached: {term: ($ratio 1 0), domain: int, when: [($lt two 0)]}
+    half: {term: [$ratio, 3, 2], domain: int}
+    guarded: {term: [$ratio, 3, 2], domain: int, when: [[$gt, two, 3]]}
+    whole: {term: [$ratio, 4, two], domain: int}
+    under: {term: [$ratio, 3, 2], domain: int, when: [[$gt, two, 1]]}
+    unreached: {term: [$ratio, 1, 0], domain: int, when: [[$lt, two, 0]]}
   accepts: {a: [c]}
 `;
     expect(problems(text)).toEqual([
@@ -208,9 +208,9 @@ contract:
     const text = `
 contract:
   for_some: {c: {domain: int}}
-  let: {odd: {be: ($ratio 3 2), domain: int}, twice: ($mul odd 2)}
-  rules: {r: ($eq odd 2), u: ($eq twice 4)}
-  requires: {q: {term: ($mul odd 2), domain: int, ge: 5}}
+  let: {odd: {be: [$ratio, 3, 2], domain: int}, twice: [$mul, odd, 2]}
+  rules: {r: [$eq, odd, 2], u: [$eq, twice, 4]}
+  requires: {q: {term: [$mul, odd, 2], domain: int, ge: 5}}
   accepts: {a: [c]}
 `;
     expect(problems(text)).toEqual(["let.odd operand_domain"]);
@@ -221,12 +221,12 @@ contract:
 contract:
   params: {tile: {domain: int, ge: 1}}
   for_some: {h: {domain: int}}
-  let: {two: ($add 1 1)}
-  rules: {one_is_less: ($lt 1 two), tile_fits: ($le tile 64), reads: ($eq h 2)}
+  let: {two: [$add, 1, 1]}
+  rules: {one_is_less: [$lt, 1, two], tile_fits: [$le, tile, 64], reads: [$eq, h, 2]}
   requires:
-    whole: {term: ($ratio 4 2), domain: int}
-    small: {term: ($mul tile 2), domain: int, le: 128}
-    guarded: {term: 2, domain: int, when: [($gt tile 1)]}
+    whole: {term: [$ratio, 4, 2], domain: int}
+    small: {term: [$mul, tile, 2], domain: int, le: 128}
+    guarded: {term: 2, domain: int, when: [[$gt, tile, 1]]}
   accepts: {x: [h]}
 instances: {i: {tile: 2}}
 `);
@@ -239,14 +239,17 @@ instances: {i: {tile: 2}}
 contract:
   params: {tile: {domain: int_ge_1, le: 64}}
   for_some: {h: {domain: int}}
-  let: {one: ($if ($gt tile 1)), two: ($if ($gt tile 1) tile)}
+  let: {one: [$if, [$gt, tile, 1]], two: [$if, [$gt, tile, 1], tile]}
   accepts: {a: [h]}
 instances: {i: {tile: 2}}
 `);
     expect(r.system.params[0]?.membership.data()).toEqual(
       expect.objectContaining({ domain: "int", ge: expect.anything(), le: expect.anything() }),
     );
-    expect(r.system.syms.map((s) => printTerm(s.def))).toEqual(["($if ($gt tile 1) 1 0)", "($if ($gt tile 1) tile 0)"]);
+    expect(r.system.syms.map((s) => printTerm(s.def))).toEqual([
+      "[$if, [$gt, tile, 1], 1, 0]",
+      "[$if, [$gt, tile, 1], tile, 0]",
+    ]);
   });
 
   it("reports a constant past the bound where its guards hold, at its node, and checks nothing that reads it", () => {
@@ -255,25 +258,27 @@ contract:
   params: {t: {domain: int}}
   for_some: {h: {domain: int, ge: 1}}
   let:
-    big: {be: ($mul 4503599627370496 2), domain: int}
-    short: ($add ($mul 94906266 94906266) 1)
-    more: ($add big 1)
-  rules: {small: ($lt big 10)}
-  requires: {q: {term: ($ratio 1 ($sub big big)), domain: int}}
+    big: {be: [$mul, 4503599627370496, 2], domain: int}
+    short: [$add, [$mul, 94906266, 94906266], 1]
+    more: [$add, big, 1]
+  rules: {small: [$lt, big, 10]}
+  requires: {q: {term: [$ratio, 1, [$sub, big, big]], domain: int}}
   accepts:
-    x: [h, ($add h ($if ($lt 1 0) ($pow 2 60) 0)), ($add h ($if ($gt t 0) ($pow 2 60) 0)), ($add h ($if ($gt h 1) ($pow 2 60) 0))]
+    x: [h, [$add, h, [$if, [$lt, 1, 0], [$pow, 2, 60], 0]], [$add, h, [$if, [$gt, t, 0], [$pow, 2, 60], 0]], [$add, h, [$if, [$gt, h, 1], [$pow, 2, 60], 0]]]
 instances: {i: {t: 1}}
 `;
     expect(problems(text)).toEqual(["let.big.be bound", "let.short.$add[0] bound"]);
   });
 
-  it("decides a power from sizes, so ($pow 9 ($pow 9 9)) is past the bound at once", () => {
+  it("decides a power from sizes, so [$pow, 9, [$pow, 9, 9]] is past the bound at once", () => {
     const start = Date.now();
     expect(
-      problems("contract: {for_some: {h: {domain: int}}, let: {big: ($pow 9 ($pow 9 9))}, accepts: {a: [h]}}"),
+      problems("contract: {for_some: {h: {domain: int}}, let: {big: [$pow, 9, [$pow, 9, 9]]}, accepts: {a: [h]}}"),
     ).toEqual(["let.big bound"]);
     expect(
-      problems("contract: {for_some: {h: {domain: int}}, accepts: {a: [h, ($pow -1 ($pow 9 9)), ($pow 1/2 53)]}}"),
+      problems(
+        "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, [$pow, -1, [$pow, 9, 9]], [$pow, 1/2, 53]]}}",
+      ),
     ).toEqual(["accepts.a[2] bound"]);
     expect(Date.now() - start).toBeLessThan(1000);
   });

@@ -36,9 +36,9 @@ contract:
     b: {domain: int, ge: 2}
     c: {domain: int, mod: 2}
   accepts:
-    x: [b, c, ($add b 1)]
+    x: [b, c, [$add, b, 1]]
   yields:
-    y: [($sub b 1)]
+    y: [[$sub, b, 1]]
 `;
 
 const GROUND = `
@@ -46,10 +46,10 @@ contract:
   params: {tile: {domain: int_ge_1}, scale: {domain: rat}}
   for_some: {b: {domain: int, ge: 1}, n: {domain: int, ge: 1}, w: {domain: int}}
   let:
-    half: {be: ($ratio n 2), domain: int}
-    step: ($ratio tile scale)
-  rules: {wide: ($eq w ($mul n tile))}
-  requires: {ordered: {term: ($sub n b), domain: int, ge: 0}}
+    half: {be: [$ratio, n, 2], domain: int}
+    step: [$ratio, tile, scale]
+  rules: {wide: [$eq, w, [$mul, n, tile]]}
+  requires: {ordered: {term: [$sub, n, b], domain: int, ge: 0}}
   accepts: {x: [b, b, n]}
   yields: {y: [b, w, half, step]}
 instances: {base: {tile: 4, scale: 2}}
@@ -80,9 +80,9 @@ describe("invoke", () => {
     const text = `
 contract:
   for_some: {a: {domain: rat}, d: {domain: rat}, e: {domain: int}}
-  rules: {r: ($eq d ($sub e 1))}
+  rules: {r: [$eq, d, [$sub, e, 1]]}
   accepts: {x: [a, e]}
-  yields: {y: [($ratio a d), ($add 1 ($ratio a d))]}
+  yields: {y: [[$ratio, a, d], [$add, 1, [$ratio, a, d]]]}
 `;
     expect(run(instance(text), { x: [3n, 1n] })).toEqual([
       "membership yields.y[0].$ratio[1] 0",
@@ -95,10 +95,10 @@ contract:
     const text = `
 contract:
   for_some: {b: {domain: int}, c: {domain: int}, n: {domain: int}}
-  let: {s: ($add b c)}
-  rules: {r: ($eq n ($mul s 2))}
-  accepts: {x: [b, c, ($sub n b)]}
-  yields: {y: [n, ($mul 3 s)]}
+  let: {s: [$add, b, c]}
+  rules: {r: [$eq, n, [$mul, s, 2]]}
+  accepts: {x: [b, c, [$sub, n, b]]}
+  yields: {y: [n, [$mul, 3, s]]}
 `;
     const inst = instance(text);
     await fc.assert(
@@ -122,9 +122,9 @@ contract:
     const text = `
 contract:
   for_some: {w: {domain: int, ge: 1}}
-  let: {sq: {be: ($mul w w), domain: int, le: 10}}
+  let: {sq: {be: [$mul, w, w], domain: int, le: 10}}
   accepts: {x: [w]}
-  yields: {y: [($mul w w), ($add sq 1), ($if ($gt w 5) ($pow 2 60) 1), ($add 1 ($mul ($sub w w) ($pow ($sub w 2) 100)))]}
+  yields: {y: [[$mul, w, w], [$add, sq, 1], [$if, [$gt, w, 5], [$pow, 2, 60], 1], [$add, 1, [$mul, [$sub, w, w], [$pow, [$sub, w, 2], 100]]]]}
 `;
     const inst = instance(text);
     expect(run(inst, { x: [3n] })).toEqual(["w=3"]);
@@ -157,9 +157,9 @@ describe("invoke at L1", () => {
 contract:
   params: {t: {domain: int, ge: 1}}
   for_some: {b: {domain: int}, h: {domain: rat}, w: {domain: rat}, q: {domain: rat}}
-  let: {s: ($neg ($sub w b))}
-  rules: {ratio: ($eq ($ratio 6 q) b)}
-  accepts: {x: [b, ($add ($mul h t) 2), s]}
+  let: {s: [$neg, [$sub, w, b]]}
+  rules: {ratio: [$eq, [$ratio, 6, q], b]}
+  accepts: {x: [b, [$add, [$mul, h, t], 2], s]}
 instances: {i: {t: 4}}
 `;
     // h = (14 - 2) / 4, w = b - (-5), q = 6 / 3.
@@ -167,12 +167,12 @@ instances: {i: {t: 4}}
   });
 
   it("fails a nonzero over a call-time value as membership at the operand, and taints the unknown", () => {
-    // examples/inversion.yaml: s from ($mul s d), with d = 0.
+    // examples/inversion.yaml: s from [$mul, s, d], with d = 0.
     const text = `
 contract:
   for_some: {d: {domain: int, ge: 0}, s: {domain: rat}}
-  accepts: {a: [($add d 1)], p: [($mul s d)]}
-  yields: {y: [($mul s 2)]}
+  accepts: {a: [[$add, d, 1]], p: [[$mul, s, d]]}
+  yields: {y: [[$mul, s, 2]]}
 `;
     expect(run(instance1(text), { a: [1n], p: [5n] })).toEqual(["membership accepts.p[0].$mul[1] 0"]);
     expect(run(instance1(text), { a: [3n], p: [5n] })).toEqual(["d=2", "s=5/2"]);
@@ -182,10 +182,10 @@ contract:
     const text = `
 contract:
   for_some: {d: {domain: rat}, h: {domain: rat}}
-  rules: {r: ($eq d ($sub ($ratio h d) 1))}
-  accepts: {a: [($add d 1), ($add ($ratio h d) 1)]}
+  rules: {r: [$eq, d, [$sub, [$ratio, h, d], 1]]}
+  accepts: {a: [[$add, d, 1], [$add, [$ratio, h, d], 1]]}
 `;
-    // The rule, a check, evaluates ($ratio h d) forward: d's requirement reads d alone, clean, so it is reported there too.
+    // The rule, a check, evaluates [$ratio, h, d] forward: d's requirement reads d alone, clean, so it is reported there too.
     expect(run(instance1(text), { a: [1n, 3n] })).toEqual([
       "membership accepts.a[1].$add[0].$ratio[1] 0",
       "membership rules.r.$eq[1].$sub[0].$ratio[1] 0",
@@ -196,9 +196,9 @@ contract:
     const text = `
 contract:
   for_some: {w: {domain: rat}, q: {domain: rat}, n: {domain: rat}}
-  rules: {ratio: ($eq ($ratio n q) ($sub w 1))}
-  accepts: {a: [w, ($add n 1)]}
-  yields: {y: [($add q 1)]}
+  rules: {ratio: [$eq, [$ratio, n, q], [$sub, w, 1]]}
+  accepts: {a: [w, [$add, n, 1]]}
+  yields: {y: [[$add, q, 1]]}
 `;
     expect(run(instance1(text), { a: [1n, 7n] })).toEqual(["membership rules.ratio.$eq[0] 0"]);
     expect(run(instance1(text), { a: [4n, 7n] })).toEqual(["w=4", "q=2", "n=6"]);
@@ -214,8 +214,8 @@ contract:
     const text = `
 contract:
   for_some: {h: {domain: rat}, w: {domain: rat}}
-  let: {s: ($mul h 3)}
-  accepts: {a: [($sub s 9007199254740991), ($ratio w 3)]}
+  let: {s: [$mul, h, 3]}
+  accepts: {a: [[$sub, s, 9007199254740991], [$ratio, w, 3]]}
 `;
     expect(run(instance1(text), { a: [9007199254740991n, 9007199254740991n] })).toEqual([
       "bound for_some.w",
@@ -228,8 +228,8 @@ contract:
     const text = `
 contract:
   for_some: {h: {domain: int}, g: {domain: int}, w: {domain: int}, v: {domain: int}}
-  rules: {seen: ($ne h 5)}
-  accepts: {a: [w, ($add h w ($sub 0 w))], b: [v, ($add ($sub 0 v) g v)]}
+  rules: {seen: [$ne, h, 5]}
+  accepts: {a: [w, [$add, h, w, [$sub, 0, w]]], b: [v, [$add, [$sub, 0, v], g, v]]}
 `;
     const big = 9007199254740991n;
     expect(run(instance1(text), { a: [big, 5n], b: [big, 5n] })).toEqual(["bound accepts.a[1]"]);
@@ -290,7 +290,7 @@ describe("invoke at L2", () => {
   const BLOCKS = `
 contract:
   for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}
-  accepts: {a: [n, ($add h ($mul 2 w)), ($sub h w)], p: [($add s ($mul ($sub n 5) t)), ($sub s t)]}
+  accepts: {a: [n, [$add, h, [$mul, 2, w]], [$sub, h, w]], p: [[$add, s, [$mul, [$sub, n, 5], t]], [$sub, s, t]]}
 `;
 
   it("solves each block by exact elimination, and checks its variables' memberships", () => {
@@ -302,7 +302,7 @@ contract:
   });
 
   it("fails a block singular at the call as determinacy at its first equation, with no value, and taints its variables", () => {
-    const text = `${BLOCKS}  yields: {y: [($add s 1)]}\n`;
+    const text = `${BLOCKS}  yields: {y: [[$add, s, 1]]}\n`;
     expect(run(instance2(text), { a: [4n, 6n, 3n], p: [4n, 3n] })).toEqual(["determinacy accepts.p[0]"]);
     // A tainted value the block reads: its own failure alone, not the block's.
     expect(run(instance2(text), { a: [4n, 6n, 3n], p: [0n, 3n] })).toEqual(["membership accepts.p[0] 0"]);
@@ -310,16 +310,16 @@ contract:
 
   it("fails a divisor of 0 in a coefficient at the divisor, once, and taints the block's variables", () => {
     // conformance/l2/repeated.yaml.
-    const text = `contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [($add d 1), ($add t ($ratio t d))]}, yields: {y: [($mul 3 t)]}}`;
+    const text = `contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [[$add, d, 1], [$add, t, [$ratio, t, d]]]}, yields: {y: [[$mul, 3, t]]}}`;
     expect(run(instance2(text), { a: [1n, 4n] })).toEqual(["membership accepts.a[1].$add[1].$ratio[1] 0"]);
     expect(run(instance2(text), { a: [3n, 4n] })).toEqual(["d=2", "t=8/3"]);
   });
 
   it("fails a variable past the bound at its entry, and a node of a block's equation past it at the node", () => {
     const big = 9007199254740991n;
-    const vars = `contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($sub ($mul 3 h) ($mul 2 w)), ($sub ($mul 2 h) w)]}}`;
+    const vars = `contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$sub, [$mul, 3, h], [$mul, 2, w]], [$sub, [$mul, 2, h], w]]}}`;
     expect(run(instance2(vars), { a: [1n, big] })).toEqual(["bound for_some.h", "bound for_some.w"]);
-    const node = `contract: {for_some: {h: {domain: int}}, accepts: {a: [($sub ($mul 3 h) ($mul 2 h))]}}`;
+    const node = `contract: {for_some: {h: {domain: int}}, accepts: {a: [[$sub, [$mul, 3, h], [$mul, 2, h]]]}}`;
     expect(run(instance2(node), { a: [big] })).toEqual(["bound accepts.a[0].$sub[0]", "bound accepts.a[0].$sub[1]"]);
     expect(run(instance2(node), { a: [5n] })).toEqual(["h=5"]);
   });
@@ -441,17 +441,17 @@ function instance3(text: string, params: Record<string, bigint> = {}): ProcessIn
 
 describe("invoke at L3", () => {
   it("solves a variable from a division's quotient and remainder, by its defining equation", () => {
-    const text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 32), ($mod h 32)]}}";
+    const text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 32], [$mod, h, 32]]}}";
     expect(run(instance3(text), { a: [3n, 5n] })).toEqual(["h=101"]);
   });
 
   it("checks a quotient bound by an equation against its range, at the first term that writes it", () => {
-    // conformance/l3/ranges.yaml: half binds the quotient of ($div h 4) as r, from a: ($mul 2 r).
+    // conformance/l3/ranges.yaml: half binds the quotient of [$div, h, 4] as r, from a: [$mul, 2, r].
     const text = `
 contract:
   for_some: {h: {domain: int}, r: {domain: rat}}
-  rules: {half: ($eq ($div h 4) r)}
-  accepts: {a: [($mul 2 r), ($mod h 4)]}
+  rules: {half: [$eq, [$div, h, 4], r]}
+  accepts: {a: [[$mul, 2, r], [$mod, h, 4]]}
 `;
     expect(run(instance3(text), { a: [6n, 1n] })).toEqual(["h=13", "r=3"]);
     expect(run(instance3(text), { a: [5n, 1n] })).toEqual(["membership rules.half.$eq[0] 5/2"]);
@@ -460,34 +460,34 @@ contract:
   });
 
   it("checks a $ceil's quotient with the $ceil's own value, the quotient negated", () => {
-    const text = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [($ceil ($ratio g 2)), ($add ($mod ($neg ($ratio g 2)) 1) 1)]}}`;
+    const text = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [[$ceil, [$ratio, g, 2]], [$add, [$mod, [$neg, [$ratio, g, 2]], 1], 1]]}}`;
     expect(run(instance3(text), { c: [3n, 1n] })).toEqual(["g=6"]);
     // m = 1 is out of [0, 1): the failure is at the mod, with its value.
     expect(run(instance3(text), { c: [3n, 2n] })).toEqual(["membership accepts.c[1].$add[0] 1"]);
     // A quotient bound in a block, not an integer: at the $ceil, with the $ceil's value, -q.
-    const block = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [($add ($ceil g) g), ($add ($mod ($neg g) 1) 1)]}}`;
+    const block = `contract: {for_some: {g: {domain: rat}}, accepts: {c: [[$add, [$ceil, g], g], [$add, [$mod, [$neg, g], 1], 1]]}}`;
     expect(run(instance3(block), { c: [5n, 1n] })).toEqual(["membership accepts.c[0].$add[0] 5/2"]);
   });
 
   it("checks a defining equation that defines nothing, with the value of its dividend", () => {
     // Two divisions of h: a's defining equation binds h, first in path order, and b's is a check.
-    const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 4), ($add ($mod h 4) 1)], b: [($div h 3), ($add ($mod h 3) 1)]}}`;
+    const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$add, [$mod, h, 4], 1]], b: [[$div, h, 3], [$add, [$mod, h, 3], 1]]}}`;
     expect(run(instance3(text), { a: [2n, 2n], b: [3n, 1n] })).toEqual(["h=9"]);
     expect(run(instance3(text), { a: [2n, 2n], b: [2n, 1n] })).toEqual(["equality accepts.b[0].$div[0] 9"]);
     // A dividend bound first binds its division with it: a dim that disagrees is the failure.
     const forward =
-      "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, ($add ($div h 4) 1), ($add ($mod h 4) 1)]}}";
+      "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, [$add, [$div, h, 4], 1], [$add, [$mod, h, 4], 1]]}}";
     expect(run(instance3(forward), { a: [9n, 3n, 1n] })).toEqual(["equality accepts.a[2] 2"]);
   });
 
   it("fails a quotient or a remainder computed forward past the bound at its division, and leaves the other clean", () => {
-    const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [($add ($mod ($ratio ($sub 0 h) 3) 3002399751580336) 1)]}}`;
+    const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [[$add, [$mod, [$ratio, [$sub, 0, h], 3], 3002399751580336], 1]]}}`;
     expect(run(instance3(text), { a: [16n] })).toEqual(["bound yields.y[0].$add[0]"]);
     expect(run(instance3(text), { a: [3n] })).toEqual(["h=3"]);
-    const quotient = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [($add ($mod ($mul h 9007199254740991) 1/2) 1)]}}`;
+    const quotient = `contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}, yields: {y: [[$add, [$mod, [$mul, h, 9007199254740991], 1/2], 1]]}}`;
     expect(run(instance3(quotient), { a: [1n] })).toEqual(["bound yields.y[0].$add[0]"]);
     // The remainder doesn't read the quotient: it keeps its value, 0, and the dim that gives 1 fails.
-    const both = "contract: {for_some: {h: {domain: int}}, accepts: {x: [h, ($mod h 1/1000), ($div h 1/1000)]}}";
+    const both = "contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$mod, h, 1/1000], [$div, h, 1/1000]]}}";
     expect(run(instance3(both), { x: [10000000000000n, 1n, 1n] })).toEqual([
       "bound accepts.x[1]",
       "equality accepts.x[1] 0",

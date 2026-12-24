@@ -22,7 +22,8 @@ import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
 import { type ResolvedCase, resolveCase } from "./resolve.js";
 import { DEFAULT_TARGET, type TargetConfig } from "./strategy.js";
-import { printRel } from "./system.js";
+import { isOperator } from "./syntax.js";
+import { relData } from "./system.js";
 import { compile, type DeterminacyItem, type TemplateItem } from "./template.js";
 import { MAX_INTEGER } from "./yaml.js";
 
@@ -55,7 +56,7 @@ function itemData(i: TemplateItem): ResultMap {
   return {
     at: r.at,
     membership: membershipData(r.membership),
-    ...(r.guards.length > 0 ? { when: r.guards.map(printRel) } : {}),
+    ...(r.guards.length > 0 ? { when: r.guards.map(relData) } : {}),
     ...(i.pruned ? { pruned: true } : {}),
   };
 }
@@ -241,12 +242,17 @@ function scalar(v: string | boolean | Rat): string {
     const plain = v.isInteger() && v.num <= MAX_INTEGER && v.num >= -MAX_INTEGER;
     return plain ? v.toString() : `"${v.toString()}"`;
   }
-  if (/^[A-Za-z_$(][A-Za-z0-9_.$/()]*$/.test(v) && !SPECIAL.test(v)) return v;
+  if (/^[A-Za-z_$][A-Za-z0-9_.$/]*$/.test(v) && !SPECIAL.test(v)) return v;
   return JSON.stringify(v);
 }
 
 function isScalar(d: ResultData): d is string | boolean | Rat {
   return typeof d === "string" || typeof d === "boolean" || d instanceof Rat;
+}
+
+/** Whether data is an expression's term: a list headed by an operator or a relation, written in flow style alone. */
+function isTerm(d: ResultData): boolean {
+  return Array.isArray(d) && typeof d[0] === "string" && isOperator(d[0]);
 }
 
 function flow(d: ResultData): string {
@@ -266,7 +272,7 @@ function block(d: ResultData, indent: string, out: string[]): void {
     const lead = k === undefined ? `${indent}- ` : `${indent}${scalar(k)}: `;
     const f = flow(v);
     const nested = !isScalar(v) && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0);
-    if (!nested || lead.length + f.length <= 100) out.push(lead + f);
+    if (!nested || isTerm(v) || lead.length + f.length <= 100) out.push(lead + f);
     else {
       out.push(k === undefined ? `${indent}-` : `${indent}${scalar(k)}:`);
       block(v, `${indent}  `, out);
@@ -276,8 +282,9 @@ function block(d: ResultData, indent: string, out: string[]): void {
 
 /**
  * Writes result data as a YAML document, in block style, with each collection that fits on its line in flow
- * style. Strings that YAML would read as something else are quoted, and a number that is not an integer, or is
- * beyond ±(2⁵³ − 1), is a quoted number atom.
+ * style, and each expression's term in flow style wherever it is (spec/format.md, Writing an expression). Strings
+ * that YAML would read as something else are quoted, and a number that is not an integer, or is beyond ±(2⁵³ − 1),
+ * is a quoted number atom.
  *
  * @example
  * ```ts

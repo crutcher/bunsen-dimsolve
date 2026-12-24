@@ -49,7 +49,7 @@ describe("apply", () => {
   });
 
   it("takes a + or a * from the left, and checks each partial result, not an operation's own arithmetic", () => {
-    // spec/stages.md, Values past the bound: ($mul n n ($ratio 1 n)) with n = 2³⁰ is past the bound, ($mul ($ratio 1 n) n n) is not.
+    // spec/stages.md, Values past the bound: [$mul, n, n, [$ratio, 1, n]] with n = 2³⁰ is past the bound, [$mul, [$ratio, 1, n], n, n] is not.
     const big = Rat.of(2n ** 30n);
     const inv = Rat.of(1n, 2n ** 30n);
     expect(apply("$mul", [big, big, inv])).toEqual({ kind: "bound", reads: 2 });
@@ -68,7 +68,7 @@ describe("apply", () => {
         fc.constantFrom<"$add" | "$mul">("$add", "$mul"),
         fc.array(arbBounded, { minLength: 2, maxLength: 5 }),
         (op, args) => {
-          // The binary fold: ($add a b c) as ($add ($add a b) c), each node applied, and the first past the bound.
+          // The binary fold: [$add, a, b, c] as [$add, [$add, a, b], c], each node applied, and the first past the bound.
           let acc: Applied = { kind: "value", value: args[0] as Rat };
           let reads = 0;
           for (const [i, x] of args.entries()) {
@@ -143,7 +143,7 @@ describe("division", () => {
         expect(q.kind).not.toBe("operand");
         expect(m.kind).not.toBe("operand");
         // The exact quotient and remainder, by the floor of e/c; each is past the bound exactly where its value is:
-        // a remainder too, as ($mod -16/3 2⁵¹) has a numerator past it.
+        // a remainder too, as [$mod, -16/3, 2⁵¹] has a numerator past it.
         const k = Rat.of((e.div(c) as Rat).floor());
         const r = e.sub(c.mul(k));
         expect(r.sign() >= 0 && r.compare(c) < 0).toBe(true);

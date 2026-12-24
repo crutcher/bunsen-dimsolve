@@ -65,7 +65,7 @@ export type StepRequirement =
  *
  * @example
  * ```ts
- * // With `let: {s: ($add h h)}` and `accepts: {a: [($add h ($mul 2 s))]}`:
+ * // With `let: {s: [$add, h, h]}` and `accepts: {a: [[$add, h, [$mul, 2, s]]]}`:
  * occurrences(system, system.accepts[0].dims[0], "h"); // 3
  * ```
  */
@@ -94,7 +94,7 @@ export function occurrences(system: Pick<System, "syms">, t: Term, name: string)
  *
  * @example
  * ```ts
- * // With `let: {s: ($add h 1), r: s}`:
+ * // With `let: {s: [$add, h, 1], r: s}`:
  * throughSyms(system, { kind: "sym", name: "r", at: "" }).at; // "let.s"
  * ```
  */
@@ -116,7 +116,7 @@ export function throughSyms(system: Pick<System, "syms">, t: Term): Term {
  *
  * @example
  * ```ts
- * // With `accepts: {a: [($add ($mul h tile) 2)]}`:
+ * // With `accepts: {a: [[$add, [$mul, h, tile], 2]]}`:
  * findWay(system, system.accepts[0].dims[0], "h", (t) => times.term(t), "call")?.steps.map((s) => [s.node.op, s.index]);
  * // [["$add", 0], ["$mul", 0]]
  * ```
@@ -155,9 +155,9 @@ export function findWay(
  *
  * @example
  * ```ts
- * stepRequirements({ node: productOf2HK, index: 1 }); // ($mul 2 h k), for h
+ * stepRequirements({ node: productOf2HK, index: 1 }); // [$mul, 2, h, k], for h
  * // [{ kind: "operand", index: 0 }, { kind: "operand", index: 2 }]
- * stepRequirements({ node: quotientOf6Q, index: 1 }); // ($ratio 6 q), for q
+ * stepRequirements({ node: quotientOf6Q, index: 1 }); // [$ratio, 6, q], for q
  * // [{ kind: "operand", index: 0 }, { kind: "quotient" }]
  * ```
  */
@@ -212,8 +212,8 @@ export type Inverted =
 
 /**
  * Inverts one step, through the partial results of a `$add` or a `$mul` (spec/stages.md, Values past the bound). The way
- * down goes through the partials between the top and the unknown: when `($add x a b)` must be `v`, the partial `x + a`
- * is `v − b`, and then `x` is `v − b − a`. The partials to the unknown's left are taken forward: in `($add a b x)`,
+ * down goes through the partials between the top and the unknown: when `[$add, x, a, b]` must be `v`, the partial `x + a`
+ * is `v − b`, and then `x` is `v − b − a`. The partials to the unknown's left are taken forward: in `[$add, a, b, x]`,
  * `a + b` is checked before `x` is `v − (a + b)`. Each partial is a value, and one past the bound leaves the unknown
  * with none. The value the argument itself must take is not checked here: it is the next node's.
  *
@@ -279,7 +279,7 @@ function invertBinary(op: ArithOperator, index: number, v: Rat, args: readonly R
  *
  * @example
  * ```ts
- * valuesDown(way, Rat.of(14n), (t) => ev.term(t)).map(String); // ["14", "12", "3"], for ($add ($mul h 4) 2) = 14
+ * valuesDown(way, Rat.of(14n), (t) => ev.term(t)).map(String); // ["14", "12", "3"], for [$add, [$mul, h, 4], 2] = 14
  * ```
  */
 export function valuesDown(way: Way, top: Rat, operand: (t: Term) => Rat | undefined): Rat[] {

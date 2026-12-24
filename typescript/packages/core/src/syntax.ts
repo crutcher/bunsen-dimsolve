@@ -68,7 +68,7 @@ const INFO: Readonly<Record<Operator, OperatorInfo>> = {
 };
 
 /**
- * Whether a token is an operator or a relation. Each is `$` and a word, and no name holds `$`, so an operator never
+ * Whether a string is an operator or a relation. Each is `$` and a word, and no name holds `$`, so an operator never
  * shares a spelling with a name: `$max` is an operator, and `max` a name.
  *
  * @example
@@ -78,8 +78,8 @@ const INFO: Readonly<Record<Operator, OperatorInfo>> = {
  * isOperator("$x"); // false
  * ```
  */
-export function isOperator(token: string): token is Operator {
-  return Object.hasOwn(INFO, token);
+export function isOperator(text: string): text is Operator {
+  return Object.hasOwn(INFO, text);
 }
 
 /** Whether an operator is a relation. */

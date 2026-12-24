@@ -81,7 +81,7 @@ function whenData(rels: readonly Rel[]): Record<string, ResultData> {
  *
  * @example
  * ```ts
- * const r = resolveCase(tree); // contract: {for_some: {h: {domain: int}}, accepts: {x: [($add h 2)]}}
+ * const r = resolveCase(tree); // contract: {for_some: {h: {domain: int}}, accepts: {x: [[$add, h, 2]]}}
  * if (r.ok) systemData(r.resolved).equations;
  * // [{ at: "accepts.x[0]", left: { given: "$accept.x[0]" }, right: { term: "accepts.x[0]" } }]
  * ```

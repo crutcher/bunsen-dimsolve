@@ -2,8 +2,8 @@
  * The system's compound terms, and its opened divisions (spec/levels.md, L3), which resolve gives at every level;
  * and the **opened system**, in which every term of an opened division reads its quotient or its remainder.
  *
- * A **division** divides a dividend by a divisor: `($div e c)` and `($mod e c)` divide `e` by `c`, `($floor e)` divides
- * `e` by 1, and `($ceil e)` divides `($neg e)` by 1. Terms whose dividends print the same, and whose divisors do too,
+ * A **division** divides a dividend by a divisor: `[$div, e, c]` and `[$mod, e, c]` divide `e` by `c`, `[$floor, e]` divides
+ * `e` by 1, and `[$ceil, e]` divides `[$neg, e]` by 1. Terms whose dividends print the same, and whose divisors do too,
  * are of one division, at its **first term**, the first in path order. A division is **opened** when its dividend
  * reads a variable and its divisor reads none. Its **defining equation**, `e = c·k + m`, is at the path of its first
  * term's first argument (`.$div[0]`, `.$mod[0]`, `.$floor[0]` or `.$ceil[0]`). Opening changes no value: a division's
@@ -88,7 +88,7 @@ export interface OpenDivisions {
  * @example
  * ```ts
  * openDivisions(system, systemTerms(system)).divisions.map((d) => d.at);
- * // ["accepts.x[2]"], for `x: [h, w, ($div h 4)]` with `h` a variable
+ * // ["accepts.x[2]"], for `x: [h, w, [$div, h, 4]]` with `h` a variable
  * ```
  */
 export function openDivisions(system: System, terms: ReadonlyMap<Path, Term>): OpenDivisions {
@@ -100,7 +100,7 @@ export function openDivisions(system: System, terms: ReadonlyMap<Path, Term>): O
     const divisor = t.op === "$div" || t.op === "$mod" ? d : undefined;
     if (readsVariables(system, arg).size === 0) continue;
     if (divisor !== undefined && readsVariables(system, divisor).size > 0) continue;
-    const dividendKey = t.op === "$ceil" ? `($neg ${printTerm(arg)})` : printTerm(arg);
+    const dividendKey = t.op === "$ceil" ? `[$neg, ${printTerm(arg)}]` : printTerm(arg);
     const key = `${dividendKey} ${divisor === undefined ? "1" : printTerm(divisor)}`;
     let division = byKey.get(key);
     if (division === undefined) {
@@ -216,7 +216,7 @@ export interface OpenedDivision {
   readonly dividend: Term;
   /** The divisor, `c`: the first term's, or the constant 1 for a `$floor`'s or a `$ceil`'s. */
   readonly divisor: Term;
-  /** The defining equation's right side, `c·k + m`: `($add ($mul c k) m)`, written nowhere. */
+  /** The defining equation's right side, `c·k + m`: `[$add, [$mul, c, k], m]`, written nowhere. */
   readonly rest: Term;
 }
 
@@ -234,9 +234,9 @@ export interface OpenedSystem extends System {
  *
  * @example
  * ```ts
- * const opened = openSystem(system); // a: [($div h 4), ($mod h 4)]
+ * const opened = openSystem(system); // a: [[$div, h, 4], [$mod, h, 4]]
  * opened.accepts[0].dims.map((d) => d.kind); // ["part", "part"]
- * printTerm(opened.divisions[0].rest); // "($add ($mul 4 {quotient: accepts.a[0]}) {remainder: accepts.a[0]})"
+ * printTerm(opened.divisions[0].rest); // "[$add, [$mul, 4, {quotient: accepts.a[0]}], {remainder: accepts.a[0]}]"
  * ```
  */
 export function openSystem(system: System): OpenedSystem {

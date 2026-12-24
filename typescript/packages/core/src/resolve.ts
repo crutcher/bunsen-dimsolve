@@ -15,12 +15,12 @@
  */
 import { boundChecks, boundTime } from "./bound.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from "./evaluate.js";
+import type { Expr } from "./expr.js";
 import { Membership } from "./membership.js";
 import { CASE, compareText, keyPath, type Path, termPath } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import type { At, CaseTree, Entry, MembershipTree } from "./read.js";
-import type { Expr } from "./sexpr.js";
 import { isRelation, negateRelation } from "./syntax.js";
 import type {
   ParamDecl,
@@ -242,7 +242,7 @@ function byAt(a: { at: Path }, b: { at: Path }): number {
  *
  * @example
  * ```ts
- * const read = readCase("contract: {for_some: {h: {domain: rat}}, accepts: {a: [($ratio h ($sub 2 2))]}}");
+ * const read = readCase("contract: {for_some: {h: {domain: rat}}, accepts: {a: [[$ratio, h, [$sub, 2, 2]]]}}");
  * if (read.ok) resolveCase(read.tree);
  * // { ok: false, problems: [{ at: "accepts.a[0].$ratio[1]", code: "operand_domain", … }] }
  * ```

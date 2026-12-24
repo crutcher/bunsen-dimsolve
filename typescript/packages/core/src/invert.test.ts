@@ -19,7 +19,7 @@ import { resolvedCase } from "./testing/cases.js";
 /** A system whose one accepted dim is `dim`, over variables h and w, a parameter t, and the syms given. */
 function system(dim: string, lets = "{}"): { system: System; dim: Term } {
   const r = resolvedCase(
-    `contract: {params: {t: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}}, let: ${lets}, accepts: {a: [${JSON.stringify(dim)}]}}\ninstances: {i: {t: 1}}`,
+    `contract: {params: {t: {domain: int}}, for_some: {h: {domain: rat}, w: {domain: rat}}, let: ${lets}, accepts: {a: [${dim}]}}\ninstances: {i: {t: 1}}`,
   );
   return { system: r.system, dim: r.system.accepts[0]?.dims[0] as Term };
 }
@@ -28,7 +28,7 @@ const time = (t: Term): BindingTime => (t.kind === "var" ? "call" : t.kind === "
 
 describe("occurrences", () => {
   it("counts a variable's occurrences, through syms", () => {
-    const { system: s, dim } = system("($add h ($mul 2 s))", "{s: ($add h h w)}");
+    const { system: s, dim } = system("[$add, h, [$mul, 2, s]]", "{s: [$add, h, h, w]}");
     expect(occurrences(s, dim, "h")).toBe(3);
     expect(occurrences(s, dim, "w")).toBe(1);
   });
@@ -36,7 +36,7 @@ describe("occurrences", () => {
 
 describe("findWay", () => {
   it("goes down through the operators L1 inverts, and through syms", () => {
-    const { system: s, dim } = system("($add ($neg s) 2)", "{s: ($mul ($sub w h) t)}");
+    const { system: s, dim } = system("[$add, [$neg, s], 2]", "{s: [$mul, [$sub, w, h], t]}");
     const way = findWay(s, dim, "h", time, "call");
     expect(way?.steps.map((x) => [x.node.op, x.index, x.node.at])).toEqual([
       ["$add", 0, "accepts.a[0]"],
@@ -47,7 +47,7 @@ describe("findWay", () => {
   });
 
   it("gives each node the binding time of the value it must take", () => {
-    const { system: s, dim } = system("($add ($mul ($sub h w) t) 2)");
+    const { system: s, dim } = system("[$add, [$mul, [$sub, h, w], t], 2]");
     expect(findWay(s, dim, "h", time, "constant")?.steps.map((x) => x.time)).toEqual([
       "constant",
       "constant",
@@ -56,7 +56,7 @@ describe("findWay", () => {
   });
 
   it("finds none through an operator L1 doesn't invert", () => {
-    for (const dim of ["($div h 2)", "($add ($abs h) 1)", "($pow h 2)", "($if ($gt w 0) h 1)"]) {
+    for (const dim of ["[$div, h, 2]", "[$add, [$abs, h], 1]", "[$pow, h, 2]", "[$if, [$gt, w, 0], h, 1]"]) {
       const { system: s, dim: d } = system(dim);
       expect(findWay(s, d, "h", time, "call"), dim).toBeUndefined();
     }
@@ -67,7 +67,7 @@ describe("stepRequirements", () => {
   const op = (text: string) => system(text).dim as OpTerm;
 
   it("needs every other factor of a product nonzero", () => {
-    const step = { node: op("($mul 2 h t)"), index: 1 };
+    const step = { node: op("[$mul, 2, h, t]"), index: 1 };
     expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual([
       "accepts.a[0].$mul[0]",
       "accepts.a[0].$mul[2]",
@@ -75,11 +75,11 @@ describe("stepRequirements", () => {
   });
 
   it("needs a divisor nonzero with the unknown in the numerator: the operator's own", () => {
-    expect(stepRequirements({ node: op("($ratio h t)"), index: 0 })).toEqual([{ kind: "divisor", index: 1 }]);
+    expect(stepRequirements({ node: op("[$ratio, h, t]"), index: 0 })).toEqual([{ kind: "divisor", index: 1 }]);
   });
 
   it("needs the numerator and the quotient nonzero with the unknown in the divisor", () => {
-    const step = { node: op("($ratio t h)"), index: 1 };
+    const step = { node: op("[$ratio, t, h]"), index: 1 };
     expect(stepRequirements(step).map((r) => requirementAt(step, r))).toEqual([
       "accepts.a[0].$ratio[0]",
       "accepts.a[0]",
@@ -87,9 +87,9 @@ describe("stepRequirements", () => {
   });
 
   it("needs nothing of a sum, a difference or a negation", () => {
-    expect(stepRequirements({ node: op("($add h t)"), index: 0 })).toEqual([]);
-    expect(stepRequirements({ node: op("($sub t h)"), index: 1 })).toEqual([]);
-    expect(stepRequirements({ node: op("($neg h)"), index: 0 })).toEqual([]);
+    expect(stepRequirements({ node: op("[$add, h, t]"), index: 0 })).toEqual([]);
+    expect(stepRequirements({ node: op("[$sub, t, h]"), index: 1 })).toEqual([]);
+    expect(stepRequirements({ node: op("[$neg, h]"), index: 0 })).toEqual([]);
   });
 });
 
@@ -175,7 +175,7 @@ describe("invertStep", () => {
 
   it("checks the partials between the top and the unknown, and those to its left, forward", () => {
     const big = Rat.of(BOUND);
-    // spec/stages.md: when ($add x a b) must be v, x + a is v − b; in ($add a b x), a + b is checked first.
+    // spec/stages.md: when [$add, x, a, b] must be v, x + a is v − b; in [$add, a, b, x], a + b is checked first.
     expect(invertBounded("$add", 0, r(5n), [r(0n), big, big.neg()])).toEqual({ kind: "bound", reads: [0, 2] });
     expect(invertBounded("$add", 1, r(5n), [big.neg(), r(0n), big])).toEqual({ kind: "value", value: r(5n) });
     expect(invertBounded("$add", 2, r(5n), [big, big, r(0n)])).toEqual({ kind: "bound", reads: [0, 1] });
@@ -185,7 +185,7 @@ describe("invertStep", () => {
 
 describe("valuesDown", () => {
   it("gives the value each node on the way must take, the unknown's last", () => {
-    const { system: s, dim } = system("($add ($mul h t) 2)");
+    const { system: s, dim } = system("[$add, [$mul, h, t], 2]");
     const way = findWay(s, dim, "h", time, "call");
     if (way === undefined) throw new Error("no way");
     const t4 = (t: Term) => (t.kind === "param" ? Rat.of(4n) : t.kind === "const" ? t.value : undefined);
@@ -198,15 +198,13 @@ describe("valuesDown", () => {
 describe("a division's term in an opened system", () => {
   /** The opened system of a case whose one accepted dim is `dim`, and that dim. */
   function opened(dim: string): { system: System; dim: Term } {
-    const r = resolvedCase(
-      `contract: {for_some: {h: {domain: int}, g: {domain: rat}}, accepts: {a: [${JSON.stringify(dim)}]}}`,
-    );
+    const r = resolvedCase(`contract: {for_some: {h: {domain: int}, g: {domain: rat}}, accepts: {a: [${dim}]}}`);
     const o = openSystem(r.system);
     return { system: o, dim: o.accepts[0]?.dims[0] as Term };
   }
 
   it("is an occurrence of its quotient or its remainder, by key, and goes down to it", () => {
-    const { system: s, dim } = opened("($add ($div h 4) ($mod h 4) 1)");
+    const { system: s, dim } = opened("[$add, [$div, h, 4], [$mod, h, 4], 1]");
     const q = partKey("quotient", "accepts.a[0].$add[0]");
     expect(occurrences(s, dim, q)).toBe(1);
     expect(occurrences(s, dim, "h")).toBe(0);
@@ -215,7 +213,7 @@ describe("a division's term in an opened system", () => {
   });
 
   it("goes down through a $ceil to its quotient, negated", () => {
-    const { system: s, dim } = opened("($add ($ceil g) 1)");
+    const { system: s, dim } = opened("[$add, [$ceil, g], 1]");
     const q = partKey("quotient", "accepts.a[0].$add[0]");
     const way = findWay(s, dim, q, time, "call");
     expect(way?.steps.map((x) => [x.node.op, x.index])).toEqual([

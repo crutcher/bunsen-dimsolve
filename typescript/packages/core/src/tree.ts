@@ -2,23 +2,19 @@
  * The tree file (spec/format.md, Stage files: The tree): read's output, written as its case in normal form.
  *
  * {@link treeData} writes a {@link CaseTree} as the case document that reading gives it back from: keys in the
- * format's order, named maps' entries in the order written, expressions printed, numbers reduced, memberships as
+ * format's order, named maps' entries in the order written, each term a flow list, numbers reduced, memberships as
  * written (a named class stays named, a written `rem: 0` stays), `$if`'s short forms kept. A section with no entries
  * is left out, apart from `params` and `instances`, which are written whenever the case writes them, and
  * `for_some`, which is required. {@link readStageData} is the whole file's data: the tree, or read's problems.
  *
  * @module
  */
+
+import { type Expr, exprData } from "./expr.js";
 import type { Problem } from "./problems.js";
 import type { Rat } from "./rational.js";
 import type { CaseTree, Entry, InvocationTree, LetTree, MembershipTree, ReadOutcome, RequiresTree } from "./read.js";
 import type { ResultData, ResultMap } from "./result.js";
-import { type Expr, printExpr } from "./sexpr.js";
-
-/** An expression as a tree writes it: a number as a number, any other expression printed. */
-function exprData(e: Expr): ResultData {
-  return e.kind === "number" ? e.value : printExpr(e);
-}
 
 /** A membership's keys, as written, in the format's order. */
 function membershipKeys(m: MembershipTree): Record<string, ResultData> {
@@ -62,9 +58,9 @@ function invocationData(i: InvocationTree): ResultData {
  *
  * @example
  * ```ts
- * const r = readCase("contract: {for_some: {h: {domain: int_ge_1}}, let: {}, accepts: {a: [($if ($lt h 4) h)]}}");
+ * const r = readCase("contract: {for_some: {h: {domain: int_ge_1}}, let: {}, accepts: {a: [[$if, [$lt, h, 4], h]]}}");
  * if (r.ok) treeData(r.tree);
- * // { contract: { for_some: { h: { domain: "int_ge_1" } }, accepts: { a: ["($if ($lt h 4) h)"] } } }
+ * // { contract: { for_some: { h: { domain: "int_ge_1" } }, accepts: { a: [["$if", ["$lt", "h", 4], "h"]] } } }
  * ```
  */
 export function treeData(t: CaseTree): ResultMap {

@@ -53,10 +53,10 @@ function definition(system: Pick<System, "syms">, name: string): Term | undefine
  * @example
  * ```ts
  * const u = new Set(["h", "w"]);
- * isAffine(system, parse("($add ($mul k h) ($ratio ($sub w 1) 2))"), u); // true
- * isAffine(system, parse("($mul h w)"), u); // false: a product of unknowns
- * isAffine(system, parse("($ratio 1 h)"), u); // false: an unknown in a divisor
- * isAffine(system, parse("($max h 1)"), u); // false
+ * isAffine(system, parse("[$add, [$mul, k, h], [$ratio, [$sub, w, 1], 2]]"), u); // true
+ * isAffine(system, parse("[$mul, h, w]"), u); // false: a product of unknowns
+ * isAffine(system, parse("[$ratio, 1, h]"), u); // false: an unknown in a divisor
+ * isAffine(system, parse("[$max, h, 1]"), u); // false
  * ```
  */
 export function isAffine(system: Pick<System, "syms">, t: Term, unknowns: ReadonlySet<string>): boolean {
@@ -138,7 +138,7 @@ function negate<C>(ops: LinearOps<C>, a: Linear<C>): Linear<C> {
  *
  * @example
  * ```ts
- * // ($add ($mul 2 h) ($ratio ($sub h w) 4)) in h and w, over the rationals: h·9/4 − w·1/4 + 0.
+ * // [$add, [$mul, 2, h], [$ratio, [$sub, h, w], 4]] in h and w, over the rationals: h·9/4 − w·1/4 + 0.
  * const f = linearize(system, term, new Set(["h", "w"]), numeric((t) => ev.term(t)));
  * f?.coefs.get("h")?.toString(); // "9/4"
  * ```
@@ -226,7 +226,7 @@ function equationSides(e: Equation): { left: Term | "given"; right: Term } {
  *
  * @example
  * ```ts
- * // a: [($add h h 1)], given 7: 7 − (2h + 1), so h's coefficient is −2 and the rest 6.
+ * // a: [[$add, h, h, 1]], given 7: 7 − (2h + 1), so h's coefficient is −2 and the rest 6.
  * equationLinear(system, eq, new Set(["h"]), numeric((t) => ev.term(t)), Rat.of(7n))?.rest.toString(); // "6"
  * ```
  */
@@ -278,7 +278,7 @@ export function blockLinear<C>(
  *
  * @example
  * ```ts
- * // ($add ($mul 2 h) ($ratio ($sub 7 w) 4)) in h and w: 7/4.
+ * // [$add, [$mul, 2, h], [$ratio, [$sub, 7, w], 4]] in h and w: 7/4.
  * linearRest(system, term, new Set(["h", "w"]), numeric((t) => ev.term(t)))?.toString(); // "7/4"
  * ```
  */
@@ -355,7 +355,7 @@ export function linearRest<C>(
  *
  * @example
  * ```ts
- * // a: [($add h h 1)], given 7: 7 − (2h + 1), whose rest is 6.
+ * // a: [[$add, h, h, 1]], given 7: 7 − (2h + 1), whose rest is 6.
  * equationRest(system, eq, new Set(["h"]), numeric((t) => ev.term(t)), Rat.of(7n))?.toString(); // "6"
  * ```
  */
@@ -380,8 +380,8 @@ export function equationRest<C>(
  *
  * @example
  * ```ts
- * // ($add h ($mul k w) ($mul ($add k ($sub n n)) c)), with k a parameter and n a bound variable: h's is constant, w's parameter,
- * // and c's call, though ($add k ($sub n n)) is k as a rational function.
+ * // [$add, h, [$mul, k, w], [$mul, [$add, k, [$sub, n, n]], c]], with k a parameter and n a bound variable: h's is constant, w's parameter,
+ * // and c's call, though [$add, k, [$sub, n, n]] is k as a rational function.
  * linearize(system, term, new Set(["h", "w", "c"]), timeOps(system))?.coefs.get("c"); // "call"
  * ```
  */
@@ -425,12 +425,12 @@ export function numeric(leaf: (t: Term) => Rat | undefined): LinearOps<Rat> {
 
 /**
  * Converts terms that hold no unknown to rational functions of what they read (spec/levels.md, L2: Rank; L5:
- * Coefficients). A term that reads only constants is its value, as at resolve: `($max 1 2)` is 2. A parameter or a
+ * Coefficients). A term that reads only constants is its value, as at resolve: `[$max, 1, 2]` is 2. A parameter or a
  * variable is a symbol, by its name; a sym is its definition; `$add`, `$sub`, `$neg`, `$mul`
  * and `$ratio` are the field's operations; a power whose exponent is a constant integer is a product of its base with
- * itself, or the reciprocal of one, and `($pow b 0)` is 1. A power whose constant exponent is past the bound's exponent
+ * itself, or the reciprocal of one, and `[$pow, b, 0]` is 1. A power whose constant exponent is past the bound's exponent
  * limit in magnitude ({@link EXPONENT_LIMIT}) is its base when the exponent is odd and its base squared when it is
- * even: its value wherever it is bounded (spec/levels.md, L5: Coefficients), so `($pow k -71)` is `k`. Any other term is
+ * even: its value wherever it is bounded (spec/levels.md, L5: Coefficients), so `[$pow, k, -71]` is `k`. Any other term is
  * one symbol, the same for terms written the same way: its printed form.
  */
 export class Symbolic {
@@ -462,9 +462,9 @@ export class Symbolic {
    *
    * @example
    * ```ts
-   * // k a parameter, n a variable: ($add k ($sub n n)) is k, and so is ($ratio ($mul k n) n); k/n is decided by k.
-   * symbolic.stage(symbolic.term(parse("($add k ($sub n n))"))); // "parameter"
-   * symbolic.stage(symbolic.term(parse("($ratio k n)"))); // "parameter"
+   * // k a parameter, n a variable: [$add, k, [$sub, n, n]] is k, and so is [$ratio, [$mul, k, n], n]; k/n is decided by k.
+   * symbolic.stage(symbolic.term(parse("[$add, k, [$sub, n, n]]"))); // "parameter"
+   * symbolic.stage(symbolic.term(parse("[$ratio, k, n]"))); // "parameter"
    * ```
    */
   stage(f: RatFunc): BindingTime {
@@ -487,7 +487,7 @@ export class Symbolic {
    *
    * @example
    * ```ts
-   * new Symbolic(system).term(parse("($mul ($pow t 2) ($ratio 1 t))")).toString(); // "(1*t^2) / (1*t)"
+   * new Symbolic(system).term(parse("[$mul, [$pow, t, 2], [$ratio, 1, t]]")).toString(); // "(1*t^2) / (1*t)"
    * ```
    */
   term(t: Term): RatFunc {
@@ -560,7 +560,7 @@ export class Symbolic {
  *
  * @example
  * ```ts
- * // a: [($add h ($mul k w))], with k a parameter:
+ * // a: [[$add, h, [$mul, k, w]]], with k a parameter:
  * const f = affineForm(new Symbolic(system), system, eq, new Set(["h", "w"]));
  * [...(f?.keys() ?? [])]; // ["h", "w"]
  * f?.get("w")?.toString(); // "-1*k"
