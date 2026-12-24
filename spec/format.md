@@ -227,7 +227,7 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 | `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
 | `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
 | `requires` | Optional. A map from a declared requirement's name to a membership that a term must be in, under guards, below. |
-| `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both; with none, the problem is `missing_key`, at `contract.accepts`. |
+| `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both; with none, the problem is `missing_key`, at `accepts`. |
 
 **Namespaces.**
 
@@ -335,7 +335,7 @@ bounds). Parameters, variables and syms all take one. For example, `{domain: int
 
 A map from an instance's name to its parameter values: `{name: number}`, giving every parameter, and nothing
 else. It is present exactly when the contract has `params`, the key, even as `params: {}`; otherwise the problem
-is `given_mismatch`, at `instances`.
+is `given_mismatch`, at `$case.instances`.
 
 ### `invocations`
 
@@ -355,18 +355,32 @@ instantiated.
 
 ### Paths
 
-A case's diagnostics point into it by **path**.
+Results, stage files and diagnostics point into a case by **path**. Paths are **contract-relative**: everything in
+a contract is local to it, so a path into the contract starts at one of its sections, with no root. A document that
+holds a contract, such as a case, finds the contract first and then follows the path.
 
-- **Document path.** Keys joined by `.`, and list items as `[i]`. For example, `contract.accepts.a[1]` and
-  `contract.for_some.h_win`.
-- **Parameter value path.** `$values.<name>` is a parameter's value, in the instance whose result reports it, as
-  fdl writes a caller's values.
-- **Term path.** A path to a sub-expression adds `/i` for each step into a list. `i` is the index of an
-  argument, counted from 0, with the operator not counted. In `contract.accepts.a[1]`, which holds
-  `(+ (* h_win tile) 2)`:
-  - `contract.accepts.a[1]/0` is `(* h_win tile)`;
-  - `contract.accepts.a[1]/0/1` is `tile`.
-- **The whole document** is `(root)`.
+- **Contract path.** A section's key, then keys joined by `.`, and list items as `[i]`: `accepts.a[1]`,
+  `for_some.h_win`, `let.tile2.be`, `requires.pos.when[0]`. A missing key's path is the path it would have, as
+  `accepts` for a contract with no shapes.
+- **Term path.** A path to a sub-expression adds a **step**, `.op[i]`, for each list it steps into: `op` is the
+  list's first token as written, its operator or relation, and `i` is the index of an argument, counted from 0,
+  with the operator not counted. In `accepts.a[1]`, which holds `(+ (* h_win tile) 2)`:
+  - `accepts.a[1].+[0]` is `(* h_win tile)`;
+  - `accepts.a[1].+[0].*[1]` is `tile`.
+
+  So each step names the operator it steps through: in `(if (> h 3) (div h t) 1)`, `t` is at `.if[1].div[1]`, and
+  `h` in the condition at `.if[0].>[0]`. An `if` in a short form counts the arguments written. A first token that
+  is no operator is written as it is, as `$x` in `(foo $x)` is at `.foo[0]`; a list whose first item is a list has
+  no term paths inside it. The operator words are reserved names, and the other operators and the relations are
+  not names, so in a valid case a step never reads as a key.
+- **A caller's values.** A path outside the contract starts with `$`:
+  - `$values.<name>` is a parameter's value, in the instance whose result reports it, as fdl writes a caller's
+    values;
+  - `$accept.<shape>[i]` is the value given for an accepted dim;
+  - `$yield.<shape>[i]` is the value a yielded dim takes in a solution. No document writes one yet.
+- **The case.** `$case` is the case document as a whole, and `$case.<keys>` a path into it outside the contract,
+  as `$case.instances.short` or `$case.invocations.lost.instance`. `$case.contract` is the contract as a whole, as
+  where it is not a map.
 
 ### Reading a case
 
@@ -388,11 +402,12 @@ Every name, not only the names that expressions refer to, follows the `name` gra
 - Text that is not one S-expression is `syntax`, at the expression's path.
 - A token that is neither a number atom nor a name is `syntax`, at its term path.
 - A number atom past the bound is `bound`, at its term path.
-- A list whose first item is not an operator or a relation is `syntax`, at the list's term path.
+- A list whose first item is not an operator or a relation is `syntax`, at the list's term path. When that item is
+  itself a list, nothing inside the list is checked.
 - An operator or a relation with the wrong number of arguments is `arity`, at the list's term path.
 - A reserved word as an argument is `reserved_name`, at its term path.
 - Every term of an expression is checked, the items of a list with a problem of its own among them: `(neg a true)`
-  is `arity` at the list and `reserved_name` at `/1`, and `(foo $x)` is `syntax` at the list and at `/0`. `()` is
+  is `arity` at the list and `reserved_name` at `.neg[1]`, and `(foo $x)` is `syntax` at the list and at `.foo[0]`. `()` is
   `syntax` at its term path.
 
 **Which problems are reported.**
@@ -403,7 +418,7 @@ Every name, not only the names that expressions refer to, follows the `name` gra
 - Read checks every position. It looks no further into a position that has a problem: there is no `unknown_key`
   inside a list given in place of a map, and no `arity` inside text that is not an S-expression. Within an
   expression that is one S-expression, every term is checked (In an expression, above).
-- `yaml` is reported alone, at `(root)`. A YAML key written twice is `yaml`.
+- `yaml` is reported alone, at `$case`. A YAML key written twice is `yaml`.
 - Problems are ordered by `at`, compared as text by code point, and then by `code`. The same problem is reported
   once.
 
@@ -429,7 +444,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | `gt` with `ge`; `lt` with `le` | the `gt` or `lt` key |
 | | `mod` or `rem` with `domain: rat`; `mod` other than an integer ≥ 1; `rem` without `mod`, or other than an integer in [0, `mod`), where `mod` is an integer ≥ 1, or other than an integer, where it isn't | the `mod` or `rem` key |
 | | `latent` outside `for_some` | the `latent` key |
-| `given_mismatch` | `instances` without `params`, or `params` without `instances` | `instances` |
+| `given_mismatch` | `instances` without `params`, or `params` without `instances` | `$case.instances` |
 | | an instance that lacks a parameter | the instance |
 | | an instance's value for a name that is not a parameter | the value |
 | | an invocation that names an `instance` when the case has no instances | the invocation's `instance` |
@@ -472,21 +487,21 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.a[0]", round: 0}
-        - {unknown: c, at: "contract.accepts.a[3]", round: 0}
-        - {unknown: h_win, at: "contract.accepts.a[1]", round: 1}
-        - {unknown: w_win, at: "contract.accepts.a[2]", round: 1}
+        - {unknown: b, at: "accepts.a[0]", round: 0}
+        - {unknown: c, at: "accepts.a[3]", round: 0}
+        - {unknown: h_win, at: "accepts.a[1]", round: 1}
+        - {unknown: w_win, at: "accepts.a[2]", round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {at: "contract.accepts.a[1]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
-    - {at: "contract.accepts.a[2]/0/1", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[1].+[0].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
+    - {at: "accepts.a[2].+[0].*[1]", membership: {domain: rat, ne: 0}, pruned: true}
   call:
-    - {at: "contract.yields.b[0]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.b[1]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.b[2]", membership: {domain: int, ge: 1}, pruned: true}
-    - {at: "contract.yields.b[3]", membership: {domain: int, ge: 1}}
+    - {at: "yields.b[0]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.b[1]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.b[2]", membership: {domain: int, ge: 1}, pruned: true}
+    - {at: "yields.b[3]", membership: {domain: int, ge: 1}}
 instances:
   tile_32: {outcome: instantiated}
   tile_0:
@@ -502,7 +517,7 @@ invocations:
   height_not_tiled:
     outcome: rejected
     failures:
-      - {check: membership, at: contract.for_some.h_win, value: 129/32}
+      - {check: membership, at: for_some.h_win, value: 129/32}
   no_tile:
     outcome: not_run
 ```
@@ -521,7 +536,7 @@ invocations:
 
 **Writing YAML.** A result is a YAML document, read as a case is ([Reading YAML](#reading-yaml)). A string that
 YAML would read as something else is quoted: a path that holds `[` or `]` inside a flow collection, as in
-`{at: "contract.accepts.x[1]"}`, and a word such as `true` or `null`. A number is written plain when it is an
+`{at: "accepts.x[1]"}`, and a word such as `true` or `null`. A number is written plain when it is an
 integer, and otherwise as a quoted number atom, such as `"129/32"`; either way, it is compared by its value.
 
 ### The document
@@ -546,20 +561,20 @@ A **requirement**, an implied rule or a determinacy condition, is a map:
 | `when` | Present only when it has guards: its guards, each a relation, printed, outermost first. A determinacy condition's are its case's, in split order ([`levels.md`](levels.md), L4). |
 | `pruned` | Present, and `true`, only when the cover rule leaves it out ([`stages.md`](stages.md), prune). |
 
-For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `contract.yields.y[0]`, with `t` and `k` parameters of
+For example, `(if (< k 0) (/ 1 t) (^ t k))`, written at `yields.y[0]`, with `t` and `k` parameters of
 `domain: rat`, gives three requirements:
 
-- `rat_ne_0` at `/1/1`, the divisor `t`, under `(< k 0)`;
-- `rat_ne_0` at `/2/0`, the base `t`, under `(>= k 0)` and `(< k 0)`;
-- `int` at `/2/1`, the exponent `k`, under `(>= k 0)`.
+- `rat_ne_0` at `.if[1]./[1]`, the divisor `t`, under `(< k 0)`;
+- `rat_ne_0` at `.if[2].^[0]`, the base `t`, under `(>= k 0)` and `(< k 0)`;
+- `int` at `.if[2].^[1]`, the exponent `k`, under `(>= k 0)`.
 
 The first covers the second ([`stages.md`](stages.md), prune), so pruning marks the second:
 
 ```yaml
 implied:
-  - {at: "contract.yields.y[0]/1/1", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
-  - {at: "contract.yields.y[0]/2/0", membership: {domain: rat, ne: 0}, when: ["(>= k 0)", "(< k 0)"], pruned: true}
-  - {at: "contract.yields.y[0]/2/1", membership: {domain: int}, when: ["(>= k 0)"]}
+  - {at: "yields.y[0].if[1]./[1]", membership: {domain: rat, ne: 0}, when: ["(< k 0)"]}
+  - {at: "yields.y[0].if[2].^[0]", membership: {domain: rat, ne: 0}, when: ["(>= k 0)", "(< k 0)"], pruned: true}
+  - {at: "yields.y[0].if[2].^[1]", membership: {domain: int}, when: ["(>= k 0)"]}
 ```
 
 The second can never apply, since its guards can't both hold, but guards are not solved: it is left out only
@@ -580,7 +595,7 @@ singular when `k` is `-1`:
 
 ```yaml
 determinacy:
-  - {block: ["contract.accepts.a[0]", "contract.accepts.a[1]"], variables: [h, w]}
+  - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}
 ```
 
 Pruning leaves out no block condition.
@@ -638,11 +653,11 @@ determination:
   outcome: solvable
   cases:
     - bindings:
-        - {unknown: b, at: "contract.accepts.x[0]", round: 0}
-        - {unknown: c, at: "contract.accepts.x[1]", round: 0}
-        - {unknown: n, at: contract.rules.half, round: 1}
-        - {unknown: w, at: contract.rules.same, round: 1}
-      checks: ["contract.accepts.x[2]", contract.rules.wide]
+        - {unknown: b, at: "accepts.x[0]", round: 0}
+        - {unknown: c, at: "accepts.x[1]", round: 0}
+        - {unknown: n, at: rules.half, round: 1}
+        - {unknown: w, at: rules.same, round: 1}
+      checks: ["accepts.x[2]", rules.wide]
 ```
 
 Its unknowns are those determine binds; a latent variable left unbound is in none of the lists. The `cases` are
@@ -653,7 +668,7 @@ compared only under `stages` ([Comparing results](#comparing-results)).
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `contract.requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `contract.rules.<name>`, with no `value`; or `bound`, a term past the bound that instantiate checks: one whose latest binding time, with its guards', is parameter ([`stages.md`](stages.md), Values past the bound), at its term path, with no `value`. |
+| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `rules.<name>`, with no `value`; or `bound`, a term past the bound that instantiate checks: one whose latest binding time, with its guards', is parameter ([`stages.md`](stages.md), Values past the bound), at its term path, with no `value`. |
 | `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only: at L1, the quotient whose value must be nonzero. |
 
@@ -738,7 +753,7 @@ implementation's own. An **operand** is:
 - a number;
 - a parameter, a variable or a sym: its name;
 - a written term: `{term: P}`, with `P` its term path;
-- an accepted dim's given value: `{given: P}`, with `P` the dim's path;
+- an accepted dim's given value: `{given: "$accept.<shape>[i]"}`;
 - an opened division's quotient or remainder: `{quotient: P}` or `{remainder: P}`, with `P` the division's path.
 
 A **binding time** is `constant`, `parameter` or `call` ([`stages.md`](stages.md), Binding times). A relation is
@@ -748,11 +763,11 @@ A **binding time** is `constant`, `parameter` or `call` ([`stages.md`](stages.md
 with `k` the exponent's operand. A list of guards is outermost first, as a template writes them.
 
 **Where an operand is written** follows from its place, so the file needs no path for a name or a number: an
-accepted dim's expression is at the dim's path; an equality rule's sides at `/0` and `/1` of the rule; a term's
-arguments at `/0`, `/1`, … of its path; an `if`'s condition's sides at `/0/0` and `/0/1`, and its branches at `/1`
-and `/2`; a sym's definition at its `let` entry, or at the entry's `be` when it has a membership, since then it is
+accepted dim's expression is at the dim's path; an equality rule's sides at `.=[0]` and `.=[1]` of the rule; a
+term's arguments at its steps, `.op[0]`, `.op[1]`, …; an `if`'s condition's sides at `.if[0].rel[0]` and
+`.if[0].rel[1]`, with `rel` its relation, and its branches at `.if[1]` and `.if[2]`; a sym's definition at its `let` entry, or at the entry's `be` when it has a membership, since then it is
 written as a map; a declared requirement's term at its `term`, and its `when` item `i` at `when[i]`, with its sides
-at `/0` and `/1`.
+at `.rel[0]` and `.rel[1]`.
 
 | Key | Holds |
 |----|----|
@@ -762,9 +777,9 @@ at `/0` and `/1`.
 | `syms` | Each sym, in `let` order, as `{name, be, membership, time}`: its definition, an operand; its declared membership, expanded, present only when it has one; and its binding time. A declared membership is among the `requirements` too, unless resolve decides it. |
 | `terms` | A map from the path of each compound term, an operator applied, a declared requirement's guards' among them, to the term: `{apply, args, time}`, with `apply` the operator as written and `args` its operands in order. An `if` is `{apply: if, relation, args, time}`, with its branches written out ([Operators](#operators)). A term of an opened division takes the value of its quotient or remainder ([`levels.md`](levels.md), L3), given as `value`, after `args`. Written in path order. |
 | `yields` | A map from each yielded shape to the operands of its dims, in order. |
-| `equations` | Each equation, as `{at, left, right}`: an accepted dim, at its path, with `{given: at}` on the left and its expression's operand on the right; an equality rule, at its path, with its two sides. Ordered by `at`. A rule or a declared requirement over constants alone is checked by resolve, and is in neither `equations` nor `checks`. |
+| `equations` | Each equation, as `{at, left, right}`: an accepted dim, at its path, with its given value on the left and its expression's operand on the right; an equality rule, at its path, with its two sides. Ordered by `at`. A rule or a declared requirement over constants alone is checked by resolve, and is in neither `equations` nor `checks`. |
 | `divisions` | Each opened division, once, as `{at, dividend, divisor}`, at the path of its first term in path order ([`levels.md`](levels.md), L3): the first term's argument, as written, and its divisor, 1 for `floor` and `ceil`. A `ceil`'s division is of the argument's negation: the term at `at` is a `ceil`, which tells it from a `floor`'s. Its defining equation, its range checks and the terms they need follow from it, and are not written. Ordered by `at`. |
-| `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of `{given: at}`, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards, present only when it has some. |
+| `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of its given value, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards, present only when it has some. |
 | `requirements` | Every requirement that resolve doesn't decide itself, as `{at, of, membership, when, time}`: its operand, its membership expanded, its guards, present only when it has some, and the binding time it is checked at, `parameter` (an implied rule) or `call`. These are the operators' requirements, a sym's declared membership and a yielded dim's ([`stages.md`](stages.md), resolve). Ordered by `at`. |
 | `instances`, `invocations` | The given values, as resolved: each instance's parameter values, and each invocation's `instance`, when it names one, and `shapes`, `{}` when it gives none, with numbers reduced. `instances` is present whenever the case writes it, as in the tree; `invocations`, only when the case has at least one. |
 
@@ -790,19 +805,19 @@ system:
   accepts: {x: 1}
   syms: []
   terms:
-    "contract.accepts.x[0]": {apply: +, args: [{term: "contract.accepts.x[0]/0"}, 2], time: call}
-    "contract.accepts.x[0]/0": {apply: "*", args: [h, tile], time: call}
-    "contract.yields.y[0]": {apply: div, args: [64, tile], time: parameter}
-  yields: {y: [{term: "contract.yields.y[0]"}]}
+    "accepts.x[0]": {apply: +, args: [{term: "accepts.x[0].+[0]"}, 2], time: call}
+    "accepts.x[0].+[0]": {apply: "*", args: [h, tile], time: call}
+    "yields.y[0]": {apply: div, args: [64, tile], time: parameter}
+  yields: {y: [{term: "yields.y[0]"}]}
   equations:
-    - {at: "contract.accepts.x[0]", left: {given: "contract.accepts.x[0]"}, right: {term: "contract.accepts.x[0]"}}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
   divisions: []
   checks:
-    - {at: "contract.accepts.x[0]", of: {given: "contract.accepts.x[0]"}, membership: {domain: int, ge: 1}}
-    - {at: contract.for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
   requirements:
-    - {at: "contract.yields.y[0]", of: {term: "contract.yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
-    - {at: "contract.yields.y[0]/1", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "yields.y[0].div[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
   instances:
     t32: {tile: 32}
 ```

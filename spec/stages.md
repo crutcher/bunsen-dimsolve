@@ -191,7 +191,7 @@ a `bound` failure at the node, checked at the latest binding time of the node an
 - **call-time:** at invoke, a failure.
 
 A sym is never past the bound by itself: its value is its definition's, so the failure is at the definition's term,
-`contract.let.s.be` in the long form. A node past the bound has no value, as an operator whose requirement fails has none: what reads it is not checked
+`let.s.be` in the long form. A node past the bound has no value, as an operator whose requirement fails has none: what reads it is not checked
 (resolve), passed over (instantiate) or tainted (invoke). A term that reads a sym outside its own membership is
 still checked for its bound, as for an operator's requirement. An implementation need not compute a value to know that it
 is past the bound: `(^ 9 (^ 9 9))` is.
