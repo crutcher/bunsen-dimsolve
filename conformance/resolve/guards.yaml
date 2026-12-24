@@ -1,5 +1,5 @@
 # The guards a system file writes, each a relation over operands: a declared
-# requirement's `when` item, whose compound side `($mul h 2)` is among the terms;
+# requirement's `when` item, whose compound side `[$mul, h, 2]` is among the terms;
 # an `if`'s condition, as written for its then branch and negated for its
 # else branch; and the base of `^`, guarded by its exponent being negative.
 contract:
@@ -8,11 +8,11 @@ contract:
   for_some:
     h: {domain: int}
   requires:
-    q: {term: ($ratio 1 h), domain: rat, when: [($gt ($mul h 2) 0)]}
+    q: {term: [$ratio, 1, h], domain: rat, when: [[$gt, [$mul, h, 2], 0]]}
   accepts:
     x: [h]
   yields:
-    y: [($if ($gt ($add t 1) 0) ($ratio 6 t) 1), ($if ($lt ($add t 1) 0) 1 ($ratio 6 t)), ($pow h ($sub h h))]
+    y: [[$if, [$gt, [$add, t, 1], 0], [$ratio, 6, t], 1], [$if, [$lt, [$add, t, 1], 0], 1, [$ratio, 6, t]], [$pow, h, [$sub, h, h]]]
 instances:
   i: {t: 1}
 invocations:

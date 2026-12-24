@@ -3,6 +3,6 @@ contract:
   for_some:
     n: {domain: int}
     q: {domain: rat}
-  rules: {r: "($eq ($ratio 6 q) 0)"}
+  rules: {r: [$eq, [$ratio, 6, q], 0]}
   accepts:
     a: [n]

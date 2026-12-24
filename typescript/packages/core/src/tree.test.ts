@@ -1,6 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { compareStageData } from "./compare.js";
+import { Rat } from "./rational.js";
 import { type CaseTree, readCase } from "./read.js";
 import { writeYaml } from "./result.js";
 import { arbCaseTree } from "./testing/arbitraries.js";
@@ -24,7 +25,7 @@ describe("treeData", () => {
 invocations: {i: {shapes: {x: [12/8, 2]}, instance: k1}}
 instances: {k1: {tile: 4}}
 contract:
-  yields: {y: [($mul b tile)]}
+  yields: {y: [[$mul, b, tile]]}
   accepts: {x: [b, 3]}
   rules: {}
   let: {}
@@ -37,7 +38,7 @@ contract:
         "  params: {tile: {domain: int_ge_1}}",
         "  for_some: {w: {domain: int, latent: false}, b: {domain: int, ge: 1}}",
         "  accepts: {x: [b, 3]}",
-        '  yields: {"y": ["($mul b tile)"]}',
+        '  yields: {"y": [[$mul, b, tile]]}',
         "instances: {k1: {tile: 4}}",
         'invocations: {i: {instance: k1, shapes: {x: ["3/2", 2]}}}',
         "",
@@ -51,9 +52,9 @@ contract:
   params: {}
   for_some: {h: {domain: int, mod: 4, rem: 0}}
   let:
-    s: ($if ($lt h 4) h)
-    m: {be: ( $mul  h   6/4 ), domain: rat_ne_0, lt: 9}
-  requires: {q: {when: [($gt h 0)], domain: int, term: s}}
+    s: [$if, [$lt, h, 4], h]
+    m: {be: [$mul,  h,   6/4], domain: rat_ne_0, lt: 9}
+  requires: {q: {when: [[$gt, h, 0]], domain: int, term: s}}
   accepts: {x: [h]}
 instances: {}
 `);
@@ -62,8 +63,11 @@ instances: {}
       contract: {
         params: {},
         for_some: { h: { domain: "int", mod: expect.anything(), rem: expect.anything() } },
-        let: { s: "($if ($lt h 4) h)", m: { be: "($mul h 3/2)", domain: "rat_ne_0", lt: expect.anything() } },
-        requires: { q: { term: "s", domain: "int", when: ["($gt h 0)"] } },
+        let: {
+          s: ["$if", ["$lt", "h", Rat.of(4n)], "h"],
+          m: { be: ["$mul", "h", Rat.of(3n, 2n)], domain: "rat_ne_0", lt: expect.anything() },
+        },
+        requires: { q: { term: "s", domain: "int", when: [["$gt", "h", Rat.of(0n)]] } },
       },
       instances: {},
     });
@@ -71,6 +75,20 @@ instances: {}
       "term",
       "domain",
       "when",
+    ]);
+  });
+
+  it("writes each expression as a flow list, however long, numbers reduced", () => {
+    const long = `[$add, ${Array.from({ length: 30 }, (_, i) => `x${i}`).join(", ")}, [$ratio, 1, 6/4]]`;
+    const t = tree(`contract: {for_some: {h: {domain: int}}, accepts: {x: [h, ${long}]}}`);
+    expect(printed(t).split("\n")).toEqual([
+      "contract:",
+      "  for_some: {h: {domain: int}}",
+      "  accepts:",
+      "    x:",
+      "      - h",
+      `      - ${long.replace("6/4", '"3/2"')}`,
+      "",
     ]);
   });
 

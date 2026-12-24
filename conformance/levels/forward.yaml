@@ -8,12 +8,12 @@ contract:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
   rules:
-    even: ($eq 0 ($mod w 2))
-    tall: ($ge h w)
+    even: [$eq, 0, [$mod, w, 2]]
+    tall: [$ge, h, w]
   accepts:
-    x: [h, w, ($div h 4), ($max h w), ($pow w 2), ($if ($gt h 4) ($sub h 4) 1)]
+    x: [h, w, [$div, h, 4], [$max, h, w], [$pow, w, 2], [$if, [$gt, h, 4], [$sub, h, 4], 1]]
   yields:
-    y: [($ceil ($ratio h 3)), ($abs ($sub h w)), ($floor ($ratio ($mul w 3) 4))]
+    y: [[$ceil, [$ratio, h, 3]], [$abs, [$sub, h, w]], [$floor, [$ratio, [$mul, w, 3], 4]]]
 invocations:
   fits: {shapes: {x: [9, 4, 2, 9, 16, 5]}}
   odd: {shapes: {x: [9, 3, 2, 9, 9, 5]}}

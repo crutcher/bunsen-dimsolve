@@ -2,7 +2,7 @@
 Module      : DimSolve.Syntax
 Description : The read stage: a conformance case, read into its parts
 
-The read stage of @spec/stages.md@: YAML, S-expressions, and the document's
+The read stage of @spec/stages.md@: YAML, expressions, and the document's
 form. It turns a conformance case into a 'Case', or gives its problems: those
 with the codes that @spec/format.md@ (Reading a case) gives to read.
 
@@ -18,11 +18,11 @@ Every map that holds named things keeps its entries in document order, as a
 'Named' list: the order of @let@ matters, and results are written in a
 specified order, never a hash order.
 
->>> let doc = "contract: {for_some: {c: {domain: int}}, accepts: {a: [($mul c 8)]}}"
+>>> let doc = "contract: {for_some: {c: {domain: int}}, accepts: {a: [[$mul, c, 8]]}}"
 >>> either (error . show) (contractAccepts . caseContract) (readCase doc)
 [(Name "a",[Apply Mul [Ref (Name "c"),Number (8 % 1)]])]
 >>> let problems = either (map renderDiagnostic) (const []) . readCase
->>> problems "contract: {accepts: {a: [($mul c)]}, for: 1}"
+>>> problems "contract: {accepts: {a: [[$mul, c]]}, for: 1}"
 ["accepts.a[0]: arity","for: unknown_key","for_some: missing_key"]
 -}
 module DimSolve.Syntax (
@@ -48,7 +48,6 @@ import DimSolve.Expr
 import DimSolve.Membership (Written (..))
 import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Path
-import DimSolve.SExpr (readSExpr)
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 
 {- $setup
@@ -223,19 +222,11 @@ number path (Node _ v) = case v of
         | Just q <- parseNumber t -> if isBounded q then pure q else problemAt path Bound
     _ -> problemAt path NotANumber
 
--- | An expression position.
+-- | An expression position: each problem 'readExpr' gives, at its term path.
 expression :: Reader Expr
-expression path (Node _ v) = case v of
-    Scalar (YInt i) -> pure (Number (fromInteger i))
-    Scalar (YStr t) -> case readSExpr t of
-        Left _ -> problemAt path Syntax
-        Right s -> case readExpr s of
-            Right e -> pure e
-            Left ps -> failWith [Diagnostic (inTerm path p) c | (p, c) <- ps]
-    Scalar (YBool _) -> problemAt path ReservedName
-    Scalar YNull -> problemAt path ReservedName
-    Scalar (YFloat _) -> problemAt path Syntax
-    _ -> problemAt path WrongKind
+expression path node = case readExpr node of
+    Right e -> pure e
+    Left ps -> failWith [Diagnostic (inTerm path p) c | (p, c) <- ps]
 
 -- | @domain@: a word.
 domainWord :: Reader Text

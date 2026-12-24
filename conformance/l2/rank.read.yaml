@@ -5,4 +5,4 @@ contract:
     w: {domain: int}
     z: {domain: int}
   accepts:
-    a: ["($add h w z)", "($mul 2 ($add h w z))", "($sub h w)"]
+    a: [[$add, h, w, z], [$mul, 2, [$add, h, w, z]], [$sub, h, w]]

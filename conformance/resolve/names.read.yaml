@@ -5,9 +5,9 @@ contract:
   for_some:
     h: {domain: int}
     k: {domain: int}
-  let: {early: "($add late 1)", late: "($mul h 2)"}
-  rules: {loud: "($add h 1)"}
+  let: {early: [$add, late, 1], late: [$mul, h, 2]}
+  rules: {loud: [$add, h, 1]}
   accepts:
-    a: [h, "($add q 1)", "($mul 2 ($lt h 3))", "($if h 1 2)"]
+    a: [h, [$add, q, 1], [$mul, 2, [$lt, h, 3]], [$if, h, 1, 2]]
 instances:
   i: {k: 1}

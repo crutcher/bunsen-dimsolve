@@ -6,7 +6,7 @@ contract:
   for_some:
     n: {domain: int}
     len: {domain: int}
-  rules: {inside: "($le ($add start length) len)"}
+  rules: {inside: [$le, [$add, start, length], len]}
   accepts:
     x: [n, len]
   yields:

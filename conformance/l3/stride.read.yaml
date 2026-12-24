@@ -4,4 +4,4 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: ["($div h 32)", w]
+    a: [[$div, h, 32], w]

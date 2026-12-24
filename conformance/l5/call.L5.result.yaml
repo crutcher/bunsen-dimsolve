@@ -15,9 +15,9 @@ template:
   implied: []
   determinacy: []
   call:
-    - {at: "accepts.x[2].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($lt k 0)"]}
+    - {at: "accepts.x[2].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$lt, k, 0]]}
     - {at: "accepts.x[2].$pow[1]", membership: {domain: int}, pruned: true}
-    - {at: "accepts.x[3].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($lt n 0)"]}
+    - {at: "accepts.x[3].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$lt, n, 0]]}
     - {at: "accepts.x[3].$pow[1]", membership: {domain: int}, pruned: true}
 invocations:
   solved:

@@ -37,11 +37,11 @@ import DimSolve.Membership (
     mkResidue,
  )
 import DimSolve.Number (boundedPower, exponentLimit, isBounded, maxMagnitude, renderNumber)
+import DimSolve.Out (renderExpr)
 import DimSolve.Path (renderPath)
 import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (ImpliedRule (..), Time (..))
 import DimSolve.Syntax
 import DimSolve.System
@@ -264,7 +264,7 @@ genDivided = do
     let vs = ["v" <> T.pack (show i) | i <- [0 .. nVars - 1]]
         divisors = ["2", "3", "8", "32"] <> ["tile" | withParam]
         pair e c reversed =
-            let d = ["($div " <> e <> " " <> c <> ")", "($mod " <> e <> " " <> c <> ")"]
+            let d = ["[$div, " <> e <> ", " <> c <> "]", "[$mod, " <> e <> ", " <> c <> "]"]
              in if reversed then reverse d else d
         form i =
             let v = vs !! i
@@ -273,13 +273,14 @@ genDivided = do
                     ,
                         ( 4
                         , pair
-                            <$> elements [v, "($add " <> v <> " 1)", "($mul 2 " <> v <> ")", "($add ($mul 3 " <> v <> ") 2)"]
+                            <$> elements
+                                [v, "[$add, " <> v <> ", 1]", "[$mul, 2, " <> v <> "]", "[$add, [$mul, 3, " <> v <> "], 2]"]
                             <*> elements divisors
                             <*> elements [False, True]
                         )
                     ]
                         <> [ ( 1
-                             , (\j c -> ["($add " <> v <> " ($div " <> vs !! j <> " " <> c <> "))"])
+                             , (\j c -> ["[$add, " <> v <> ", [$div, " <> vs !! j <> ", " <> c <> "]]"])
                                 <$> elements [0 .. i - 1]
                                 <*> elements divisors
                              )
@@ -288,10 +289,10 @@ genDivided = do
                         <> [
                                ( 1
                                , ( \c ->
-                                    let k = "($div " <> v <> " " <> c <> ")"
-                                     in [ "($add " <> k <> " ($mul 2 " <> v <> "))"
-                                        , "($add " <> k <> " " <> v <> ")"
-                                        , "($mod " <> v <> " " <> c <> ")"
+                                    let k = "[$div, " <> v <> ", " <> c <> "]"
+                                     in [ "[$add, " <> k <> ", [$mul, 2, " <> v <> "]]"
+                                        , "[$add, " <> k <> ", " <> v <> "]"
+                                        , "[$mod, " <> v <> ", " <> c <> "]"
                                         ]
                                  )
                                     <$> elements divisors
@@ -504,15 +505,20 @@ genPiecewise = do
             let v = vs !! i
              in frequency $
                     [ (1, pure [v])
-                    , (3, (\k -> ["($abs ($sub " <> v <> " " <> k <> "))"]) <$> c)
-                    , (2, (\k -> ["($if ($gt " <> v <> " " <> k <> ") ($add " <> v <> " 3) ($mul 2 " <> v <> "))"]) <$> c)
-                    , (2, (\k -> ["($max ($mul 2 " <> v <> ") ($add " <> v <> " " <> k <> "))"]) <$> c)
-                    , (1, (\k -> ["($min ($mul 3 " <> v <> ") ($add " <> v <> " " <> k <> "))"]) <$> c)
-                    , (1, (\k -> ["($abs ($abs ($sub " <> v <> " " <> k <> ")))"]) <$> c)
+                    , (3, (\k -> ["[$abs, [$sub, " <> v <> ", " <> k <> "]]"]) <$> c)
+                    ,
+                        ( 2
+                        , (\k -> ["[$if, [$gt, " <> v <> ", " <> k <> "], [$add, " <> v <> ", 3], [$mul, 2, " <> v <> "]]"])
+                            <$> c
+                        )
+                    , (2, (\k -> ["[$max, [$mul, 2, " <> v <> "], [$add, " <> v <> ", " <> k <> "]]"]) <$> c)
+                    , (1, (\k -> ["[$min, [$mul, 3, " <> v <> "], [$add, " <> v <> ", " <> k <> "]]"]) <$> c)
+                    , (1, (\k -> ["[$abs, [$abs, [$sub, " <> v <> ", " <> k <> "]]]"]) <$> c)
                     ]
-                        <> [(2, pure ["($if ($gt pad 0) ($add " <> v <> " pad) " <> v <> ")"]) | withParam]
+                        <> [(2, pure ["[$if, [$gt, pad, 0], [$add, " <> v <> ", pad], " <> v <> "]"]) | withParam]
                         <> [ ( 1
-                             , (\j -> ["($add " <> v <> " 1)", "($max " <> v <> " " <> vs !! j <> ")"]) <$> elements [0 .. i - 1]
+                             , (\j -> ["[$add, " <> v <> ", 1]", "[$max, " <> v <> ", " <> vs !! j <> "]"])
+                                <$> elements [0 .. i - 1]
                              )
                            | i > 0
                            ]
@@ -553,18 +559,18 @@ genPowered = do
             let v = vs !! i
              in elements $
                     [ [v]
-                    , ["($pow " <> v <> " 2)"]
-                    , ["($pow " <> v <> " 3)"]
-                    , ["($add ($pow " <> v <> " 2) 1)"]
-                    , ["($pow 2 " <> v <> ")"]
-                    , ["($pow 3 ($sub " <> v <> " 1))"]
-                    , ["($mul 2 ($pow 2 " <> v <> "))"]
-                    , ["($sub ($pow " <> v <> " 2) 3)"]
-                    , ["($sub ($pow 2 " <> v <> ") 4)"]
-                    , ["($sub ($pow " <> v <> " 3) 7)"]
+                    , ["[$pow, " <> v <> ", 2]"]
+                    , ["[$pow, " <> v <> ", 3]"]
+                    , ["[$add, [$pow, " <> v <> ", 2], 1]"]
+                    , ["[$pow, 2, " <> v <> "]"]
+                    , ["[$pow, 3, [$sub, " <> v <> ", 1]]"]
+                    , ["[$mul, 2, [$pow, 2, " <> v <> "]]"]
+                    , ["[$sub, [$pow, " <> v <> ", 2], 3]"]
+                    , ["[$sub, [$pow, 2, " <> v <> "], 4]"]
+                    , ["[$sub, [$pow, " <> v <> ", 3], 7]"]
                     ]
-                        <> [["($pow " <> v <> " k)"] | withParam]
-                        <> [["($add ($pow " <> v <> " 2) " <> vs !! j <> ")"] | j <- [0 .. i - 1]]
+                        <> [["[$pow, " <> v <> ", k]"] | withParam]
+                        <> [["[$add, [$pow, " <> v <> ", 2], " <> vs !! j <> "]"] | j <- [0 .. i - 1]]
     dims <- concat <$> mapM form [0 .. nVars - 1]
     let text =
             T.unlines
@@ -686,9 +692,9 @@ exact at the bases 0, 1 and -1, the only ones bounded there.
 powerLimitExact :: Property
 powerLimitExact = forAll exponents $ \e -> forAll bases $ \b ->
     let text =
-            "contract: {params: {k: {domain: rat}}, for_some: {h: {domain: rat}}, accepts: {a: [($mul ($pow k "
+            "contract: {params: {k: {domain: rat}}, for_some: {h: {domain: rat}}, accepts: {a: [[$mul, [$pow, k, "
                 <> renderNumber (fromInteger e)
-                <> ") h)]}}\ninstances: {}"
+                <> "], h]]}}\ninstances: {}"
         s =
             purify
                 ( resolved
@@ -729,7 +735,7 @@ foldedDescent = forAll gen $ \(op, others, i, v) ->
     let n = length others
         ps = ["p" <> T.pack (show j) | j <- [0 .. n - 1]]
         args = take i ps <> ["h"] <> drop i ps
-        term = "(" <> (if op == Add then "$add" else "$mul") <> " " <> T.unwords args <> ")"
+        term = "[" <> T.intercalate ", " ((if op == Add then "$add" else "$mul") : args) <> "]"
         text =
             "contract: {for_some: {h: {domain: rat}, "
                 <> T.intercalate ", " [p <> ": {domain: rat}" | p <- ps]
@@ -921,7 +927,7 @@ reaches (AffineNode terms b) v = case terms of
         (Nothing, Just u) -> [u - m + 1 .. u]
         (Nothing, Nothing) -> [0 .. m - 1]
 
--- | The definition as @($add ($mul a₁ h₁) … b)@.
+-- | The definition as @[$add, [$mul, a₁, h₁], …, b]@.
 affineCanonical :: AffineNode -> Expr
 affineCanonical (AffineNode terms b) =
     Apply
@@ -931,7 +937,7 @@ affineCanonical (AffineNode terms b) =
         )
 
 {- | A contract whose sym @s@ is an affine node's definition, written as given,
-after more syms it reads, each after those it reads: the rule @fit@, @($eq s ($sub b 50))@, seals it, or binds
+after more syms it reads, each after those it reads: the rule @fit@, @[$eq, s, [$sub, b, 50]]@, seals it, or binds
 its one variable, from @t@'s one dim, @b@.
 -}
 affineLines :: AffineNode -> Expr -> [(Text, Expr)] -> [Text]
@@ -942,9 +948,9 @@ affineLines (AffineNode terms _) e aux =
             [nameText (affineVar i) <> ": " <> declared lo hi | (i, (_, lo, hi)) <- zip [0 ..] terms]
         <> "}"
     , "let: {"
-        <> T.intercalate ", " [n <> ": " <> renderSExpr (exprSExpr x) | (n, x) <- aux <> [("s", e)]]
+        <> T.intercalate ", " [n <> ": " <> renderExpr x | (n, x) <- aux <> [("s", e)]]
         <> "}"
-    , "rules: {fit: ($eq s ($sub b 50))}"
+    , "rules: {fit: [$eq, s, [$sub, b, 50]]}"
     , "accepts: {t: [b]}"
     ]
   where
@@ -1150,7 +1156,7 @@ ranged lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi)
 oddMix :: Text -> [Text]
 oddMix q =
     [ "for_some: {p: {domain: int, latent: true}, q: " <> q <> "}"
-    , "let: {s: ($add ($mul 2 p) ($mul 6 q) 1)}"
+    , "let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
     , "accepts: {t: [s]}"
     ]
 
@@ -1240,7 +1246,7 @@ tests =
             [ testCase "the example of levels.md: two rounds" $
                 analyzed
                     [ "for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}"
-                    , "rules: {wide: ($eq w ($mul 2 n))}"
+                    , "rules: {wide: [$eq, w, [$mul, 2, n]]}"
                     , "accepts: {x: [b, b, n]}"
                     ]
                     @?= Right
@@ -1254,8 +1260,8 @@ tests =
             , testCase "a later round binds from an earlier one, through a sym, by either side" $
                 analyzed
                     [ "for_some: {n: {domain: int}, w: {domain: int}, z: {domain: int}}"
-                    , "let: {m: ($mul n 2)}"
-                    , "rules: {a: ($eq ($add w 1) z), b: ($eq m w), c: ($eq z w)}"
+                    , "let: {m: [$mul, n, 2]}"
+                    , "rules: {a: [$eq, [$add, w, 1], z], b: [$eq, m, w], c: [$eq, z, w]}"
                     , "accepts: {x: [n]}"
                     ]
                     @?= Right
@@ -1282,10 +1288,10 @@ tests =
         , testGroup
             "beyond profile"
             [ testCase "a variable no dim or rule binds needs L1" $
-                beyond ["for_some: {h: {domain: int}}", "accepts: {a: [($mul h 2)]}"] L1 [] "for_some.h"
+                beyond ["for_some: {h: {domain: int}}", "accepts: {a: [[$mul, h, 2]]}"] L1 [] "for_some.h"
             , testCase "a rule whose other side reads an unbound variable binds nothing" $
                 beyond
-                    ["for_some: {h: {domain: int}, w: {domain: int}}", "rules: {r: ($eq h w)}", "accepts: {a: [3]}"]
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "rules: {r: [$eq, h, w]}", "accepts: {a: [3]}"]
                     L1
                     []
                     "for_some.h"
@@ -1293,34 +1299,34 @@ tests =
                 analyzedAt
                     SolveL0
                     [ "for_some: {c: {domain: int}}"
-                    , "rules: {big: ($gt c 2)}"
-                    , "accepts: {x: [c, ($max c 2)]}"
-                    , "yields: {y: [($pow c 2), ($div c 2)]}"
+                    , "rules: {big: [$gt, c, 2]}"
+                    , "accepts: {x: [c, [$max, c, 2]]}"
+                    , "yields: {y: [[$pow, c, 2], [$div, c, 2]]}"
                     ]
                     @?= Right ([("c", 0, "accepts.x[0]")], ["accepts.x[1]", "yields.y[1].$div[0]"])
             , testCase "stuck on an operator above the level: beyond, needing its level, at the equation" $
                 beyond
-                    ["for_some: {c: {domain: int}, w: {domain: int}}", "accepts: {x: [c, ($add c ($max w 2))]}"]
+                    ["for_some: {c: {domain: int}, w: {domain: int}}", "accepts: {x: [c, [$add, c, [$max, w, 2]]]}"]
                     L4
                     []
                     "accepts.x[1]"
             , testCase "stuck on a division at L1: beyond, needing L3" $
                 beyondAt
                     SolveL1
-                    ["for_some: {c: {domain: int}}", "accepts: {x: [($div c 2)]}"]
+                    ["for_some: {c: {domain: int}}", "accepts: {x: [[$div, c, 2]]}"]
                     L3
                     []
                     "accepts.x[0]"
             , testCase "stuck above the level comes before the under-determined part" $
                 beyondAt
                     SolveL1
-                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [($max h w)]}"]
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [[$max, h, w]]}"]
                     L4
                     []
                     "accepts.x[0]"
             , testCase "an $if over a value not bound needs L4, whatever its relation" $
                 beyond
-                    ["for_some: {c: {domain: int}}", "accepts: {x: [($if ($eq c 1) 2 3)]}"]
+                    ["for_some: {c: {domain: int}}", "accepts: {x: [[$if, [$eq, c, 1], 2, 3]]}"]
                     L4
                     []
                     "accepts.x[0]"
@@ -1328,7 +1334,7 @@ tests =
                 analyzedAt
                     SolveL0
                     [ "for_some: {c: {domain: int}}"
-                    , "requires: {q: {term: c, domain: int, when: [($gt c 0)]}}"
+                    , "requires: {q: {term: c, domain: int, when: [[$gt, c, 0]]}}"
                     , "accepts: {x: [c]}"
                     ]
                     @?= Right ([("c", 0, "accepts.x[0]")], [])
@@ -1352,8 +1358,8 @@ tests =
                 analyzedAt
                     SolveL1
                     [ "for_some: {b: {domain: int}, x: {domain: int}}"
-                    , "rules: {twice: ($eq x ($mul 2 b))}"
-                    , "accepts: {a: [b, ($add x b)]}"
+                    , "rules: {twice: [$eq, x, [$mul, 2, b]]}"
+                    , "accepts: {a: [b, [$add, x, b]]}"
                     ]
                     @?= Right
                         ([("b", 0, "accepts.a[0]"), ("x", 1, "rules.twice")], ["accepts.a[1]"])
@@ -1362,7 +1368,7 @@ tests =
                     SolveL1
                     [ "params: {tile: {domain: int, ge: 1}}"
                     , "for_some: {b: {domain: int}, h_win: {domain: int}, w_win: {domain: int}, c: {domain: int}}"
-                    , "accepts: {a: [b, ($add ($mul h_win tile) 2), ($add ($mul w_win tile) 2), c]}"
+                    , "accepts: {a: [b, [$add, [$mul, h_win, tile], 2], [$add, [$mul, w_win, tile], 2], c]}"
                     ]
                     @?= Right
                         (
@@ -1377,8 +1383,8 @@ tests =
                 analyzedAt
                     SolveL1
                     [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}"
-                    , "rules: {same: ($eq z h), wider: ($eq ($mul w 2) z)}"
-                    , "accepts: {a: [($add h 1)]}"
+                    , "rules: {same: [$eq, z, h], wider: [$eq, [$mul, w, 2], z]}"
+                    , "accepts: {a: [[$add, h, 1]]}"
                     ]
                     @?= Right
                         (
@@ -1392,33 +1398,36 @@ tests =
                 analyzedAt
                     SolveL1
                     [ "for_some: {h: {domain: rat}, b: {domain: int}}"
-                    , "let: {m: ($ratio 12 h)}"
-                    , "accepts: {a: [b, ($sub m b)]}"
+                    , "let: {m: [$ratio, 12, h]}"
+                    , "accepts: {a: [b, [$sub, m, b]]}"
                     ]
                     @?= Right ([("b", 0, "accepts.a[0]"), ("h", 1, "accepts.a[1]")], [])
             , testCase "a constant zero factor, or a quotient that must be 0, defines nothing: beyond L1" $ do
                 beyondAt
                     SolveL1
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [($mul h 0)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [[$mul, h, 0]]}"]
                     L2
                     []
                     "for_some.h"
                 beyondAt
                     SolveL1
-                    ["for_some: {h: {domain: rat}}", "rules: {r: ($eq ($ratio 6 h) ($sub 2 2))}", "accepts: {a: [3]}"]
+                    [ "for_some: {h: {domain: rat}}"
+                    , "rules: {r: [$eq, [$ratio, 6, h], [$sub, 2, 2]]}"
+                    , "accepts: {a: [3]}"
+                    ]
                     L2
                     []
                     "for_some.h"
             , testCase "a repeated unknown, or a block of two equations, needs L2" $ do
                 beyondAt
                     SolveL1
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [($add h h)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [[$add, h, h]]}"]
                     L2
                     []
                     "for_some.h"
                 beyondAt
                     SolveL1
-                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [($add h w), ($sub h w)]}"]
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [[$add, h, w], [$sub, h, w]]}"]
                     L2
                     []
                     "for_some.h"
@@ -1426,15 +1435,15 @@ tests =
                 analyzedAt
                     SolveL1
                     [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}, b: {domain: int}}"
-                    , "rules: {same: ($eq z h)}"
-                    , "accepts: {a: [b, ($add h w)]}"
+                    , "rules: {same: [$eq, z, h]}"
+                    , "accepts: {a: [b, [$add, h, w]]}"
                     ]
                     @?= Left (Right ["h", "w", "z"])
             , testCase "determinacy conditions: over parameters, and pruned by their memberships" $ do
                 let ls t =
                         [ "params: {tile: {domain: " <> t <> "}, k: {domain: rat}}"
                         , "for_some: {h: {domain: rat}, w: {domain: rat}, b: {domain: int}}"
-                        , "accepts: {a: [b, ($mul h tile), ($ratio k w), ($mul h b)]}"
+                        , "accepts: {a: [b, [$mul, h, tile], [$ratio, k, w], [$mul, h, b]]}"
                         ]
                 conditionPaths (ls "int")
                     @?= ( ["accepts.a[1].$mul[1]", "accepts.a[2].$ratio[0]"]
@@ -1449,14 +1458,14 @@ tests =
                 analyzedAt
                     SolveL2
                     [ "for_some: {h: {domain: int}, w: {domain: int}}"
-                    , "accepts: {a: [($add h w), ($add h w), ($sub h w)]}"
+                    , "accepts: {a: [[$add, h, w], [$add, h, w], [$sub, h, w]]}"
                     ]
                     @?= Right
                         ( [("h", 1, "accepts.a[0]"), ("w", 1, "accepts.a[0]")]
                         , ["accepts.a[1]"]
                         )
             , testCase "a repeated unknown is a block of one" $
-                analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [($add h h 1)]}"]
+                analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [[$add, h, h, 1]]}"]
                     @?= Right ([("h", 1, "accepts.a[0]")], [])
             , testCase "blocks.yaml: a block, then L0's rounds, then a block over a variable" $
                 analyzedAt SolveL2 blocksCase
@@ -1474,16 +1483,16 @@ tests =
                 publishedL2 blocksCase @?= ["accepts.a[0]"]
                 publishedL2
                     [ "for_some: {h: {domain: int}, w: {domain: int}}"
-                    , "accepts: {a: [($add h ($mul 2 w)), ($sub h w)]}"
+                    , "accepts: {a: [[$add, h, [$mul, 2, w]], [$sub, h, w]]}"
                     ]
                     @?= []
             , testCase "a constant zero factor leaves its variable undetermined" $
-                analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [($mul h 0)]}"]
+                analyzedAt SolveL2 ["for_some: {h: {domain: int}}", "accepts: {a: [[$mul, h, 0]]}"]
                     @?= Left (Right ["h"])
             , testCase "a product of unknowns is beyond L2, with monomial" $
                 beyondAt
                     SolveL2
-                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [($mul h w), ($add h w)]}"]
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [[$mul, h, w], [$add, h, w]]}"]
                     L2
                     [Monomial]
                     "for_some.h"
@@ -1491,14 +1500,14 @@ tests =
                 analyzedAt
                     SolveL2
                     [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}"
-                    , "accepts: {a: [($add h w z), ($mul 2 ($add h w z)), ($sub h w)]}"
+                    , "accepts: {a: [[$add, h, w, z], [$mul, 2, [$add, h, w, z]], [$sub, h, w]]}"
                     ]
                     @?= Left (Right ["h", "w", "z"])
             ]
         , testGroup
             "divisions, at L3"
             [ testCase "levels.md: a $div and $mod pair, then the dividend by its defining equation" $
-                analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [($div h 32), ($mod h 32)]}"]
+                analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [[$div, h, 32], [$mod, h, 32]]}"]
                     @?= Right
                         (
                             [ ("k0", 1, "accepts.a[0]")
@@ -1508,18 +1517,18 @@ tests =
                         , []
                         )
             , testCase "levels.md: a division bound with its dividend, and checked" $
-                analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [h, ($div h 32)]}"]
+                analyzedAt SolveL3 ["for_some: {h: {domain: int}}", "accepts: {a: [h, [$div, h, 32]]}"]
                     @?= Right ([("h", 0, "accepts.a[0]")], ["accepts.a[1]", "accepts.a[1].$div[0]"])
             , testCase "the variables first: an inversion before the division joins" $
                 analyzedAt
                     SolveL3
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [($add h 1), ($div h 4)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [[$add, h, 1], [$div, h, 4]]}"]
                     @?= Right ([("h", 1, "accepts.a[0]")], ["accepts.a[1]", "accepts.a[1].$div[0]"])
             , testCase "a block of a variable and its quotient" $
                 analyzedAt
                     SolveL3
                     [ "for_some: {h: {domain: int}}"
-                    , "accepts: {a: [($add ($div h 4) ($mul 2 h)), ($add ($div h 4) h), ($mod h 4)]}"
+                    , "accepts: {a: [[$add, [$div, h, 4], [$mul, 2, h]], [$add, [$div, h, 4], h], [$mod, h, 4]]}"
                     ]
                     @?= Right
                         (
@@ -1532,7 +1541,7 @@ tests =
             , testCase "$floor and $div by 1 are one division" $
                 analyzedAt
                     SolveL3
-                    ["for_some: {h: {domain: rat}}", "accepts: {a: [($floor h), ($add ($mod h 1) 1)]}"]
+                    ["for_some: {h: {domain: rat}}", "accepts: {a: [[$floor, h], [$add, [$mod, h, 1], 1]]}"]
                     @?= Right
                         (
                             [ ("k0", 1, "accepts.a[0]")
@@ -1544,7 +1553,7 @@ tests =
             , testCase "a lone quotient leaves a stride family: beyond L3, with propagate" $
                 beyondAt
                     SolveL3
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [($div h 32)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [[$div, h, 32]]}"]
                     L3
                     [Propagate]
                     "for_some.h"
@@ -1552,20 +1561,20 @@ tests =
                 analyzedAt
                     SolveL3
                     [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}"
-                    , "accepts: {a: [($div h 4), ($mod h 4), ($add w z)]}"
+                    , "accepts: {a: [[$div, h, 4], [$mod, h, 4], [$add, w, z]]}"
                     ]
                     @?= Left (Right ["w", "z"])
             , testCase "a divisor that reads a variable is not opened: beyond L3, with monomial" $
                 beyondAt
                     SolveL3
-                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [w, ($div h w), ($mod h w)]}"]
+                    ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {a: [w, [$div, h, w], [$mod, h, w]]}"]
                     L3
                     [Monomial]
                     "for_some.h"
             , testCase "divisions need L3" $
                 beyondAt
                     SolveL2
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [($div h 32), ($mod h 32)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [[$div, h, 32], [$mod, h, 32]]}"]
                     L3
                     []
                     "accepts.a[0]"
@@ -1573,18 +1582,18 @@ tests =
         , testGroup
             "cases, at L4"
             [ testCase "levels.md: an $abs split into two cases, each binding w by inversion" $
-                casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [($abs ($sub w 4))]}"]
+                casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [[$abs, [$sub, w, 4]]]}"]
                     @?= Right
                         [ ([("accepts.x[0]", 0)], ([("w", 1, "accepts.x[0]")], []))
                         , ([("accepts.x[0]", 1)], ([("w", 1, "accepts.x[0]")], []))
                         ]
             , testCase "levels.md: a $max of a bound variable is evaluated forward, and checked" $
-                casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [h, ($max h 1)]}"]
+                casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [h, [$max, h, 1]]}"]
                     @?= Right [([], ([("h", 0, "accepts.x[0]")], ["accepts.x[1]"]))]
             , testCase "the variables first: a split only when the rounds are stuck" $
                 casesL4
                     [ "for_some: {h: {domain: int}, w: {domain: int}}"
-                    , "accepts: {x: [($add h 1), ($max ($mul 2 w) ($add w h))]}"
+                    , "accepts: {x: [[$add, h, 1], [$max, [$mul, 2, w], [$add, w, h]]]}"
                     ]
                     @?= Right
                         [ ( [("accepts.x[1]", i)]
@@ -1593,7 +1602,7 @@ tests =
                         | i <- [0, 1]
                         ]
             , testCase "a split within a case: the inner term, in each piece of the outer" $
-                casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [($abs ($abs ($sub w 4)))]}"]
+                casesL4 ["for_some: {w: {domain: int}}", "accepts: {x: [[$abs, [$abs, [$sub, w, 4]]]]}"]
                     @?= Right
                         [ ( [("accepts.x[0]", i), ("accepts.x[0].$abs[0]", j)]
                           , ([("w", 1, "accepts.x[0]")], [])
@@ -1602,36 +1611,36 @@ tests =
                         , j <- [0, 1]
                         ]
             , testCase "a piece with a guard false of constants is dropped" $
-                casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [($if ($gt 3 0) h ($mul 2 h))]}"]
+                casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [[$if, [$gt, 3, 0], h, [$mul, 2, h]]]}"]
                     @?= Right [([("accepts.x[0]", 0)], ([("h", 1, "accepts.x[0]")], []))]
             , testCase "levels.md: a case left under-determined needs propagate" $
                 beyondAt
                     SolveL4
-                    ["for_some: {h: {domain: int}}", "accepts: {x: [($max h 1)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [[$max, h, 1]]}"]
                     L4
                     [Propagate]
                     "for_some.h"
             , testCase "a variable no case binds is undetermined, before any split" $
-                casesL4 ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [($abs h)]}"]
+                casesL4 ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [[$abs, h]]}"]
                     @?= Left (Right ["w"])
             , testCase "a determinacy condition in a case is published with its case's guards" $ do
                 let ls =
                         [ "params: {pad: {domain: int, ge: 0}, s: {domain: int}}"
                         , "for_some: {h: {domain: int, ge: 1}}"
-                        , "accepts: {x: [($if ($gt pad 0) ($add h ($mul 2 pad)) ($mul s h))]}"
+                        , "accepts: {x: [[$if, [$gt, pad, 0], [$add, h, [$mul, 2, pad]], [$mul, s, h]]]}"
                         ]
                     r = either (error . show . map renderDiagnostic) id (resolve =<< readCase (caseText ls))
                 case determine SolveL4 (purify r) of
                     Solvable cases ->
-                        [ (renderPath (publishedAt q), map (renderSExpr . exprSExpr) (publishedWhen q))
+                        [ (renderPath (publishedAt q), map renderExpr (publishedWhen q))
                         | (q, _) <- determinacy cases
                         ]
-                            @?= [("accepts.x[0].$if[2].$mul[0]", ["($le pad 0)"])]
+                            @?= [("accepts.x[0].$if[2].$mul[0]", ["[$le, pad, 0]"])]
                     other -> assertFailure (show (summary other))
             , testCase "piecewise terms need L4" $
                 beyondAt
                     SolveL3
-                    ["for_some: {h: {domain: int}}", "accepts: {x: [($abs h)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [[$abs, h]]}"]
                     L4
                     []
                     "accepts.x[0]"
@@ -1641,38 +1650,42 @@ tests =
             [ testCase "levels.md: h by a root, n by a log, in L1's round" $
                 analyzedAt
                     SolveL5
-                    ["for_some: {h: {domain: int, ge: 1}, n: {domain: int}}", "accepts: {a: [($pow h 2), ($pow 2 n)]}"]
+                    [ "for_some: {h: {domain: int, ge: 1}, n: {domain: int}}"
+                    , "accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}"
+                    ]
                     @?= Right ([("h", 1, "accepts.a[0]"), ("n", 1, "accepts.a[1]")], [])
             , testCase "levels.md: an even root with no known sign is beyond profile" $
                 beyondAt
                     SolveL5
-                    ["for_some: {h: {domain: int}}", "accepts: {a: [($pow h 2)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {a: [[$pow, h, 2]]}"]
                     L5
                     [Monomial]
                     "for_some.h"
             , testCase "an odd root needs no sign; a negative exponent roots the reciprocal" $
                 analyzedAt
                     SolveL5
-                    ["for_some: {h: {domain: rat}, w: {domain: rat, gt: 0}}", "accepts: {a: [($pow h 3), ($pow w -2)]}"]
+                    [ "for_some: {h: {domain: rat}, w: {domain: rat, gt: 0}}"
+                    , "accepts: {a: [[$pow, h, 3], [$pow, w, -2]]}"
+                    ]
                     @?= Right ([("h", 1, "accepts.a[0]"), ("w", 1, "accepts.a[1]")], [])
             , testCase "a sym's membership gives its sign, and so does an upper limit" $
                 analyzedAt
                     SolveL5
                     [ "for_some: {h: {domain: int, le: -1}, w: {domain: int}}"
-                    , "let: {s: {be: ($add w 1), domain: int, ge: 0}}"
-                    , "accepts: {a: [($pow h 2), ($pow s 2)]}"
+                    , "let: {s: {be: [$add, w, 1], domain: int, ge: 0}}"
+                    , "accepts: {a: [[$pow, h, 2], [$pow, s, 2]]}"
                     ]
                     @?= Right ([("h", 1, "accepts.a[0]"), ("w", 1, "accepts.a[1]")], [])
             , testCase "a log's base of 1, or an unknown in base and exponent, never defines it" $ do
                 beyondAt
                     SolveL5
-                    ["for_some: {n: {domain: int}}", "accepts: {a: [($pow 1 n)]}"]
+                    ["for_some: {n: {domain: int}}", "accepts: {a: [[$pow, 1, n]]}"]
                     L5
                     [Monomial]
                     "for_some.n"
                 beyondAt
                     SolveL5
-                    ["for_some: {n: {domain: int}}", "accepts: {a: [($pow n n)]}"]
+                    ["for_some: {n: {domain: int}}", "accepts: {a: [[$pow, n, n]]}"]
                     L5
                     [Monomial]
                     "for_some.n"
@@ -1684,7 +1697,7 @@ tests =
                 memberships
                     [ "params: {k: {domain: int}, c: {domain: rat}}"
                     , "for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}"
-                    , "accepts: {a: [($pow h k), ($pow w k), ($pow c n)]}"
+                    , "accepts: {a: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]}"
                     ]
                     @?= [ ("accepts.a[0].$pow[1]", Membership Integers Nothing Nothing Nothing (Just 0) False)
                         , ("accepts.a[1].$pow[1]", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False)
@@ -1698,7 +1711,7 @@ tests =
                     SolveL5
                     [ "params: {t: {domain: int}}"
                     , "for_some: {h: {domain: int}, w: {domain: int}}"
-                    , "accepts: {a: [($add ($mul ($pow t 2) h) w), ($add ($mul t t h) w)]}"
+                    , "accepts: {a: [[$add, [$mul, [$pow, t, 2], h], w], [$add, [$mul, t, t, h], w]]}"
                     ]
                     @?= Left (Right ["h", "w"])
             , testCase "in a coefficient, powers written the same way are one symbol" $
@@ -1706,13 +1719,13 @@ tests =
                     SolveL5
                     [ "params: {t: {domain: int}, k: {domain: int}}"
                     , "for_some: {h: {domain: int}, w: {domain: int}}"
-                    , "accepts: {a: [($add ($mul ($pow t k) h) w), ($add ($mul ($pow t k) h) w)]}"
+                    , "accepts: {a: [[$add, [$mul, [$pow, t, k], h], w], [$add, [$mul, [$pow, t, k], h], w]]}"
                     ]
                     @?= Left (Right ["h", "w"])
             , testCase "powers need L5" $
                 beyondAt
                     SolveL4
-                    ["for_some: {h: {domain: int}}", "accepts: {x: [($pow 2 h)]}"]
+                    ["for_some: {h: {domain: int}}", "accepts: {x: [[$pow, 2, h]]}"]
                     L5
                     []
                     "accepts.x[0]"
@@ -1722,28 +1735,30 @@ tests =
             [ testCase "all-features: tokens, a sealed product, needs {int, ge: 1} at the call" $
                 existing
                     [ "for_some: {b: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
-                    , "let: {tokens: ($mul gh gw)}"
+                    , "let: {tokens: [$mul, gh, gw]}"
                     , "accepts: {t: [b, tokens]}"
                     ]
                     @?= Right [("let.tokens", positiveInt, CallTime)]
             , testCase "a sealed term, at its term path; a rational variable gives {rat, gt: 0}" $
                 existing
                     [ "for_some: {gh: {domain: rat, gt: 0, latent: true}, gw: " <> latentInt <> "}"
-                    , "accepts: {t: [($mul gh gw)]}"
+                    , "accepts: {t: [[$mul, gh, gw]]}"
                     ]
                     @?= Right [("accepts.t[0]", positiveRat, CallTime)]
             , testCase "sealed by a rule over a parameter: an implied rule" $
                 existing
                     [ "params: {n: {domain: rat}}"
                     , "for_some: {b: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
-                    , "let: {tokens: ($mul gh gw)}"
-                    , "rules: {fit: ($eq tokens n)}"
+                    , "let: {tokens: [$mul, gh, gw]}"
+                    , "rules: {fit: [$eq, tokens, n]}"
                     , "accepts: {t: [b]}"
                     ]
                     @?= Right [("let.tokens", positiveInt, ParameterTime)]
             , testCase "a latent variable the rounds bind is computed, and nothing is sealed" $
                 existing
-                    ["for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}", "accepts: {t: [gh, ($mul gh gw)]}"]
+                    [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "accepts: {t: [gh, [$mul, gh, gw]]}"
+                    ]
                     @?= Right []
             , testCase "a latent variable nothing reads needs nothing" $
                 existing ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
@@ -1751,7 +1766,7 @@ tests =
             , testCase "non-escape: a yield reading a latent variable leaves it free" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
-                    , "let: {tokens: ($mul gh gw)}"
+                    , "let: {tokens: [$mul, gh, gw]}"
                     , "accepts: {t: [tokens]}"
                     , "yields: {z: [gh]}"
                     ]
@@ -1759,37 +1774,37 @@ tests =
             , testCase "non-escape: escaping latent variables join the determined ones left free" $
                 latentSummary
                     [ "for_some: {h: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
-                    , "let: {tokens: ($mul gh gw)}"
+                    , "let: {tokens: [$mul, gh, gw]}"
                     , "accepts: {t: [tokens]}"
-                    , "yields: {z: [($add gh h)]}"
+                    , "yields: {z: [[$add, gh, h]]}"
                     ]
                     @?= Left (Right ["gh", "h"])
             , testCase "a sum is not a sealed product: beyond profile at it" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
-                    , "let: {s: ($add gh gw)}"
+                    , "let: {s: [$add, gh, gw]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "an upper limit is not one of the product's memberships" $
                 latentSummary
                     [ "for_some: {gh: {domain: int, ge: 1, le: 8, latent: true}, gw: " <> latentInt <> "}"
-                    , "let: {tokens: ($mul gh gw)}"
+                    , "let: {tokens: [$mul, gh, gw]}"
                     , "accepts: {t: [tokens]}"
                     ]
                     @?= Left (Left (latentProfile, "let.tokens"))
             , testCase "a latent variable in two sealed nodes: beyond profile at the first" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> ", gd: " <> latentInt <> "}"
-                    , "let: {a: ($mul gh gw), c: ($mul gh gd)}"
+                    , "let: {a: [$mul, gh, gw], c: [$mul, gh, gd]}"
                     , "accepts: {t: [a, c]}"
                     ]
                     @?= Left (Left (latentProfile, "let.a"))
             , testCase "a sealed node whose variables the rounds bind later: beyond profile" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
-                    , "let: {tokens: ($mul gh gw)}"
-                    , "accepts: {t: [tokens, ($add gh tokens), ($add gw tokens)]}"
+                    , "let: {tokens: [$mul, gh, gw]}"
+                    , "accepts: {t: [tokens, [$add, gh, tokens], [$add, gw, tokens]]}"
                     ]
                     @?= Left (Left (latentProfile, "let.tokens"))
             , testCase
@@ -1802,21 +1817,21 @@ tests =
             , testCase "4p + 6q + 1: 4 doesn't divide 6, so q's bounds bind, beyond profile" $
                 latentSummary
                     [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, ge: 1, le: 3, latent: true}}"
-                    , "let: {s: ($add ($mul 4 p) ($mul 6 q) 1)}"
+                    , "let: {s: [$add, [$mul, 4, p], [$mul, 6, q], 1]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "the spec's 3h + 5w, h, w ≥ 1 (Frobenius): bounds that bind, beyond profile" $
                 latentSummary
                     [ "for_some: {h: " <> latentInt <> ", w: " <> latentInt <> "}"
-                    , "let: {s: ($add ($mul 3 h) ($mul 5 w))}"
+                    , "let: {s: [$add, [$mul, 3, h], [$mul, 5, w]]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "unbounded variables whose gcd is 1 reach every integer: no residue" $
                 existing
                     [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}, r: " <> latentInt <> "}"
-                    , "let: {s: ($add ($mul 2 p) ($mul -3 q) ($mul 6 r) 4)}"
+                    , "let: {s: [$add, [$mul, 2, p], [$mul, -3, q], [$mul, 6, r], 4]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Right [("let.s", stride 1 0 Nothing Nothing, CallTime)]
@@ -1824,8 +1839,8 @@ tests =
                 let ls =
                         [ "params: {n: {domain: rat}}"
                         , "for_some: {b: {domain: int}, p: {domain: int, latent: true}, q: " <> latentInt <> "}"
-                        , "let: {s: ($add ($mul 2 p) ($mul 6 q) 1)}"
-                        , "rules: {fit: ($eq s n)}"
+                        , "let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
+                        , "rules: {fit: [$eq, s, n]}"
                         , "accepts: {t: [b]}"
                         ]
                 existing ls @?= Right [("let.s", stride 2 1 Nothing Nothing, ParameterTime)]
@@ -1837,21 +1852,21 @@ tests =
             , testCase "written through syms, with $neg, factored, and with a constant that folds" $
                 existing
                     [ "for_some: {p: {domain: int, latent: true}, q: " <> latentInt <> "}"
-                    , "let: {u: ($neg p), k: ($add 1 1), s: ($mul k ($sub ($mul 3 q) u))}"
+                    , "let: {u: [$neg, p], k: [$add, 1, 1], s: [$mul, k, [$sub, [$mul, 3, q], u]]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Right [("let.s", stride 2 0 Nothing Nothing, CallTime)]
             , testCase "a variable occurring twice is never affine, though the occurrences combine" $
                 latentSummary
                     [ "for_some: {h: {domain: int, latent: true}, w: {domain: int, latent: true}}"
-                    , "let: {s: ($add h h w 1)}"
+                    , "let: {s: [$add, h, h, w, 1]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "a membership with more than a ge and a le isn't one of the affine node's" $
                 latentSummary
                     [ "for_some: {p: {domain: int, gt: 0, latent: true}, q: {domain: int, latent: true}}"
-                    , "let: {s: ($add p ($mul 2 q))}"
+                    , "let: {s: [$add, p, [$mul, 2, q]]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
@@ -1859,13 +1874,13 @@ tests =
                 latentSummary
                     [ "params: {k: {domain: int}}"
                     , "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}}"
-                    , "let: {s: ($add ($mul k p) q)}"
+                    , "let: {s: [$add, [$mul, k, p], q]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "an affine node over one latent variable is bound by inversion, and nothing is sealed" $
                 latentSummary
-                    ["for_some: {h: " <> latentInt <> "}", "let: {s: ($add ($mul 2 h) 1)}", "accepts: {t: [s]}"]
+                    ["for_some: {h: " <> latentInt <> "}", "let: {s: [$add, [$mul, 2, h], 1]}", "accepts: {t: [s]}"]
                     @?= Right ([("h", 1, "accepts.t[0]")], [])
             , testCase "a lone bounded variable: no condition, as inversion binds it" $ do
                 affineExistence [(2, ranged (Just 1) Nothing)] 1 @?= Nothing
@@ -1877,7 +1892,7 @@ tests =
             , testCase "negative coefficients, and an upper limit on the bounded variable" $
                 existing
                     [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, le: 0, latent: true}}"
-                    , "let: {s: ($add ($mul -2 p) ($mul -4 q) 3)}"
+                    , "let: {s: [$add, [$mul, -2, p], [$mul, -4, q], 3]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
@@ -1908,8 +1923,8 @@ blocksCase :: [Text]
 blocksCase =
     [ "params: {k: {domain: int}}"
     , "for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}"
-    , "rules: {sum: ($eq n ($add h w))}"
-    , "accepts: {a: [($add h ($mul k w)), ($sub h w), ($add h w)], p: [($add s ($mul ($sub n 5) t)), ($sub s t)]}"
+    , "rules: {sum: [$eq, n, [$add, h, w]]}"
+    , "accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w], [$add, h, w]], p: [[$add, s, [$mul, [$sub, n, 5], t]], [$sub, s, t]]}"
     , "yields: {y: [n]}"
     ]
 

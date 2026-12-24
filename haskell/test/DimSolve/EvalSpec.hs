@@ -214,7 +214,7 @@ tests =
                 forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p ->
                     let unbound m = if m == missing then Nothing else env m
                         e' = replaceAt p (Ref missing) e
-                     in evalExpr unbound e' === Left (EvalError (tagged (exprSExpr e') p) (Unbound missing))
+                     in evalExpr unbound e' === Left (EvalError (tagged e' p) (Unbound missing))
             , testCase "$if evaluates only the branch its condition picks" $ do
                 let bad = Apply Quot [Number 1, Number 0]
                     pick c = Apply If [Compare Lt (Number c) (Number 1), Number 7, bad]
@@ -333,7 +333,7 @@ exactUntilBound = forAll (resize 12 genWideExpr) $ \e ->
             . cover 20 (null firstPast) "every term bounded"
             . cover 20 (not (null firstPast)) "a term past the bound"
             $ evalExpr env e === case (firstPast, terms) of
-                (p : _, _) -> Left (EvalError (tagged (exprSExpr e) p) ValuePastBound)
+                (p : _, _) -> Left (EvalError (tagged e p) ValuePastBound)
                 ([], _ : _) -> Right (snd (last terms))
                 ([], []) -> Right (case e of Number q -> q; _ -> 0)
 
@@ -404,4 +404,4 @@ invertForward = forAll genFolded $ \(op, xs) -> forAll (chooseInt (0, length xs 
 zeroAtLeaf :: Property
 zeroAtLeaf = forAll genSafe $ \e -> forAll (elements (leaves e)) $ \p -> forAll genSafe $ \x ->
     let e' = replaceAt p (Apply Quot [x, Number 0]) e
-     in evalExpr env e' === Left (EvalError (tagged (exprSExpr e') (p <> [1])) (zeroOf ratNe0))
+     in evalExpr env e' === Left (EvalError (tagged e' (p <> [1])) (zeroOf ratNe0))

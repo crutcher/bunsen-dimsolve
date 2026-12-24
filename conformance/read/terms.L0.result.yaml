@@ -7,10 +7,12 @@ problems:
   - {at: "accepts.x[1]", code: arity}
   - {at: "accepts.x[1].$neg[1]", code: reserved_name}
   - {at: "accepts.x[2]", code: syntax}
-  - {at: "accepts.x[2].foo[0]", code: syntax}
   - {at: "accepts.x[3]", code: syntax}
   - {at: "accepts.x[4]", code: syntax}
   - {at: "accepts.x[5].$add[1]", code: syntax}
   - {at: "accepts.x[6]", code: syntax}
   - {at: "accepts.x[7]", code: syntax}
+  - {at: "accepts.x[8].$add[0]", code: wrong_kind}
+  - {at: "accepts.x[8].$add[1]", code: syntax}
+  - {at: "accepts.x[8].$add[2]", code: syntax}
   - {at: for_some.$b, code: syntax}

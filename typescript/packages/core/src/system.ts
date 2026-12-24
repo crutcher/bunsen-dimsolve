@@ -11,7 +11,8 @@
  */
 import type { Membership } from "./membership.js";
 import type { Path } from "./path.js";
-import type { Rat } from "./rational.js";
+import { Rat } from "./rational.js";
+import type { ResultData } from "./result.js";
 import type { Relation, ValueOperator } from "./syntax.js";
 
 /** A value operator other than `$if`, which has a relation for its first argument. */
@@ -212,35 +213,66 @@ export interface System {
 }
 
 /**
- * Prints a term in the result's form, `$if` written out long. A part prints as its written term, and one written
- * nowhere as the system file names it, `{quotient: P}` or `{remainder: P}`.
+ * A term as a result writes it ([Writing an expression](spec/format.md)): a constant as a number, a parameter, a
+ * variable or a sym by its name, an operator applied as a list headed by the operator, and `$if` written out long. A
+ * part writes as its written term, and one written nowhere as the system file names it, `{quotient: P}` or
+ * `{remainder: P}`.
  *
  * @example
  * ```ts
- * printTerm({ kind: "op", op: "$mul", args: [{ kind: "const", value: Rat.of(2n), at: "" }, { kind: "param", name: "pad", at: "" }], at: "" });
- * // "($mul 2 pad)"
+ * termData({ kind: "op", op: "$mul", args: [{ kind: "const", value: Rat.of(2n), at: "" }, { kind: "param", name: "pad", at: "" }], at: "" });
+ * // ["$mul", 2, "pad"], the 2 a Rat
  * ```
  */
-export function printTerm(t: Term): string {
+export function termData(t: Term): ResultData {
   switch (t.kind) {
     case "const":
-      return t.value.toString();
+      return t.value;
     case "param":
     case "var":
     case "sym":
       return t.name;
     case "op":
-      return `(${[t.op, ...t.args.map(printTerm)].join(" ")})`;
+      return [t.op, ...t.args.map(termData)];
     case "if":
-      return `($if ${printRel(t.cond)} ${printTerm(t.then)} ${printTerm(t.else)})`;
+      return ["$if", relData(t.cond), termData(t.then), termData(t.else)];
     case "part":
-      return t.written === undefined ? `{${t.part}: ${t.division}}` : printTerm(t.written);
+      return t.written === undefined ? { [t.part]: t.division } : termData(t.written);
   }
 }
 
-/** Prints a relation in the result's form: `($lt ($mul 2 pad) 3/2)`. */
+/** A relation as a result writes it: `[$lt, [$mul, 2, pad], "3/2"]`, as {@link termData}. */
+export function relData(r: Rel): ResultData {
+  return [r.rel, termData(r.lhs), termData(r.rhs)];
+}
+
+/**
+ * A term's text: {@link termData} in YAML flow style, numbers unquoted. Two terms written the same have the same
+ * text, so it serves as a term's key, and it is how messages show a term.
+ *
+ * @example
+ * ```ts
+ * printTerm({ kind: "op", op: "$mul", args: [{ kind: "const", value: Rat.of(2n), at: "" }, { kind: "param", name: "pad", at: "" }], at: "" });
+ * // "[$mul, 2, pad]"
+ * ```
+ */
+export function printTerm(t: Term): string {
+  return flowText(termData(t));
+}
+
+/** A relation's text, as {@link printTerm}'s: `[$lt, [$mul, 2, pad], 3/2]`. */
 export function printRel(r: Rel): string {
-  return `(${r.rel} ${printTerm(r.lhs)} ${printTerm(r.rhs)})`;
+  return flowText(relData(r));
+}
+
+function flowText(d: ResultData): string {
+  if (Array.isArray(d)) return `[${d.map(flowText).join(", ")}]`;
+  if (typeof d === "object" && !(d instanceof Rat)) {
+    return `{${Object.entries(d)
+      .map(([k, v]) => `${k}: ${flowText(v)}`)
+      .join(", ")}}`;
+  }
+  return d.toString();
 }
 
 /**
@@ -263,7 +295,7 @@ export function eachTerm(t: Term, f: (t: Term) => void): void {
  *
  * @example
  * ```ts
- * readsVariables(system, rule.rel.rhs); // Set { "n" }, for `($eq w twice_n)` with `twice_n: ($mul 2 n)`
+ * readsVariables(system, rule.rel.rhs); // Set { "n" }, for `[$eq, w, twice_n]` with `twice_n: [$mul, 2, n]`
  * ```
  */
 export function readsVariables(system: Pick<System, "syms">, t: Term, out = new Set<string>()): Set<string> {

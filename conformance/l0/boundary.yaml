@@ -7,9 +7,9 @@ contract:
     b: {domain: int, ge: 2}
     c: {domain: int, mod: 2}
   accepts:
-    x: [b, c, ($add b 1)]
+    x: [b, c, [$add, b, 1]]
   yields:
-    y: [($sub b 1)]
+    y: [[$sub, b, 1]]
 invocations:
   fits: {shapes: {x: [2, 4, 3]}}
   both: {shapes: {x: [1, 3, 5]}}

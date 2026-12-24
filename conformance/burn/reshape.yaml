@@ -10,7 +10,7 @@ contract:
   accepts:
     x: [a, b, c]
   yields:
-    y: [d, ($ratio ($mul a b c) d)]
+    y: [d, [$ratio, [$mul, a, b, c], d]]
 instances:
   rows: {d: 6}
 invocations:

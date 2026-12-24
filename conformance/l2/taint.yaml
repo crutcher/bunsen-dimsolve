@@ -9,7 +9,7 @@ contract:
     t: {domain: int}
   accepts:
     m: [n]
-    p: [($add s ($mul ($sub n 4) t)), ($add s t)]
+    p: [[$add, s, [$mul, [$sub, n, 4], t]], [$add, s, t]]
 
 invocations:
   tainted: {shapes: {m: [5], p: [3, 3]}}

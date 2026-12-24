@@ -8,9 +8,10 @@ that as YAML (@spec/format.md@, Writing YAML): block style above, flow style
 for the small maps and lists below, and every scalar quoted when the YAML core
 schema would read it as something else.
 
-'membershipOut' writes a membership expanded, as results do, and 'fromNode'
-turns a YAML node read back into the value it holds, so that a part of a file
-read can be written again.
+'membershipOut' writes a membership expanded, as results do; 'exprOut' writes
+an expression in its one form, each term a flow list (@spec/format.md@,
+Writing an expression); and 'fromNode' turns a YAML node read back into the
+value it holds, so that a part of a file read can be written again.
 
 >>> T.putStr (renderOut (OMap [("at", OText "accepts.x[0]"), ("value", ONumber (1 / 2))]))
 at: "accepts.x[0]"
@@ -24,10 +25,13 @@ module DimSolve.Out (
     -- * Writing
     renderOut,
     membershipOut,
+    exprOut,
+    renderExpr,
 ) where
 
 import Data.Text (Text)
 import Data.Text qualified as T
+import DimSolve.Expr (Expr (..), nameText, operatorWord, relationWord)
 import DimSolve.Membership (Membership, Written (..), toWritten)
 import DimSolve.Number (renderNumber)
 import DimSolve.Yaml (
@@ -41,6 +45,7 @@ import DimSolve.Yaml (
 
 {- $setup
 >>> import Data.Text.IO qualified as T
+>>> import DimSolve.Expr (Expr (..), Operator (..), Relation (..))
 >>> import DimSolve.Yaml (readYaml)
 -}
 
@@ -50,6 +55,10 @@ data Out
       OMap [(Text, Out)]
     | -- | A sequence.
       OList [Out]
+    | {- | A sequence written in flow style wherever it stands, as an expression's
+      term is. What holds it is laid out as if it were a scalar.
+      -}
+      OFlow [Out]
     | -- | A string.
       OText Text
     | -- | A number, written as the format writes numbers.
@@ -79,6 +88,30 @@ fromNode (Node _ v) = case v of
         YFloat t -> t
         YBool b -> if b then "true" else "false"
         YNull -> "null"
+
+{- | An expression, in its one form (@spec/format.md@, Writing an expression):
+a number as the format writes numbers, a name as its text, and a term as a
+flow list of its operator or relation and its arguments. Reading it back
+('DimSolve.Expr.readExpr') gives the expression back.
+
+>>> T.putStr (renderOut (OMap [("y", exprOut (Compare Le (Apply Mul [Number 3, Number (-1 / 2)]) (Number 0)))]))
+y: [$le, [$mul, 3, "-1/2"], 0]
+-}
+exprOut :: Expr -> Out
+exprOut = \case
+    Number q -> ONumber q
+    Ref n -> OText (nameText n)
+    Apply op args -> OFlow (OText (operatorWord op) : map exprOut args)
+    Compare rel l r -> OFlow [OText (relationWord rel), exprOut l, exprOut r]
+
+{- | An expression's one form, as text: 'exprOut' in flow style, for messages
+and examples.
+
+>>> renderExpr (Apply Add [Apply Mul [Number 2, Number (3 / 2)], Number 1])
+"[$add, [$mul, 2, \"3/2\"], 1]"
+-}
+renderExpr :: Expr -> Text
+renderExpr = flow . exprOut
 
 -- | A membership, written expanded: its domain, then each key it has, in the format's order.
 membershipOut :: Membership -> Out
@@ -132,7 +165,9 @@ block i = \case
         | otherwise = (indent <> "-") : block (i + 2) x
     key = scalarText
 
--- | How deep a value nests: 0 for a scalar or an empty collection, and 1 for a collection of those.
+{- | How deep a value nests: 0 for a scalar, a flow list or an empty
+collection, and 1 for a collection of those.
+-}
 depth :: Out -> Int
 depth = \case
     OMap kvs@(_ : _) -> 1 + maximum (map (depth . snd) kvs)
@@ -144,6 +179,7 @@ flow :: Out -> Text
 flow = \case
     OMap kvs -> "{" <> T.intercalate ", " [scalarText k <> ": " <> flow v | (k, v) <- kvs] <> "}"
     OList xs -> "[" <> T.intercalate ", " (map flow xs) <> "]"
+    OFlow xs -> flow (OList xs)
     OText t -> scalarText t
     OBool b -> if b then "true" else "false"
     ONumber q

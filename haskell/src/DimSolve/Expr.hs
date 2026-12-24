@@ -1,6 +1,6 @@
 {- |
 Module      : DimSolve.Expr
-Description : Surface expressions: names, operators, relations, and reading them from S-expressions
+Description : Surface expressions: names, operators, relations, and reading them from YAML
 
 An expression, as a case writes it (@spec/format.md@, Expressions): a
 number, a name, an operator applied to its arguments, or a relation between two
@@ -8,14 +8,15 @@ expressions. This is the read stage's view. It knows each operator's spelling,
 arity and level, but not what a name refers to, nor whether a relation stands
 where a relation may stand: those are the resolve stage's.
 
-'readExpr' turns the plain tree of "DimSolve.SExpr" into an 'Expr', and reports
-every malformed term by its term path (@spec/format.md@, Reading a case).
+An expression is YAML: an atom is a scalar, and a term is a list whose first
+item is its operator or relation. 'readExpr' reads an expression position's
+YAML node into an 'Expr', and reports every malformed term by its term path
+(@spec/format.md@, Reading a case). 'DimSolve.Out.exprOut' writes one back.
 
->>> let e = either (error . show) id (readSExpr "($add ($mul h_win tile) 2)")
->>> readExpr e
+>>> readExpr (node "[$add, [$mul, h_win, tile], 2]")
 Right (Apply Add [Apply Mul [Ref (Name "h_win"),Ref (Name "tile")],Number (2 % 1)])
->>> renderSExpr . exprSExpr <$> readExpr e
-Right "($add ($mul h_win tile) 2)"
+>>> renderExpr <$> readExpr (node "[$add,   [$mul, h_win, tile],\n  \"2\"]")
+Right "[$add, [$mul, h_win, tile], 2]"
 -}
 module DimSolve.Expr (
     -- * Names
@@ -39,7 +40,6 @@ module DimSolve.Expr (
     -- * Expressions
     Expr (..),
     readExpr,
-    exprSExpr,
     expandIf,
 ) where
 
@@ -48,14 +48,17 @@ import Data.Either (partitionEithers)
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic (Code (..))
-import DimSolve.Number (isBounded, parseNumber, renderNumber)
+import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Path (TermStep (..))
 import DimSolve.Profile (Level (..))
-import DimSolve.SExpr (SExpr (..))
+import DimSolve.Yaml (Node (..), Scalar (..), Value (..))
 
 {- $setup
 >>> import Data.Ratio ((%))
->>> import DimSolve.SExpr (SExpr (..), readSExpr, renderSExpr)
+>>> import Data.Text.Encoding (encodeUtf8)
+>>> import DimSolve.Out (renderExpr)
+>>> import DimSolve.Yaml (readYaml)
+>>> let node = either (error . show) id . readYaml . encodeUtf8
 -}
 
 {- | A name: of a parameter, a variable, a sym, a shape, a rule, an instance, a
@@ -173,7 +176,7 @@ data Operator
       Max
     | -- | @$abs@: the absolute value.
       Abs
-    | -- | @$if@: @($if relation then else)@.
+    | -- | @$if@: @[$if, relation, then, else]@.
       If
     | -- | @$pow@: power.
       Pow
@@ -292,103 +295,92 @@ data Expr
       Apply Operator [Expr]
     | -- | A relation and its two sides.
       Compare Relation Expr Expr
-    deriving stock (Eq, Show)
+    deriving stock (Eq, Ord, Show)
 
-{- | Reads an S-expression as an expression. Gives every problem in it, each with
-its term path: one 'TermStep' for each list it steps into, naming the list's first
-token as written and the argument's index, the operator not counted.
+{- | Reads the YAML node of an expression position as an expression. Gives
+every problem in it, each with its term path: one 'TermStep' for each list it
+steps into, naming the list's operator or relation and the argument's index,
+the operator not counted.
 
-* A token that is neither a number atom nor a name: 'Syntax', at its path.
-  An operator or a relation is @$@ and a word, and no name holds @$@, so this
-  covers an operator or a relation anywhere but first, and any other @$@ token.
+The expression itself, and each argument of a term, is an expression position:
+
+* A YAML integer is a number, and a string is an atom: a number atom or a
+  name. A string that is neither is 'Syntax'. An operator or a relation is
+  @$@ and a word, and no name holds @$@, so this covers an operator or a
+  relation where a value goes, any other @$@ word, and S-expression text such
+  as @"($add a b)"@.
 * A number atom past the bound, once reduced ("DimSolve.Number".'isBounded'):
-  'Bound', at its path.
-* A reserved word as an argument: 'ReservedName', at its path.
-* A list whose first item is not an operator or a relation, such as a name
-  (@(add a b)@) or a @$@ word that is neither (@($foo a)@): 'Syntax', at the
-  list's path. When that item is itself a list, nothing inside the list is
-  checked, since a step into it would have no token to name.
-* An operator or a relation with the wrong number of arguments: 'Arity', at the
-  list's path.
+  'Bound'.
+* A reserved word, a bool or a null: 'ReservedName'.
+* A float: 'Syntax'. A map: 'WrongKind'.
+* A list is a term. One that is empty, or whose first item is not an operator
+  or a relation, such as a name (@[add, a, b]@), a @$@ word that is neither
+  (@[$foo, a]@) or a list, is 'Syntax', and nothing inside it is checked.
+* An operator or a relation with the wrong number of arguments: v'Arity', at
+  the list's path. Its arguments are checked as well.
 
->>> readExpr (List [Atom "$add", Atom "a"])
+>>> readExpr (node "[$add, a]")
 Left [([],Arity)]
->>> readExpr (List [Atom "$mul", Atom "1.5", List [Atom "$neg", Atom "off"], List [Atom "f", Atom "x"]])
-Left [([TermStep {stepOp = "$mul", stepIndex = 0}],Syntax),([TermStep {stepOp = "$mul", stepIndex = 1},TermStep {stepOp = "$neg", stepIndex = 0}],ReservedName),([TermStep {stepOp = "$mul", stepIndex = 2}],Syntax)]
->>> readExpr (List [Atom "$add", Atom "18014398509481982/2", Atom "1/9007199254740992"])
+>>> readExpr (node "[$mul, 1.5, [$neg, off], [f, $x], {b: 1}]")
+Left [([TermStep {stepOp = "$mul", stepIndex = 0}],Syntax),([TermStep {stepOp = "$mul", stepIndex = 1},TermStep {stepOp = "$neg", stepIndex = 0}],ReservedName),([TermStep {stepOp = "$mul", stepIndex = 2}],Syntax),([TermStep {stepOp = "$mul", stepIndex = 3}],WrongKind)]
+>>> readExpr (node "[$add, 18014398509481982/2, 1/9007199254740992]")
 Left [([TermStep {stepOp = "$add", stepIndex = 1}],Bound)]
->>> readExpr (List [List [Atom "$add", Atom "a"], Atom "true"])
-Left [([],Syntax)]
->>> readExpr (List [Atom "$add", Atom "a", Atom "$neg"])
+>>> map (readExpr . node) ["[[$add, a], true]", "[]", "[add, a, $x]", "($add a b)"]
+[Left [([],Syntax)],Left [([],Syntax)],Left [([],Syntax)],Left [([],Syntax)]]
+>>> readExpr (node "[$add, a, $neg]")
 Left [([TermStep {stepOp = "$add", stepIndex = 1}],Syntax)]
->>> readExpr (List [Atom "add", Atom "a", Atom "max"])
-Left [([],Syntax)]
 -}
-readExpr :: SExpr -> Either [([TermStep], Code)] Expr
+readExpr :: Node -> Either [([TermStep], Code)] Expr
 readExpr = go
   where
-    go = \case
-        Atom t -> atom t
-        List [] -> Left [([], Syntax)]
-        List (List _ : _) -> Left [([], Syntax)]
-        List (headItem : args) ->
-            let read' = arguments (headWord headItem) args
-             in case headItem of
-                    Atom w
-                        | Just op <- lookup w operators ->
-                            withArity (operatorArity op) args (Apply op <$> read')
-                        | Just rel <- lookup w relations ->
-                            withArity (Exactly 2) args $
-                                read' >>= \case
-                                    [l, r] -> Right (Compare rel l r)
-                                    -- Not reached: withArity has refused any other count.
-                                    _ -> Left []
-                    _ -> Left (([], Syntax) : problems read')
-    headWord = \case
-        Atom w -> w
-        -- Not reached: a list whose first item is a list is refused above.
-        List _ -> ""
+    go (Node _ v) = case v of
+        Scalar s -> scalar s
+        Mapping _ -> Left [([], WrongKind)]
+        Sequence (Node _ (Scalar (YStr w)) : args)
+            | Just op <- lookup w operators ->
+                withArity (operatorArity op) args (Apply op <$> arguments w args)
+            | Just rel <- lookup w relations ->
+                withArity (Exactly 2) args $
+                    arguments w args >>= \case
+                        [l, r] -> Right (Compare rel l r)
+                        -- Not reached: withArity has refused any other count.
+                        _ -> Left []
+        Sequence _ -> Left [([], Syntax)]
+    scalar = \case
+        YInt i -> number (fromInteger i)
+        YStr t
+            | Just q <- parseNumber t -> number q
+            | otherwise -> case mkName t of
+                Right n -> Right (Ref n)
+                Left ReservedWord -> Left [([], ReservedName)]
+                Left NotAName -> Left [([], Syntax)]
+        YBool _ -> Left [([], ReservedName)]
+        YNull -> Left [([], ReservedName)]
+        YFloat _ -> Left [([], Syntax)]
+    number q
+        | isBounded q = Right (Number q)
+        | otherwise = Left [([], Bound)]
     arguments w args = case partitionEithers (zipWith (argument w) [0 :: Int ..] args) of
         ([], es) -> Right es
         (ps, _) -> Left (concat ps)
     argument w i e = either (Left . map (\(p, c) -> (TermStep w i : p, c))) Right (go e)
     withArity a args r
         | fits a (length args) = r
-        | otherwise = Left (([], Arity) : problems r)
-    problems = either id (const [])
+        | otherwise = Left (([], Arity) : either id (const []) r)
     fits a n = case a of
         Exactly k -> n == k
         AtLeast k -> n >= k
         Between lo hi -> lo <= n && n <= hi
-    atom t
-        | Just q <- parseNumber t = if isBounded q then Right (Number q) else Left [([], Bound)]
-        | otherwise = case mkName t of
-            Right n -> Right (Ref n)
-            Left ReservedWord -> Left [([], ReservedName)]
-            Left NotAName -> Left [([], Syntax)]
     operators = [(operatorWord o, o) | o <- [minBound ..]]
     relations = [(relationWord r, r) | r <- [minBound ..]]
 
-{- | Writes an expression back as an S-expression. Reading the result gives the
-expression back.
-
->>> renderSExpr (exprSExpr (Compare Le (Apply Mul [Number 3, Number (-1/2)]) (Number 0)))
-"($le ($mul 3 -1/2) 0)"
--}
-exprSExpr :: Expr -> SExpr
-exprSExpr = \case
-    Number q -> Atom (renderNumber q)
-    Ref n -> Atom (nameText n)
-    Apply op args -> List (Atom (operatorWord op) : map exprSExpr args)
-    Compare rel l r -> List [Atom (relationWord rel), exprSExpr l, exprSExpr r]
-
-{- | An expression with each short form of @$if@ written out: @($if p e)@ is
-@($if p e 0)@, and @($if p)@ is @($if p 1 0)@ (@spec/format.md@, Operators).
+{- | An expression with each short form of @$if@ written out: @[$if, p, e]@ is
+@[$if, p, e, 0]@, and @[$if, p]@ is @[$if, p, 1, 0]@ (@spec/format.md@, Operators).
 Resolve expands every expression, so no later stage sees a short form.
 
 >>> let p = Compare Lt (Number 0) (Number 1)
->>> map (renderSExpr . exprSExpr . expandIf) [Apply If [p], Apply If [p, Number 7]]
-["($if ($lt 0 1) 1 0)","($if ($lt 0 1) 7 0)"]
+>>> map (renderExpr . expandIf) [Apply If [p], Apply If [p, Number 7]]
+["[$if, [$lt, 0, 1], 1, 0]","[$if, [$lt, 0, 1], 7, 0]"]
 -}
 expandIf :: Expr -> Expr
 expandIf = \case

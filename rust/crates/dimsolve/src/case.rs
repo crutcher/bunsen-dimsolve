@@ -1,15 +1,15 @@
 //! The tree of a case document, as read gives it.
 //!
 //! [`Case`] is what [`read`](crate::read::read_case) gives: every position is of the right YAML kind, every expression is
-//! S-expression text with its operators' arities right, every number is a
+//! an atom or a term with its operators' arities right, every number is a
 //! number, and every name is a name. Nothing here knows what a name refers to:
 //! that is resolve's. Every item keeps its [`Path`], so a later stage reports
 //! at a path into the case (`spec/stages.md`, rule 4).
 
 use crate::{
+    expr::Expr,
     path::Path,
     rational::Rat,
-    sexp::Expr,
 };
 
 /// A value at a path.

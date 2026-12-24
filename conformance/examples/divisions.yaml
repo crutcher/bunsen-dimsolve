@@ -11,13 +11,13 @@ contract:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
   rules:
-    even: ($eq 0 ($mod w 2))                       # a check: w is bound, so ($mod w 2) is bound with it
+    even: [$eq, 0, [$mod, w, 2]]                       # a check: w is bound, so [$mod, w, 2] is bound with it
   accepts:
     # One division: k := x₀ and m := x₁, then h := (tile·k + m) / s by its
     # defining equation, at x[0].$div[0].
-    x: [($div ($mul h s) tile), ($mod ($mul h s) tile), w]
+    x: [[$div, [$mul, h, s], tile], [$mod, [$mul, h, s], tile], w]
   yields:
-    y: [($ceil ($ratio h 2)), ($floor ($ratio ($mul w 3) 4))]  # each bound with its dividend
+    y: [[$ceil, [$ratio, h, 2]], [$floor, [$ratio, [$mul, w, 3], 4]]]  # each bound with its dividend
 
 instances:
   base: {tile: 32, s: 1}

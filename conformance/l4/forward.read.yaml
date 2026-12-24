@@ -3,11 +3,11 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
-  rules: {tall: "($ge h w)"}
+  rules: {tall: [$ge, h, w]}
   accepts:
-    x: [h, w, "($max h w)", "($min h w)"]
+    x: [h, w, [$max, h, w], [$min, h, w]]
   yields:
-    y: ["($if ($gt h 4) ($sub h 4) 0)", "($abs ($sub h w))"]
+    y: [[$if, [$gt, h, 4], [$sub, h, 4], 0], [$abs, [$sub, h, w]]]
 invocations:
   fits:
     shapes:

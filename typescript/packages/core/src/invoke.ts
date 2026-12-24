@@ -242,7 +242,7 @@ class Run {
   /**
    * A division's quotient and remainder, computed forward from its dividend and its divisor: bound with its dividend
    * (spec/levels.md, L3). Each reads the dividend and the divisor, not the other. One past the bound, a quotient
-   * such as `($div 10¹³ 1/1000)`'s, or a remainder such as `($mod -16/3 2⁵¹)`'s, fails as `bound` at the division's
+   * such as `[$div, 10¹³, 1/1000]`'s, or a remainder such as `[$mod, -16/3, 2⁵¹]`'s, fails as `bound` at the division's
    * path, once, and has no value; the other keeps its own.
    */
   private forwardParts(d: OpenedDivision): { quotient: Val; remainder: Val } {

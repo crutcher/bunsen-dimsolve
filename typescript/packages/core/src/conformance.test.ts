@@ -121,7 +121,7 @@ system:
   it("reports a stage file that differs, and a system file it can't load", () => {
     const r = runCorpus(
       corpus({
-        "t/a.read.yaml": READ.replace("x: [b]", "x: [($add b 0)]"),
+        "t/a.read.yaml": READ.replace("x: [b]", "x: [[$add, b, 0]]"),
         "t/a.resolve.yaml": RESOLVE.replace("right: b", "right: z"),
       }),
       L0,

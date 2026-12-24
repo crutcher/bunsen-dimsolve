@@ -4,7 +4,7 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: [w, "($add ($mul 0 h) w)", "($mul 2 h)"]
+    a: [w, [$add, [$mul, 0, h], w], [$mul, 2, h]]
 invocations:
   fits:
     shapes:

@@ -48,7 +48,7 @@ data Stage = Constant | Parameter | Call
 data Place = InYield | InsideYield | InSym | InLongSym | InRule | InRequirement
     deriving stock (Eq, Show, Enum, Bounded)
 
-{- | A case with one term, @($mul x big)@, at a place: @x@ is a constant, the
+{- | A case with one term, @[$mul, x, big]@, at a place: @x@ is a constant, the
 parameter @t@ or the variable @h@, each at least 2, and @big@ is past half the
 bound, so the term is past it, or well inside it, so the term is too. Its
 instance and its invocation give @t@ and @h@ values. The term's path is given
@@ -74,13 +74,13 @@ pushedCase stage place big t h =
         Constant -> "3"
         Parameter -> "t"
         Call -> "h"
-    term = "($mul " <> x <> " " <> num big <> ")"
+    term = "[$mul, " <> x <> ", " <> num big <> "]"
     (placed, at) = case place of
         InYield -> (["  yields: {y: [" <> term <> "]}"], "yields.y[0]")
-        InsideYield -> (["  yields: {y: [($add " <> term <> " 1)]}"], "yields.y[0].$add[0]")
+        InsideYield -> (["  yields: {y: [[$add, " <> term <> ", 1]]}"], "yields.y[0].$add[0]")
         InSym -> (["  let: {s: " <> term <> "}", "  yields: {y: [s]}"], "let.s")
         InLongSym -> (["  let: {s: {be: " <> term <> ", domain: int}}", "  yields: {y: [s]}"], "let.s.be")
-        InRule -> (["  rules: {r: ($gt " <> term <> " 0)}"], "rules.r.$gt[0]")
+        InRule -> (["  rules: {r: [$gt, " <> term <> ", 0]}"], "rules.r.$gt[0]")
         InRequirement -> (["  requires: {q: {term: " <> term <> ", domain: int, ge: 1}}"], "requires.q.term")
 
 {- | One term pushed past the bound gives @bound@ at its stage, at its path: a
@@ -235,8 +235,8 @@ runningExampleWith tile =
         , "    h_win: {domain: int, ge: 1}"
         , "    w_win: {domain: int, ge: 1}"
         , "    c: {domain: int, ge: 1}"
-        , "  accepts: {a: [b, ($add ($mul h_win tile) 2), ($add ($mul w_win tile) 2), c]}"
-        , "  yields: {b: [b, h_win, w_win, ($mul c 8)]}"
+        , "  accepts: {a: [b, [$add, [$mul, h_win, tile], 2], [$add, [$mul, w_win, tile], 2], c]}"
+        , "  yields: {b: [b, h_win, w_win, [$mul, c, 8]]}"
         , "instances: {tile_32: {tile: 32}, tile_0: {tile: 0}}"
         , "invocations:"
         , "  tiles_evenly: {instance: tile_32, shapes: {a: [10, 130, 66, 3]}}"
@@ -382,7 +382,7 @@ tests =
                 _ -> assertFailure (T.unpack actual)
         , testCase "an invalid case: its problems" $
             differences
-                "contract: {for_some: {c: {domain: int}}, accepts: {a: [($add c zz)]}, yields: {y: [0]}}"
+                "contract: {for_some: {c: {domain: int}}, accepts: {a: [[$add, c, zz]]}, yields: {y: [0]}}"
                 ( B.intercalate
                     "\n"
                     [ "profile: {level: L0, extensions: []}"
@@ -401,7 +401,7 @@ tests =
                         , "  params: {t: {domain: rat}}"
                         , "  for_some: {b: {domain: int}}"
                         , "  accepts: {x: [b, b]}"
-                        , "  yields: {y: [($ratio b t)]}"
+                        , "  yields: {y: [[$ratio, b, t]]}"
                         , "instances: {one: {t: 1}, zero: {t: 0}}"
                         , "invocations:"
                         , "  fits: {instance: one, shapes: {x: [3, 3]}}"

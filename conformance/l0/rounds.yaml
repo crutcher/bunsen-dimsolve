@@ -10,13 +10,13 @@ contract:
     n: {domain: int, ge: 1}
     w: {domain: int, ge: 1}
   let:
-    twice_n: ($mul 2 n)
+    twice_n: [$mul, 2, n]
   rules:
-    wide: ($eq twice_n w)
-    half: ($eq ($add b c) n)
-    same: ($eq w ($mul 2 ($add b c)))
+    wide: [$eq, twice_n, w]
+    half: [$eq, [$add, b, c], n]
+    same: [$eq, w, [$mul, 2, [$add, b, c]]]
   accepts:
-    x: [b, c, ($add b c)]
+    x: [b, c, [$add, b, c]]
   yields:
     y: [n, w]
 invocations:

@@ -4,7 +4,7 @@ contract:
     v: {domain: int, ge: 1}
     u: {domain: int, ge: 1}
   accepts:
-    x: ["($max ($mul 2 v) ($add v 3))", "($min ($mul 3 u) ($add u 4))"]
+    x: [[$max, [$mul, 2, v], [$add, v, 3]], [$min, [$mul, 3, u], [$add, u, 4]]]
 invocations:
   tie:
     shapes:

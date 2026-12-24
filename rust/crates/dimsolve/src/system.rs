@@ -15,13 +15,14 @@
 use std::fmt;
 
 use crate::{
-    membership::Membership,
-    path::Path,
-    rational::Rat,
-    sexp::{
+    expr::{
+        Expr,
         Op,
         Rel,
     },
+    membership::Membership,
+    path::Path,
+    rational::Rat,
 };
 
 /// A parameter's index in [`System::params`].
@@ -102,10 +103,10 @@ pub enum Unknown {
 }
 
 /// An opened division (`spec/levels.md`, L3): the terms `$div`, `$mod`,
-/// `$floor` and `$ceil` whose dividends print the same, and whose divisors do
-/// too, when the dividend reads a variable and the divisor reads none.
-/// `($floor e)` is the division of `e` by 1, and `($ceil e)` the negation of
-/// the quotient of `($neg e)` by 1.
+/// `$floor` and `$ceil` whose dividends are written the same, and whose
+/// divisors are too, when the dividend reads a variable and the divisor reads
+/// none. `[$floor, e]` is the division of `e` by 1, and `[$ceil, e]` the
+/// negation of the quotient of `[$neg, e]` by 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Division {
     /// The path of its first term in path order.
@@ -191,7 +192,7 @@ pub enum TermKind {
     Ref(NameRef),
     /// An operator other than `$if`, applied to its arguments.
     Op(Op, Vec<TermId>),
-    /// `($if p then else)`, with its short forms written out.
+    /// `[$if, p, then, else]`, with its short forms written out.
     If(Relation, TermId, TermId),
 }
 
@@ -411,8 +412,25 @@ impl System {
         }
     }
 
-    /// A printer for a term: its printed form (`spec/format.md`, Printing),
-    /// with `$if`'s long form.
+    /// A term as an expression, as a result writes it: `$if` in its long
+    /// form, and each sym by its name.
+    pub fn expr(
+        &self,
+        id: TermId,
+    ) -> Expr {
+        match &self.term(id).kind {
+            TermKind::Num(n) => Expr::Num(n.clone()),
+            TermKind::Ref(r) => Expr::Name(self.name(*r).to_string()),
+            TermKind::Op(op, args) => Expr::Op(*op, args.iter().map(|a| self.expr(*a)).collect()),
+            TermKind::If(r, t, e) => Expr::Op(
+                Op::If,
+                vec![self.relation_expr(r), self.expr(*t), self.expr(*e)],
+            ),
+        }
+    }
+
+    /// A printer for a term: its written form (`spec/format.md`, Writing an
+    /// expression), the [`Expr`] that [`System::expr`] gives, written.
     pub fn print(
         &self,
         id: TermId,
@@ -420,45 +438,67 @@ impl System {
         Printed { system: self, id }
     }
 
-    /// A requirement's operand, printed: the term, or the sym's name.
+    /// A requirement's operand as an expression: the term, or the sym's name.
+    pub fn operand_expr(
+        &self,
+        operand: Operand,
+    ) -> Expr {
+        match operand {
+            Operand::Term(t) => self.expr(t),
+            Operand::Sym(s) => Expr::Name(self.syms[s.0].name.clone()),
+        }
+    }
+
+    /// A requirement's operand, written.
     pub fn print_operand(
         &self,
         operand: Operand,
     ) -> String {
-        match operand {
-            Operand::Term(t) => self.print(t).to_string(),
-            Operand::Sym(s) => self.syms[s.0].name.clone(),
-        }
+        self.operand_expr(operand).to_string()
     }
 
-    /// A guard, printed as a relation.
+    /// A guard as an expression: a relation.
+    pub fn guard_expr(
+        &self,
+        guard: &Guard,
+    ) -> Expr {
+        let side = |s: &GuardSide| match s {
+            GuardSide::Term(t) => self.expr(*t),
+            GuardSide::Const(c) => Expr::Num(c.clone()),
+        };
+        Expr::Rel(
+            guard.rel,
+            Box::new(side(&guard.lhs)),
+            Box::new(side(&guard.rhs)),
+        )
+    }
+
+    /// A guard, written.
     pub fn print_guard(
         &self,
         guard: &Guard,
     ) -> String {
-        let side = |s: &GuardSide| match s {
-            GuardSide::Term(t) => self.print(*t).to_string(),
-            GuardSide::Const(c) => c.to_string(),
-        };
-        format!(
-            "({} {} {})",
-            guard.rel.word(),
-            side(&guard.lhs),
-            side(&guard.rhs)
+        self.guard_expr(guard).to_string()
+    }
+
+    /// A relation as an expression.
+    pub fn relation_expr(
+        &self,
+        r: &Relation,
+    ) -> Expr {
+        Expr::Rel(
+            r.rel,
+            Box::new(self.expr(r.lhs)),
+            Box::new(self.expr(r.rhs)),
         )
     }
 
-    /// A relation, printed.
+    /// A relation, written.
     pub fn print_relation(
         &self,
         r: &Relation,
     ) -> String {
-        format!(
-            "({} {} {})",
-            r.rel.word(),
-            self.print(r.lhs),
-            self.print(r.rhs)
-        )
+        self.relation_expr(r).to_string()
     }
 
     /// The variable a term is, when it is a variable's name alone.
@@ -520,7 +560,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add ($div h 4) w)]}}",
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, [$div, h, 4], w]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -561,12 +601,12 @@ impl System {
     ///     },
     /// };
     ///
-    /// // ($ceil h) is the negation of the quotient of ($neg h) by 1, and
-    /// // ($mod ($neg h) 1) is that division's remainder; ($div h w) is not
+    /// // [$ceil, h] is the negation of the quotient of [$neg, h] by 1, and
+    /// // [$mod, [$neg, h], 1] is that division's remainder; [$div, h, w] is not
     /// // opened, since its divisor reads a variable.
     /// let case = read_case(
     ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}},
-    ///                 accepts: {a: [($ceil h), ($mod ($neg h) 1), ($div h w), w]}}",
+    ///                 accepts: {a: [[$ceil, h], [$mod, [$neg, h], 1], [$div, h, w], w]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -612,7 +652,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [($mod h 4), ($div h 4), ($floor ($ratio h 3))]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$mod, h, 4], [$div, h, 4], [$floor, [$ratio, h, 3]]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -648,7 +688,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [($add ($mod h 4) h)]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$add, [$mod, h, 4], h]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -712,7 +752,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, let: {s: ($mul h 2)}, accepts: {a: [($add s h ($div h 2))]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: [$mul, h, 2]}, accepts: {a: [[$add, s, h, [$div, h, 2]]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -754,7 +794,7 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: ($eq w ($mul 2 h)), c: ($lt h w)},
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: [$eq, w, [$mul, 2, h]], c: [$lt, h, w]},
     ///                 accepts: {x: [h, h], a: [w]}}",
     /// )
     /// .unwrap();
@@ -792,12 +832,12 @@ impl System {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {h: {domain: int}}, let: {s: ($mul h 2), t: s}, accepts: {a: [t]}}",
+    ///     "contract: {for_some: {h: {domain: int}}, let: {s: [$mul, h, 2], t: s}, accepts: {a: [t]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let dim = sys.accepts[0].dims[0].term;
-    /// assert_eq!(sys.print(sys.through_syms(dim)).to_string(), "($mul h 2)");
+    /// assert_eq!(sys.print(sys.through_syms(dim)).to_string(), "[$mul, h, 2]");
     /// ```
     pub fn through_syms(
         &self,
@@ -884,7 +924,7 @@ impl System {
     }
 }
 
-/// A term's printed form; see [`System::print`].
+/// A term's written form; see [`System::print`].
 pub struct Printed<'s> {
     system: &'s System,
     id: TermId,
@@ -895,25 +935,7 @@ impl fmt::Display for Printed<'_> {
         &self,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let s = self.system;
-        match &s.term(self.id).kind {
-            TermKind::Num(n) => write!(f, "{n}"),
-            TermKind::Ref(r) => f.write_str(s.name(*r)),
-            TermKind::Op(op, args) => {
-                write!(f, "({}", op.word())?;
-                for a in args {
-                    write!(f, " {}", s.print(*a))?;
-                }
-                f.write_str(")")
-            }
-            TermKind::If(r, t, e) => write!(
-                f,
-                "($if {} {} {})",
-                s.print_relation(r),
-                s.print(*t),
-                s.print(*e)
-            ),
-        }
+        write!(f, "{}", self.system.expr(self.id))
     }
 }
 
@@ -929,15 +951,18 @@ mod tests {
     fn printing_writes_if_in_full_and_reads_through_syms() {
         let sys = resolve_case(
             &read_case(
-                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {s: ($mul 2 w)},
-                 accepts: {a: [h, w]}, yields: {y: [($add ($if ($lt h 6/4)) s)]}}",
+                "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {s: [$mul, 2, w]},
+                 accepts: {a: [h, w]}, yields: {y: [[$add, [$if, [$lt, h, 6/4]], s]]}}",
             )
             .unwrap(),
         )
         .unwrap()
         .system;
         let y = sys.yields[0].dims[0].term;
-        assert_eq!(sys.print(y).to_string(), "($add ($if ($lt h 3/2) 1 0) s)");
+        assert_eq!(
+            sys.print(y).to_string(),
+            r#"[$add, [$if, [$lt, h, "3/2"], 1, 0], s]"#
+        );
         let names: Vec<&str> = sys
             .vars_read(y)
             .iter()

@@ -16,30 +16,30 @@ contract:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
   let:
-    side: "($add ($mul h_win tile) ($mul 2 pad))"
-    width: {be: "($add ($mul w_win tile) ($mul 2 pad))", domain: int, mod: 4, rem: 2}
-    area: {be: "($mul h_win w_win)", domain: int, ge: 1, le: 1048576}
-    tokens: "($mul gh gw)"
-    pooled: "($ceil ($ratio side stride))"
-    up_h: {be: "($mul side scale)", domain: int}
-    pyramid: {be: "($pow 2 levels)", domain: int, ge: 1, le: 64}
-    kept: "($floor ($mul r c))"
-    shift: "($abs offset)"
-    margin: "($add pad ($if ($lt offset 0) ($neg offset)))"
-    inner: "($max 1 ($sub side ($mul 2 pad)))"
-  rules: {square: "($eq h_win w_win)", square_area: "($eq area ($pow h_win 2))", edge: "($eq ($mod side tile) ($mul 2 pad))", whole: "($ge ($div side tile) 1)", budget: "($le ($mul area c) 1048576)", centred: "($gt ($add offset 3) 0)", pad_fits: "($lt ($mul 2 pad) tile)"}
+    side: [$add, [$mul, h_win, tile], [$mul, 2, pad]]
+    width: {be: [$add, [$mul, w_win, tile], [$mul, 2, pad]], domain: int, mod: 4, rem: 2}
+    area: {be: [$mul, h_win, w_win], domain: int, ge: 1, le: 1048576}
+    tokens: [$mul, gh, gw]
+    pooled: [$ceil, [$ratio, side, stride]]
+    up_h: {be: [$mul, side, scale], domain: int}
+    pyramid: {be: [$pow, 2, levels], domain: int, ge: 1, le: 64}
+    kept: [$floor, [$mul, r, c]]
+    shift: [$abs, offset]
+    margin: [$add, pad, [$if, [$lt, offset, 0], [$neg, offset]]]
+    inner: [$max, 1, [$sub, side, [$mul, 2, pad]]]
+  rules: {square: [$eq, h_win, w_win], square_area: [$eq, area, [$pow, h_win, 2]], edge: [$eq, [$mod, side, tile], [$mul, 2, pad]], whole: [$ge, [$div, side, tile], 1], budget: [$le, [$mul, area, c], 1048576], centred: [$gt, [$add, offset, 3], 0], pad_fits: [$lt, [$mul, 2, pad], tile]}
   requires:
     margin_fits:
       term: margin
       domain: int
       le: 4
-      when: ["($lt offset 0)"]
+      when: [[$lt, offset, 0]]
   accepts:
     x: [b, side, width, c]
     t: [b, tokens, c]
   yields:
-    y: [b, "($min pooled 64)", up_h, "($ratio c 8)", pyramid, kept]
-    z: [b, tokens, "($add c shift)", margin, inner]
+    y: [b, [$min, pooled, 64], up_h, [$ratio, c, 8], pyramid, kept]
+    z: [b, tokens, [$add, c, shift], margin, inner]
 instances:
   base: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
   sparse: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/32"}

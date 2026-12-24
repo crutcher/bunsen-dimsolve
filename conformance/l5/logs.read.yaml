@@ -5,7 +5,7 @@ contract:
     m: {domain: int}
     k: {domain: int, ge: 0}
   accepts:
-    x: ["($pow 2 n)", "($pow ($ratio 1 2) m)", "($pow 3 ($add k 1))"]
+    x: [[$pow, 2, n], [$pow, [$ratio, 1, 2], m], [$pow, 3, [$add, k, 1]]]
 invocations:
   logs:
     shapes:

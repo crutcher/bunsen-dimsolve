@@ -5,7 +5,7 @@ contract:
     d: {domain: rat}
     t: {domain: rat}
   accepts:
-    a: ["($add h h 1)", "($add d 1)", "($add t ($ratio t d))"]
+    a: [[$add, h, h, 1], [$add, d, 1], [$add, t, [$ratio, t, d]]]
 invocations:
   fits:
     shapes:

@@ -10,18 +10,18 @@ signature:
 determination:
   outcome: solvable
   cases:
-    - when: ["($gt pad 0)"]
+    - when: [[$gt, pad, 0]]
       bindings:
         - {unknown: h, at: "accepts.x[0]", round: 1}
       checks: []
-    - when: ["($le pad 0)"]
+    - when: [[$le, pad, 0]]
       bindings:
         - {unknown: h, at: "accepts.x[0]", round: 1}
       checks: []
 template:
   implied: []
   determinacy:
-    - {at: "accepts.x[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: ["($le pad 0)"]}
+    - {at: "accepts.x[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$le, pad, 0]]}
   call: []
 instances:
   padded: {outcome: instantiated}

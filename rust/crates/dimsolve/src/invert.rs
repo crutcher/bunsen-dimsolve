@@ -34,12 +34,12 @@
 
 use crate::{
     eval::Evaluator,
-    membership::Membership,
-    rational::Rat,
-    sexp::{
+    expr::{
         Op,
         Rel,
     },
+    membership::Membership,
+    rational::Rat,
     system::{
         BindingTime,
         DimRef,
@@ -104,17 +104,17 @@ pub struct Inversion {
 ///
 /// ```
 /// use dimsolve::{
+///     expr::Op,
 ///     invert::step_value,
 ///     rational::Rat,
-///     sexp::Op,
 /// };
 ///
 /// let r = Rat::from;
-/// // ($sub 10 u) = 4 gives u = 6.
+/// // [$sub, 10, u] = 4 gives u = 6.
 /// assert_eq!(step_value(Op::Sub, 1, &r(4), &[r(10)]), Some(r(6)));
-/// // ($mul u 3 2) = 12 gives u = 2.
+/// // [$mul, u, 3, 2] = 12 gives u = 2.
 /// assert_eq!(step_value(Op::Mul, 0, &r(12), &[r(3), r(2)]), Some(r(2)));
-/// // ($ratio 6 u) = 3 gives u = 2; ($ratio 6 u) = 0 gives none.
+/// // [$ratio, 6, u] = 3 gives u = 2; [$ratio, 6, u] = 0 gives none.
 /// assert_eq!(step_value(Op::Ratio, 1, &r(3), &[r(6)]), Some(r(2)));
 /// assert_eq!(step_value(Op::Ratio, 1, &r(0), &[r(6)]), None);
 /// ```
@@ -152,16 +152,16 @@ pub fn step_value(
 /// use dimsolve::{
 ///     invert::step_partials,
 ///     rational::Rat,
-///     sexp::Op,
+///     expr::Op,
 /// };
 ///
 /// let r = Rat::from;
-/// // ($add x a b) = 10, with a = 3 and b = 4: the partial x + a is 10 − 4.
+/// // [$add, x, a, b] = 10, with a = 3 and b = 4: the partial x + a is 10 − 4.
 /// assert_eq!(
 ///     step_partials(Op::Add, 0, &r(10), &[r(3), r(4)]),
 ///     Some((vec![r(6)], vec![]))
 /// );
-/// // ($add a b x c) = 10: a + b + x is 10 − c, and a + b is taken forward.
+/// // [$add, a, b, x, c] = 10: a + b + x is 10 − c, and a + b is taken forward.
 /// assert_eq!(
 ///     step_partials(Op::Add, 2, &r(10), &[r(1), r(2), r(3)]),
 ///     Some((vec![r(7)], vec![r(3)]))
@@ -266,7 +266,7 @@ pub(crate) fn in_divisor(
 ///
 /// let case = read_case(
 ///     "contract: {params: {tile: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
-///                 accepts: {a: [($add ($mul h tile) 2), ($mul w 0), ($add h h)]}}\ninstances: {}",
+///                 accepts: {a: [[$add, [$mul, h, tile], 2], [$mul, w, 0], [$add, h, h]]}}\ninstances: {}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
@@ -300,14 +300,14 @@ pub(crate) fn in_divisor(
 /// };
 ///
 /// let case = read_case(
-///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add ($ceil ($ratio h 2)) w), w]}}",
+///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, [$ceil, [$ratio, h, 2]], w], w]}}",
 /// )
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let k = Unknown::Part(DivId(0), Part::Quotient);
 /// let inv = try_define(&sys, sys.equations()[0], k, |_| true).unwrap();
 /// assert!(inv.negated);
-/// // The defining equation, ($neg ($ratio h 2)) = k + m, defines h.
+/// // The defining equation, [$neg, [$ratio, h, 2]] = k + m, defines h.
 /// let inv = try_define(&sys, Equation::Defining(DivId(0)), Unknown::Var(VarId(0)), |_| true).unwrap();
 /// assert_eq!(inv.steps.len(), 1);
 /// ```
@@ -434,7 +434,7 @@ impl Inversion {
     ///
     /// let case = read_case(
     ///     "contract: {params: {k: {domain: int}, m: {domain: int}}, for_some: {q: {domain: rat}},
-    ///                 accepts: {a: [($mul 2 ($ratio k q) m)]}}
+    ///                 accepts: {a: [[$mul, 2, [$ratio, k, q], m]]}}
     /// instances: {}",
     /// )
     /// .unwrap();
@@ -480,7 +480,7 @@ impl Inversion {
     /// };
     ///
     /// let case = read_case(
-    ///     "contract: {for_some: {d: {domain: int}, s: {domain: rat}}, accepts: {a: [d, ($mul s d)]}}",
+    ///     "contract: {for_some: {d: {domain: int}, s: {domain: rat}}, accepts: {a: [d, [$mul, s, d]]}}",
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
@@ -586,11 +586,11 @@ mod tests {
     #[test]
     fn sums_differences_and_negations_always_invert() {
         for dim in [
-            "($add u 1 w)",
-            "($sub u w)",
-            "($sub w u)",
-            "($neg u)",
-            "($add ($neg ($sub 3 u)) w)",
+            "[$add, u, 1, w]",
+            "[$sub, u, w]",
+            "[$sub, w, u]",
+            "[$neg, u]",
+            "[$add, [$neg, [$sub, 3, u]], w]",
         ] {
             assert_eq!(defines(&contract("", dim)), Some(vec![]), "{dim}");
         }
@@ -599,74 +599,74 @@ mod tests {
     #[test]
     fn a_product_inverts_when_every_other_factor_is_nonzero() {
         // A constant factor: decided at determine.
-        assert_eq!(defines(&contract("", "($mul 2 u)")), Some(vec![]));
-        assert_eq!(defines(&contract("", "($mul 0 u)")), None);
-        assert_eq!(defines(&contract("", "($mul ($sub 2 2) u)")), None);
+        assert_eq!(defines(&contract("", "[$mul, 2, u]")), Some(vec![]));
+        assert_eq!(defines(&contract("", "[$mul, 0, u]")), None);
+        assert_eq!(defines(&contract("", "[$mul, [$sub, 2, 2], u]")), None);
         // A parameter factor: a determinacy condition at its operand.
         assert_eq!(
-            defines(&contract("k: {domain: int}", "($mul u k 3)")),
+            defines(&contract("k: {domain: int}", "[$mul, u, k, 3]")),
             Some(vec!["accepts.a[0].$mul[1]".to_string()])
         );
         // A call-time factor: checked at invoke, no condition.
-        assert_eq!(defines(&contract("", "($mul u w)")), Some(vec![]));
+        assert_eq!(defines(&contract("", "[$mul, u, w]")), Some(vec![]));
     }
 
     #[test]
     fn a_quotient_inverts_for_its_numerator_and_its_divisor() {
         // The divisor is the operator's own requirement: never a condition.
         assert_eq!(
-            defines(&contract("k: {domain: int}", "($ratio u k)")),
+            defines(&contract("k: {domain: int}", "[$ratio, u, k]")),
             Some(vec![])
         );
         // With the unknown in the divisor, the numerator is a requirement.
         assert_eq!(
-            defines(&contract("k: {domain: int}", "($ratio k u)")),
+            defines(&contract("k: {domain: int}", "[$ratio, k, u]")),
             Some(vec!["accepts.a[0].$ratio[0]".to_string()])
         );
-        assert_eq!(defines(&contract("", "($ratio 0 u)")), None);
-        assert_eq!(defines(&contract("", "($ratio w u)")), Some(vec![]));
+        assert_eq!(defines(&contract("", "[$ratio, 0, u]")), None);
+        assert_eq!(defines(&contract("", "[$ratio, w, u]")), Some(vec![]));
     }
 
     #[test]
     fn a_constant_quotient_of_zero_never_defines_its_divisor() {
         let rule = |rhs: &str| {
             format!(
-                "contract: {{for_some: {{u: {{domain: rat}}}}, rules: {{r: ($eq ($ratio 6 u) {rhs})}}, yields: {{y: [1]}}}}"
+                "contract: {{for_some: {{u: {{domain: rat}}}}, rules: {{r: [$eq, [$ratio, 6, u], {rhs}]}}, yields: {{y: [1]}}}}"
             )
         };
         assert_eq!(defines(&rule("3")), Some(vec![]));
         assert_eq!(defines(&rule("0")), None);
-        assert_eq!(defines(&rule("($sub 2 2)")), None);
-        // ($add ($ratio 6 u) 1) = 1: the quotient must be 0.
-        let text = "contract: {for_some: {u: {domain: rat}}, rules: {r: ($eq 1 ($add ($ratio 6 u) 1))}, yields: {y: [1]}}";
+        assert_eq!(defines(&rule("[$sub, 2, 2]")), None);
+        // [$add, [$ratio, 6, u], 1] = 1: the quotient must be 0.
+        let text = "contract: {for_some: {u: {domain: rat}}, rules: {r: [$eq, 1, [$add, [$ratio, 6, u], 1]]}, yields: {y: [1]}}";
         assert_eq!(defines(text), None);
     }
 
     #[test]
     fn operators_above_l0_and_repeats_are_not_inverted() {
         for dim in [
-            "($max u 2)",
-            "($div u 2)",
-            "($pow u 2)",
-            "($add u u)",
-            "($mul u ($if ($gt w 1) u 1))",
+            "[$max, u, 2]",
+            "[$div, u, 2]",
+            "[$pow, u, 2]",
+            "[$add, u, u]",
+            "[$mul, u, [$if, [$gt, w, 1], u, 1]]",
         ] {
             assert_eq!(defines(&contract("", dim)), None, "{dim}");
         }
         // A sym counts each time it is named.
-        let text = "contract: {for_some: {u: {domain: rat}}, let: {s: ($mul 2 u)}, accepts: {a: [($add s s)]}}";
+        let text = "contract: {for_some: {u: {domain: rat}}, let: {s: [$mul, 2, u]}, accepts: {a: [[$add, s, s]]}}";
         assert_eq!(defines(text), None);
     }
 
     #[test]
     fn the_way_down_goes_through_syms() {
-        let text = "contract: {params: {k: {domain: int}}, for_some: {u: {domain: rat}}, let: {s: ($mul u k)}, accepts: {a: [($add s 1)]}}\ninstances: {}";
+        let text = "contract: {params: {k: {domain: int}}, for_some: {u: {domain: rat}}, let: {s: [$mul, u, k]}, accepts: {a: [[$add, s, 1]]}}\ninstances: {}";
         assert_eq!(defines(text), Some(vec!["let.s.$mul[1]".to_string()]));
     }
 
     #[test]
     fn every_other_variable_must_be_bound() {
-        let sys = system(&contract("", "($add u w)"));
+        let sys = system(&contract("", "[$add, u, w]"));
         let eq = sys.equations()[0];
         let (u, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
         assert!(try_define(&sys, eq, u, |v| v == w).is_some());
@@ -677,7 +677,7 @@ mod tests {
     fn a_term_of_an_opened_division_gives_its_part() {
         let sys = system(
             "contract: {for_some: {h: {domain: int}, w: {domain: int}},
-             accepts: {a: [($add ($mod h 4) w), ($mul 2 ($div h 4)), ($add h ($div h 4))]}}",
+             accepts: {a: [[$add, [$mod, h, 4], w], [$mul, 2, [$div, h, 4]], [$add, h, [$div, h, 4]]]}}",
         );
         let eqs = sys.equations();
         let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
@@ -698,7 +698,7 @@ mod tests {
     fn a_defining_equation_defines_a_variable_of_its_dividend() {
         let sys = system(
             "contract: {params: {s: {domain: int}}, for_some: {h: {domain: int}},
-             accepts: {a: [($div ($mul h s) 4)]}}\ninstances: {}",
+             accepts: {a: [[$div, [$mul, h, s], 4]]}}\ninstances: {}",
         );
         let eq = Equation::Defining(DivId(0));
         let h = Unknown::Var(VarId(0));

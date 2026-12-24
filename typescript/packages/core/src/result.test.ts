@@ -19,7 +19,7 @@ const arbData: fc.Arbitrary<ResultData> = fc.letrec<{ d: ResultData }>((tie) => 
     { depthSize: "small" },
     arbRat,
     fc.constant(Rat.of(2n ** 60n)),
-    fc.constantFrom("valid", "accepts.x[1]", "($lt k 0)", "$values.pad", "$case", "on", "n", "a: b", "#c"),
+    fc.constantFrom("valid", "accepts.x[1]", "[$lt, k, 0]", "$values.pad", "$case", "on", "n", "a: b", "#c"),
     fc.boolean(),
     fc.array(tie("d"), { maxLength: 4 }),
     fc.dictionary(fc.constantFrom("at", "y", "n", "value", "x_note", "outcome"), tie("d"), { maxKeys: 4 }),
@@ -131,7 +131,7 @@ describe("compareStageData", () => {
 
 describe("runCase", () => {
   it("leaves invocations out of the result of a case with none", () => {
-    const contract = "contract: {for_some: {b: {domain: int, ge: 1}}, accepts: {x: [b, ($mul b 2)]}}";
+    const contract = "contract: {for_some: {b: {domain: int, ge: 1}}, accepts: {x: [b, [$mul, b, 2]]}}";
     for (const text of [contract, `${contract}\ninvocations: {}`]) {
       const r = runCase(text, { level: "L0", extensions: [] });
       expect(r.outcome).toBe("valid");
@@ -141,7 +141,7 @@ describe("runCase", () => {
 
   it("refuses a case whose rule over constants alone doesn't hold, so no invocation runs", () => {
     const text =
-      "contract: {for_some: {c: {domain: int}}, rules: {fails: ($eq 1 2)}, accepts: {a: [c]}}\ninvocations: {two: {shapes: {a: [2]}}}";
+      "contract: {for_some: {c: {domain: int}}, rules: {fails: [$eq, 1, 2]}, accepts: {a: [c]}}\ninvocations: {two: {shapes: {a: [2]}}}";
     expect(runCase(text, { level: "L0", extensions: [] })).toEqual({
       profile: { level: "L0", extensions: [] },
       outcome: "invalid",
@@ -192,7 +192,7 @@ describe("runCase at L2", () => {
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: rat}, w: {domain: rat}}
-  accepts: {a: [($add h ($mul k w)), ($sub h w)]}
+  accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]]}
 instances: {i: {k: 2}}
 `;
     const r = runCase(text, { level: "L2", extensions: [] });
@@ -219,7 +219,7 @@ describe("runCase at L3", () => {
     const text = `
 contract:
   for_some: {h: {domain: int}}
-  accepts: {a: [($add ($div h 4) ($mul 2 h)), ($mod h 4)]}
+  accepts: {a: [[$add, [$div, h, 4], [$mul, 2, h]], [$mod, h, 4]]}
 invocations:
   c: {shapes: {a: [11, 1]}}
 `;

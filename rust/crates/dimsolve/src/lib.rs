@@ -13,8 +13,8 @@
 //! - [`path`]: paths into a case, in path order.
 //! - [`problem`]: what makes a case invalid.
 //! - [`yaml`]: reading YAML by the spec's rules.
-//! - [`sexp`]: expressions as written: operators, relations, the S-expression
-//!   reader and printer.
+//! - [`expr`]: expressions as written: operators, relations, and the expression
+//!   tree, read from YAML and written in one form.
 //! - [`case`]: the tree of a case document.
 //! - [`read`]: stage 1, from text to the tree.
 //! - [`membership`]: memberships, and their named classes.
@@ -42,6 +42,7 @@ pub mod determine;
 pub mod dm;
 pub mod doc;
 pub mod eval;
+pub mod expr;
 pub mod invert;
 pub mod membership;
 pub mod path;
@@ -53,7 +54,6 @@ pub mod rational;
 pub mod read;
 pub mod resolve;
 pub mod result;
-pub mod sexp;
 pub mod strategy;
 pub mod system;
 pub mod template;

@@ -14,7 +14,7 @@ stand, its memberships typed, and its given values matching.
 
 >>> let read' = either (error . show) id . readCase
 >>> let problems = either (map renderDiagnostic) (const []) . resolve . read'
->>> let text = "contract: {for_some: {}, accepts: {a: [($add 1 d)]}, yields: {a: [($lt 2 1)]}}"
+>>> let text = "contract: {for_some: {}, accepts: {a: [[$add, 1, d]]}, yields: {a: [[$lt, 2, 1]]}}"
 >>> mapM_ print (problems text)
 "accepts.a[0].$add[1]: unknown_name"
 "yields.a: duplicate_name"
@@ -158,7 +158,7 @@ a declared requirement's expressions have guards: each of its @when@ items is
 evaluated where the items before it hold, and its term where all of them hold.
 Each guard is a @when@ item, its sides at @.rel[0]@ and @.rel[1]@ of it, with @rel@ its relation.
 
->>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, requires: {q: {term: h, domain: int, when: [($gt h 0)]}}, accepts: {x: [h]}}")
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {h: {domain: int}}, requires: {q: {term: h, domain: int, when: [[$gt, h, 0]]}}, accepts: {x: [h]}}")
 >>> [(renderPath (inDocument at), map (fmap renderPath) guards) | (at, guards@(_ : _), _) <- expressions r]
 [("requires.q.term",[Guard {guardRelation = Gt, guardLeft = SideAt "requires.q.when[0].$gt[0]" (Ref (Name "h")), guardRight = SideAt "requires.q.when[0].$gt[1]" (Number (0 % 1))}])]
 -}

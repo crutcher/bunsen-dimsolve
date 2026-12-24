@@ -11,9 +11,12 @@
 use std::collections::BTreeSet;
 
 use crate::{
+    expr::{
+        Expr,
+        is_name,
+    },
     profile::Guarantee,
     rational::Rat,
-    sexp::is_name,
     yaml::{
         Node,
         ScalarValue,
@@ -46,6 +49,44 @@ impl Doc {
     /// A string.
     pub fn str(s: impl Into<String>) -> Doc {
         Doc::Str(s.into())
+    }
+
+    /// An expression, as a result writes it (`spec/format.md`, Writing an
+    /// expression): an atom is a scalar, and a term a list whose first item
+    /// is its operator or relation.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     doc::Doc,
+    ///     expr::{
+    ///         Expr,
+    ///         Rel,
+    ///     },
+    /// };
+    ///
+    /// let guard = Expr::Rel(
+    ///     Rel::Lt,
+    ///     Box::new(Expr::Name("k".into())),
+    ///     Box::new(Expr::Num("3/2".parse().unwrap())),
+    /// );
+    /// assert_eq!(
+    ///     Doc::List(vec![Doc::expr(&guard)]).to_yaml(),
+    ///     "- [$lt, k, \"3/2\"]\n"
+    /// );
+    /// ```
+    pub fn expr(e: &Expr) -> Doc {
+        match e {
+            Expr::Num(n) => Doc::Num(n.clone()),
+            Expr::Name(n) => Doc::str(n.clone()),
+            Expr::Op(op, args) => Doc::List(
+                std::iter::once(Doc::str(op.word()))
+                    .chain(args.iter().map(Doc::expr))
+                    .collect(),
+            ),
+            Expr::Rel(rel, a, b) => {
+                Doc::List(vec![Doc::str(rel.word()), Doc::expr(a), Doc::expr(b)])
+            }
+        }
     }
 
     /// The value of a map's key.
@@ -482,7 +523,18 @@ mod tests {
                     "membership",
                     Doc::map([("domain", Doc::str("int")), ("ge", Doc::Num(Rat::from(1)))]),
                 ),
-                ("when", Doc::List(vec![Doc::str("($lt k 0)")])),
+                (
+                    "when",
+                    Doc::List(vec![Doc::List(vec![
+                        Doc::str("$lt"),
+                        Doc::List(vec![
+                            Doc::str("$mul"),
+                            Doc::str("k"),
+                            Doc::Num(Rat::from(2)),
+                        ]),
+                        Doc::Num("3/2".parse().unwrap()),
+                    ])]),
+                ),
                 ("pruned", Doc::Bool(true)),
             ])
         };

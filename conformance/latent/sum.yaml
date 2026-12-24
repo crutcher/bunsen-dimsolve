@@ -7,6 +7,6 @@ contract:
     gh: {domain: int, ge: 1, latent: true}
     gw: {domain: int, ge: 1, latent: true}
   let:
-    s: ($add gh gw)
+    s: [$add, gh, gw]
   accepts:
     t: [s]

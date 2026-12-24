@@ -49,7 +49,7 @@ with each block whose determinant reads parameters ('blockTime'). 'descend'
 computes a variable's value, and finds the requirements that fail; 'solveBlock'
 computes a block's, by exact elimination ("DimSolve.Algebra").
 
->>> let text = "contract: {params: {t: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}}, accepts: {x: [b, ($add ($mul h t) b)]}}\ninstances: {}"
+>>> let text = "contract: {params: {t: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}}, accepts: {x: [b, [$add, [$mul, h, t], b]]}}\ninstances: {}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL1 system
 >>> [(renderPath (unknownAt system (bindingUnknown b)), bindingRound b, length (bindingSteps b)) | b <- scheduleBindings s]
@@ -147,7 +147,6 @@ import DimSolve.Number (bounded, exactLog, exactRoot, exponentLimit, isBounded)
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path hiding (TermStep (..))
 import DimSolve.Profile
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature (
     ImpliedRule (..),
     Time (..),
@@ -158,8 +157,8 @@ import DimSolve.System
 >>> :set -XLambdaCase
 >>> import Data.List.NonEmpty (NonEmpty (..))
 >>> import DimSolve.System (Node (..), Operand (..), operandExpr)
->>> import DimSolve.Expr (exprSExpr, nameText)
->>> import DimSolve.SExpr (renderSExpr)
+>>> import DimSolve.Expr (nameText)
+>>> import DimSolve.Out (renderExpr)
 >>> import Data.Text qualified as T
 >>> import DimSolve.Path (inDocument, renderPath)
 >>> import DimSolve.Profile (Extension (..), Level (..), extension, level, mkProfile, profileLevel)
@@ -434,25 +433,25 @@ affine equations are their first basis ('firstBasis'), with an edge wherever a
 coefficient is not 0, and the others have an edge wherever they read one.
 
 >>> let outcome l text = case determine l (systemOf text) of BeyondProfile p at -> Left (profileLevel p, renderPath at); Undetermined vs -> Right (map nameText vs); Solvable cs -> Right [T.pack (show (length cs))]
->>> outcome SolveL0 "contract: {for_some: {h: {domain: int}}, accepts: {a: [($mul h 2)]}}"
+>>> outcome SolveL0 "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$mul, h, 2]]}}"
 Left (L1,"for_some.h")
->>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w)]}}"
+>>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w]]}}"
 Right ["h","w"]
->>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}"
+>>> outcome SolveL1 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w], [$sub, h, w]]}}"
 Left (L2,"for_some.h")
->>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}"
+>>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w], [$sub, h, w]]}}"
 Right ["1"]
->>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($mul 2 ($add w h))]}}"
+>>> outcome SolveL2 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w], [$mul, 2, [$add, w, h]]]}}"
 Right ["h","w"]
->>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [($abs ($sub w 4))]}}"
+>>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [[$abs, [$sub, w, 4]]]}}"
 Right ["2"]
->>> outcome SolveL4 "contract: {for_some: {h: {domain: int}}, accepts: {a: [($max h 1)]}}"
+>>> outcome SolveL4 "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$max, h, 1]]}}"
 Left (L4,"for_some.h")
->>> outcome SolveL0 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [h, w, ($max h w)]}}"
+>>> outcome SolveL0 "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [h, w, [$max, h, w]]}}"
 Right ["1"]
->>> outcome SolveL3 "contract: {for_some: {w: {domain: int}}, accepts: {a: [($abs ($sub w 4))]}}"
+>>> outcome SolveL3 "contract: {for_some: {w: {domain: int}}, accepts: {a: [[$abs, [$sub, w, 4]]]}}"
 Left (L4,"accepts.a[0]")
->>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [($abs ($sub w 4)), ($pow w 2)]}}"
+>>> outcome SolveL4 "contract: {for_some: {w: {domain: int}}, accepts: {a: [[$abs, [$sub, w, 4]], [$pow, w, 2]]}}"
 Right ["2"]
 -}
 determine :: SolverLevel -> System -> Determination
@@ -674,7 +673,7 @@ relations need nothing as written: every level evaluates them forward, and a
 level's determination is stuck on one only where it would solve through it
 ('above').
 
->>> [(p == level L0 <> extension Latent, renderPath at) | (p, at) <- needs (systemOf "contract: {for_some: {c: {domain: int}, g: {domain: int, latent: true}}, rules: {big: ($gt c 2)}, accepts: {x: [($div c 2)]}}")]
+>>> [(p == level L0 <> extension Latent, renderPath at) | (p, at) <- needs (systemOf "contract: {for_some: {c: {domain: int}, g: {domain: int, latent: true}}, rules: {big: [$gt, c, 2]}, accepts: {x: [[$div, c, 2]]}}")]
 [(True,"for_some.g")]
 -}
 needs :: System -> [(Profile, Path)]
@@ -726,10 +725,10 @@ each unknown with its coefficient, in node order, and @b@. Each unknown must
 occur once, and each coefficient, and @b@, must be a constant integer, and no
 coefficient 0. None for any other, and for one that reads no unknown.
 
->>> let s = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {u: ($neg h), s: ($mul 2 ($add ($sub 3 u) w))}, accepts: {x: [s]}}"
+>>> let s = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, let: {u: [$neg, h], s: [$mul, 2, [$add, [$sub, 3, u], w]]}, accepts: {x: [s]}}"
 >>> [affineForm s d | d <- systemDefinitions s, definedNode d == SymNode (either (error . show) id (mkName "s"))]
 [Just ([(VarNode (Name "h"),2),(VarNode (Name "w"),2)],6)]
->>> let twice = systemOf "contract: {for_some: {h: {domain: int}}, let: {s: ($add h h 1)}, accepts: {x: [s]}}"
+>>> let twice = systemOf "contract: {for_some: {h: {domain: int}}, let: {s: [$add, h, h, 1]}, accepts: {x: [s]}}"
 >>> [affineForm twice d | d <- systemDefinitions twice, definedNode d == SymNode (either (error . show) id (mkName "s"))]
 [Nothing]
 -}
@@ -1290,12 +1289,12 @@ and its base squared when it is even: exact wherever the power is bounded,
 which is only where its base is 0, 1 or -1. A term that reads only constants
 is its value. None when it divides by 0 as a function.
 
-So @($pow k 70)@ is @k²@, @($pow k -71)@ is @k@, and @($pow k 3)@ is @k³@; at @k = 2@:
+So @[$pow, k, 70]@ is @k²@, @[$pow, k, -71]@ is @k@, and @[$pow, k, 3]@ is @k³@; at @k = 2@:
 
 >>> import DimSolve.System (Formula (..))
 >>> import DimSolve.Expr (Operator (..))
 >>> import DimSolve.Algebra (evalRatFun)
->>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}}, accepts: {a: [($mul ($pow k 70) h), ($mul ($pow k -71) h), ($mul ($pow k 3) h)]}}\ninstances: {}"
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}}, accepts: {a: [[$mul, [$pow, k, 70], h], [$mul, [$pow, k, -71], h], [$mul, [$pow, k, 3], h]]}}\ninstances: {}"
 >>> let powers = [Of (definedNode d) | d <- systemDefinitions system, Applied Pow _ <- [definedBy d]]
 >>> [evalRatFun (const 2) =<< symbolic system p | p <- powers]
 [Just (4 % 1),Just (2 % 1),Just (8 % 1)]
@@ -1314,7 +1313,7 @@ symbolic s = go
             , Just e <- [written (Of (definedNode d))]
             ]
     power n = fromMaybe n (flip Map.lookup powers =<< written (Of n))
-    written = fmap (renderSExpr . exprSExpr) . operandExpr s
+    written = operandExpr s
     go = \case
         Const q -> Just (ratConst q)
         Of n | Just q <- constantOf s (Of n) -> Just (ratConst q)
@@ -1433,7 +1432,7 @@ blockDeterminant s b =
 its determinant's numerator in lowest terms ('reduced'). Constant when it is
 a constant, else the latest time of what it reads.
 
->>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($sub h w)]}}\ninstances: {}"
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w]]}}\ninstances: {}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> [(map renderPath (map (unknownAt system) (blockUnknowns b)), blockTime system b) | b <- scheduleBlocks s]
 [(["for_some.h","for_some.w"],ParameterTime)]
@@ -1465,7 +1464,7 @@ data BlockSolution
 
 {- | Solves a block, given the values of what it reads, by exact elimination.
 
->>> let system = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul 2 w)), ($sub h w)]}}"
+>>> let system = systemOf "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, [$mul, 2, w]], [$sub, h, w]]}}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> let given xs = \case Of (GivenDim _ i) -> Just (xs !! i); Const q -> Just q; _ -> Nothing
 >>> [solveBlock system (given [6, 3]) b | b <- scheduleBlocks s]
@@ -1497,7 +1496,7 @@ equation's coefficients, in the order of the block's unknowns, and its rest
 coefficient is 0. 'solveBlock' solves these forms over 'Rational'; a
 strategy may take them with some values as symbols ("DimSolve.Factored").
 
->>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h ($mul k w)), ($sub h ($add w 1))]}}\ninstances: {}"
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, [$add, w, 1]]]}}\ninstances: {}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
 >>> let value = \case Of (ParamNode _) -> Just 3; Of (GivenDim _ i) -> Just (fromIntegral i + 5); Const q -> Just q; _ -> Nothing
 >>> [blockForms system value b | b <- scheduleBlocks s]
@@ -1516,9 +1515,9 @@ coefficient is a product of their values and of constants, so a block whose
 coefficients read only constants and parameters has coefficients known at
 instantiate.
 
->>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}, accepts: {a: [b, ($add h ($mul k w) b), ($sub ($ratio h b) w)]}}\ninstances: {}"
+>>> let system = systemOf "contract: {params: {k: {domain: int}}, for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}, accepts: {a: [b, [$add, h, [$mul, k, w], b], [$sub, [$ratio, h, b], w]]}}\ninstances: {}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL2 system
->>> [map (fmap (renderSExpr . exprSExpr) . operandExpr system) (blockCoefficientReads system b) | b <- scheduleBlocks s]
+>>> [map (fmap renderExpr . operandExpr system) (blockCoefficientReads system b) | b <- scheduleBlocks s]
 [[Just "k",Just "b"]]
 -}
 blockCoefficientReads :: System -> Block -> [Operand]
@@ -1641,7 +1640,7 @@ bound: each value on the way down is a term's, a sym's or the variable's,
 and each partial result of a @$add@ or a @$mul@ with more than two operands is its
 operator's ('invertFold').
 
->>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, ($add ($mul h b) 2)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}, b: {domain: int}}, accepts: {x: [b, [$add, [$mul, h, b], 2]]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL1 system
 >>> let h = last (scheduleBindings s)
@@ -1653,7 +1652,7 @@ Just ["accepts.x[1].$add[0].$mul[1]"]
 
 A root, and a value with none:
 
->>> let text = "contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [($pow h 2)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [[$pow, h, 2]]}}"
 >>> let Solvable (SolveCase{caseSchedule = s} :| []) = determine SolveL5 (purify (either (error . show) id (resolve =<< readCase text)))
 >>> let given q = \case Of (GivenDim _ _) -> Just q; Const c -> Just c; _ -> Nothing
 >>> map (\q -> descend (given q) (head (scheduleBindings s))) [9, 7]
@@ -1771,7 +1770,7 @@ given with its form as a requirement, its operand as written, its guards and
 its membership, which pruning goes by ("DimSolve.Template"): a block has none.
 
 >>> let declared t = "params: {t: {domain: " <> t <> "}}, for_some: {h: {domain: int}}"
->>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [($mul h t)]}}\ninstances: {}")); Solvable cs = determine SolveL1 (purify r) in [(renderPath (publishedAt p), fmap (\(e, _, _) -> renderSExpr (exprSExpr e)) q) | (p, q) <- determinacy cs]
+>>> let published t = let r = either (error . show) id (resolve =<< readCase ("contract: {" <> declared t <> ", accepts: {a: [[$mul, h, t]]}}\ninstances: {}")); Solvable cs = determine SolveL1 (purify r) in [(renderPath (publishedAt p), fmap (\(e, _, _) -> renderExpr e) q) | (p, q) <- determinacy cs]
 >>> published "int"
 [("accepts.a[0].$mul[1]",Just "t")]
 -}
@@ -1785,7 +1784,7 @@ determinacy cases =
           | (s, c, w) <- distinct
           ]
             <> distinctBy
-                (\(b, w) -> (map (renderPath . equationAt) (blockEquations b), printed w))
+                (\(b, w) -> (map (renderPath . equationAt) (blockEquations b), w))
                 [ (b, whenAt choices (blockRound b))
                 | SolveCase s choices schedule _ <- foldr (:) [] cases
                 , b <- scheduleBlocks schedule
@@ -1796,7 +1795,7 @@ determinacy cases =
   where
     distinct =
         distinctBy
-            (\(_, c, w) -> ([renderPath (conditionAt c)], printed w))
+            (\(_, c, w) -> ([renderPath (conditionAt c)], w))
             [ (s, c, whenAt choices (roundOf schedule c))
             | SolveCase s choices schedule _ <- foldr (:) [] cases
             , c <- conditions s schedule
@@ -1806,7 +1805,6 @@ determinacy cases =
         maximum
             (0 : [bindingRound b | b <- scheduleBindings schedule, bindingUnknown b == conditionUnknown c])
     whenAt choices k = concat [choiceWhen ch | ch <- choices, choiceRound ch <= k]
-    printed = map (renderSExpr . exprSExpr)
     distinctBy key xs f = go' Set.empty xs
       where
         go' _ [] = []

@@ -13,11 +13,11 @@ contract:
   for_some:
     h: {domain: rat}
   rules:
-    fits: ($eq tile ($mul 4 ($add pad 1)))
+    fits: [$eq, tile, [$mul, 4, [$add, pad, 1]]]
   requires:
-    whole: {term: ($ratio tile 8), domain: int}
+    whole: {term: [$ratio, tile, 8], domain: int}
   accepts:
-    a: [h, ($ratio h k)]
+    a: [h, [$ratio, h, k]]
 instances: {base: {tile: 8, pad: 1, k: 2}}
 `;
 
@@ -42,7 +42,7 @@ describe("instantiate", () => {
 contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int}}
-  rules: {r: ($eq ($ratio 1 k) 1)}
+  rules: {r: [$eq, [$ratio, 1, k], 1]}
   accepts: {a: [h]}
 instances: {i: {k: 0}}
 `;
@@ -55,11 +55,11 @@ instances: {i: {k: 0}}
 contract:
   params: {t: {domain: int, ge: 0}, u: {domain: rat}}
   for_some: {h: {domain: int, ge: 1}}
-  let: {s: {be: ($pow 2 t), domain: int, ge: 1}}
-  rules: {r: ($lt ($mul t t t) h)}
+  let: {s: {be: [$pow, 2, t], domain: int, ge: 1}}
+  rules: {r: [$lt, [$mul, t, t, t], h]}
   accepts:
-    a: [h, ($mul h ($pow 2 t)), ($mul h s)]
-    b: [($mul h ($ratio 1 u)), ($mul h ($if ($gt u 1) ($pow 3 t) 1))]
+    a: [h, [$mul, h, [$pow, 2, t]], [$mul, h, s]]
+    b: [[$mul, h, [$ratio, 1, u]], [$mul, h, [$if, [$gt, u, 1], [$pow, 3, t], 1]]]
 instances: {i: {t: 0, u: 1}}
 `;
     const u = compile(resolvedCase(text), { level: "L0", extensions: [] });
@@ -78,8 +78,8 @@ describe("instantiate at L1", () => {
 contract:
   params: {tile: {domain: int}, scale: {domain: int, ge: 1}, k: {domain: rat}, j: {domain: rat}}
   for_some: {h: {domain: rat}, n: {domain: rat}, s: {domain: rat}, q: {domain: rat}, p: {domain: rat}, m: {domain: rat}}
-  rules: {after: ($eq n ($add h 1)), ratio: ($eq ($ratio 6 q) k), more: ($eq m ($mul n 2)), other: ($eq ($add ($ratio 1 p) 1) j)}
-  accepts: {a: [($mul h tile), ($mul s scale)]}
+  rules: {after: [$eq, n, [$add, h, 1]], ratio: [$eq, [$ratio, 6, q], k], more: [$eq, m, [$mul, n, 2]], other: [$eq, [$add, [$ratio, 1, p], 1], j]}
+  accepts: {a: [[$mul, h, tile], [$mul, s, scale]]}
 instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
 `;
   const t = compile(resolvedCase(text), { level: "L1", extensions: [] });
@@ -104,7 +104,7 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
       outcome: "vacuous",
       at: "rules.ratio.$eq[0]",
     });
-    // ($add ($ratio 1 p) 1) = 1: the quotient must be 0.
+    // [$add, [$ratio, 1, p], 1] = 1: the quotient must be 0.
     const both = new Map(Object.entries({ ...values, k: 0n, j: 1n }).map(([k, v]) => [k, Rat.of(v)]));
     expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "rules.other.$eq[0].$add[0]" });
   });
@@ -120,8 +120,8 @@ describe("instantiate at L2", () => {
 contract:
   params: {k: {domain: int}, d: {domain: rat}}
   for_some: {h: {domain: rat}, w: {domain: rat}, n: {domain: rat}, s: {domain: rat}, t: {domain: rat}, z: {domain: rat}}
-  rules: {sum: ($eq n ($add h w)), other: ($eq z 1)}
-  accepts: {a: [($add h ($mul k w)), ($sub ($ratio h d) w)], p: [($add s ($mul n t)), ($sub s t)], q: [($add ($mul 2 w) h), z]}
+  rules: {sum: [$eq, n, [$add, h, w]], other: [$eq, z, 1]}
+  accepts: {a: [[$add, h, [$mul, k, w]], [$sub, [$ratio, h, d], w]], p: [[$add, s, [$mul, n, t]], [$sub, s, t]], q: [[$add, [$mul, 2, w], h], z]}
 instances: {i: {k: 1, d: 1}}
 `;
   const t = compile(resolvedCase(text), { level: "L2", extensions: [] });
@@ -153,7 +153,7 @@ instances: {i: {k: 1, d: 1}}
 contract:
   params: {p: {domain: int}}
   for_some: {h: {domain: rat}, w: {domain: rat}, c: {domain: rat}}
-  accepts: {x: [($add ($mul 0 h) w ($mul ($add p 2) c)), ($add h 1), ($add h ($mul 2 w) ($mul 2 c))]}
+  accepts: {x: [[$add, [$mul, 0, h], w, [$mul, [$add, p, 2], c]], [$add, h, 1], [$add, h, [$mul, 2, w], [$mul, 2, c]]]}
 instances: {i: {p: 0}}
 `),
       { level: "L2", extensions: [] },
@@ -163,13 +163,13 @@ instances: {i: {p: 0}}
   });
 
   it("settles a block condition on its determinant, though a coefficient is written with a bound variable", () => {
-    // conformance/l2/stage.yaml: ($add k ($sub n n)) is k, so the determinant, −1 − k, is known here.
+    // conformance/l2/stage.yaml: [$add, k, [$sub, n, n]] is k, so the determinant, −1 − k, is known here.
     const t2 = compile(
       resolvedCase(`
 contract:
   params: {k: {domain: int}}
   for_some: {n: {domain: int}, h: {domain: int}, w: {domain: int}}
-  accepts: {m: [n], a: [($add h ($mul ($add k ($sub n n)) w)), ($sub h w)]}
+  accepts: {m: [n], a: [[$add, h, [$mul, [$add, k, [$sub, n, n]], w]], [$sub, h, w]]}
 instances: {i: {k: 1}}
 `),
       { level: "L2", extensions: [] },

@@ -8,11 +8,11 @@ signature:
 determination:
   outcome: solvable  # two cases
   cases:
-    - when: ["($ge ($sub w 4) 0)"]
+    - when: [[$ge, [$sub, w, 4], 0]]
       bindings:
         - {unknown: w, at: "accepts.x[0]", round: 1}
       checks: []
-    - when: ["($lt ($sub w 4) 0)"]
+    - when: [[$lt, [$sub, w, 4], 0]]
       bindings:
         - {unknown: w, at: "accepts.x[0]", round: 1}
       checks: []

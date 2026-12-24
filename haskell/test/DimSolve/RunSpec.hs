@@ -390,8 +390,8 @@ sealedExists = forAll gen $ \(rationals, v) ->
                 , "  for_some: {b: {domain: int}, "
                     <> T.intercalate ", " [x <> ": " <> declared isRat | (x, isRat) <- zip names rationals]
                     <> "}"
-                , "  let: {p: ($mul " <> T.unwords names <> ")}"
-                , "  rules: {fit: ($eq p n)}"
+                , "  let: {p: [$mul, " <> T.intercalate ", " names <> "]}"
+                , "  rules: {fit: [$eq, p, n]}"
                 , "  accepts: {t: [b]}"
                 , "instances: {}"
                 ]
@@ -433,7 +433,7 @@ its definition reaches, and fails as @membership@ at it, with its value,
 otherwise. An affine node over one variable is bound by inversion instead:
 it accepts the same values, and otherwise fails at the variable, with the
 value inversion gives it. The node @s@ is sealed by the rule
-@($eq s ($sub b 50))@, so the call gives its value plus 50. Nodes whose bounds
+@[$eq, s, [$sub, b, 50]]@, so the call gives its value plus 50. Nodes whose bounds
 bind are beyond profile, and left out.
 -}
 affineAccepts :: Property
@@ -513,8 +513,8 @@ tests =
                     SolveL1
                     [ "contract:"
                     , "  for_some: {d: {domain: rat}, h: {domain: rat}}"
-                    , "  rules: {r: ($eq d ($sub ($ratio h d) 1))}"
-                    , "  accepts: {a: [($add d 1), ($add ($ratio h d) 1)]}"
+                    , "  rules: {r: [$eq, d, [$sub, [$ratio, h, d], 1]]}"
+                    , "  accepts: {a: [[$add, d, 1], [$add, [$ratio, h, d], 1]]}"
                     , "invocations:"
                     , "  zero: {shapes: {a: [1, 3]}}"
                     ]
@@ -537,10 +537,10 @@ tests =
                     , "    b: {domain: int}"
                     , "    gh: {domain: int, ge: 1, latent: true}"
                     , "    gw: {domain: int, ge: 1, latent: true}"
-                    , "  let: {tokens: ($mul gh gw)}"
-                    , "  rules: {fit: ($eq tokens ($sub b 3))}"
+                    , "  let: {tokens: [$mul, gh, gw]}"
+                    , "  rules: {fit: [$eq, tokens, [$sub, b, 3]]}"
                     , "  accepts: {t: [b]}"
-                    , "  yields: {z: [($mul 2 tokens)]}"
+                    , "  yields: {z: [[$mul, 2, tokens]]}"
                     , "invocations:"
                     , "  six: {shapes: {t: [9]}}"
                     , "  none: {shapes: {t: [3]}}"
@@ -553,7 +553,7 @@ tests =
                     , "  for_some:"
                     , "    p: {domain: int, latent: true}"
                     , "    q: {domain: int, ge: 1, le: 3, latent: true}"
-                    , "  let: {s: ($add ($mul 2 p) ($mul 6 q) 1)}"
+                    , "  let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
                     , "  accepts: {t: [s]}"
                     , "invocations:"
                     , "  odd: {shapes: {t: [9]}}"
@@ -566,8 +566,8 @@ tests =
                             [ "contract:"
                             , "  params: {n: {domain: rat}}"
                             , "  for_some: {b: {domain: int}, p: {domain: int, latent: true}, q: {domain: int, ge: 1, latent: true}}"
-                            , "  let: {s: ($add ($mul 2 p) ($mul 6 q) 1)}"
-                            , "  rules: {fit: ($eq s n)}"
+                            , "  let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
+                            , "  rules: {fit: [$eq, s, n]}"
                             , "  accepts: {t: [b]}"
                             , "instances: {}"
                             ]
@@ -599,7 +599,7 @@ tests =
                     SolveL5
                     [ "contract:"
                     , "  for_some: {h: {domain: int, ge: 1}, n: {domain: int}}"
-                    , "  accepts: {a: [($pow h 2), ($pow 2 n)]}"
+                    , "  accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}"
                     , "invocations:"
                     , "  both: {shapes: {a: [9, 8]}}"
                     , "  root: {shapes: {a: [7, 8]}}"
@@ -614,8 +614,8 @@ tests =
                     SolveL5
                     [ "contract:"
                     , "  for_some: {h: {domain: int, le: -1}, w: {domain: rat, gt: 0}}"
-                    , "  accepts: {a: [($add ($pow h 2) 1)], b: [($add ($pow w -2) 1)]}"
-                    , "  yields: {y: [($neg h), ($mul 4 w)]}"
+                    , "  accepts: {a: [[$add, [$pow, h, 2], 1]], b: [[$add, [$pow, w, -2], 1]]}"
+                    , "  yields: {y: [[$neg, h], [$mul, 4, w]]}"
                     , "invocations:"
                     , "  signed: {shapes: {a: [10], b: [5]}}"
                     , "  none: {shapes: {a: [10], b: [1]}}"
@@ -629,7 +629,7 @@ tests =
                     [ "contract:"
                     , "  params: {k: {domain: int}}"
                     , "  for_some: {w: {domain: int}}"
-                    , "  accepts: {a: [($pow w k)]}"
+                    , "  accepts: {a: [[$pow, w, k]]}"
                     , "instances: {odd: {k: 3}, even: {k: 2}}"
                     , "invocations:"
                     , "  cube: {instance: odd, shapes: {a: [27]}}"
@@ -641,7 +641,7 @@ tests =
                     SolveL5
                     [ "contract:"
                     , "  for_some: {k: {domain: int}, w: {domain: int}}"
-                    , "  accepts: {a: [k, ($pow w k)]}"
+                    , "  accepts: {a: [k, [$pow, w, k]]}"
                     , "invocations:"
                     , "  odd: {shapes: {a: [3, 8]}}"
                     , "  even: {shapes: {a: [2, 4]}}"
@@ -655,7 +655,7 @@ tests =
                     SolveL4
                     [ "contract:"
                     , "  for_some: {w: {domain: int, ge: 1}, n: {domain: int, ge: 10}}"
-                    , "  accepts: {x: [($abs ($sub w 4))], y: [($abs ($sub n 4))]}"
+                    , "  accepts: {x: [[$abs, [$sub, w, 4]]], y: [[$abs, [$sub, n, 4]]]}"
                     , "invocations:"
                     , "  one: {shapes: {x: [5], y: [6]}}"
                     , "  two: {shapes: {x: [3], y: [6]}}"
@@ -677,8 +677,8 @@ tests =
                     SolveL4
                     [ "contract:"
                     , "  for_some: {k: {domain: int}, w: {domain: int}}"
-                    , "  rules: {r: ($eq k ($abs w))}"
-                    , "  accepts: {x: [($add k 5)]}"
+                    , "  rules: {r: [$eq, k, [$abs, w]]}"
+                    , "  accepts: {x: [[$add, k, 5]]}"
                     , "invocations:"
                     , "  below: {shapes: {x: [3]}}"
                     , "  above: {shapes: {x: [7]}}"
@@ -690,7 +690,7 @@ tests =
                     [ "contract:"
                     , "  params: {pad: {domain: int, ge: 0}}"
                     , "  for_some: {h: {domain: int, ge: 1}}"
-                    , "  accepts: {x: [($if ($gt pad 0) ($add h pad) ($sub h 3))]}"
+                    , "  accepts: {x: [[$if, [$gt, pad, 0], [$add, h, pad], [$sub, h, 3]]]}"
                     , "instances: {p: {pad: 2}}"
                     , "invocations:"
                     , "  short: {instance: p, shapes: {x: [3]}}"
@@ -704,7 +704,7 @@ tests =
                     SolveL1
                     [ "contract:"
                     , "  for_some: {d: {domain: int}, s: {domain: rat}, q: {domain: rat}, u: {domain: rat}}"
-                    , "  accepts: {a: [($add d 1)], p: [($mul s d)], r: [($add ($ratio 6 q) ($sub d 1))], t: [($ratio u d)]}"
+                    , "  accepts: {a: [[$add, d, 1]], p: [[$mul, s, d]], r: [[$add, [$ratio, 6, q], [$sub, d, 1]]], t: [[$ratio, u, d]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [3], p: [5], r: [4], t: [3]}}"
                     , "  zero: {shapes: {a: [1], p: [5], r: [4], t: [3]}}"
@@ -723,8 +723,8 @@ tests =
                     [ "contract:"
                     , "  params: {tile: {domain: int, ge: 1}}"
                     , "  for_some: {h: {domain: int, ge: 1}}"
-                    , "  accepts: {a: [($add ($mul h tile) 2)]}"
-                    , "  yields: {y: [h, ($sub h 1)]}"
+                    , "  accepts: {a: [[$add, [$mul, h, tile], 2]]}"
+                    , "  yields: {y: [h, [$sub, h, 1]]}"
                     , "instances: {i: {tile: 32}}"
                     , "invocations:"
                     , "  fits: {instance: i, shapes: {a: [66]}}"
@@ -743,8 +743,8 @@ tests =
                     SolveL3
                     [ "contract:"
                     , "  for_some: {h: {domain: int}}"
-                    , "  accepts: {a: [($div h 32), ($mod h 32)]}"
-                    , "  yields: {y: [($sub h 100)]}"
+                    , "  accepts: {a: [[$div, h, 32], [$mod, h, 32]]}"
+                    , "  yields: {y: [[$sub, h, 100]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [3, 5]}}"
                     , "  wide: {shapes: {a: [3, 40]}}"
@@ -755,8 +755,8 @@ tests =
                     SolveL3
                     [ "contract:"
                     , "  for_some: {h: {domain: int}, r: {domain: rat}}"
-                    , "  rules: {half: ($eq ($div h 4) r)}"
-                    , "  accepts: {a: [($mul 2 r), ($mod h 4)]}"
+                    , "  rules: {half: [$eq, [$div, h, 4], r]}"
+                    , "  accepts: {a: [[$mul, 2, r], [$mod, h, 4]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [6, 1]}}"
                     , "  odd: {shapes: {a: [3, 1]}}"
@@ -767,7 +767,7 @@ tests =
                     SolveL3
                     [ "contract:"
                     , "  for_some: {h: {domain: int}}"
-                    , "  accepts: {a: [($ceil ($ratio h 2)), ($add ($mod ($neg ($ratio h 2)) 1) 1)]}"
+                    , "  accepts: {a: [[$ceil, [$ratio, h, 2]], [$add, [$mod, [$neg, [$ratio, h, 2]], 1], 1]]}"
                     , "  yields: {y: [h]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [2, 1]}}"
@@ -779,7 +779,7 @@ tests =
                     SolveL3
                     [ "contract:"
                     , "  for_some: {h: {domain: int}}"
-                    , "  accepts: {a: [($div h 4), ($mod h 4), ($div ($add h 1) 4), ($mod ($add h 1) 4)]}"
+                    , "  accepts: {a: [[$div, h, 4], [$mod, h, 4], [$div, [$add, h, 1], 4], [$mod, [$add, h, 1], 4]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [2, 2, 2, 3]}}"
                     , "  apart: {shapes: {a: [2, 3, 2, 1]}}"
@@ -793,8 +793,8 @@ tests =
                     SolveL2
                     [ "contract:"
                     , "  for_some: {n: {domain: rat}, d: {domain: rat}, s: {domain: rat}, t: {domain: rat}}"
-                    , "  accepts: {m: [n, ($add d 1)], p: [($add s ($mul ($sub n 5) t)), ($sub s ($ratio t d))]}"
-                    , "  yields: {y: [($add s t)]}"
+                    , "  accepts: {m: [n, [$add, d, 1]], p: [[$add, s, [$mul, [$sub, n, 5], t]], [$sub, s, [$ratio, t, d]]]}"
+                    , "  yields: {y: [[$add, s, t]]}"
                     , "invocations:"
                     , "  fits: {shapes: {m: [6, 2], p: [4, 3]}}"
                     , "  singular: {shapes: {m: [4, 2], p: [3, 2]}}"
@@ -809,8 +809,8 @@ tests =
                     SolveL2
                     [ "contract:"
                     , "  for_some: {h: {domain: int}, w: {domain: int}}"
-                    , "  accepts: {a: [($add h ($mul 2 w)), ($sub h w)]}"
-                    , "  yields: {y: [($add h w)]}"
+                    , "  accepts: {a: [[$add, h, [$mul, 2, w]], [$sub, h, w]]}"
+                    , "  yields: {y: [[$add, h, w]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [6, 3]}}"
                     , "  thirds: {shapes: {a: [7, 3]}}"
@@ -825,7 +825,7 @@ tests =
                 outcomes
                     [ "contract:"
                     , "  for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}"
-                    , "  rules: {wide: ($eq w ($mul 2 n))}"
+                    , "  rules: {wide: [$eq, w, [$mul, 2, n]]}"
                     , "  accepts: {x: [b, b, n]}"
                     , "  yields: {y: [w]}"
                     , "invocations:"
@@ -849,7 +849,7 @@ tests =
                     [ "contract:"
                     , "  for_some: {b: {domain: int}, c: {domain: int}}"
                     , "  accepts: {x: [b, c]}"
-                    , "  yields: {y: [($ratio b ($sub c 2)), ($ratio c b)]}"
+                    , "  yields: {y: [[$ratio, b, [$sub, c, 2]], [$ratio, c, b]]}"
                     , "invocations:"
                     , "  divisor: {shapes: {x: [2, 2]}}"
                     , "  tainted: {shapes: {x: [0, 3]}}"
@@ -861,7 +861,7 @@ tests =
                 outcomes
                     [ "contract:"
                     , "  for_some: {b: {domain: int}, c: {domain: int}}"
-                    , "  rules: {twice: ($eq c ($mul 2 b))}"
+                    , "  rules: {twice: [$eq, c, [$mul, 2, b]]}"
                     , "  accepts: {x: [b, c]}"
                     , "invocations: {k: {shapes: {x: [2, 5]}}}"
                     ]
@@ -870,7 +870,7 @@ tests =
                 outcomes
                     [ "contract:"
                     , "  for_some: {b: {domain: int}, c: {domain: int}}"
-                    , "  requires: {wide: {term: ($sub c b), domain: int, ge: 0, when: [($eq b 2)]}}"
+                    , "  requires: {wide: {term: [$sub, c, b], domain: int, ge: 0, when: [[$eq, b, 2]]}}"
                     , "  accepts: {x: [b, c]}"
                     , "invocations:"
                     , "  guarded: {shapes: {x: [2, 1]}}"
@@ -881,9 +881,9 @@ tests =
                 outcomes
                     [ "contract:"
                     , "  for_some: {b: {domain: int}}"
-                    , "  let: {half: {be: ($ratio b 2), domain: int}}"
+                    , "  let: {half: {be: [$ratio, b, 2], domain: int}}"
                     , "  accepts: {x: [b]}"
-                    , "  yields: {y: [($sub b 3), half]}"
+                    , "  yields: {y: [[$sub, b, 3], half]}"
                     , "invocations: {k: {shapes: {x: [3]}}}"
                     ]
                     @?= [
@@ -896,7 +896,7 @@ tests =
                         ]
             , testCase "an accepted invocation gives the witness and every shape" $ do
                 let text =
-                        "contract: {for_some: {b: {domain: int}}, let: {d: ($mul b 2)}, accepts: {x: [b]}, yields: {y: [d, 1]}}"
+                        "contract: {for_some: {b: {domain: int}}, let: {d: [$mul, b, 2]}, accepts: {x: [b]}, yields: {y: [d, 1]}}"
                 case resolve =<< readCase text of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> case outcomeOf r Map.empty [(unsafeName "x", [3])] of
@@ -911,10 +911,10 @@ tests =
                 outcomes
                     [ "contract:"
                     , "  for_some: {h: {domain: int, ge: 1}}"
-                    , "  let: {sq: {be: ($mul h h), domain: int, le: 10}}"
-                    , "  rules: {r: ($gt ($add sq 1) 0)}"
+                    , "  let: {sq: {be: [$mul, h, h], domain: int, le: 10}}"
+                    , "  rules: {r: [$gt, [$add, sq, 1], 0]}"
                     , "  accepts: {a: [h]}"
-                    , "  yields: {y: [($mul h h), ($add ($mul h h) 1), sq]}"
+                    , "  yields: {y: [[$mul, h, h], [$add, [$mul, h, h], 1], sq]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [3]}}"
                     , "  edge: {shapes: {a: [94906265]}}"
@@ -932,8 +932,8 @@ tests =
                     SolveL1
                     [ "contract:"
                     , "  for_some: {h: {domain: rat}, w: {domain: rat}}"
-                    , "  accepts: {a: [($ratio h 3)], b: [($ratio ($mul w 2) 3)]}"
-                    , "  yields: {y: [h, ($add w 1)]}"
+                    , "  accepts: {a: [[$ratio, h, 3]], b: [[$ratio, [$mul, w, 2], 3]]}"
+                    , "  yields: {y: [h, [$add, w, 1]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [1], b: [2]}}"
                     , "  past: {shapes: {a: [9007199254740991], b: [9007199254740991]}}"
@@ -946,8 +946,8 @@ tests =
                     SolveL2
                     [ "contract:"
                     , "  for_some: {h: {domain: rat}, w: {domain: rat}}"
-                    , "  accepts: {a: [($add h ($mul 9007199254740991 w)), ($sub h w)]}"
-                    , "  yields: {y: [($mul ($sub h w) 2)]}"
+                    , "  accepts: {a: [[$add, h, [$mul, 9007199254740991, w]], [$sub, h, w]]}"
+                    , "  yields: {y: [[$mul, [$sub, h, w], 2]]}"
                     , "invocations:"
                     , "  fits: {shapes: {a: [3, 1]}}"
                     , "  past: {shapes: {a: [2, 1]}}"
@@ -961,7 +961,7 @@ tests =
                     [ "contract:"
                     , "  for_some: {h: {domain: int, ge: 1}}"
                     , "  accepts: {a: [h]}"
-                    , "  yields: {y: [($div h 1/9007199254740991), ($add ($mod h 1/9007199254740991) 1)]}"
+                    , "  yields: {y: [[$div, h, 1/9007199254740991], [$add, [$mod, h, 1/9007199254740991], 1]]}"
                     , "invocations:"
                     , "  one: {shapes: {a: [1]}}"
                     , "  two: {shapes: {a: [2]}}"
@@ -974,7 +974,7 @@ tests =
                     , "  params: {t: {domain: int}}"
                     , "  for_some: {h: {domain: int}}"
                     , "  accepts: {a: [h]}"
-                    , "  yields: {y: [($if ($gt h 1) ($pow 2 t) 1)]}"
+                    , "  yields: {y: [[$if, [$gt, h, 1], [$pow, 2, t], 1]]}"
                     , "instances: {i: {t: 60}}"
                     , "invocations:"
                     , "  two: {instance: i, shapes: {a: [2]}}"
@@ -987,7 +987,7 @@ tests =
                     [ "contract:"
                     , "  for_some: {h: {domain: int}}"
                     , "  accepts: {a: [h]}"
-                    , "  yields: {y: [($pow 9 ($pow h h))]}"
+                    , "  yields: {y: [[$pow, 9, [$pow, h, h]]]}"
                     , "invocations: {nine: {shapes: {a: [9]}}, two: {shapes: {a: [2]}}}"
                     ]
                     @?= [("nine", ["bound at yields.y[0]"]), ("two", ["accepted"])]

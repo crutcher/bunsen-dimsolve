@@ -6,9 +6,9 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    a: [h, "($mul h ($pow 2 t))"]
-    b: ["($mul h ($ratio 1 u))"]
-    c: ["($mul h ($pow 3 t))"]
+    a: [h, [$mul, h, [$pow, 2, t]]]
+    b: [[$mul, h, [$ratio, 1, u]]]
+    c: [[$mul, h, [$pow, 3, t]]]
 instances:
   bound_first: {t: 60, u: 0}
   implied_first: {t: 34, u: 0}

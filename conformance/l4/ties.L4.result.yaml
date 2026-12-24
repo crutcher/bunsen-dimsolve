@@ -8,22 +8,22 @@ signature:
 determination:
   outcome: solvable  # four cases: the max at x[0], then the min at x[1]
   cases:
-    - when: ["($ge ($mul 2 v) ($add v 3))", "($le ($mul 3 u) ($add u 4))"]
+    - when: [[$ge, [$mul, 2, v], [$add, v, 3]], [$le, [$mul, 3, u], [$add, u, 4]]]
       bindings:
         - {unknown: v, at: "accepts.x[0]", round: 1}
         - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
-    - when: ["($ge ($mul 2 v) ($add v 3))", "($lt ($add u 4) ($mul 3 u))"]
+    - when: [[$ge, [$mul, 2, v], [$add, v, 3]], [$lt, [$add, u, 4], [$mul, 3, u]]]
       bindings:
         - {unknown: v, at: "accepts.x[0]", round: 1}
         - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
-    - when: ["($gt ($add v 3) ($mul 2 v))", "($le ($mul 3 u) ($add u 4))"]
+    - when: [[$gt, [$add, v, 3], [$mul, 2, v]], [$le, [$mul, 3, u], [$add, u, 4]]]
       bindings:
         - {unknown: v, at: "accepts.x[0]", round: 1}
         - {unknown: u, at: "accepts.x[1]", round: 2}
       checks: []
-    - when: ["($gt ($add v 3) ($mul 2 v))", "($lt ($add u 4) ($mul 3 u))"]
+    - when: [[$gt, [$add, v, 3], [$mul, 2, v]], [$lt, [$add, u, 4], [$mul, 3, u]]]
       bindings:
         - {unknown: v, at: "accepts.x[0]", round: 1}
         - {unknown: u, at: "accepts.x[1]", round: 2}
@@ -37,7 +37,7 @@ invocations:
       x: [6, 6]
   apart:
     outcome: accepted
-    witness: {u: 3, v: 5}                       # u = 7/3 where ($le ($mul 3 u) ($add u 4)): not taken
+    witness: {u: 3, v: 5}                       # u = 7/3 where [$le, [$mul, 3, u], [$add, u, 4]]: not taken
     shapes:
       x: [10, 7]
   odd:

@@ -24,9 +24,9 @@ template:
     - {at: "accepts.x[1].$pow[1]", membership: {domain: int, mod: 2, rem: 1}}
     - {at: "accepts.x[2].$pow[0]", membership: {domain: rat, gt: 0, ne: 1}}
   call:
-    - {at: "accepts.x[0].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($lt k 0)"], pruned: true}
-    - {at: "accepts.x[1].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($lt k 0)"]}
-    - {at: "accepts.x[2].$pow[0]", membership: {domain: rat, ne: 0}, when: ["($lt n 0)"], pruned: true}
+    - {at: "accepts.x[0].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$lt, k, 0]], pruned: true}
+    - {at: "accepts.x[1].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$lt, k, 0]]}
+    - {at: "accepts.x[2].$pow[0]", membership: {domain: rat, ne: 0}, when: [[$lt, n, 0]], pruned: true}
     - {at: "accepts.x[2].$pow[1]", membership: {domain: int}, pruned: true}
 instances:
   odd: {outcome: instantiated}

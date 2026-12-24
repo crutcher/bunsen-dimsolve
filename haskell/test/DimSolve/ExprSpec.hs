@@ -2,14 +2,16 @@
 module DimSolve.ExprSpec (tests, genExpr, genName, tagged) where
 
 import Data.Either (isRight)
-import Data.Ratio ((%))
+import Data.Ratio (denominator, (%))
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Diagnostic (Code (..))
 import DimSolve.Expr
+import DimSolve.Out (exprOut, renderExpr, renderOut)
 import DimSolve.Path (TermStep (..))
 import DimSolve.Profile (Level (..))
-import DimSolve.SExpr
+import DimSolve.Yaml (Entry (..), Mark (..), Node (..), Scalar (..), Value (..), readYaml)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -19,6 +21,7 @@ import Test.Tasty.QuickCheck (
     checkCoverage,
     chooseInt,
     chooseInteger,
+    counterexample,
     cover,
     elements,
     forAll,
@@ -73,41 +76,71 @@ genExpr = sized go
 
 -- | Any expression with at least one operator or relation in it.
 genApplied :: Gen Expr
-genApplied = genExpr `suchThat` (not . null . listPaths . exprSExpr)
+genApplied = genExpr `suchThat` (not . null . listPaths)
 
--- | The term path of every sub-term, the whole included.
-termPaths :: SExpr -> [[Int]]
-termPaths = \case
-    Atom _ -> [[]]
-    List [] -> [[]]
-    List (_ : args) -> [] : [i : p | (i, a) <- zip [0 ..] args, p <- termPaths a]
+-- | The term path of every sub-term, the whole included, as argument indices.
+termPaths :: Expr -> [[Int]]
+termPaths e = [] : [i : p | (i, a) <- zip [0 ..] (argumentsOf e), p <- termPaths a]
 
--- | The paths of the atoms that are arguments: every leaf but the operators.
-leafPaths :: SExpr -> [[Int]]
-leafPaths e = [p | p <- termPaths e, Just (Atom _) <- [subTerm p e]]
+-- | A term's arguments, or none for an atom.
+argumentsOf :: Expr -> [Expr]
+argumentsOf = \case
+    Apply _ args -> args
+    Compare _ l r -> [l, r]
+    _ -> []
 
--- | The paths of the lists.
-listPaths :: SExpr -> [[Int]]
-listPaths e = [p | p <- termPaths e, Just (List _) <- [subTerm p e]]
+-- | A term's operator or relation, as written, or none for an atom.
+headOf :: Expr -> Maybe Text
+headOf = \case
+    Apply op _ -> Just (operatorWord op)
+    Compare rel _ _ -> Just (relationWord rel)
+    _ -> Nothing
 
-{- | The term path that argument indices give into an S-expression, each step
-named by its list's first token.
+-- | The sub-term at argument indices.
+subTerm :: [Int] -> Expr -> Maybe Expr
+subTerm [] e = Just e
+subTerm (i : is) e = case drop i (argumentsOf e) of
+    a : _ | i >= 0 -> subTerm is a
+    _ -> Nothing
+
+-- | The paths of the atoms: every leaf but the operators.
+leafPaths :: Expr -> [[Int]]
+leafPaths e = [p | p <- termPaths e, Just a <- [subTerm p e], null (headOf a)]
+
+-- | The paths of the terms.
+listPaths :: Expr -> [[Int]]
+listPaths e = [p | p <- termPaths e, Just a <- [subTerm p e], not (null (headOf a))]
+
+{- | The term path that argument indices give into an expression, each step
+named by its term's operator or relation.
 -}
-tagged :: SExpr -> [Int] -> [TermStep]
+tagged :: Expr -> [Int] -> [TermStep]
 tagged e = \case
     [] -> []
-    i : is -> case e of
-        List (Atom w : args) | (a : _) <- drop i args -> TermStep w i : tagged a is
-        _ -> error "tagged: no term at these indices"
+    i : is
+        | Just w <- headOf e, a : _ <- drop i (argumentsOf e) -> TermStep w i : tagged a is
+        | otherwise -> error "tagged: no term at these indices"
 
--- | Changes the sub-term at a term path.
-modifyAt :: [Int] -> (SExpr -> SExpr) -> SExpr -> SExpr
-modifyAt [] f e = f e
-modifyAt (i : is) f e = case e of
-    List (h : args) -> List (h : zipWith at [0 ..] args)
+-- | A YAML node, at no position in particular.
+yamlNode :: Value -> Node
+yamlNode = Node (Mark 1 1)
+
+-- | A YAML document's node, or an error.
+yaml :: Text -> Node
+yaml = either (error . show) id . readYaml . encodeUtf8
+
+-- | An expression as written in a result, read back as YAML.
+exprNode :: Expr -> Node
+exprNode = yaml . renderOut . exprOut
+
+-- | Changes the YAML node at a term path: argument @i@ is the list's item @i + 1@.
+modifyAt :: [Int] -> (Node -> Node) -> Node -> Node
+modifyAt [] f n = f n
+modifyAt (i : is) f n = case nodeValue n of
+    Sequence (h : args) -> n{nodeValue = Sequence (h : zipWith at [0 ..] args)}
       where
         at j a = if j == i then modifyAt is f a else a
-    _ -> e
+    _ -> n
 
 -- | The tests.
 tests :: TestTree
@@ -163,46 +196,64 @@ tests =
             ]
         , testGroup
             "reading"
-            [ testProperty "readExpr reads what exprSExpr writes" roundTrip
-            , testProperty "and so does the text" $
+            [ testProperty "reading an expression written as YAML gives it back" roundTrip
+            , testProperty "and so does reading it written in a flow map" $
                 forAll genExpr $ \e ->
-                    let text = renderSExpr (exprSExpr e)
-                     in (readExpr =<< either (const (Left [])) Right (readSExpr text)) === Right e
-            , testProperty "a reserved word as an argument is reserved_name, at its path" $
-                replaced (elements ["if", "true", "off", "class", "type"]) ReservedName
-            , testProperty "a token that is no atom is syntax, at its path" $
+                    counterexample (T.unpack (renderExpr e)) $
+                        case nodeValue (yaml ("{e: " <> renderExpr e <> "}")) of
+                            Mapping [Entry _ _ n] -> readExpr n === Right e
+                            other -> counterexample (show other) False
+            , testProperty "a reserved word, a bool or a null as an argument is reserved_name, at its path" $
                 replaced
                     ( elements
-                        [ "1.5"
-                        , "007"
-                        , "a-b"
-                        , "+"
-                        , "3/0"
-                        , "λ"
-                        , "Off"
-                        , "NULL"
-                        , "_p"
-                        , "a__b"
-                        , "$x"
-                        , "$foo"
-                        , "$add"
-                        , "$neg"
-                        , "$lt"
-                        ]
+                        (map (Scalar . YStr) ["if", "true", "off", "class", "type"] <> [Scalar (YBool True), Scalar YNull])
+                    )
+                    ReservedName
+            , testProperty "a string that is no atom, or a float, is syntax, at its path" $
+                replaced
+                    ( elements
+                        ( map
+                            (Scalar . YStr)
+                            [ "1.5"
+                            , "007"
+                            , "a-b"
+                            , "a b"
+                            , "+"
+                            , "3/0"
+                            , "λ"
+                            , "Off"
+                            , "NULL"
+                            , "_p"
+                            , "a__b"
+                            , "$x"
+                            , "$foo"
+                            , "$add"
+                            , "$neg"
+                            , "$lt"
+                            , "($add a b)"
+                            , "[$add, a, b]"
+                            ]
+                            <> [Scalar (YFloat "1.5"), Scalar (YFloat ".inf")]
+                        )
                     )
                     Syntax
+            , testProperty "a map as an argument is wrong_kind, at its path" $
+                replaced (pure (Mapping [Entry (Mark 1 1) (YStr "b") (yamlNode (Scalar (YInt 1)))])) WrongKind
             , testProperty "a wrong number of arguments is arity, at the list's path" wrongArity
-            , testProperty "a list headed by no operator is syntax, at its path" $
+            , testProperty "a list headed by no operator is syntax, at its path, with nothing inside checked" $
                 forAll genApplied $ \e ->
-                    let s = exprSExpr e
-                     in forAll (elements (listPaths s)) $ \p ->
-                            forAll (elements ["f", "add", "max", "if", "1", "$foo", "$x", "+"]) $ \h ->
-                                readExpr (modifyAt p (unhead h) s) === Left [(tagged s p, Syntax)]
+                    forAll (elements (listPaths e)) $ \p ->
+                        forAll (elements badHeads) $ \h ->
+                            readExpr (modifyAt p (unhead h) (exprNode e)) === Left [(tagged e p, Syntax)]
+            , testProperty "an empty list is syntax, at its path" $
+                forAll genExpr $ \e ->
+                    forAll (elements (termPaths e)) $ \p ->
+                        readExpr (modifyAt p (const (yamlNode (Sequence []))) (exprNode e)) === Left [(tagged e p, Syntax)]
             , testCase "the spec's examples" $ do
-                let read' t = either (const (Left [])) readExpr (readSExpr t)
-                read' "($le ($mul area c) 1048576)"
+                let read' = readExpr . yaml
+                read' "[$le, [$mul, area, c], 1048576]"
                     @?= Right (Compare Le (Apply Mul [ref "area", ref "c"]) (Number 1048576))
-                read' "($if ($lt offset 0) ($add pad ($neg offset)) pad)"
+                read' "[$if, [$lt, offset, 0], [$add, pad, [$neg, offset]], pad]"
                     @?= Right
                         ( Apply
                             If
@@ -212,37 +263,73 @@ tests =
                             ]
                         )
                 read' "-129/32" @?= Right (Number (-129 % 32))
-                read' "($eq a)" @?= Left [([], Arity)]
-                read' "($if ($lt a 0))" @?= Right (Apply If [Compare Lt (ref "a") (Number 0)])
-                read' "($if ($lt a 0) a)" @?= Right (Apply If [Compare Lt (ref "a") (Number 0), ref "a"])
-                map read' ["($if)", "($if ($lt a 0) 1 2 3)"] @?= [Left [([], Arity)], Left [([], Arity)]]
-                read' "($add ($eq a b) c)"
+                read' "\"7\"" @?= Right (Number 7)
+                read' "[$eq, a]" @?= Left [([], Arity)]
+                read' "[$if, [$lt, a, 0]]" @?= Right (Apply If [Compare Lt (ref "a") (Number 0)])
+                read' "[$if, [$lt, a, 0], a]" @?= Right (Apply If [Compare Lt (ref "a") (Number 0), ref "a"])
+                map read' ["[$if]", "[$if, [$lt, a, 0], 1, 2, 3]"] @?= [Left [([], Arity)], Left [([], Arity)]]
+                read' "[$add, [$eq, a, b], c]"
                     @?= Right (Apply Add [Compare Eq (ref "a") (ref "b"), ref "c"])
-            , testCase "the first token is the operator or relation, and only it is" $ do
-                let read' t = either (const (Left [])) readExpr (readSExpr t)
-                read' "($add a $x)" @?= Left [([TermStep "$add" 1], Syntax)]
-                read' "($add a $neg)" @?= Left [([TermStep "$add" 1], Syntax)]
-                read' "($foo a)" @?= Left [([], Syntax)]
-                read' "(add a b)" @?= Left [([], Syntax)]
-                read' "(foo $x)" @?= Left [([], Syntax), ([TermStep "foo" 0], Syntax)]
+                read' "[$neg, a, off]" @?= Left [([], Arity), ([TermStep "$neg" 1], ReservedName)]
+            , testCase "the first item is the operator or relation, and only it is" $ do
+                let read' = readExpr . yaml
+                read' "[$add, a, $x]" @?= Left [([TermStep "$add" 1], Syntax)]
+                read' "[$add, a, $neg]" @?= Left [([TermStep "$add" 1], Syntax)]
                 read' "$add" @?= Left [([], Syntax)]
-                read' "($max max div)" @?= Right (Apply Max [ref "max", ref "div"])
-                read' "($div div 2)" @?= Right (Apply Div [ref "div", Number 2])
-                read' "($add if 1)" @?= Left [([TermStep "$add" 0], ReservedName)]
+                read' "[$max, max, div]" @?= Right (Apply Max [ref "max", ref "div"])
+                read' "[$div, div, 2]" @?= Right (Apply Div [ref "div", Number 2])
+                read' "[$add, if, 1]" @?= Left [([TermStep "$add" 0], ReservedName)]
+                read' "[\"$add\", a, \"1/2\"]" @?= Right (Apply Add [ref "a", Number (1 % 2)])
+            , testCase "a list headed by no operator is syntax, with nothing inside it checked" $
+                map
+                    (readExpr . yaml)
+                    [ "[foo, $x]"
+                    , "[]"
+                    , "[[$neg, a], b]"
+                    , "[$foo, a]"
+                    , "[add, a, b]"
+                    , "[1, a]"
+                    , "[{b: 1}, a]"
+                    , "[true, $x]"
+                    ]
+                    @?= replicate 8 (Left [([], Syntax)])
+            , testCase "S-expression text is a string that is no atom" $
+                map (readExpr . yaml) ["($add a b)", "\"($add a b)\"", "[$add, a, ($neg b)]"]
+                    @?= [Left [([], Syntax)], Left [([], Syntax)], Left [([TermStep "$add" 1], Syntax)]]
+            , testCase "each argument is an expression position of its own" $ do
+                let read' = readExpr . yaml
+                read' "[$add, a, {b: 1}]" @?= Left [([TermStep "$add" 1], WrongKind)]
+                read' "[$add, a, 1.5]" @?= Left [([TermStep "$add" 1], Syntax)]
+                read' "[$add, a, true]" @?= Left [([TermStep "$add" 1], ReservedName)]
+                read' "[$add, a, ~]" @?= Left [([TermStep "$add" 1], ReservedName)]
+                read' "[$add, a, 18014398509481984/2]" @?= Left [([TermStep "$add" 1], Bound)]
+                read' "{b: 1}" @?= Left [([], WrongKind)]
+                read' "1.5" @?= Left [([], Syntax)]
+                read' "false" @?= Left [([], ReservedName)]
             ]
         ]
   where
     ref t = either (error . show) Ref (mkName t)
-    unhead h = \case
-        List (_ : args) -> List (Atom h : args)
-        other -> other
+    unhead h n = case nodeValue n of
+        Sequence (_ : args) -> n{nodeValue = Sequence (h : args <> [yamlNode (Scalar (YStr "$x")), yamlNode (Scalar YNull)])}
+        _ -> n
+    badHeads =
+        map (yamlNode . Scalar . YStr) ["f", "add", "max", "if", "1", "$foo", "$x", "+", "($add a b)"]
+            <> map
+                yamlNode
+                [ Scalar (YInt 1)
+                , Scalar (YBool True)
+                , Sequence [yamlNode (Scalar (YStr "$neg")), yamlNode (Scalar (YStr "a"))]
+                , Mapping []
+                ]
 
 roundTrip :: Property
 roundTrip = forAll genExpr $ \e ->
     checkCoverage
         . cover 30 (isApply e) "an operator"
         . cover 10 (hasCompare e) "a relation"
-        $ readExpr (exprSExpr e) === Right e
+        . cover 10 (hasFraction e) "a number that is not an integer"
+        $ readExpr (exprNode e) === Right e
   where
     isApply = \case
         Apply _ _ -> True
@@ -251,28 +338,31 @@ roundTrip = forAll genExpr $ \e ->
         Compare{} -> True
         Apply _ args -> any hasCompare args
         _ -> False
+    hasFraction = \case
+        Number q -> denominator q /= 1
+        x -> any hasFraction (argumentsOf x)
 
--- | Replacing one argument by a bad token is reported at that argument's path, and only there.
-replaced :: Gen Text -> Code -> Property
-replaced token code = forAll genExpr $ \e ->
-    let s = exprSExpr e
-     in forAll (elements (leafPaths s)) $ \p -> forAll token $ \t ->
-            readExpr (modifyAt p (const (Atom t)) s) === Left [(tagged s p, code)]
+-- | Replacing one argument by a bad node is reported at that argument's path, and only there.
+replaced :: Gen Value -> Code -> Property
+replaced bad code = forAll genExpr $ \e ->
+    forAll (elements (leafPaths e)) $ \p -> forAll bad $ \v ->
+        readExpr (modifyAt p (const (yamlNode v)) (exprNode e)) === Left [(tagged e p, code)]
 
 -- | One argument too many for an exact arity or a range, or too few for a least one.
 wrongArity :: Property
 wrongArity = forAll genApplied $ \e ->
-    let s = exprSExpr e
-     in forAll (elements (listPaths s)) $ \p ->
-            let s' = modifyAt p breakArity s
-             in isRight (readExpr s) .&&. readExpr s' === Left [(tagged s p, Arity)]
+    forAll (elements (listPaths e)) $ \p ->
+        let n = modifyAt p breakArity (exprNode e)
+         in isRight (readExpr (exprNode e)) .&&. readExpr n === Left [(tagged e p, Arity)]
   where
-    breakArity = \case
-        List (h@(Atom w) : args)
-            | Just (AtLeast _) <- arityOf w, a : _ <- args -> List [h, a]
-            | Just (Between _ hi) <- arityOf w -> List (h : args <> replicate (hi + 1 - length args) (Atom "1"))
-            | otherwise -> List (h : args <> [Atom "1"])
-        other -> other
+    breakArity n = case nodeValue n of
+        Sequence (h@(Node _ (Scalar (YStr w))) : args)
+            | Just (AtLeast _) <- arityOf w, a : _ <- args -> n{nodeValue = Sequence [h, a]}
+            | Just (Between _ hi) <- arityOf w ->
+                n{nodeValue = Sequence (h : args <> replicate (hi + 1 - length args) one)}
+            | otherwise -> n{nodeValue = Sequence (h : args <> [one])}
+        _ -> n
+    one = yamlNode (Scalar (YInt 1))
     arityOf w =
         lookup w $
             [(operatorWord o, operatorArity o) | o <- [minBound ..]]

@@ -394,7 +394,7 @@ pieces =
     caseOf
         [ "contract:"
         , "  for_some: {w: {domain: int, ge: 1, le: 6}}"
-        , "  accepts: {x: [($abs ($sub w 4))]}"
+        , "  accepts: {x: [[$abs, [$sub, w, 4]]]}"
         , "  yields: {y: [w]}"
         ]
 
@@ -404,7 +404,7 @@ overParameter =
         [ "contract:"
         , "  params: {k: {domain: int}}"
         , "  for_some: {h: {domain: int}, w: {domain: int}}"
-        , "  accepts: {a: [($add h ($mul k w)), ($add h w)]}"
+        , "  accepts: {a: [[$add, h, [$mul, k, w]], [$add, h, w]]}"
         , "instances: {}"
         ]
 
@@ -459,7 +459,7 @@ tests =
                         caseOf
                             [ "contract:"
                             , "  for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}}"
-                            , "  accepts: {a: [b, ($add h w b), ($sub h w)]}"
+                            , "  accepts: {a: [b, [$add, h, w, b], [$sub, h, w]]}"
                             ]
                 eachStrategy r [] [0, 3, 1]
                     @?= [ (ReferenceStrategy, (0, ["membership at accepts.a[0]: 0"]))
@@ -471,7 +471,7 @@ tests =
                         caseOf
                             [ "contract:"
                             , "  for_some: {h: {domain: int}, w: {domain: int}}"
-                            , "  accepts: {a: [($add h ($mul 2 w)), ($sub w h)]}"
+                            , "  accepts: {a: [[$add, h, [$mul, 2, w]], [$sub, w, h]]}"
                             ]
                     m = fromInteger maxMagnitude
                     answers = eachStrategy r [] [m, m]

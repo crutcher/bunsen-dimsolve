@@ -304,7 +304,7 @@ export function equations(system: System): Equation[] {
  *
  * @example
  * ```ts
- * definingEquations(openSystem(system)).map((e) => e.at); // ["accepts.a[0].$div[0]"], for a: [($div h 4), ($mod h 4)]
+ * definingEquations(openSystem(system)).map((e) => e.at); // ["accepts.a[0].$div[0]"], for a: [[$div, h, 4], [$mod, h, 4]]
  * ```
  */
 export function definingEquations(opened: OpenedSystem): Equation[] {
@@ -329,7 +329,7 @@ function sides(e: Equation): { side: Term; source: Source }[] {
  *
  * @example
  * ```ts
- * equationReads(system, equations(system)[0]); // Set { "h" }, for `a: [($add ($mul h tile) 2)]`
+ * equationReads(system, equations(system)[0]); // Set { "h" }, for `a: [[$add, [$mul, h, tile], 2]]`
  * ```
  */
 export function equationReads(system: System, e: Equation): Set<string> {

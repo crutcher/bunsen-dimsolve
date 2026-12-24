@@ -22,8 +22,9 @@ pub enum ProblemCode {
     UnknownKey,
     /// A required key is absent.
     MissingKey,
-    /// Malformed S-expression text, or a name position that does not hold a
-    /// name.
+    /// In an expression, a string that is neither a number atom nor a name, a
+    /// float, or a list that is empty or headed by no operator or relation;
+    /// or a name position that does not hold a name.
     Syntax,
     /// A number position holds something else.
     NotANumber,

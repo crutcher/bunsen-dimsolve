@@ -32,7 +32,7 @@ variables and the accepted dims. It evaluates a node only when its value is
 needed, so an @$if@ evaluates only the branch its condition picks, as forward
 evaluation does ("DimSolve.Eval").
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($add ($mul h 2) 1)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$add, [$mul, h, 2], 1]]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map equationRight (systemEquations system)
 [Of (Term 1)]
@@ -97,8 +97,7 @@ import DimSolve.Signature (Time (..), bindingTime)
 >>> import DimSolve.Path (renderPath)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
->>> import DimSolve.SExpr (renderSExpr)
->>> import DimSolve.Expr (exprSExpr)
+>>> import DimSolve.Out (renderExpr)
 >>> import DimSolve.Expr (Operator (..), relationWord)
 -}
 
@@ -134,7 +133,7 @@ data Operand
 data Formula
     = -- | An operator, never @$if@, applied to its operands in order.
       Applied Operator [Operand]
-    | -- | @($if (rel a b) then else)@: the relation, its two sides, then the two branches.
+    | -- | @[$if, [rel, a, b], then, else]@: the relation, its two sides, then the two branches.
       Chosen Relation Operand Operand Operand Operand
     | -- | The operand itself: a sym or a yielded dim written as a name or a number.
       Same Operand
@@ -379,10 +378,10 @@ contract = docRoot ./ "contract"
 variable or a sym, a number for a constant, and a term's expression rebuilt
 from its formula. A dim stands for no expression.
 
->>> let text = "contract: {params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [($add ($mul h t) 1)]}}\ninstances: {}"
+>>> let text = "contract: {params: {t: {domain: rat}}, for_some: {h: {domain: int}}, accepts: {a: [[$add, [$mul, h, t], 1]]}}\ninstances: {}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
->>> renderSExpr . exprSExpr <$> operandExpr system (equationRight (head (systemEquations system)))
-Just "($add ($mul h t) 1)"
+>>> renderExpr <$> operandExpr system (equationRight (head (systemEquations system)))
+Just "[$add, [$mul, h, t], 1]"
 -}
 operandExpr :: System -> Operand -> Maybe Expr
 operandExpr s = \case
@@ -407,7 +406,7 @@ operandExpr s = \case
 
 {- | Purifies a resolved contract.
 
->>> let declared = "for_some: {c: {domain: int}}, rules: {big: ($gt c 2)}"
+>>> let declared = "for_some: {c: {domain: int}}, rules: {big: [$gt, c, 2]}"
 >>> let text = "contract: {" <> declared <> ", yields: {y: [c, 4]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map definedNode (systemDefinitions system)
@@ -526,7 +525,7 @@ indexTimes = foldl time Map.empty
 {- | Opens each division whose dividend reads a variable, and whose divisor
 reads none (@spec/levels.md@, L3).
 
->>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [($div h 32), ($mod h 32)]}}"
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 32], [$mod, h, 32]]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> map (renderPath . divisionAt) (systemDivisions system)
 ["accepts.a[0]"]
@@ -700,7 +699,7 @@ value is needed, and at most once for each application of
 @evaluate system inputs@; an @$if@ evaluates only the branch its condition
 picks. Operands are evaluated in order, and the first fault is reported.
 
->>> let text = "contract: {for_some: {c: {domain: int}}, yields: {y: [($add 1 ($ratio c ($sub c c)))]}}"
+>>> let text = "contract: {for_some: {c: {domain: int}}, yields: {y: [[$add, 1, [$ratio, c, [$sub, c, c]]]]}}"
 >>> let system = purify (either (error . show) id (resolve =<< readCase text))
 >>> let y = YieldedDim (either (error . show) id (mkName "y")) 0
 >>> let inputs = \case VarNode _ -> Just 2; _ -> Nothing

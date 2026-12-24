@@ -5,9 +5,9 @@ contract:
   for_some:
     h: {domain: int}
   accepts:
-    a: [h, "($add h k)"]
+    a: [h, [$add, h, k]]
   yields:
-    y: ["($mul 2 h)"]
+    y: [[$mul, 2, h]]
 instances:
   short: {}
   extra: {k: 1, j: 2}

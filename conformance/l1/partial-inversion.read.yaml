@@ -5,10 +5,10 @@ contract:
     g: {domain: int}
     w: {domain: int}
     v: {domain: int}
-  rules: {seen: "($ne h 5)"}
+  rules: {seen: [$ne, h, 5]}
   accepts:
-    a: [w, "($add h w ($sub 0 w))"]
-    b: [v, "($add ($sub 0 v) g v)"]
+    a: [w, [$add, h, w, [$sub, 0, w]]]
+    b: [v, [$add, [$sub, 0, v], g, v]]
 invocations:
   past:
     shapes:

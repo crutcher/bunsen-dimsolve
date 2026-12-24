@@ -4,4 +4,5 @@
 #
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
+cc 71b973003599c73e6d5b9bc4ea8983d536279d7f20fb8987bfbb1bb9bc68a958 # shrinks to e = Op(Add, [Op(Add, [Num(Rat(Ratio { numer: 0, denom: 1 })), Rel(Eq, Name("y"), Num(Rat(Ratio { numer: 0, denom: 1 })))]), Num(Rat(Ratio { numer: 0, denom: 1 }))])
 cc 23991d2299d004e22f6d7b6b7a5e8ddf81b48c47b9853231fb0d3df4f963bdb9 # shrinks to e = Op(Min, [Num(Rat(Ratio { numer: 0, denom: 1 })), Name("_")])

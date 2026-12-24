@@ -3,7 +3,7 @@ contract:
   for_some:
     h: {domain: int}
   accepts:
-    a: ["($div h 4)", "($mod h 4)", "($div ($add h 1) 4)", "($mod ($add h 1) 4)"]
+    a: [[$div, h, 4], [$mod, h, 4], [$div, [$add, h, 1], 4], [$mod, [$add, h, 1], 4]]
 invocations:
   fits:
     shapes:

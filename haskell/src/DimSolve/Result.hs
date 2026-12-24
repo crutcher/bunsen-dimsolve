@@ -84,7 +84,6 @@ import DimSolve.Plan
 import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.Run
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Stages (Staged (..), casesOut)
 import DimSolve.Strategy (
@@ -167,7 +166,7 @@ solveCase = solveCaseWith defaultTarget
 target config: its instances and invocations run by the first section the
 compile kept, each rejection with the reference's report.
 
->>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [($add h w), ($sub h w)]}}\ninvocations: {k: {shapes: {a: [6, 2]}}}"
+>>> let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w], [$sub, h, w]]}}\ninvocations: {k: {shapes: {a: [6, 2]}}}"
 >>> solveCaseWith (onlyStrategy FactoredStrategy) (atLevel SolveL2) text == solveCase (atLevel SolveL2) text
 True
 -}
@@ -270,7 +269,7 @@ resultOut (Result l body) =
     impliedOut q =
         OMap $
             [("at", path (impliedAt q)), ("membership", membershipOut (impliedMembership q))]
-                <> [ ("when", OList [OText (renderSExpr (exprSExpr g)) | g <- impliedWhen q])
+                <> [ ("when", OList (map exprOut (impliedWhen q)))
                    | not (null (impliedWhen q))
                    ]
     names = OList . map (OText . nameText)
@@ -285,7 +284,7 @@ resultOut (Result l body) =
                   ]
                     <> whenOut w
                 )
-    whenOut w = [("when", OList [OText (renderSExpr (exprSExpr g)) | g <- w]) | not (null w)]
+    whenOut w = [("when", OList (map exprOut w)) | not (null w)]
     determinationOut = \case
         Solvable cases -> OMap [("outcome", OText "solvable"), ("cases", casesOut cases)]
         Undetermined vs -> OMap [("outcome", OText "undetermined"), ("free", names vs)]

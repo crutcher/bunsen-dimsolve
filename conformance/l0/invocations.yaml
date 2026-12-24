@@ -1,12 +1,12 @@
 # An invocation's id is any name: `fits_all` is accepted.
 # A dim that checks an equation is checked by `equality`, with its
-# expression's value: given [2, 3], x[1] is ($sub 2 5) = -3, and the
+# expression's value: given [2, 3], x[1] is [$sub, 2, 5] = -3, and the
 # implicit membership on a dim is the given value's alone.
 contract:
   for_some:
     b: {domain: int, ge: 1}
   accepts:
-    x: [b, ($sub b 5)]
+    x: [b, [$sub, b, 5]]
 invocations:
   fits_all: {shapes: {x: [7, 2]}}
   apart: {shapes: {x: [2, 3]}}

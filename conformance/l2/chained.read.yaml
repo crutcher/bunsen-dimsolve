@@ -6,7 +6,7 @@ contract:
     z: {domain: int}
     v: {domain: int}
   accepts:
-    a: ["($add h w)", "($sub h w)", "($add z v h)", "($sub z v)"]
+    a: [[$add, h, w], [$sub, h, w], [$add, z, v, h], [$sub, z, v]]
 invocations:
   fits:
     shapes:

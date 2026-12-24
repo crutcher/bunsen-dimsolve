@@ -50,7 +50,6 @@ library
     DimSolve.Resolve
     DimSolve.Result
     DimSolve.Run
-    DimSolve.SExpr
     DimSolve.Signature
     DimSolve.Stages
     DimSolve.Strategy
@@ -105,7 +104,6 @@ test-suite spec
     DimSolve.ResolveSpec
     DimSolve.ResultSpec
     DimSolve.RunSpec
-    DimSolve.SExprSpec
     DimSolve.SignatureSpec
     DimSolve.StagesSpec
     DimSolve.StrategySpec

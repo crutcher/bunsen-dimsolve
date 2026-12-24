@@ -8,18 +8,18 @@ contract:
   for_some:
     c: {domain: int}
   let:
-    two: ($add 1 1)
-    odd: {be: ($ratio 3 2), domain: int}
+    two: [$add, 1, 1]
+    odd: {be: [$ratio, 3, 2], domain: int}
   rules:
-    fails: ($eq 1 2)
-    holds: ($lt 1 two)
-    reads: ($eq c 2)
-    tainted: ($eq odd 2)
+    fails: [$eq, 1, 2]
+    holds: [$lt, 1, two]
+    reads: [$eq, c, 2]
+    tainted: [$eq, odd, 2]
   requires:
-    half: {term: ($ratio 3 2), domain: int}
-    guarded: {term: ($ratio 3 2), domain: int, when: [($gt two 3)]}
-    whole: {term: ($ratio 4 two), domain: int}
-    under: {term: ($ratio 3 2), domain: int, when: [($gt two 1)]}
+    half: {term: [$ratio, 3, 2], domain: int}
+    guarded: {term: [$ratio, 3, 2], domain: int, when: [[$gt, two, 3]]}
+    whole: {term: [$ratio, 4, two], domain: int}
+    under: {term: [$ratio, 3, 2], domain: int, when: [[$gt, two, 1]]}
   accepts:
     a: [c]
 invocations:

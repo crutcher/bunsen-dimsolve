@@ -6,8 +6,8 @@ import DimSolve.Eval
 import DimSolve.Expr
 import DimSolve.Membership (member)
 import DimSolve.Operand
+import DimSolve.Out (renderExpr)
 import DimSolve.Path (TermStep (..))
-import DimSolve.SExpr (renderSExpr)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -106,10 +106,10 @@ faultIsBroken = forAll genExpr $ \e -> forAll genValues $ \vs ->
                             _ -> False
             _ -> cover 20 False "a fault" True
 
--- | Each requirement's argument indices, and its guards, printed.
+-- | Each requirement's argument indices, and its guards, each in its one form.
 rendered :: Expr -> [([Int], [Text])]
 rendered e =
-    [ (map stepIndex (requirementAt q), map (renderSExpr . exprSExpr) (requirementWhen q))
+    [ (map stepIndex (requirementAt q), map renderExpr (requirementWhen q))
     | q <- requirements e
     ]
 
@@ -140,20 +140,20 @@ tests =
         , testCase "an $if guards each branch, by its condition or its negation" $ do
             let branches = [Apply Quot [Number 1, ref "b"], Apply Mod [ref "a", ref "c"]]
             rendered (Apply If (Compare Lt (ref "a") (Number 1) : branches))
-                @?= [([1, 1], ["($lt a 1)"]), ([2, 1], ["($ge a 1)"])]
+                @?= [([1, 1], ["[$lt, a, 1]"]), ([2, 1], ["[$ge, a, 1]"])]
         , testCase "guards nest, outermost first, and the base of $pow is guarded last" $ do
             let power = Apply Pow [Apply Quot [Number 1, ref "b"], ref "a"]
             rendered (Apply If [Compare Eq (ref "a") (Number 0), Number 0, power])
-                @?= [ ([2, 0], ["($ne a 0)", "($lt a 0)"])
-                    , ([2, 1], ["($ne a 0)"])
-                    , ([2, 0, 1], ["($ne a 0)"])
+                @?= [ ([2, 0], ["[$ne, a, 0]", "[$lt, a, 0]"])
+                    , ([2, 1], ["[$ne, a, 0]"])
+                    , ([2, 0, 1], ["[$ne, a, 0]"])
                     ]
         , testCase "a condition's own operands are under the $if's guards, not its own" $
             rendered (Apply If [Compare Gt (Apply Quot [Number 1, ref "a"]) (Number 0), Number 1, Number 2])
                 @?= [([0, 0, 1], [])]
         , testCase "a short if guards its one branch" $
             rendered (Apply If [Compare Lt (ref "a") (Number 1), Apply Quot [Number 1, ref "b"]])
-                @?= [([1, 1], ["($lt a 1)"])]
+                @?= [([1, 1], ["[$lt, a, 1]"])]
         , testCase "each guard keeps where its sides are written: an $if's condition's, and a $pow's exponent" $ do
             let cond = Compare Lt (Apply Add [ref "a", Number 1]) (ref "c")
                 power = Apply Pow [ref "b", Apply Neg [ref "a"]]

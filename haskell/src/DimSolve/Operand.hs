@@ -28,8 +28,8 @@ base's guard compares it with.
 
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply If [Compare Gt t (Number 0), Number 0, Apply Quot [Number 1, t]]
->>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
-[([TermStep {stepOp = "$if", stepIndex = 2},TermStep {stepOp = "$ratio", stepIndex = 1}],["($le t 0)"])]
+>>> [(requirementAt q, map renderExpr (requirementWhen q)) | q <- requirements e]
+[([TermStep {stepOp = "$if", stepIndex = 2},TermStep {stepOp = "$ratio", stepIndex = 1}],["[$le, t, 0]"])]
 -}
 module DimSolve.Operand (
     -- * Operand memberships
@@ -67,7 +67,7 @@ import DimSolve.Path (TermStep (..))
 {- $setup
 >>> import DimSolve.Expr
 >>> import DimSolve.Path (TermStep (..))
->>> import DimSolve.SExpr (renderSExpr)
+>>> import DimSolve.Out (renderExpr)
 -}
 
 -- | The membership @rat_ne_0@: ℚ ∖ {0}.
@@ -114,8 +114,8 @@ operandRules = \case
 'DimSolve.Path.Path' in the document.
 
 >>> let a = Ref (either (error . show) id (mkName "a"))
->>> renderSExpr (exprSExpr (guardExpr (Guard Lt (SideAt [TermStep "$if" 0, TermStep "$lt" 0] a) (SideNumber 0))))
-"($lt a 0)"
+>>> renderExpr (guardExpr (Guard Lt (SideAt [TermStep "$if" 0, TermStep "$lt" 0] a) (SideNumber 0)))
+"[$lt, a, 0]"
 -}
 data Guard at = Guard
     { guardRelation :: Relation
@@ -204,15 +204,15 @@ requirementWhen = map guardExpr . requirementGuards
 {- | The requirements of an expression, each operator's before those inside its
 operands, in the order written. Each @$if@ guards its then branch by its
 condition, and its else branch by its condition 'negated', each side at its
-place in the condition; the base of @$pow@ is last guarded by @($lt k 0)@, with @k@
+place in the condition; the base of @$pow@ is last guarded by @[$lt, k, 0]@, with @k@
 its exponent as written, at its place. An @$if@ whose first argument is not a
 relation, which resolve refuses, gives its branches no requirements: it has no
 guard to give them.
 
 >>> let k = Ref (either (error . show) id (mkName "k"))
 >>> let e = Apply Pow [Apply Quot [Number 1, k], k]
->>> [(requirementAt q, map (renderSExpr . exprSExpr) (requirementWhen q)) | q <- requirements e]
-[([TermStep {stepOp = "$pow", stepIndex = 0}],["($lt k 0)"]),([TermStep {stepOp = "$pow", stepIndex = 1}],[]),([TermStep {stepOp = "$pow", stepIndex = 0},TermStep {stepOp = "$ratio", stepIndex = 1}],[])]
+>>> [(requirementAt q, map renderExpr (requirementWhen q)) | q <- requirements e]
+[([TermStep {stepOp = "$pow", stepIndex = 0}],["[$lt, k, 0]"]),([TermStep {stepOp = "$pow", stepIndex = 1}],[]),([TermStep {stepOp = "$pow", stepIndex = 0},TermStep {stepOp = "$ratio", stepIndex = 1}],[])]
 -}
 requirements :: Expr -> [Requirement]
 requirements = go [] []
@@ -268,8 +268,8 @@ nothing of its own: its value is its branch's.
 
 >>> let t = Ref (either (error . show) id (mkName "t"))
 >>> let e = Apply Add [Number 1, Apply If [Compare Gt t (Number 0), Apply Pow [t, Number 2], Number 0]]
->>> [(computedAt c, map (renderSExpr . exprSExpr) (computedWhen c)) | c <- computedTerms e]
-[([],[]),([TermStep {stepOp = "$add", stepIndex = 1},TermStep {stepOp = "$if", stepIndex = 1}],["($gt t 0)"])]
+>>> [(computedAt c, map renderExpr (computedWhen c)) | c <- computedTerms e]
+[([],[]),([TermStep {stepOp = "$add", stepIndex = 1},TermStep {stepOp = "$if", stepIndex = 1}],["[$gt, t, 0]"])]
 -}
 computedTerms :: Expr -> [Computed]
 computedTerms = go [] []

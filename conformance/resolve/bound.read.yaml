@@ -3,11 +3,11 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   let:
-    big: {be: "($pow 9 ($pow 9 9))", domain: int}
-    more: "($add big 1)"
+    big: {be: [$pow, 9, [$pow, 9, 9]], domain: int}
+    more: [$add, big, 1]
     odd: {be: "5", domain: int, le: 3}
-  rules: {small: "($lt big 10)"}
+  rules: {small: [$lt, big, 10]}
   accepts:
-    x: [h, "($add h ($if ($lt 1 0) ($pow 2 60) 0))"]
+    x: [h, [$add, h, [$if, [$lt, 1, 0], [$pow, 2, 60], 0]]]
   yields:
-    y: ["($mul 4503599627370496 2)", "($if ($gt h 1) ($pow 2 60) 1)", "($add h ($pow odd 100))"]
+    y: [[$mul, 4503599627370496, 2], [$if, [$gt, h, 1], [$pow, 2, 60], 1], [$add, h, [$pow, odd, 100]]]

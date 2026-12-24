@@ -1,10 +1,10 @@
-# A quotient that must be the constant 0: ($eq ($ratio 6 q) 0) never defines q, since
+# A quotient that must be the constant 0: [$eq, [$ratio, 6, q], 0] never defines q, since
 # no value of q gives 0, so q is left unbound, beyond L1.
 contract:
   for_some:
     n: {domain: int}
     q: {domain: rat}
   rules:
-    r: ($eq ($ratio 6 q) 0)
+    r: [$eq, [$ratio, 6, q], 0]
   accepts:
     a: [n]

@@ -37,10 +37,10 @@ describe("boundChecks", () => {
 contract:
   params: {t: {domain: int}}
   for_some: {h: {domain: int}}
-  let: {s: ($pow 2 t)}
-  rules: {r: ($lt ($mul h h) ($add t 1))}
-  requires: {q: {term: ($sub h 1), when: [($gt ($add h 1) 0)], domain: int}}
-  accepts: {a: [h, ($mul h ($if ($gt t 0) ($pow 3 t) ($neg t)))]}
+  let: {s: [$pow, 2, t]}
+  rules: {r: [$lt, [$mul, h, h], [$add, t, 1]]}
+  requires: {q: {term: [$sub, h, 1], when: [[$gt, [$add, h, 1], 0]], domain: int}}
+  accepts: {a: [h, [$mul, h, [$if, [$gt, t, 0], [$pow, 3, t], [$neg, t]]]]}
 instances: {i: {t: 1}}
 `;
     const system = resolvedCase(text).system;
@@ -50,10 +50,10 @@ instances: {i: {t: 1}}
     );
     expect(checks).toEqual([
       "accepts.a[1] call",
-      "accepts.a[1].$mul[1].$if[1] parameter ($gt t 0)",
-      "accepts.a[1].$mul[1].$if[2] parameter ($le t 0)",
+      "accepts.a[1].$mul[1].$if[1] parameter [$gt, t, 0]",
+      "accepts.a[1].$mul[1].$if[2] parameter [$le, t, 0]",
       "let.s parameter",
-      "requires.q.term call ($gt ($add h 1) 0)",
+      "requires.q.term call [$gt, [$add, h, 1], 0]",
       "requires.q.when[0].$gt[0] call",
       "rules.r.$lt[0] call",
       "rules.r.$lt[1] parameter",
@@ -111,7 +111,7 @@ describe("values are bounded", () => {
     const small = fc.bigInt({ min: -(1n << 15n), max: 1n << 15n });
     await fc.assert(
       fc.property(small, small, fc.bigInt({ min: 1n, max: 1n << 15n }), small, (k, t, w, c) => {
-        const r = runCase(caseText(`($add ($mul w t ${k}) ${c})`, t, w), L0);
+        const r = runCase(caseText(`[$add, [$mul, w, t, ${k}], ${c}]`, t, w), L0);
         expect(at(r, "instances", "i", "outcome")).toBe('"instantiated"');
         const y = [w, w * t * k + c];
         const failures = y.flatMap((v, i) =>
@@ -130,8 +130,8 @@ describe("values are bounded", () => {
 
   it("one value pushed past the bound gives `bound` at its node, at the stage of its binding time", async () => {
     const arbNode = fc.oneof(
-      arbProduct.map(({ p, q, past }) => ({ p, past, node: (a: string) => `($mul ${a} ${q})` })),
-      arbPower.map(({ p, k, past }) => ({ p, past, node: (a: string) => `($pow ${a} ${k})` })),
+      arbProduct.map(({ p, q, past }) => ({ p, past, node: (a: string) => `[$mul, ${a}, ${q}]` })),
+      arbPower.map(({ p, k, past }) => ({ p, past, node: (a: string) => `[$pow, ${a}, ${k}]` })),
     );
     await fc.assert(
       fc.property(fc.constantFrom<Stage>("constant", "parameter", "call"), arbNode, (stage, { p, past, node }) => {

@@ -1,17 +1,18 @@
 /**
  * Stage 1, read (spec/stages.md): a case's text to the tree of the document, or read's problems.
  *
- * Read checks every position of spec/format.md's Reading a case: keys, kinds, number atoms, names, and each
- * expression's S-expression form. It looks no further into a position that has a problem, and nothing here
+ * Read checks every position of spec/format.md's Reading a case: keys, kinds, number atoms, names, and every
+ * term of each expression (expr.ts). It looks no further into a position that has a problem, and nothing here
  * knows what a name refers to. The tree it gives, a {@link CaseTree}, keeps each entry's path, so that every
  * later stage reports at a path into the case.
  *
  * @module
  */
+
+import { type Expr, readExpr } from "./expr.js";
 import { CASE, CONTRACT, itemPath, keyPath, type Path } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
-import { type Expr, parseExpr } from "./sexpr.js";
 import { isNameToken, isReserved } from "./syntax.js";
 import { isYamlFailure, readYaml, type YNode } from "./yaml.js";
 
@@ -191,24 +192,7 @@ class Reader {
   }
 
   expr(node: YNode, at: Path): Read<Expr> {
-    switch (node.kind) {
-      case "int":
-        return { kind: "number", value: Rat.of(node.value), at };
-      case "str": {
-        const r = parseExpr(node.value, at);
-        if ("expr" in r) return r.expr;
-        this.problems.push(...r.problems);
-        return BAD;
-      }
-      case "bool":
-      case "null":
-        return this.problem(at, "reserved_name", `a YAML ${node.kind} is not an expression`);
-      case "float":
-        return this.problem(at, "syntax", `'${node.text}' is not a number atom: no decimal fractions`);
-      case "seq":
-      case "map":
-        return this.problem(at, "wrong_kind", "an expression is S-expression text, or an integer");
-    }
+    return readExpr(node, at, this.problems) ?? BAD;
   }
 
   word(node: YNode, at: Path): Read<At<string>> {

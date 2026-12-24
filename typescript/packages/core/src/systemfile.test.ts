@@ -33,8 +33,8 @@ const EXAMPLE = `
 contract:
   params: {tile: {domain: int_ge_1}}
   for_some: {h: {domain: int, ge: 1}}
-  accepts: {x: [($add ($mul h tile) 2)]}
-  yields: {y: [($div 64 tile)]}
+  accepts: {x: [[$add, [$mul, h, tile], 2]]}
+  yields: {y: [[$div, 64, tile]]}
 instances:
   t32: {tile: 32}
 `;
@@ -70,14 +70,14 @@ contract:
   params: {k: {domain: int}}
   for_some: {h: {domain: int, ge: 1}, w: {domain: int}}
   let:
-    s: ($if ($gt k 0) ($ratio h k))
-    m: {be: ($mod h 4), domain: int, ge: 0}
+    s: [$if, [$gt, k, 0], [$ratio, h, k]]
+    m: {be: [$mod, h, 4], domain: int, ge: 0}
   rules:
-    tall: ($ge h w)
-    same: ($eq w ($div h 4))
-  requires: {q: {term: ($ceil ($ratio h 2)), domain: int, when: [($gt ($mul 2 k) 1)]}}
+    tall: [$ge, h, w]
+    same: [$eq, w, [$div, h, 4]]
+  requires: {q: {term: [$ceil, [$ratio, h, 2]], domain: int, when: [[$gt, [$mul, 2, k], 1]]}}
   accepts: {x: [h, w]}
-  yields: {y: [s, m, ($floor ($ratio h 4))]}
+  yields: {y: [s, m, [$floor, [$ratio, h, 4]]]}
 instances: {k2: {k: 2}}
 invocations: {i: {instance: k2, shapes: {x: [8, 2]}}}
 `;
@@ -87,9 +87,9 @@ const GUARDS = `
 contract:
   params: {t: {domain: rat}}
   for_some: {h: {domain: int}}
-  requires: {q: {term: ($ratio 1 h), domain: rat, when: [($gt ($mul h 2) 0)]}}
+  requires: {q: {term: [$ratio, 1, h], domain: rat, when: [[$gt, [$mul, h, 2], 0]]}}
   accepts: {x: [h]}
-  yields: {y: [($if ($gt ($add t 1) 0) ($ratio 6 t) 1), ($if ($lt ($add t 1) 0) 1 ($ratio 6 t)), ($pow h ($sub h h))]}
+  yields: {y: [[$if, [$gt, [$add, t, 1], 0], [$ratio, 6, t], 1], [$if, [$lt, [$add, t, 1], 0], 1, [$ratio, 6, t]], [$pow, h, [$sub, h, h]]]}
 instances: {i: {t: 1}}
 invocations: {three: {instance: i, shapes: {x: [3]}}}
 `;
@@ -183,7 +183,7 @@ describe("systemData", () => {
 
   it("writes each accepted shape's number of dims, in the order written, a shape with none included", () => {
     const d = systemData(
-      resolvedCase("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, h], e: [], a: [($add h 1)]}}\n"),
+      resolvedCase("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, h], e: [], a: [[$add, h, 1]]}}\n"),
     );
     expect(Object.keys(d)).toEqual([
       "params",
@@ -204,7 +204,7 @@ describe("systemData", () => {
   it("leaves rem: 0 out of a membership, and writes a $ceil's division as written, its term at at a $ceil", () => {
     const d = systemData(
       resolvedCase(
-        "contract: {for_some: {h: {domain: int, mod: 4, rem: 0}}, accepts: {x: [h, ($ceil ($ratio h 3))]}}\n",
+        "contract: {for_some: {h: {domain: int, mod: 4, rem: 0}}, accepts: {x: [h, [$ceil, [$ratio, h, 3]]]}}\n",
       ),
     );
     expect(d.variables).toEqual({ h: { domain: "int", mod: expect.anything() } });
@@ -351,13 +351,13 @@ invocations: {i: {shapes: {x: [2, 3]}}}
       expect(good).toContain(from);
       return loadError(good.replace(from, to));
     };
-    expect(asText('when: [[$lt, {term: "yields.y[2].$pow[1]"}, 0]]', 'when: ["($lt ($sub h h) 0)"]')).toBe(
+    expect(asText('when: [[$lt, {term: "yields.y[2].$pow[1]"}, 0]]', 'when: ["[$lt, [$sub, h, h], 0]"]')).toBe(
       "system.requirements[6].when[0]",
     );
     expect(
       asText(
         'membership: {domain: rat}\n      when: [[$gt, {term: "requires.q.when[0].$gt[0]"}, 0]]',
-        'membership: {domain: rat}\n      when: ["($gt ($mul h 2) 0)"]',
+        'membership: {domain: rat}\n      when: ["[$gt, [$mul, h, 2], 0]"]',
       ),
     ).toBe("system.checks[2].when[0]");
     expect(

@@ -88,8 +88,8 @@ impl Path {
         Path(format!("{}[{i}]", self.0))
     }
 
-    /// The term path to argument `i` of the list expression at this path,
-    /// whose first token, its operator or relation as written, is `op`:
+    /// The term path to argument `i` of the term at this path, whose
+    /// operator or relation is `op`:
     /// `.op[i]`, with `i` counted from 0, the operator not counted.
     pub fn step(
         &self,

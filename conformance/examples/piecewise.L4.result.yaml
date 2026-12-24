@@ -10,25 +10,25 @@ signature:
 determination:
   outcome: solvable                             # four cases: two pieces of the if, then two of the abs
   cases:
-    - when: ["($gt pad 0)", "($ge ($sub w 4) 0)"]
+    - when: [[$gt, pad, 0], [$ge, [$sub, w, 4], 0]]
       bindings:
         - {unknown: c, at: "accepts.x[2]", round: 0}
         - {unknown: h, at: "accepts.x[0]", round: 1}
         - {unknown: w, at: "accepts.x[1]", round: 2}
       checks: ["accepts.x[3]"]
-    - when: ["($gt pad 0)", "($lt ($sub w 4) 0)"]
+    - when: [[$gt, pad, 0], [$lt, [$sub, w, 4], 0]]
       bindings:
         - {unknown: c, at: "accepts.x[2]", round: 0}
         - {unknown: h, at: "accepts.x[0]", round: 1}
         - {unknown: w, at: "accepts.x[1]", round: 2}
       checks: ["accepts.x[3]"]
-    - when: ["($le pad 0)", "($ge ($sub w 4) 0)"]
+    - when: [[$le, pad, 0], [$ge, [$sub, w, 4], 0]]
       bindings:
         - {unknown: c, at: "accepts.x[2]", round: 0}
         - {unknown: h, at: "accepts.x[0]", round: 1}
         - {unknown: w, at: "accepts.x[1]", round: 2}
       checks: ["accepts.x[3]"]
-    - when: ["($le pad 0)", "($lt ($sub w 4) 0)"]
+    - when: [[$le, pad, 0], [$lt, [$sub, w, 4], 0]]
       bindings:
         - {unknown: c, at: "accepts.x[2]", round: 0}
         - {unknown: h, at: "accepts.x[0]", round: 1}
@@ -37,7 +37,7 @@ determination:
 template:
   implied: []
   determinacy:
-    - {at: "accepts.x[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: ["($le pad 0)"]}   # s, to solve h
+    - {at: "accepts.x[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$le, pad, 0]]}   # s, to solve h
   call:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
@@ -59,7 +59,7 @@ invocations:
   tall:
     outcome: rejected
     failures:                                   # both cases are taken, and both report it
-      - {check: equality, at: "accepts.x[3]", value: 6}           # ($max 6 5)
+      - {check: equality, at: "accepts.x[3]", value: 6}           # [$max, 6, 5]
   long:
     outcome: rejected
     failures:                                   # the two cases share no failure

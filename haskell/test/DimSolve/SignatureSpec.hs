@@ -18,10 +18,10 @@ import DimSolve.Membership (
  )
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Operand (guardExpr, integers, ratGt0, ratNe0)
+import DimSolve.Out (renderExpr)
 import DimSolve.Path (inDocument, renderPath)
 import DimSolve.Plan (SolverLevel (..), determine)
 import DimSolve.Resolve
-import DimSolve.SExpr (renderSExpr)
 import DimSolve.Signature
 import DimSolve.Syntax
 import DimSolve.System (purify)
@@ -246,7 +246,7 @@ rendered :: [ImpliedRule] -> [(Text, Membership, [Text], [Text])]
 rendered = map $ \i ->
     ( renderPath (impliedAt i)
     , impliedMembership i
-    , map (renderSExpr . exprSExpr) (impliedWhen i)
+    , map renderExpr (impliedWhen i)
     , map nameText (impliedReads i)
     )
 
@@ -275,16 +275,18 @@ tests =
             "the operators' requirements"
             [ testCase "a parameter-time divisor: rat_ne_0 for $ratio, rat_gt_0 for $div and $mod" $
                 implies
-                    [declarations, "accepts: {a: [($ratio h t), ($div 1 ($add t 1)), ($ratio t 2), ($ratio t h)]}"]
+                    [ declarations
+                    , "accepts: {a: [[$ratio, h, t], [$div, 1, [$add, t, 1]], [$ratio, t, 2], [$ratio, t, h]]}"
+                    ]
                     [ ("accepts.a[0].$ratio[1]", ratNe0, [], ["t"])
                     , ("accepts.a[1].$div[1]", ratGt0, [], ["t"])
                     ]
             , testCase "a power: an integer exponent, and a base not 0 under a negative one" $
                 implies
                     [ declarations
-                    , "accepts: {a: [($pow t k), ($pow 2 k), ($pow k 3), ($pow ($add t 1) -2), ($pow h k)]}"
+                    , "accepts: {a: [[$pow, t, k], [$pow, 2, k], [$pow, k, 3], [$pow, [$add, t, 1], -2], [$pow, h, k]]}"
                     ]
-                    [ ("accepts.a[0].$pow[0]", ratNe0, ["($lt k 0)"], ["k", "t"])
+                    [ ("accepts.a[0].$pow[0]", ratNe0, ["[$lt, k, 0]"], ["k", "t"])
                     , ("accepts.a[0].$pow[1]", integers, [], ["k"])
                     , ("accepts.a[1].$pow[1]", integers, [], ["k"])
                     , ("accepts.a[3].$pow[0]", ratNe0, [], ["t"])
@@ -293,23 +295,23 @@ tests =
             , testCase "an $if's condition guards its branches" $
                 implies
                     [ declarations
-                    , "accepts: {a: [($if ($gt t 0) ($ratio 1 t) 0), ($if ($gt t 0) 0 ($ratio 1 t)), ($if ($gt h 0) ($ratio 1 t) 0)]}"
+                    , "accepts: {a: [[$if, [$gt, t, 0], [$ratio, 1, t], 0], [$if, [$gt, t, 0], 0, [$ratio, 1, t]], [$if, [$gt, h, 0], [$ratio, 1, t], 0]]}"
                     ]
-                    [ ("accepts.a[0].$if[1].$ratio[1]", ratNe0, ["($gt t 0)"], ["t"])
-                    , ("accepts.a[1].$if[2].$ratio[1]", ratNe0, ["($le t 0)"], ["t"])
+                    [ ("accepts.a[0].$if[1].$ratio[1]", ratNe0, ["[$gt, t, 0]"], ["t"])
+                    , ("accepts.a[1].$if[2].$ratio[1]", ratNe0, ["[$le, t, 0]"], ["t"])
                     ]
             , testCase "a requirement reads parameters through syms" $
                 implies
                     [ declarations
-                    , "let: {s: ($sub t k), w: {be: ($ratio h s), domain: rat}}"
-                    , "accepts: {a: [($ratio 1 s), w]}"
+                    , "let: {s: [$sub, t, k], w: {be: [$ratio, h, s], domain: rat}}"
+                    , "accepts: {a: [[$ratio, 1, s], w]}"
                     ]
                     [ ("accepts.a[0].$ratio[1]", ratNe0, [], ["k", "t"])
                     , ("let.w.be.$ratio[1]", ratNe0, [], ["k", "t"])
                     ]
             , testCase "unpruned, the signature lists what the memberships cover, too" $
                 implies
-                    [declarations, "accepts: {a: [($ratio 1 u), ($pow 2 u), ($ratio 1 t)]}"]
+                    [declarations, "accepts: {a: [[$ratio, 1, u], [$pow, 2, u], [$ratio, 1, t]]}"]
                     [ ("accepts.a[0].$ratio[1]", ratNe0, [], ["u"])
                     , ("accepts.a[1].$pow[1]", integers, [], ["u"])
                     , ("accepts.a[2].$ratio[1]", ratNe0, [], ["t"])
@@ -322,9 +324,9 @@ tests =
             , testCase "a position's membership: a sym's declared one, and a yielded dim's" $
                 implies
                     [ declarations
-                    , "let: {s: {be: ($mul t 2), domain: int}, c: {be: 3, domain: int}, v: {be: h, domain: int}}"
+                    , "let: {s: {be: [$mul, t, 2], domain: int}, c: {be: 3, domain: int}, v: {be: h, domain: int}}"
                     , "accepts: {a: [h]}"
-                    , "yields: {y: [($add t k), u, 2, ($add h 1)]}"
+                    , "yields: {y: [[$add, t, k], u, 2, [$add, h, 1]]}"
                     ]
                     [ ("let.s", integers, [], ["t"])
                     , ("yields.y[0]", dimMembership, [], ["k", "t"])
@@ -335,24 +337,24 @@ tests =
             , testCase "a declared requirement covers an implied rule" $
                 prunes
                     [ declarations
-                    , "requires: {t_ok: {term: t, domain: rat, gt: 0}, s_ok: {term: ($sub t k), domain: rat, ne: 0, when: [($gt t 0)]}}"
-                    , "accepts: {a: [($ratio 1 t), ($ratio 1 ($sub t k)), ($if ($gt t 0) ($ratio 2 ($sub t k)))]}"
+                    , "requires: {t_ok: {term: t, domain: rat, gt: 0}, s_ok: {term: [$sub, t, k], domain: rat, ne: 0, when: [[$gt, t, 0]]}}"
+                    , "accepts: {a: [[$ratio, 1, t], [$ratio, 1, [$sub, t, k]], [$if, [$gt, t, 0], [$ratio, 2, [$sub, t, k]]]]}"
                     ]
                     ["accepts.a[1].$ratio[1]"]
             , testCase "a declared requirement's guards guard its own term and later guards" $
                 implies
                     [ declarations
-                    , "requires: {q: {term: ($ratio 1 t), domain: rat, when: [($gt k 0), ($gt ($ratio 1 k) 0)]}}"
+                    , "requires: {q: {term: [$ratio, 1, t], domain: rat, when: [[$gt, k, 0], [$gt, [$ratio, 1, k], 0]]}}"
                     , "accepts: {a: [h]}"
                     ]
-                    [ ("requires.q.term.$ratio[1]", ratNe0, ["($gt k 0)", "($gt ($ratio 1 k) 0)"], ["k", "t"])
-                    , ("requires.q.when[1].$gt[0].$ratio[1]", ratNe0, ["($gt k 0)"], ["k"])
+                    [ ("requires.q.term.$ratio[1]", ratNe0, ["[$gt, k, 0]", "[$gt, [$ratio, 1, k], 0]"], ["k", "t"])
+                    , ("requires.q.when[1].$gt[0].$ratio[1]", ratNe0, ["[$gt, k, 0]"], ["k"])
                     ]
             , testCase "the signature names the declared requirements over parameters alone" $ do
                 let r =
                         problemOf
                             [ declarations
-                            , "requires: {z: {term: t, domain: rat}, b: {term: k, domain: int}, h_ok: {term: h, domain: int, when: [($gt t 0)]}}"
+                            , "requires: {z: {term: t, domain: rat}, b: {term: k, domain: int}, h_ok: {term: h, domain: int, when: [[$gt, t, 0]]}}"
                             , "accepts: {a: [h]}"
                             ]
                 map nameText (signatureRequires (signature r)) @?= ["b", "z"]
@@ -360,34 +362,34 @@ tests =
                 let r =
                         problemOf
                             [ declarations
-                            , "rules: {one: ($lt 1 2), with_t: ($lt 1 t)}"
-                            , "requires: {two: {term: ($mul 1 2), domain: int}, with_k: {term: ($mul 2 k), domain: int}}"
+                            , "rules: {one: [$lt, 1, 2], with_t: [$lt, 1, t]}"
+                            , "requires: {two: {term: [$mul, 1, 2], domain: int}, with_k: {term: [$mul, 2, k], domain: int}}"
                             , "accepts: {a: [h]}"
                             ]
                 (map nameText (signatureRules (signature r)), map nameText (signatureRequires (signature r)))
                     @?= (["with_t"], ["with_k"])
             , testCase "a parameter's membership covers a requirement on its name" $
                 prunes
-                    [declarations, "accepts: {a: [($ratio 1 u), ($pow 2 u), ($ratio 1 t)]}"]
+                    [declarations, "accepts: {a: [[$ratio, 1, u], [$pow, 2, u], [$ratio, 1, t]]}"]
                     ["accepts.a[2].$ratio[1]"]
             , testCase "a requirement covers a later one: an exact match, a weaker one, a guarded one" $
                 prunes
                     [ declarations
-                    , "accepts: {a: [($div 1 t), ($ratio 2 t), ($if ($gt k 0) ($ratio 3 t)), ($ratio 4 ($add t 1)), ($ratio 5 ($add t 1))]}"
+                    , "accepts: {a: [[$div, 1, t], [$ratio, 2, t], [$if, [$gt, k, 0], [$ratio, 3, t]], [$ratio, 4, [$add, t, 1]], [$ratio, 5, [$add, t, 1]]]}"
                     ]
                     ["accepts.a[0].$div[1]", "accepts.a[3].$ratio[1]"]
             , testCase "only a requirement kept before covers, in the order of the paths" $
                 prunes
                     [ declarations
-                    , "accepts: {a: [($ratio 2 t), ($div 1 t), ($ratio 3 ($sub t 1)), ($ratio 4 ($sub t 1))]}"
+                    , "accepts: {a: [[$ratio, 2, t], [$div, 1, t], [$ratio, 3, [$sub, t, 1]], [$ratio, 4, [$sub, t, 1]]]}"
                     ]
                     ["accepts.a[0].$ratio[1]", "accepts.a[1].$div[1]", "accepts.a[2].$ratio[1]"]
             , testCase "a guarded requirement doesn't cover an unguarded one" $
                 prunes
-                    [declarations, "accepts: {a: [($if ($gt k 0) ($ratio 3 t)), ($ratio 2 t)]}"]
+                    [declarations, "accepts: {a: [[$if, [$gt, k, 0], [$ratio, 3, t]], [$ratio, 2, t]]}"]
                     ["accepts.a[0].$if[1].$ratio[1]", "accepts.a[1].$ratio[1]"]
             , testCase "binding times" $ do
-                let lets = "let: {s: ($mul t 2), z: ($add 1 2)}"
+                let lets = "let: {s: [$mul, t, 2], z: [$add, 1, 2]}"
                     r = problemOf [declarations, lets, "accepts: {a: [h]}"]
                 map (bindingTime r . Ref . either (error . show) id . mkName) ["z", "s", "h", "t"]
                     @?= [ConstantTime, ParameterTime, CallTime, ParameterTime]

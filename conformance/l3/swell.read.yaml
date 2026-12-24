@@ -7,10 +7,10 @@ contract:
     a: {domain: rat}
     b: {domain: int}
     c: {domain: int, ge: 1}
-  rules: {r1: "($eq a ($ceil ($ratio ($mul 2 c) k)))"}
+  rules: {r1: [$eq, a, [$ceil, [$ratio, [$mul, 2, c], k]]]}
   accepts:
-    x: ["($add ($div ($add c a) 3) ($mod ($add c a) 3))", "($add b ($floor ($mul s b)))", "($div ($add c a) 3)", "($mod ($neg ($ratio ($sub a b) ($add k 1))) 1)"]
+    x: [[$add, [$div, [$add, c, a], 3], [$mod, [$add, c, a], 3]], [$add, b, [$floor, [$mul, s, b]]], [$div, [$add, c, a], 3], [$mod, [$neg, [$ratio, [$sub, a, b], [$add, k, 1]]], 1]]
   yields:
-    y: ["($add ($mod a 2) ($div b 3) 1)"]
+    y: [[$add, [$mod, a, 2], [$div, b, 3], 1]]
 instances:
   i: {k: 3, s: 2}

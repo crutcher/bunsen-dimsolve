@@ -3,11 +3,11 @@ contract:
   for_some:
     max: {domain: int, ge: 1}
     div: {domain: int, ge: 1}
-  let: {abs: "($add max div)"}
+  let: {abs: [$add, max, div]}
   accepts:
     x: [max, div]
   yields:
-    y: ["($max max div)", abs]
+    y: [[$max, max, div], abs]
 invocations:
   pair:
     shapes:

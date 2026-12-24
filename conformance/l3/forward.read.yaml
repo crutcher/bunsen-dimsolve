@@ -3,10 +3,10 @@ contract:
   for_some:
     n: {domain: int, ge: 1}
   accepts:
-    x: ["($add n 1)"]
-    y: ["($div n 2)"]
+    x: [[$add, n, 1]]
+    y: [[$div, n, 2]]
   yields:
-    z: ["($add ($mod n 2) 1)"]
+    z: [[$add, [$mod, n, 2], 1]]
 invocations:
   fits:
     shapes:

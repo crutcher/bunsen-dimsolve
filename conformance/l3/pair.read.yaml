@@ -5,9 +5,9 @@ contract:
   for_some:
     h: {domain: int, ge: 1}
   accepts:
-    a: ["($mod h tile)", "($div h tile)"]
+    a: [[$mod, h, tile], [$div, h, tile]]
   yields:
-    y: ["($sub h 1)"]
+    y: [[$sub, h, 1]]
 instances:
   base: {tile: 8}
 invocations:

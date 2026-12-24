@@ -15,9 +15,9 @@ contract:
     c_: {domain: int}
     if: {domain: int}
   let:
-    type: ($add n 1)
+    type: [$add, n, 1]
   rules:
-    On: ($eq n 1)
+    On: [$eq, n, 1]
   accepts:
     a: [off, n]
-    y: [($add off 1)]
+    y: [[$add, off, 1]]

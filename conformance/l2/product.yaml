@@ -6,4 +6,4 @@ contract:
     h: {domain: int}
     w: {domain: int}
   accepts:
-    a: [($mul h w), ($add h w)]
+    a: [[$mul, h, w], [$add, h, w]]
