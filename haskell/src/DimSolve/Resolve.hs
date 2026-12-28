@@ -25,6 +25,8 @@ module DimSolve.Resolve (
     Resolved,
     resolvedParams,
     resolvedVariables,
+    resolvedWitnesses,
+    publicVariables,
     resolvedSyms,
     resolvedRules,
     resolvedRequires,
@@ -48,11 +50,21 @@ module DimSolve.Resolve (
 import Data.List (nub)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, isJust, isNothing, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Set qualified as Set
 import DimSolve.Diagnostic
 import DimSolve.Eval (OperatorError (..), applyOperator, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership, Owner (..), dimMembership, fromWritten, member)
+import DimSolve.Membership (
+    Membership,
+    Owner (..),
+    Witness (..),
+    Written (..),
+    dimMembership,
+    fromWritten,
+    member,
+    parseWitness,
+ )
 import DimSolve.Operand (
     Computed (..),
     Guard,
@@ -69,6 +81,7 @@ import DimSolve.Syntax
 
 {- $setup
 >>> import DimSolve.Diagnostic (renderDiagnostic)
+>>> import DimSolve.Expr (nameText)
 >>> import DimSolve.Path (inDocument, renderPath)
 >>> import DimSolve.Syntax (readCase)
 -}
@@ -126,6 +139,13 @@ data Resolved = Resolved
     -- ^ The parameters, or none.
     , resolvedVariables :: Named Membership
     -- ^ The variables.
+    , resolvedWitnesses :: Named Witness
+    {- ^ Each variable's witness, in the order of @for_some@: its own @witness@
+    key, or else, by default, 'Public' for a variable named anywhere in a dim of
+    @accepts@ or @yields@, and 'Internal' for any other (@spec/format.md@,
+    Membership). A name in a dim counts only where it is written there: a
+    variable that a dim reads only through a sym is not named in it.
+    -}
     , resolvedSyms :: Named Sym
     -- ^ The syms, in order.
     , resolvedRules :: Named Expr
@@ -142,6 +162,16 @@ data Resolved = Resolved
     -- ^ The invocations.
     }
     deriving stock (Eq, Show)
+
+{- | The public variables, in the order of @for_some@: those whose values an
+accepted invocation's witness gives.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {for_some: {b: {domain: int}, n: {domain: int}, g: {domain: int, witness: internal}, z: {domain: int, witness: public}}, let: {s: [$mul, n, 2]}, accepts: {x: [b, s, g]}}")
+>>> map nameText (publicVariables r)
+["b","z"]
+-}
+publicVariables :: Resolved -> [Name]
+publicVariables r = [v | (v, Public) <- resolvedWitnesses r]
 
 -- | What a name of the expression namespace refers to, if anything.
 kindOf :: Resolved -> Name -> Maybe Kind
@@ -197,6 +227,7 @@ resolve (Case written instances invocations) =
             *> ( Resolved
                     <$> traverse (membershipAt InParams paramsPath) params
                     <*> traverse (membershipAt InForSome forSomePath) (contractForSome c)
+                    <*> pure witnesses
                     <*> traverse sym (contractLet c)
                     <*> pure (contractRules c)
                     <*> traverse required (contractRequires c)
@@ -227,6 +258,19 @@ resolve (Case written instances invocations) =
     hasParams = isJust (contractParams c)
     hasInstances = isJust instances
     sections = [("accepts", contractAccepts c), ("yields", contractYields c)]
+
+    -- Each variable's witness: its own key, or else public exactly when a dim names it.
+    witnesses =
+        [ (n, fromMaybe byOrigin (writtenWitness w >>= parseWitness))
+        | (n, w) <- contractForSome c
+        , let byOrigin = if n `Set.member` namedInDims then Public else Internal
+        ]
+    namedInDims = Set.fromList [n | (_, shapes) <- sections, (_, dims) <- shapes, e <- dims, n <- namesIn e]
+    namesIn = \case
+        Number _ -> []
+        Ref n -> [n]
+        Apply _ args -> concatMap namesIn args
+        Compare _ a b -> namesIn a <> namesIn b
 
     -- The expression namespace, first definitions first.
     scope :: Map Name Scoped

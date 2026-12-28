@@ -81,7 +81,7 @@ import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (catMaybes, isNothing)
+import Data.Maybe (catMaybes, fromMaybe, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -89,7 +89,7 @@ import Data.Text.Read (decimal)
 import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic
 import DimSolve.Expr
-import DimSolve.Membership (Membership (..), Written (..))
+import DimSolve.Membership (Witness (..), Written (..), witnessWord)
 import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
@@ -198,13 +198,13 @@ treeOut (Case c instances invocations) =
 
 -- | A membership's keys, as written, in the format's order.
 writtenFields :: Written -> [(Text, Out)]
-writtenFields (Written d ge gt le lt ne md rm lat) =
+writtenFields (Written d ge gt le lt ne md rm wit) =
     ("domain", OText d)
         : [ (k, ONumber q)
           | (k, Just q) <-
                 [("ge", ge), ("gt", gt), ("le", le), ("lt", lt), ("ne", ne), ("mod", md), ("rem", rm)]
           ]
-            <> [("latent", OBool b) | Just b <- [lat]]
+            <> [("witness", OText w) | Just w <- [wit]]
 
 {- | Read's output for a case's text: its tree, or read's problems.
 
@@ -301,7 +301,7 @@ systemOut :: Resolved -> Out
 systemOut r =
     OMap $
         [ ("params", names membershipOut (resolvedParams r))
-        , ("variables", names variableOut (resolvedVariables r))
+        , ("variables", OMap [(nameText n, variableOut n m) | (n, m) <- resolvedVariables r])
         , ("accepts", names (ONumber . fromIntegral . length) (resolvedAccepts r))
         , ("syms", OList (map symOut (resolvedSyms r)))
         , ("terms", OMap [(renderPath (definedAt d), termOut d) | d <- written])
@@ -345,9 +345,10 @@ systemOut r =
     definedOut n = case definedBy <$> Map.lookup n index of
         Just (Same o) -> operand o
         _ -> OMap [("term", pathOut (nodePath s n))]
-    variableOut m = case membershipOut m of
-        OMap kvs | membershipLatent m -> OMap (kvs <> [("latent", OBool True)])
-        o -> o
+    -- A variable's membership, with @witness: internal@ when it is internal; a public one's is never written.
+    variableOut n m = case (membershipOut m, lookup n (resolvedWitnesses r)) of
+        (OMap kvs, Just Internal) -> OMap (kvs <> [("witness", OText (witnessWord Internal))])
+        (o, _) -> o
     symOut (n, sym) =
         OMap $
             [("name", OText (nameText n)), ("be", definedOut (SymNode n))]
@@ -582,7 +583,7 @@ namedOf what f n = do
 -- | A membership's keys.
 writtenOf :: Text -> Node -> Load Written
 writtenOf what n = do
-    es <- recordOf what ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent"] n
+    es <- recordOf what ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "witness"] n
     let number k = traverse (numberOf (what <> "." <> k)) (lookup k es)
     Written
         <$> (field what "domain" es >>= textOf (what <> ".domain"))
@@ -593,11 +594,7 @@ writtenOf what n = do
         <*> number "ne"
         <*> number "mod"
         <*> number "rem"
-        <*> traverse latent (lookup "latent" es)
-  where
-    latent (Node _ v) = case v of
-        Scalar (YBool b) -> pure b
-        _ -> loadFail (what <> ".latent is not a bool")
+        <*> traverse (textOf (what <> ".witness")) (lookup "witness" es)
 
 -- | The terms, by path.
 type Terms = Map Text Node
@@ -688,7 +685,9 @@ caseOf node = do
     terms <- Map.fromList <$> (required "terms" >>= entriesOf "terms")
     let expr = exprOf terms []
     params <- required "params" >>= namedOf "params" writtenOf
-    variables <- required "variables" >>= namedOf "variables" writtenOf
+    -- A variable without @witness@ is public: the system never writes that, whatever the default would be.
+    variables <-
+        map (fmap publicUnlessMarked) <$> (required "variables" >>= namedOf "variables" writtenOf)
     shapes <- required "accepts" >>= namedOf "accepts" countOf
     syms <- required "syms" >>= itemsOf "syms" >>= traverse (sym expr)
     yields <- required "yields" >>= namedOf "yields" (\w n -> itemsOf w n >>= traverse expr)
@@ -729,6 +728,7 @@ caseOf node = do
             }
   where
     isJust' = maybe False (const True)
+    publicUnlessMarked w = w{writtenWitness = Just (fromMaybe (witnessWord Public) (writtenWitness w))}
     countOf what n = do
         q <- numberOf what n
         unless (q >= 0 && q == fromInteger (round q)) (loadFail (what <> " is not a number of dims"))

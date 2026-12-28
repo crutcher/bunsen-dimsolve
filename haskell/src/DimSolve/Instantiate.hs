@@ -20,7 +20,8 @@ parameter values of one instance.
   ('conditions'), and the blocks whose determinant reads parameters
   ('blockTime'), which must be nonsingular. When some fail, the instance
   'LeavesFree' the variables whose inversion or block needs one, and those
-  defined from them, directly or not, in every case. Then it checks the value
+  defined from them, directly or not, in every case, and names the public
+  ones. Then it checks the value
   each quotient over a variable must take, where the parameters give it: a case
   where one is 0 is dropped, and when every case is, the instance is
   'Vacuous', at the first such quotient in path order of the first case.
@@ -216,7 +217,10 @@ contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
 data Unsettled
     = -- | Its values are outside the parameter domain.
       Refused Refusal
-    | -- | A determinacy condition fails: the variables left free, sorted.
+    | {- | A determinacy condition fails: the public variables left free, sorted.
+      An internal variable left free makes the instance undetermined too, but
+      is never named.
+      -}
       LeavesFree [Name]
     | -- | No input can be accepted: the quotient whose value must be nonzero, and is 0.
       Vacuous Path
@@ -273,7 +277,7 @@ instantiate
 instantiate r cases values
     | Just x <- refusalWith r existing values = Left (Refused x)
     | free@(_ : _) <- concat [vs | Left (CaseFree vs) <- settled] =
-        Left (LeavesFree (Set.toList (Set.fromList free)))
+        Left (LeavesFree (Set.toList (Set.fromList (filter (`elem` publicVariables r) free))))
     | otherwise = case nonEmpty [c | Right c <- settled] of
         Just cs -> Right cs
         Nothing -> case [at | Left (CaseVacuous at) <- settled] of

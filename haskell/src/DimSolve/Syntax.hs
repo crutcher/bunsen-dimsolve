@@ -234,14 +234,14 @@ domainWord path (Node _ v) = case v of
     Scalar (YStr t) -> pure t
     _ -> problemAt path WrongKind
 
--- | @latent@: a bool.
-latentWord :: Reader Bool
-latentWord path (Node _ v) = case v of
-    Scalar (YBool b) -> pure b
+-- | @witness@: a word, which resolve checks is @public@ or @internal@.
+witnessWord :: Reader Text
+witnessWord path (Node _ v) = case v of
+    Scalar (YStr t) -> pure t
     _ -> problemAt path WrongKind
 
 membershipKeys :: [Text]
-membershipKeys = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent"]
+membershipKeys = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "witness"]
 
 membershipFields :: Fields -> Checked Written
 membershipFields fs =
@@ -254,7 +254,7 @@ membershipFields fs =
         <*> optional "ne" number fs
         <*> optional "mod" number fs
         <*> optional "rem" number fs
-        <*> optional "latent" latentWord fs
+        <*> optional "witness" witnessWord fs
 
 membership :: Reader Written
 membership = record membershipKeys membershipFields

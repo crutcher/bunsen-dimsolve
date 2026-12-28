@@ -1,0 +1,33 @@
+# The result of internal.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 0}
+        - {unknown: u, at: rules.r, round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {at: "rules.r.$eq[0].$mul[0]", membership: {domain: rat, ne: 0}}
+  call: []
+instances:
+  zero: {outcome: undetermined, free: []}
+  two: {outcome: instantiated}
+invocations:
+  even:
+    outcome: accepted
+    witness: {h: 6}
+    shapes:
+      a: [6]
+  odd:
+    outcome: rejected
+    failures:
+      - {check: membership, at: for_some.u, value: "5/2"}

@@ -101,7 +101,6 @@ import DimSolve.Plan (
     blockAt,
     blockReads,
     descend,
-    isLatent,
     needReads,
     solveBlock,
     unknownAt,
@@ -147,9 +146,9 @@ data CasesReport = CasesReport
     { casesAt :: Path
     -- ^ The first piecewise term whose split gave the cases different pieces.
     , casesForced :: Map Name Rational
-    -- ^ Each variable whose clean values in the taken cases are one value, with it.
+    -- ^ Each public variable whose clean values in the taken cases are one value, with it.
     , casesInadmissible :: [Name]
-    -- ^ The variables with a clean value in no taken case, sorted.
+    -- ^ The public variables with a clean value in no taken case, sorted.
     , casesDetail :: [CaseDetail]
     -- ^ Each case's own run, in case order: detail the format never compares.
     }
@@ -169,7 +168,7 @@ data CaseDetail = CaseDetail
 -- | An accepted invocation's solution: the witness, and every shape evaluated.
 data ProcessSolution = ProcessSolution
     { solutionWitness :: Map Name Rational
-    -- ^ Every determined variable's value.
+    -- ^ Every public variable's value, and nothing else: no internal variable's, even by name.
     , solutionShapes :: Named [Rational]
     -- ^ The accepted shapes, as given, then the yielded shapes, evaluated.
     }
@@ -375,9 +374,10 @@ runCase r concrete solver given =
         }
   where
     boundary = nub (sortOn order [f | (f, True) <- failures])
-    -- The determined variables bound: a latent variable's value is never given.
+    -- The public variables bound: an internal variable's value is never given.
     variables =
-        [v | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf), not (isLatent s (VarNode v))]
+        [ v | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf), not (isInternal s (VarNode v))
+        ]
     accepted =
         ProcessSolution
             { solutionWitness = Map.fromList [(v, x) | v <- variables, Just x <- [numberOf (final (VarNode v))]]

@@ -84,7 +84,7 @@ expressions, that resolves.
 -}
 genCase :: Gen Case
 genCase = do
-    memberships <- vectorOf (length params) (toWritten . notLatent <$> genMembership)
+    memberships <- vectorOf (length params) (toWritten <$> genMembership)
     nSyms <- chooseInt (0, 3)
     let syms = map (name "s") [0 .. nSyms - 1]
     lets <- sequence [genTerm (params <> variables <> take i syms) | i <- [0 .. nSyms - 1]]
@@ -101,8 +101,7 @@ genCase = do
         candidate = Case contract (Just []) []
     either (const genCase) (const (pure candidate)) (resolve candidate)
   where
-    notLatent m = m{membershipLatent = False}
-    unbounded = Membership minBound Nothing Nothing Nothing Nothing False
+    unbounded = Membership minBound Nothing Nothing Nothing Nothing
 
 resolved :: Case -> Resolved
 resolved = either (error . show . map renderDiagnostic) id . resolve
@@ -402,7 +401,7 @@ tests =
                     let s = signature r
                     map nameText (signatureRules s) @?= ["centred", "pad_fits"]
                     map nameText (signatureRequires s) @?= ["margin_fits"]
-                    let pyramid = Membership Integers Nothing (Just (Inclusive 1)) (Just (Inclusive 64)) Nothing False
+                    let pyramid = Membership Integers Nothing (Just (Inclusive 1)) (Just (Inclusive 64)) Nothing
                     [(at, m) | (at, m, _, _) <- rendered (prunedImplied r)]
                         @?= [("let.pyramid", pyramid), ("yields.z[3]", dimMembership)]
                     [(at, m, guards) | (at, m, guards, _) <- rendered (discoveredRules r)]

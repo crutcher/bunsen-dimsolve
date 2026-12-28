@@ -89,7 +89,8 @@ name = either (error . show) id . mkName
 a declared requirement under a guard, whose side may be a compound term, a
 sym with a membership, a requirement under an @$if@'s guard or a @$pow@'s, the
 accepted shapes in either order, @params: {}@ and @instances: {}@ when there
-are no parameters, and an invocation.
+are no parameters, a variable's @witness@ written, a public variable named in
+no dim, and an invocation.
 -}
 genStaged :: Gen (Text, Case)
 genStaged = do
@@ -127,6 +128,9 @@ decorate (Case c instances _) = do
               Just (Apply Pow [Apply Add [Ref v, Number 1], Apply Sub [Ref v, Ref v]])
             ]
     emptyInstances <- elements [False, True]
+    let marked = name "marked"
+    witness <- elements [Nothing, Just "public", Just "internal"]
+    withMarked <- elements [False, True]
     let accepts = (if reversed then reverse else id) (contractAccepts c)
         rat = onlyDomain "rat"
         instances' = if emptyInstances && isNothing instances then Just [] else instances
@@ -138,10 +142,16 @@ decorate (Case c instances _) = do
         contract' =
             c
                 { contractParams = if isJust instances' then Just (concat (contractParams c)) else contractParams c
+                , contractForSome =
+                    [(n, if n == v then w{writtenWitness = witness} else w) | (n, w) <- contractForSome c]
+                        <> [(marked, rat{writtenWitness = Just "public"}) | withMarked]
                 , contractLet =
                     contractLet c
                         <> [(name "doubled", Definition (Apply Mul [Ref v, Number 2]) (Just rat)) | withSym]
-                , contractRules = contractRules c <> [(name "small", Compare Lt (Ref v) (Number 100)) | withRule]
+                , contractRules =
+                    contractRules c
+                        <> [(name "small", Compare Lt (Ref v) (Number 100)) | withRule]
+                        <> [(name "marks", Compare Eq (Ref marked) (Apply Add [Ref v, Number 1])) | withMarked]
                 , contractRequires = [(name "shifted", declared) | withRequires]
                 , contractAccepts = accepts
                 , contractYields =
@@ -165,7 +175,7 @@ decorate (Case c instances _) = do
 resolvedOf :: Case -> Resolved
 resolvedOf = either (error . show . map renderDiagnostic) id . resolve
 
--- | The result at each level, without latent and with it, written.
+-- | The result at each level, without @latent@ and with it, written.
 resultsOf :: Resolved -> [Out]
 resultsOf r = [resultOut (solveResolved l r) | l <- solvers]
 
@@ -178,6 +188,14 @@ systemLoads = forAll genStaged $ \(kind, c) ->
         text = renderOut (resolveOut c)
         contract' = caseContract c
         guards = guardsOf r
+        namedInDims =
+            concat [namesIn e | (_, dims) <- contractAccepts contract' <> contractYields contract', e <- dims]
+        isMarkedPublic (n, w) = writtenWitness w == Just "public" && n `notElem` namedInDims
+        namesIn = \case
+            Ref n -> [n]
+            Apply _ args -> concatMap namesIn args
+            Compare _ a b -> namesIn a <> namesIn b
+            Number _ -> []
      in checkCoverage
             . cover 15 (kind == "L0") "L0"
             . cover 15 (kind == "L3") "L3"
@@ -187,6 +205,11 @@ systemLoads = forAll genStaged $ \(kind, c) ->
             . cover 30 (not (null (contractRequires contract'))) "a declared requirement"
             . cover 8 (length (contractAccepts contract') > 1) "two accepted shapes"
             . cover 10 (caseInstances c == Just []) "instances: {}"
+            . cover
+                15
+                (any ((== Just "internal") . writtenWitness . snd) (contractForSome contract'))
+                "witness: internal"
+            . cover 5 (any isMarkedPublic (contractForSome contract')) "witness: public, named in no dim"
             . cover 10 (any ifGuard guards) "a requirement under an $if's guard, a side a term"
             . cover 10 (any powerGuard guards) "a requirement under a $pow's guard, a side a term"
             . cover
@@ -404,9 +427,9 @@ tests =
             , testCase "a membership as written, and an $if in its short form" $
                 renderOut
                     ( readOut
-                        "contract: {for_some: {v: {domain: int_ge_1, rem: 0, latent: false}}, yields: {y: [[$if, [$lt, v, 2]]]}}"
+                        "contract: {for_some: {v: {domain: int_ge_1, rem: 0, witness: public}}, yields: {y: [[$if, [$lt, v, 2]]]}}"
                     )
-                    @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, latent: false}\n  yields:\n    y: [[$if, [$lt, v, 2]]]\n"
+                    @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, witness: public}\n  yields:\n    y: [[$if, [$lt, v, 2]]]\n"
             , testCase "a tree with problems loads as them" $
                 fmap
                     (\case StagedProblems ps -> Just ps; _ -> Nothing)

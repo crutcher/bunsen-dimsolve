@@ -213,7 +213,8 @@ data AffineCase = AffineCase Planned [[RatFun Text]]
 {- | A contract of affine dims, built from a witness: up to three variables,
 and as many dims or one more, each a sum of a constant and, for each
 variable, nothing, a small multiple, the variable twice, or a parameter's
-multiple.
+multiple. Each variable is marked public, so that one no dim reads is left
+undetermined, not beyond profile.
 -}
 genAffine :: Gen AffineCase
 genAffine = do
@@ -232,7 +233,7 @@ genAffine = do
         contract =
             Contract
                 (if null ps then Nothing else Just [(p, rat) | p <- ps])
-                [(v, rat) | v <- vs]
+                [(v, rat{writtenWitness = Just "public"}) | v <- vs]
                 []
                 []
                 []
@@ -839,7 +840,7 @@ orderFreeOf gen l = forAll gen $ \(Planned c _) ->
 
 -- * Sealed affine nodes
 
-{- | An affine definition over latent variables, @a₁·h₁ + … + aₙ·hₙ + b@
+{- | An affine definition over internal variables, @a₁·h₁ + … + aₙ·hₙ + b@
 (@spec/levels.md@, @latent@): each variable's coefficient, never 0, and its
 range, either limit absent; and @b@. The variables are @h0@, @h1@, ….
 -}
@@ -897,7 +898,6 @@ affineMembership lo hi =
         (Inclusive . fromInteger <$> lo)
         (Inclusive . fromInteger <$> hi)
         Nothing
-        False
 
 {- | Whether some values of the variables, each in its range, give a value, by
 a bounded search; none where no window is known to be sound. With one
@@ -958,7 +958,7 @@ affineLines (AffineNode terms _) e aux =
         "{domain: int"
             <> maybe "" ((", ge: " <>) . T.pack . show) lo
             <> maybe "" ((", le: " <>) . T.pack . show) hi
-            <> ", latent: true}"
+            <> ", witness: internal}"
 
 {- | An affine node's definition written in another form: its terms in another
 order, grouped, factored, negated or subtracted, its coefficients and
@@ -1127,13 +1127,13 @@ latentSolver = fromMaybe (error "no L5 + latent solver") (solverFor latentProfil
 latentProfile :: Profile
 latentProfile = level L5 <> extension Latent
 
--- | A latent variable's membership: @{domain: int, ge: 1, latent: true}@.
+-- | An internal variable's membership: @{domain: int, ge: 1, witness: internal}@.
 latentInt :: Text
-latentInt = "{domain: int, ge: 1, latent: true}"
+latentInt = "{domain: int, ge: 1, witness: internal}"
 
 positiveInt, positiveRat :: Membership
-positiveInt = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing False
-positiveRat = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing False
+positiveInt = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing
+positiveRat = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing
 
 {- | @{domain: int}@ with a residue, unless the modulus is 1, and inclusive
 limits.
@@ -1146,16 +1146,15 @@ stride m r lo hi =
         (Inclusive <$> lo)
         (Inclusive <$> hi)
         Nothing
-        False
 
 -- | A variable's membership in a sealed affine node: @{domain: int}@ with its limits.
 ranged :: Maybe Rational -> Maybe Rational -> Membership
-ranged lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi) Nothing False
+ranged lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi) Nothing
 
 -- | @2p + 6q + 1@, with @p@ unbounded and @q@'s membership as given, sealed by a dim.
 oddMix :: Text -> [Text]
 oddMix q =
-    [ "for_some: {p: {domain: int, latent: true}, q: " <> q <> "}"
+    [ "for_some: {p: {domain: int, witness: internal}, q: " <> q <> "}"
     , "let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
     , "accepts: {t: [s]}"
     ]
@@ -1291,7 +1290,10 @@ tests =
                 beyond ["for_some: {h: {domain: int}}", "accepts: {a: [[$mul, h, 2]]}"] L1 [] "for_some.h"
             , testCase "a rule whose other side reads an unbound variable binds nothing" $
                 beyond
-                    ["for_some: {h: {domain: int}, w: {domain: int}}", "rules: {r: [$eq, h, w]}", "accepts: {a: [3]}"]
+                    [ "for_some: {h: {domain: int, witness: public}, w: {domain: int, witness: public}}"
+                    , "rules: {r: [$eq, h, w]}"
+                    , "accepts: {a: [3]}"
+                    ]
                     L1
                     []
                     "for_some.h"
@@ -1338,19 +1340,40 @@ tests =
                     , "accepts: {x: [c]}"
                     ]
                     @?= Right ([("c", 0, "accepts.x[0]")], [])
-            , testCase "a latent variable needs the latent extension" $
+            , testCase "an internal variable left unbound needs the latent extension" $
                 beyond
-                    ["for_some: {c: {domain: int}, w: {domain: int, latent: true}}", "accepts: {x: [c]}"]
+                    ["for_some: {c: {domain: int}, w: {domain: int, witness: internal}}", "accepts: {x: [c]}"]
                     L2
                     [Latent]
                     "for_some.w"
-            , testCase "the all-features example needs latent, as written, whatever its operators" $ do
+            , testCase "the all-features example needs latent at L5: its internal gh and gw are left unbound" $ do
                 text <- B.readFile "../conformance/examples/all-features.yaml"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
-                    Right r -> case determine SolveL1 (purify r) of
-                        BeyondProfile p _ -> p @?= either (error . show) id (mkProfile L2 [Latent])
-                        _ -> assertFailure "within L1"
+                    Right r -> case determine SolveL5 (purify r) of
+                        BeyondProfile p at -> (p, renderPath at) @?= (latentProfile, "for_some.gh")
+                        _ -> assertFailure "within L5"
+            , testCase "an internal variable the rounds bind needs no extension" $
+                analyzedAt
+                    SolveL1
+                    [ "for_some: {b: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
+                    , "accepts: {t: [gh, [$mul, gh, gw], b]}"
+                    ]
+                    @?= Right ([("gh", 0, "accepts.t[0]"), ("b", 0, "accepts.t[2]"), ("gw", 1, "accepts.t[1]")], [])
+            , testCase "an internal variable a rule binds is internal by default, and needs nothing" $
+                analyzedAt
+                    SolveL0
+                    ["for_some: {b: {domain: int}, n: {domain: int}}", "rules: {r: [$eq, n, b]}", "accepts: {t: [b]}"]
+                    @?= Right ([("b", 0, "accepts.t[0]"), ("n", 1, "rules.r")], [])
+            , testCase "without latent, an internal variable left unbound comes before the under-determined part" $
+                beyondAt
+                    SolveL1
+                    [ "for_some: {h: {domain: int}, w: {domain: int}, g: {domain: int}}"
+                    , "accepts: {a: [[$add, h, w]]}"
+                    ]
+                    L2
+                    [Latent]
+                    "for_some.g"
             ]
         , testGroup
             "L1"
@@ -1411,7 +1434,7 @@ tests =
                     "for_some.h"
                 beyondAt
                     SolveL1
-                    [ "for_some: {h: {domain: rat}}"
+                    [ "for_some: {h: {domain: rat, witness: public}}"
                     , "rules: {r: [$eq, [$ratio, 6, h], [$sub, 2, 2]]}"
                     , "accepts: {a: [3]}"
                     ]
@@ -1434,7 +1457,7 @@ tests =
             , testCase "undetermined: the variables of the under-determined part" $
                 analyzedAt
                     SolveL1
-                    [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}, b: {domain: int}}"
+                    [ "for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int, witness: public}, b: {domain: int}}"
                     , "rules: {same: [$eq, z, h]}"
                     , "accepts: {a: [b, [$add, h, w]]}"
                     ]
@@ -1621,7 +1644,8 @@ tests =
                     [Propagate]
                     "for_some.h"
             , testCase "a variable no case binds is undetermined, before any split" $
-                casesL4 ["for_some: {h: {domain: int}, w: {domain: int}}", "accepts: {x: [[$abs, h]]}"]
+                casesL4
+                    ["for_some: {h: {domain: int}, w: {domain: int, witness: public}}", "accepts: {x: [[$abs, h]]}"]
                     @?= Left (Right ["w"])
             , testCase "a determinacy condition in a case is published with its case's guards" $ do
                 let ls =
@@ -1699,11 +1723,11 @@ tests =
                     , "for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}"
                     , "accepts: {a: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]}"
                     ]
-                    @?= [ ("accepts.a[0].$pow[1]", Membership Integers Nothing Nothing Nothing (Just 0) False)
-                        , ("accepts.a[1].$pow[1]", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing False)
+                    @?= [ ("accepts.a[0].$pow[1]", Membership Integers Nothing Nothing Nothing (Just 0))
+                        , ("accepts.a[1].$pow[1]", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing)
                         ,
                             ( "accepts.a[2].$pow[0]"
-                            , Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1) False
+                            , Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1)
                             )
                         ]
             , testCase "in a coefficient, a power with a constant exponent is a product" $
@@ -1741,7 +1765,7 @@ tests =
                     @?= Right [("let.tokens", positiveInt, CallTime)]
             , testCase "a sealed term, at its term path; a rational variable gives {rat, gt: 0}" $
                 existing
-                    [ "for_some: {gh: {domain: rat, gt: 0, latent: true}, gw: " <> latentInt <> "}"
+                    [ "for_some: {gh: {domain: rat, gt: 0, witness: internal}, gw: " <> latentInt <> "}"
                     , "accepts: {t: [[$mul, gh, gw]]}"
                     ]
                     @?= Right [("accepts.t[0]", positiveRat, CallTime)]
@@ -1754,16 +1778,16 @@ tests =
                     , "accepts: {t: [b]}"
                     ]
                     @?= Right [("let.tokens", positiveInt, ParameterTime)]
-            , testCase "a latent variable the rounds bind is computed, and nothing is sealed" $
+            , testCase "an internal variable the rounds bind is computed, and nothing is sealed" $
                 existing
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
                     , "accepts: {t: [gh, [$mul, gh, gw]]}"
                     ]
                     @?= Right []
-            , testCase "a latent variable nothing reads needs nothing" $
+            , testCase "an internal variable nothing reads needs nothing" $
                 existing ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
                     @?= Right []
-            , testCase "non-escape: a yield reading a latent variable leaves it free" $
+            , testCase "non-escape: a yield reading an internal variable leaves it free" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
                     , "let: {tokens: [$mul, gh, gw]}"
@@ -1771,7 +1795,7 @@ tests =
                     , "yields: {z: [gh]}"
                     ]
                     @?= Left (Right ["gh"])
-            , testCase "non-escape: escaping latent variables join the determined ones left free" $
+            , testCase "non-escape: escaping internal variables join the public ones left free" $
                 latentSummary
                     [ "for_some: {h: {domain: int}, gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
                     , "let: {tokens: [$mul, gh, gw]}"
@@ -1788,12 +1812,12 @@ tests =
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "an upper limit is not one of the product's memberships" $
                 latentSummary
-                    [ "for_some: {gh: {domain: int, ge: 1, le: 8, latent: true}, gw: " <> latentInt <> "}"
+                    [ "for_some: {gh: {domain: int, ge: 1, le: 8, witness: internal}, gw: " <> latentInt <> "}"
                     , "let: {tokens: [$mul, gh, gw]}"
                     , "accepts: {t: [tokens]}"
                     ]
                     @?= Left (Left (latentProfile, "let.tokens"))
-            , testCase "a latent variable in two sealed nodes: beyond profile at the first" $
+            , testCase "an internal variable in two sealed nodes: beyond profile at the first" $
                 latentSummary
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> ", gd: " <> latentInt <> "}"
                     , "let: {a: [$mul, gh, gw], c: [$mul, gh, gd]}"
@@ -1809,14 +1833,14 @@ tests =
                     @?= Left (Left (latentProfile, "let.tokens"))
             , testCase
                 "the spec's 2p + 6q + 1, p unbounded: the odd integers"
-                $ existing (oddMix "{domain: int, ge: 1, le: 3, latent: true}")
+                $ existing (oddMix "{domain: int, ge: 1, le: 3, witness: internal}")
                     @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
             , testCase "bounds that can't bind, whatever the bounded variable's bounds" $
-                existing (oddMix "{domain: int, le: -7, latent: true}")
+                existing (oddMix "{domain: int, le: -7, witness: internal}")
                     @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
             , testCase "4p + 6q + 1: 4 doesn't divide 6, so q's bounds bind, beyond profile" $
                 latentSummary
-                    [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, ge: 1, le: 3, latent: true}}"
+                    [ "for_some: {p: {domain: int, witness: internal}, q: {domain: int, ge: 1, le: 3, witness: internal}}"
                     , "let: {s: [$add, [$mul, 4, p], [$mul, 6, q], 1]}"
                     , "accepts: {t: [s]}"
                     ]
@@ -1830,7 +1854,9 @@ tests =
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "unbounded variables whose gcd is 1 reach every integer: no residue" $
                 existing
-                    [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}, r: " <> latentInt <> "}"
+                    [ "for_some: {p: {domain: int, witness: internal}, q: {domain: int, witness: internal}, r: "
+                        <> latentInt
+                        <> "}"
                     , "let: {s: [$add, [$mul, 2, p], [$mul, -3, q], [$mul, 6, r], 4]}"
                     , "accepts: {t: [s]}"
                     ]
@@ -1838,7 +1864,7 @@ tests =
             , testCase "sealed by a rule over a parameter, a sealed affine node's condition is an implied rule" $ do
                 let ls =
                         [ "params: {n: {domain: rat}}"
-                        , "for_some: {b: {domain: int}, p: {domain: int, latent: true}, q: " <> latentInt <> "}"
+                        , "for_some: {b: {domain: int}, p: {domain: int, witness: internal}, q: " <> latentInt <> "}"
                         , "let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
                         , "rules: {fit: [$eq, s, n]}"
                         , "accepts: {t: [b]}"
@@ -1851,21 +1877,21 @@ tests =
                     d -> assertFailure (show d)
             , testCase "written through syms, with $neg, factored, and with a constant that folds" $
                 existing
-                    [ "for_some: {p: {domain: int, latent: true}, q: " <> latentInt <> "}"
+                    [ "for_some: {p: {domain: int, witness: internal}, q: " <> latentInt <> "}"
                     , "let: {u: [$neg, p], k: [$add, 1, 1], s: [$mul, k, [$sub, [$mul, 3, q], u]]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Right [("let.s", stride 2 0 Nothing Nothing, CallTime)]
             , testCase "a variable occurring twice is never affine, though the occurrences combine" $
                 latentSummary
-                    [ "for_some: {h: {domain: int, latent: true}, w: {domain: int, latent: true}}"
+                    [ "for_some: {h: {domain: int, witness: internal}, w: {domain: int, witness: internal}}"
                     , "let: {s: [$add, h, h, w, 1]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "a membership with more than a ge and a le isn't one of the affine node's" $
                 latentSummary
-                    [ "for_some: {p: {domain: int, gt: 0, latent: true}, q: {domain: int, latent: true}}"
+                    [ "for_some: {p: {domain: int, gt: 0, witness: internal}, q: {domain: int, witness: internal}}"
                     , "let: {s: [$add, p, [$mul, 2, q]]}"
                     , "accepts: {t: [s]}"
                     ]
@@ -1873,12 +1899,12 @@ tests =
             , testCase "a parameter's coefficient isn't constant: beyond profile" $
                 latentSummary
                     [ "params: {k: {domain: int}}"
-                    , "for_some: {p: {domain: int, latent: true}, q: {domain: int, latent: true}}"
+                    , "for_some: {p: {domain: int, witness: internal}, q: {domain: int, witness: internal}}"
                     , "let: {s: [$add, [$mul, k, p], q]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
-            , testCase "an affine node over one latent variable is bound by inversion, and nothing is sealed" $
+            , testCase "an affine node over one internal variable is bound by inversion, and nothing is sealed" $
                 latentSummary
                     ["for_some: {h: " <> latentInt <> "}", "let: {s: [$add, [$mul, 2, h], 1]}", "accepts: {t: [s]}"]
                     @?= Right ([("h", 1, "accepts.t[0]")], [])
@@ -1891,18 +1917,24 @@ tests =
                 affineExistence [(1, ranged Nothing Nothing)] 7 @?= Just (stride 1 0 Nothing Nothing)
             , testCase "negative coefficients, and an upper limit on the bounded variable" $
                 existing
-                    [ "for_some: {p: {domain: int, latent: true}, q: {domain: int, le: 0, latent: true}}"
+                    [ "for_some: {p: {domain: int, witness: internal}, q: {domain: int, le: 0, witness: internal}}"
                     , "let: {s: [$add, [$mul, -2, p], [$mul, -4, q], 3]}"
                     , "accepts: {t: [s]}"
                     ]
                     @?= Right [("let.s", stride 2 1 Nothing Nothing, CallTime)]
-            , testCase "without latent, a latent variable is beyond profile at its declaration" $
+            , testCase "without latent, an internal variable left unbound is beyond profile at its declaration" $
                 beyondAt
                     SolveL5
                     ["for_some: {b: {domain: int}, gh: " <> latentInt <> "}", "accepts: {t: [b]}"]
-                    L2
+                    L5
                     [Latent]
                     "for_some.gh"
+            , testCase "with latent, the under-determined part holds only public variables" $
+                latentSummary
+                    [ "for_some: {h: {domain: int}, w: {domain: int}, g: {domain: int}}"
+                    , "accepts: {a: [[$add, h, w]]}"
+                    ]
+                    @?= Left (Right ["h", "w"])
             ]
         ]
 

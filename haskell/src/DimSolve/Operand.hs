@@ -72,15 +72,15 @@ import DimSolve.Path (TermStep (..))
 
 -- | The membership @rat_ne_0@: ℚ ∖ {0}.
 ratNe0 :: Membership
-ratNe0 = Membership Rationals Nothing Nothing Nothing (Just 0) False
+ratNe0 = Membership Rationals Nothing Nothing Nothing (Just 0)
 
 -- | The membership @rat_gt_0@: ℚ ∩ (0, ∞).
 ratGt0 :: Membership
-ratGt0 = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing False
+ratGt0 = Membership Rationals Nothing (Just (Exclusive 0)) Nothing Nothing
 
 -- | The membership @{domain: int}@: ℤ.
 integers :: Membership
-integers = Membership Integers Nothing Nothing Nothing Nothing False
+integers = Membership Integers Nothing Nothing Nothing Nothing
 
 -- | An operator's membership on one of its operands.
 data OperandRule = OperandRule
