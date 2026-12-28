@@ -84,7 +84,7 @@ pub fn read_case(text: &str) -> Result<Case, Problems> {
 
 /// The keys of a membership.
 const MEMBERSHIP_KEYS: [&str; 9] = [
-    "domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent",
+    "domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "witness",
 ];
 
 #[derive(Default)]
@@ -395,31 +395,18 @@ impl Reader {
                 })
             };
             let slot = match key {
-                "domain" => {
+                "domain" | "witness" => {
                     match value {
                         Node::Scalar(s) if s.value == ScalarValue::Str => {
-                            m.domain = Some(Located {
+                            let word = Some(Located {
                                 at: at.clone(),
                                 value: s.text.clone(),
-                            })
-                        }
-                        _ => {
-                            self.problem(&at, ProblemCode::WrongKind);
-                            ok = false;
-                        }
-                    }
-                    continue;
-                }
-                "latent" => {
-                    match value {
-                        Node::Scalar(Scalar {
-                            value: ScalarValue::Bool(b),
-                            ..
-                        }) => {
-                            m.latent = Some(Located {
-                                at: at.clone(),
-                                value: *b,
-                            })
+                            });
+                            if key == "domain" {
+                                m.domain = word;
+                            } else {
+                                m.witness = word;
+                            }
                         }
                         _ => {
                             self.problem(&at, ProblemCode::WrongKind);
@@ -740,7 +727,7 @@ contract:
   params:
     k: {domain: int, ge: two, le: 1.5, ne: 007}
   for_some:
-    h: {domain: 3, latent: 1}
+    h: {domain: 3, witness: 1}
     true: {domain: int}
     1x: {domain: int}
   let:
@@ -771,7 +758,7 @@ invocations:
                 "accepts.a[3] wrong_kind",
                 "for_some.1x syntax",
                 "for_some.h.domain wrong_kind",
-                "for_some.h.latent wrong_kind",
+                "for_some.h.witness wrong_kind",
                 "for_some.true reserved_name",
                 "let.s syntax",
                 "let.s2 syntax",
@@ -792,15 +779,15 @@ invocations:
             problems(
                 "
 contract:
-  for_some: {a: {domain: int, latent: maybe}, b: {domain: true}, c: {domain: int, latent: [x]}}
+  for_some: {a: {domain: int, witness: false}, b: {domain: true}, c: {domain: int, witness: [x]}}
   let: {s: {be: [$mul, a, 2]}}
   accepts: {x: [a, b]}
 "
             ),
             [
-                "for_some.a.latent wrong_kind",
+                "for_some.a.witness wrong_kind",
                 "for_some.b.domain wrong_kind",
-                "for_some.c.latent wrong_kind",
+                "for_some.c.witness wrong_kind",
                 "let.s.domain missing_key",
             ]
         );
@@ -885,7 +872,7 @@ invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 90071992547
             "
 contract:
   params: {tile: {domain: int_ge_1}}
-  for_some: {b: {domain: int, ge: 1, latent: false}}
+  for_some: {b: {domain: int, ge: 1, witness: internal}}
   let:
     half: {be: [$ratio, b, 2], domain: int}
     t2: [$mul, tile, 2]

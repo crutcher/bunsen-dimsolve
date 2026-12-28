@@ -8,7 +8,9 @@
 //!   order;
 //! - checks that relations are in a relation's place, and writes out `$if`'s
 //!   short forms;
-//! - resolves memberships, expanding named classes;
+//! - resolves memberships, expanding named classes, and gives each variable its
+//!   [`Witness`]: as written, or public when it is named in a dim and internal
+//!   otherwise;
 //! - purifies: each written sub-expression is a term of the system, with its
 //!   binding time;
 //! - finds the operators' and the positions' requirements, decides constant
@@ -40,6 +42,7 @@ use crate::{
     membership::{
         Domain,
         Membership,
+        Witness,
     },
     path::Path,
     problem::{
@@ -165,14 +168,29 @@ pub fn resolve_case(case: &Case) -> Result<ResolvedCase, Problems> {
             });
         }
     }
+    // A variable named anywhere in a dim is public by default; any other is
+    // internal.
+    let in_dims: std::collections::BTreeSet<&str> = case
+        .contract
+        .accepts
+        .iter()
+        .chain(&case.contract.yields)
+        .flat_map(|shape| &shape.value)
+        .flat_map(|dim| dim.value.names())
+        .collect();
     for e in &case.contract.for_some {
-        let (m, latent) = b.membership(&e.value, true);
+        let (m, written) = b.membership(&e.value, true);
+        let witness = written.unwrap_or(if in_dims.contains(e.name.as_str()) {
+            Witness::Public
+        } else {
+            Witness::Internal
+        });
         if b.declare(e, NameRef::Var(VarId(b.vars.len()))) {
             b.vars.push(Variable {
                 name: e.name.clone(),
                 at: e.at.clone(),
                 membership: m,
-                latent,
+                witness,
             });
         }
     }
@@ -345,12 +363,12 @@ impl Builder {
         &mut self,
         decl: &MembershipDecl,
         in_for_some: bool,
-    ) -> (Membership, bool) {
+    ) -> (Membership, Option<Witness>) {
         match Membership::resolve(decl, in_for_some) {
             Ok(m) => m,
             Err(ps) => {
                 self.problems.extend(ps);
-                (Membership::of(Domain::Rat), false)
+                (Membership::of(Domain::Rat), None)
             }
         }
     }
@@ -1072,6 +1090,55 @@ mod tests {
 
     fn resolved(text: &str) -> ResolvedCase {
         resolve_case(&read_case(text).expect("the case reads")).expect("the case resolves")
+    }
+
+    #[test]
+    fn a_variable_named_in_a_dim_is_public_by_default() {
+        // `a` is in an accepted dim, `y` in a yielded one, deep in a term;
+        // `s` is read only through a sym, and `r` only by a rule; `p` and `q`
+        // say what they are.
+        let sys = resolved(
+            "contract:
+  for_some: {a: {domain: int}, y: {domain: int}, s: {domain: int}, r: {domain: int},
+             p: {domain: int, witness: public}, q: {domain: int, witness: internal}}
+  let: {t: [$mul, s, 2]}
+  rules: {e: [$eq, r, [$add, a, p]]}
+  accepts: {x: [a, t, q]}
+  yields: {z: [[$add, 1, [$mul, y, 2]]]}",
+        )
+        .system;
+        let got: Vec<(String, Witness)> = sys
+            .vars
+            .iter()
+            .map(|v| (v.name.clone(), v.witness))
+            .collect();
+        let want = [
+            ("a", Witness::Public),
+            ("y", Witness::Public),
+            ("s", Witness::Internal),
+            ("r", Witness::Internal),
+            ("p", Witness::Public),
+            ("q", Witness::Internal),
+        ];
+        assert_eq!(got, want.map(|(n, w)| (n.to_string(), w)));
+    }
+
+    #[test]
+    fn witness_is_a_for_some_word() {
+        assert_eq!(
+            problems(
+                "contract: {params: {k: {domain: int, witness: public}}, for_some: {h: {domain: int, witness: hidden}},
+  let: {t: {be: h, domain: int, witness: internal}},
+  requires: {q: {term: h, domain: int, witness: public}}, accepts: {x: [h, t]}}
+instances: {i: {k: 1}}"
+            ),
+            [
+                "for_some.h.witness membership_form",
+                "let.t.witness membership_form",
+                "params.k.witness membership_form",
+                "requires.q.witness membership_form",
+            ]
+        );
     }
 
     #[test]
