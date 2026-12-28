@@ -9,13 +9,23 @@ import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Expr
-import DimSolve.Membership (Written (..), onlyDomain)
+import DimSolve.Membership (Witness (..), Written (..), onlyDomain)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
 import DimSolve.Path (renderPath)
-import DimSolve.Plan (Determination (..), SolverLevel (..), atLevel, determineWith, solvers)
+import DimSolve.Plan (
+    Determination (..),
+    SolveCase (..),
+    SolverLevel (..),
+    atLevel,
+    determineWith,
+    solverFor,
+    solverLevel,
+    solvers,
+ )
 import DimSolve.PlanSpec (Planned (..), genDivided, genPiecewise, genPlannedWith, genPowered)
-import DimSolve.Resolve (Resolved, resolve)
+import DimSolve.Profile (Extension (..), extension, level)
+import DimSolve.Resolve (Resolved, resolve, resolvedWitnesses)
 import DimSolve.Result (resultOut, solveCase, solveResolved, stagedOut)
 import DimSolve.Signature (ImpliedRule (..), callRequirements, discoveredRules)
 import DimSolve.Stages
@@ -182,6 +192,39 @@ resultsOf r = [resultOut (solveResolved l r) | l <- solvers]
 {- | Loading a printed system gives a case that prints the same system, and
 whose results are the same at every profile.
 -}
+
+{- | The level comes first (@spec/levels.md@, @latent@): wherever a level
+without @latent@ is not beyond profile, the level with it gives the same
+determination, internal variables and all.
+-}
+levelFirst :: Property
+levelFirst = forAll genStaged $ \(_, c) ->
+    let r = resolvedOf c
+        s = purify r
+        internal = Internal `elem` map snd (resolvedWitnesses r)
+        withLatent l =
+            maybe
+                (error "no latent solver")
+                (`determineWith` s)
+                (solverFor (level (solverLevel l) <> extension Latent))
+        within =
+            [ (l, d, withLatent l)
+            | l <- [SolveL2 ..]
+            , let d = determineWith (atLevel l) s
+            , not (isBeyond d)
+            ]
+        isBeyond = \case
+            BeyondProfile{} -> True
+            _ -> False
+        split = \case
+            Solvable cs -> any (not . null . caseChoices) cs
+            _ -> False
+     in checkCoverage
+            . cover 30 internal "an internal variable"
+            . cover 20 (internal && not (null within)) "an internal variable, within a level"
+            . cover 5 (internal && any (\(_, d, _) -> split d) within) "an internal variable, and a split"
+            $ conjoin [counterexample (show l) (d' === d) | (l, d, d') <- within]
+
 systemLoads :: Property
 systemLoads = forAll genStaged $ \(kind, c) ->
     let r = resolvedOf c
@@ -439,6 +482,9 @@ tests =
         , testGroup
             "the system"
             [ testProperty "a system loads as a case that prints it, and solves the same" systemLoads
+            , testProperty
+                "with latent, the level comes first: the same determination wherever it is within the level"
+                levelFirst
             , testCase "format.md's example" systemExample
             , testCase "a system with problems loads as them, and runs to an invalid result" $ do
                 let problems = resolveOut (caseOf "contract: {for_some: {}, accepts: {a: [q]}}")

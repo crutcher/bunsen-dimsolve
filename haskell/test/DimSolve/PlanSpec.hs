@@ -1778,6 +1778,18 @@ tests =
                     , "accepts: {t: [b]}"
                     ]
                     @?= Right [("let.tokens", positiveInt, ParameterTime)]
+            , testCase "the level comes first: a split binds an internal variable before anything is sealed" $ do
+                let guards =
+                        [ "for_some: {k: {domain: int}, n: {domain: int}}"
+                        , "rules: {r: [$eq, k, [$abs, n]]}"
+                        , "accepts: {x: [[$add, k, 5]]}"
+                        ]
+                    withChoices = \case
+                        Solvable cs -> Right [(map (renderPath . choiceAt) (caseChoices c), caseExistence c) | c <- foldr (:) [] cs]
+                        d -> Left (summary d)
+                withChoices (determineWith latentSolver (systemOf guards))
+                    @?= Right [(["rules.r.$eq[1]"], []), (["rules.r.$eq[1]"], [])]
+                determineWith latentSolver (systemOf guards) @?= determine SolveL5 (systemOf guards)
             , testCase "an internal variable the rounds bind is computed, and nothing is sealed" $
                 existing
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"

@@ -31,11 +31,12 @@ determination__.
   one of an even power's two, or a log. An internal variable
   ('DimSolve.System.isInternal') is an unknown as a public one is. Without
   @latent@, a contract whose rounds, blocks and splits leave one unbound is
-  'BeyondProfile'. With @latent@, it is an unknown the rounds may leave
-  unbound: when they are stuck, the first equation in path order with a sym or
-  a term over internal variables alone on one side, and known values on the
-  other, seals the node ('seal'), and the rounds go on. The other equations,
-  and every check, are checked.
+  'BeyondProfile'. With @latent@, the level comes first: its rounds, blocks
+  and splits are the same, and only in a case where they bind nothing more,
+  after every split, the first equation in path order with a sym or a term
+  over internal variables alone on one side, and known values on the other,
+  seals the node ('seal'), and the rounds go on. The other equations, and
+  every check, are checked.
 * With @latent@, what reads an internal variable left unbound other than
   through a sealed node leaves it free: the contract is 'Undetermined'. Each sealed
   node must be a sealed product, or a sealed affine node whose bounds can't
@@ -425,8 +426,9 @@ L1, and with the level and @monomial@ from L2. Before the under-determined
 part, and after a term above the level, a solver without @latent@ that leaves
 an internal variable unbound is 'BeyondProfile', with the level and @latent@,
 at the first such variable's @for_some@ entry: sealing might bind more. With
-@latent@, internal variables left unbound are left out of all this, and sealed
-instead. Otherwise it is 'Solvable', with each case.
+@latent@, a case stuck so is sealed instead, and the rounds go on; once
+nothing more is sealed, the internal variables left unbound are left out of
+all this. Otherwise it is 'Solvable', with each case.
 
 What is left is the equations that define no variable, and the unbound
 variables. At L1, an edge is wherever an equation reads a variable. At L2, the
@@ -464,18 +466,31 @@ determine = determineWith . atLevel
 
 -- | 'determine', with a solver: at its level, with the extensions it implements.
 determineWith :: Solver -> System -> Determination
-determineWith solver s = either id Solvable (uncurry (\s' -> settle solver s' []) (continue solver s (start s)))
+determineWith solver s =
+    either id Solvable (uncurry (\s' -> settle solver LevelFirst s' []) (continue solver s (start s)))
+
+{- | Where a case's determination is (@spec/levels.md@, @latent@): the level
+first, with internal variables as any unknown; then, with @latent@, once its
+rounds, blocks and splits bind nothing more, and nothing more can be sealed,
+with the internal variables left unbound left out.
+-}
+data Phase = LevelFirst | LeavingOut
+    deriving stock (Eq)
 
 {- | The cases that follow from where the rounds are stuck, in a system with
 the choices made on the way to it: the one case, when they leave no unknown
-unbound; the cases of a split; or why there are none.
+unbound; the cases of a split; or why there are none. With @latent@, where the
+level is stuck with an internal variable unbound, the first equation that
+seals a node seals it ('sealables'), and the rounds go on; when none does,
+the internal variables left unbound are left out ('LeavingOut').
 -}
-settle :: Solver -> System -> [Choice] -> Rounds -> Either Determination (NonEmpty SolveCase)
-settle solver@(Solver l latent) s choices st = case [ v
-                                                    | v <- variables s <> divisionParts
-                                                    , not (leftOut v)
-                                                    , v `Set.notMember` roundBound st
-                                                    ] of
+settle
+    :: Solver -> Phase -> System -> [Choice] -> Rounds -> Either Determination (NonEmpty SolveCase)
+settle solver@(Solver l latent) phase s choices st = case [ v
+                                                          | v <- variables s <> divisionParts
+                                                          , not (leftOut v)
+                                                          , v `Set.notMember` roundBound st
+                                                          ] of
     []
         | not (null escaped) -> undetermined []
         | otherwise -> case existence of
@@ -513,7 +528,7 @@ settle solver@(Solver l latent) s choices st = case [ v
                                 ( traverse
                                     ( \c ->
                                         uncurry
-                                            (\s' -> settle solver s' (choices <> [choice d c]))
+                                            (\s' -> settle solver LevelFirst s' (choices <> [choice d c]))
                                             (continue solver (choose s d c) st)
                                     )
                                     =<< alive d
@@ -524,22 +539,39 @@ settle solver@(Solver l latent) s choices st = case [ v
                         | all (isJust . variableOf) vs -> stuckOr (undeterminedBy (mapMaybe variableOf vs))
                         | otherwise -> stuckOr (BeyondProfile (level L3 <> extension Propagate) (unknownAt s v))
   where
-    -- Beyond profile at the first equation left, in path order, that reads an unknown left unbound through a
+    -- With latent, where the level is stuck with an internal variable unbound: seal, or leave them out. Otherwise,
+    -- beyond profile at the first equation left, in path order, that reads an unknown left unbound through a
     -- term above the level, with the highest such term's level; or else, without latent, at the first internal
     -- variable left unbound, with the level and latent; or else the determination given.
-    stuckOr d = Left $ case [ (lv, equationAt e)
-                            | e <- sortOn (renderPath . equationAt) rows
-                            , let lvs = above l s (`elem` leftUnbound) e
-                            , not (null lvs)
-                            , let lv = maximum lvs
-                            ] of
-        (lv, at) : _ -> BeyondProfile (level lv) at
-        []
-            | v : _ <- filter (isInternal s) leftUnbound ->
-                BeyondProfile (level (solverLevel l) <> extension Latent) (unknownAt s v)
-            | otherwise -> d
-    -- With latent, the internal variables, which the rounds may leave unbound (levels.md, latent).
-    leftOut v = latent && isInternal s v
+    stuckOr d
+        | latent, phase == LevelFirst, any (isInternal s) leftUnbound = afterTheLevel
+        | otherwise = Left $ case [ (lv, equationAt e)
+                                  | e <- sortOn (renderPath . equationAt) rows
+                                  , let lvs = above l s (`elem` leftUnbound) e
+                                  , not (null lvs)
+                                  , let lv = maximum lvs
+                                  ] of
+            (lv, at) : _ -> BeyondProfile (level lv) at
+            []
+                | v : _ <- filter (isInternal s) leftUnbound ->
+                    BeyondProfile (level (solverLevel l) <> extension Latent) (unknownAt s v)
+                | otherwise -> d
+    -- Sealing, once the level binds nothing more (levels.md, latent): the first node sealed, and the rounds go
+    -- on; or, when none is, the internal variables left unbound left out.
+    afterTheLevel = case sealables s st of
+        (x, e) : _ ->
+            let s' = seal s (sealedNode x) e (sealedFrom x)
+                st' =
+                    st
+                        { roundNext = roundNext st + 1
+                        , roundBound = forward s' (roundBound st)
+                        , roundSealed = roundSealed st <> [x]
+                        }
+             in uncurry (\s'' -> settle solver LevelFirst s'' choices) (continue solver s' st')
+        [] -> settle solver LeavingOut s choices st
+    -- Once the level and sealing are done, the internal variables, which the rounds may leave unbound
+    -- (levels.md, latent).
+    leftOut v = phase == LeavingOut && isInternal s v
     -- A division's quotient and remainder join the unknowns from L3 (levels.md, L3); below it, they are bound
     -- with their dividend, or not at all, and never left among the unknowns.
     divisionParts = if l >= SolveL3 then divisionUnknowns s else []
@@ -562,7 +594,7 @@ settle solver@(Solver l latent) s choices st = case [ v
     -- Undetermined, with the variables left free and the internal variables that escape.
     undetermined = Left . undeterminedBy
     undeterminedBy vs = Undetermined (sortOn nameText (nub (vs <> mapMaybe variableOf escaped)))
-    internalLeft = Set.fromList [v | v <- variables s, leftOut v, v `Set.notMember` roundBound st]
+    internalLeft = Set.fromList [v | v <- variables s, isInternal s v, v `Set.notMember` roundBound st]
     -- The internal variables left unbound that an equation, a check or a yield reads (non-escape).
     escaped =
         Set.toList
@@ -870,13 +902,12 @@ defining equations run until one binds nothing, then at L1 a round of
 inversion, and at L2, when that binds nothing, a round of blocks, and so on.
 At L3, the quotients and remainders of the opened divisions then join the
 unknowns, and the rounds go on. Each round binds with it every opened division
-whose dividend it binds, and whose quotient and remainder are not bound. Then,
-with @latent@, the first equation in path order that seals a node over
-internal variables seals it, and the rounds go on in the system it is sealed
-in. Gives that system, and the rounds.
+whose dividend it binds, and whose quotient and remainder are not bound.
+Gives the system, and the rounds. Sealing comes after them, and after every
+split ('settle').
 -}
 continue :: Solver -> System -> Rounds -> (System, Rounds)
-continue solver@(Solver l latent) s st@(Rounds k joined bound bs ks sealed)
+continue solver@(Solver l _) s st@(Rounds k joined bound bs ks sealed)
     | not (null alone) = next alone
     | l >= SolveL1, not (null inverted) = next inverted
     | l >= SolveL2
@@ -893,10 +924,6 @@ continue solver@(Solver l latent) s st@(Rounds k joined bound bs ks sealed)
                 sealed
             )
     | l >= SolveL3, not joined = continue solver s st{roundJoined = True}
-    | latent
-    , (x, e) : _ <- sealable =
-        let s' = seal s (sealedNode x) e (sealedFrom x)
-         in continue solver s' (Rounds (k + 1) joined (forward s' bound) bs ks (sealed <> [x]))
     | otherwise = (s, st)
   where
     eligible = Set.fromList (variables s <> [u | joined, u <- divisionUnknowns s])
@@ -941,22 +968,42 @@ continue solver@(Solver l latent) s st@(Rounds k joined bound bs ks sealed)
         DimEquation{} -> True
         _ -> False
     readsOf e = unknownsRead s (equationLeft e) <> unknownsRead s (equationRight e)
-    -- Each equation, in path order, that seals a node: a sym or a term alone on one side, reading, among the
-    -- unknowns not bound, only internal variables, with the other side reading none.
-    sealable =
-        [ ( Sealed n (nodePath s n) (definedBy d) (operandExpr s (Of n)) from internalReads (equationAt e) k
-          , e
-          )
-        | e <- ordered s
-        , equationAt e `Set.notMember` used
-        , (Of n, from) <- [(equationLeft e, equationRight e), (equationRight e, equationLeft e)]
-        , isSymOrTerm n
-        , Just d <- [Map.lookup n (definitionsOf s)]
-        , let internalReads = Set.filter (`Set.notMember` bound) (unknownsRead s (Of n))
-        , not (Set.null internalReads)
-        , all (isInternal s) internalReads
-        , all (`Set.member` bound) (unknownsRead s from)
-        ]
+
+{- | Each equation, in path order, that seals a node (@spec/levels.md@,
+@latent@): an equation unused by the rounds, with a sym or a term alone on one
+side that reads, among the unknowns not bound, only internal variables, and
+with the other side reading none. The node is sealed in the round to come.
+-}
+sealables :: System -> Rounds -> [(Sealed, Equation)]
+sealables s st =
+    [ ( Sealed
+            n
+            (nodePath s n)
+            (definedBy d)
+            (operandExpr s (Of n))
+            from
+            internalReads
+            (equationAt e)
+            (roundNext st)
+      , e
+      )
+    | e <- ordered s
+    , equationAt e `Set.notMember` used
+    , (Of n, from) <- [(equationLeft e, equationRight e), (equationRight e, equationLeft e)]
+    , isSymOrTerm n
+    , Just d <- [Map.lookup n (definitionsOf s)]
+    , let internalReads = Set.filter (`Set.notMember` bound) (unknownsRead s (Of n))
+    , not (Set.null internalReads)
+    , all (isInternal s) internalReads
+    , all (`Set.member` bound) (unknownsRead s from)
+    ]
+  where
+    bound = roundBound st
+    used =
+        Set.fromList
+            ( map (equationAt . bindingEquation) (roundBindings st)
+                <> concatMap (map equationAt . blockEquations) (roundBlocks st)
+            )
     isSymOrTerm = \case
         SymNode _ -> True
         Term _ -> True
