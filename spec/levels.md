@@ -115,7 +115,7 @@ inversion.
 - **Solving:** none. Every other equation is evaluated forward and becomes a check.
 - **Rejections:** a failed membership, including one an operator puts on an operand, or a failed equality. Each
   carries the origin term and the values that reached it.
-- **Beyond profile:** an unknown that L0 cannot bind; a latent variable, which needs the `latent` extension. A
+- **Beyond profile:** an unknown that L0 cannot bind; an internal variable the rounds leave unbound, which needs the `latent` extension. A
   contract not stuck above L0 ([What a level cuts](#what-a-level-cuts)) names `needs` L1, at the path of an unknown
   it leaves unbound, such as the variable's entry in `for_some`. Both are for information only.
 
@@ -329,9 +329,9 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
     no case is taken, that every case reports. A failure that every case reports doesn't depend on the split, and
     is reported as at L3;
   - when none holds and no failure is shared, it is rejected with one failure: `cases`, with no value, at the
-    first piecewise term whose split gave the cases different pieces. With it, `forced` gives each determined
+    first piecewise term whose split gave the cases different pieces. With it, `forced` gives each public
     variable whose clean values in the taken cases are one value, with that value, and `inadmissible` the
-    determined variables with a clean value in no taken case. When no case is taken, both are empty.
+    public variables with a clean value in no taken case. When no case is taken, both are empty.
 
   Every value of a case that holds is clean, so a variable's value in any solution is among its clean values: a
   forced variable can have no other value, and an inadmissible one has none. The rejection names the variables
@@ -415,7 +415,7 @@ Class F of #3, and constant powers: `$pow`, inverted by exact roots and exact di
 | Extension | Requires | Adds | Issue |
 |----|----|----|----|
 | `monomial` | L2 | Simultaneous systems of pure products, quotients and constant powers of unknowns (class D), solved as linear systems over prime valuations. Never mixed with `$add` in one block. | #3 |
-| `latent` | L2 | Latent `for_some` variables, below: nodes over them sealed by known values, the non-escape rule, and the existence of their values, decided at compile time for sealed products. A determined variable still needs L1 or L2 determinacy. | #5 |
+| `latent` | L2 | Internal `for_some` variables the rounds leave unbound, below: nodes over them sealed by known values, the non-escape rule, and the existence of their values, decided at compile time for sealed products. A public variable still needs L1 or L2 determinacy. | #5 |
 | `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts the accepted shapes do not determine: a sound, incomplete forward and backward sweep. | #6 |
 | `symbolic` | L2 | Observed shapes that are themselves expressions: affine unification over ℚ, and Hermite normal form with integrality. | #6 |
 
@@ -423,32 +423,40 @@ Class F of #3, and constant powers: `$pow`, inverted by exact roots and exact di
 
 - whether `monomial` is worth committing to at all (#3);
 - which existence projections `latent` admits beyond products and sealed affine nodes: affine systems over shared
-  latent variables, by Hermite normal form, and sealed affine nodes whose bounds bind (#5);
+  internal variables, by Hermite normal form, and sealed affine nodes whose bounds bind (#5);
 - whether `propagate` needs a relational domain alongside stride-intervals (#6).
 
 ### `latent`
 
-A **latent** variable is a `for_some` variable written with `latent: true` ([`format.md`](format.md)). Only its
-existence is asserted: a value that satisfies the contract exists. A **determined** variable, any other, is
-exposed, and must be determined, as at the level (#5).
+An **internal** variable is a `for_some` variable whose `witness` is `internal`, written or by default
+([`format.md`](format.md)). Where the rounds don't bind it, only its existence is asserted: a value that satisfies
+the contract exists. A **public** variable is exposed in the witness, and must be determined, as at the level (#5).
+This extension decides internal variables the rounds leave unbound. Without it, a contract whose rounds, blocks and
+splits leave one unbound is beyond profile, needing the level and `latent`, at the first such variable's entry in
+`for_some`. That is decided before the under-determined part (L1), as for a contract stuck above its level: sealing
+may bind more, so the contract is not `undetermined` at a profile that can't seal. An internal variable the rounds
+bind needs no extension.
 
-- **The rounds.** A latent variable is an unknown, as a determined one is, and the rounds bind it where they can. A
-  latent variable they bind is computed and checked as any other, and never given in a witness.
-- **Sealing.** When the rounds bind nothing more, before a split, a node over latent variables may be **sealed**: a
-  sym or a term that reads, among the unknowns not bound, only latent variables, and that an equation defining
-  nothing has alone on one side, with no unknown not bound on its other side. It is bound by the first such
-  equation in path order, as a variable is bound by an equality rule (L0), and the rounds go on. Its value is the
-  other side's, and what reads it reads that value: its definition is not evaluated. For example, with
-  `let: {tokens: [$mul, gh, gw]}` and `accepts: {t: [b, tokens]}`, `t₁` seals `tokens`.
-- **What follows the rounds.** A split (L4), the under-determined part and beyond profile consider only the
-  determined variables and the quotients and remainders. Latent variables the rounds leave unbound are left out.
-- **Non-escape.** Every equation, check and yielded dim reads a latent variable that the rounds leave unbound only
+- **The rounds.** An internal variable is an unknown, as a public one is, and the rounds bind it where they can. An
+  internal variable they bind is computed and checked as any other, and never given in a witness.
+- **The level comes first.** The rounds, blocks and splits of the level treat an internal variable as any unknown,
+  so a contract solved without `latent` is solved the same way with it. Sealing, non-escape and existence apply
+  only to the internal variables they leave unbound.
+- **Sealing.** In a case whose rounds, blocks and splits bind nothing more, after every split its level performs, a
+  node over internal variables may be **sealed**: a sym or a term that reads, among the unknowns not bound, only
+  internal variables, and that an equation defining nothing has alone on one side, with no unknown not bound on its
+  other side. It is bound by the first such equation in path order, as a variable is bound by an equality rule (L0),
+  and the rounds go on. Its value is the other side's, and what reads it reads that value: its definition is not
+  evaluated. For example, with `let: {tokens: [$mul, gh, gw]}` and `accepts: {t: [b, tokens]}`, `t₁` seals `tokens`.
+- **What follows the rounds.** The under-determined part and beyond profile consider only the public variables and
+  the quotients and remainders. Internal variables the rounds leave unbound are left out.
+- **Non-escape.** Every equation, check and yielded dim reads an internal variable that the rounds leave unbound only
   through a sealed node, apart from the variable's own membership. One that reads one otherwise exposes a choice of
-  its value: the determination is `undetermined`, and its `free` lists these latent variables, with any determined
+  its value: the determination is `undetermined`, and its `free` lists these internal variables, with any public
   variables left free.
-- **Existence.** Each latent variable left unbound must have a value, given the sealed values. That is decided at
+- **Existence.** Each internal variable left unbound must have a value, given the sealed values. That is decided at
   compile time, as a requirement on each sealed node: a membership at its path, which its value must be in. A
-  **sealed product** is a sealed node whose definition is the product of latent variables, each occurring once,
+  **sealed product** is a sealed node whose definition is the product of internal variables, each occurring once,
   each left unbound by the rounds, and each read, when a node is sealed, by no other sealed node. Its values are the
   products of its variables' values:
   - when each variable's membership is `{domain: int, ge: 1}`, every integer at or above 1: the requirement is
@@ -458,7 +466,7 @@ exposed, and must be determined, as at the level (#5).
 
   A membership that sets more, such as an upper limit or a residue, isn't one of these.
 
-  A **sealed affine node** is a sealed node whose definition, through syms, is `a₁·h₁ + … + aₙ·hₙ + b`: latent
+  A **sealed affine node** is a sealed node whose definition, through syms, is `a₁·h₁ + … + aₙ·hₙ + b`: internal
   variables `hᵢ`, each occurring once, each left unbound by the rounds, and each read, when a node is sealed, by no
   other sealed node; and constant integers `aᵢ ≠ 0` and `b`. Each variable's membership is `{domain: int}` with at
   most a `ge` and a `le`, and nothing else. A single variable is never sealed this way: the equation that would seal
@@ -472,20 +480,21 @@ exposed, and must be determined, as at the level (#5).
   Every other sealed affine node is beyond profile, where the bounds bind: `[$add, [$mul, 3, h], [$mul, 5, w]]` with `h, w ≥ 1`
   takes 8, 11, 13, 14, and every integer from 16 on, which no stride-interval describes. Every sealed node must
   be a sealed product or a sealed affine node whose condition is decided: otherwise the determination is beyond
-  profile, needing the level and `latent`, at the first sealed node in path order that isn't one. A latent variable left unbound that no sealed node reads is read by
+  profile, needing the level and `latent`, at the first sealed node in path order that isn't one. An internal variable left unbound that no sealed node reads is read by
   nothing, by non-escape, apart from its own membership, and needs no requirement. Non-escape is decided first.
 
   The requirement is the sealed node's existence condition. Where its value reads only parameters, it is an implied
   rule, checked at instantiate, and a failure refuses the instance; otherwise it is a call requirement, checked at
   invoke, and fails as `membership` at the sealed node's path, with its value
   ([`stages.md`](stages.md), The complete template).
-- **Results** give no latent variable's value. A witness holds only determined variables.
+- **Results** give no internal variable's value. A witness holds only public variables.
 
-For example, `all-features` ([`format.md`](format.md), Examples) has `gh` and `gw` latent, with
+For example, `all-features` ([`format.md`](format.md), Examples) has `gh` and `gw` internal, with
 `{domain: int, ge: 1}`, and `tokens: [$mul, gh, gw]`, which `t₁` seals. `gh` and `gw` are left unbound, and are read only
 through `tokens`, so nothing exposes them. `tokens` is a sealed product, so its existence condition is
 `{domain: int, ge: 1}` at `let.tokens`, checked at invoke. With `yields: {z: [gh]}`, `z₀` reads `gh` other
-than through `tokens`: the determination is `undetermined`, with `free: [gh]`.
+than through `tokens`: the determination is `undetermined`, with `free: [gh]`. `gh` stays internal there only because
+its entry says so: a variable named in a dim is public by default.
 
 ## Outside every profile
 

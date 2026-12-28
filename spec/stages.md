@@ -46,7 +46,10 @@ this spec knows: it defines no cost model. An implementation may order its lists
 conformance compares only results and errors, never sections. Rule 5 makes the outcome the same whichever section
 runs: every strategy sufficient for a contract gives the same outcome for each instance and each call, the same
 witness and the same shapes, and only an implementation's reports may differ between its strategies, unless it
-guarantees `diagnostics`. An implementation with more than one strategy tests that law over the corpus.
+guarantees `diagnostics`. An implementation with more than one strategy tests that law over the corpus. A strategy
+**materializes every public variable**: one whose plans can't produce a public variable's value isn't sufficient for
+the contract, even where producing it is work that the rest of the solve doesn't need ([`format.md`](format.md),
+`witness`).
 
 **Where the operations run.** All three may run in one program, as in a pipeline that compiles and instantiates
 once and invokes once per row. They may also be split: a compile may emit a section as generated code, or a
@@ -225,11 +228,11 @@ Determine decides everything that depends only on structure ([#4](https://github
   ([`levels.md`](levels.md)), and so the block order. From L3, it solves for the quotients and remainders of the
   opened divisions too, with their defining equations ([`levels.md`](levels.md), L3). From L4, it splits
   piecewise terms into cases, each with its own determination and its guards ([`levels.md`](levels.md), L4);
-- whether the contract is within the implementation's profile: a latent variable needs `latent`, and the rounds
+- whether the contract is within the implementation's profile: an internal variable the rounds leave unbound needs `latent`, and the rounds
   may be stuck on a term above the level ([`levels.md`](levels.md), What a level cuts);
-- whether the parameters and the accepted shapes determine every determined variable;
-- with `latent`, the nodes sealed over latent variables, the non-escape rule, and the existence conditions of the
-  latent variables left unbound ([`levels.md`](levels.md), `latent`).
+- whether the parameters and the accepted shapes determine every public variable;
+- with `latent`, the nodes sealed over internal variables, the non-escape rule, and the existence conditions of the
+  internal variables left unbound ([`levels.md`](levels.md), `latent`).
 
 Its outcome is the **determination**: `solvable`, with the **determinacy conditions**; `undetermined`; or beyond
 profile.
@@ -417,6 +420,11 @@ What each stage gives has two parts:
   [`levels.md`](levels.md) define. An implementation's report is its own: a fast strategy may give a rejection with
   no failures at all.
 
+**The client's view is the outcome alone.** An accepted invocation gives the public variables' values and the
+shapes, and nothing more: an internal variable is never part of an outcome, even by name. A report may name one, and
+an implementation may show any state of its solve in a report, intermediate values included; none of it is part
+of the value contract.
+
 So no solver is required to explain a failure, and an accepted invocation never pays for an explanation. Every
 strategy gives the same outcomes (rule 5), so a failure can be run again through a slower strategy, such as a
 reference one, to build a report: the failure happens there too, and the report describes it. Where no such
@@ -445,7 +453,7 @@ failure again through a reference strategy to report it.
    makes solvable a contract that determine rejected. This holds even where a parameter's value would decouple a
    block. A contract's author therefore knows its profile without knowing its parameter values.
 3. **Forward only.** A contract is solved from its parameters and the values of its accepted shapes to its
-   yields, never the reverse. Those are its only inputs: every variable that is not latent is determined by them,
+   yields, never the reverse. Those are its only inputs: every public variable is determined by them,
    and a later kind of input, such as a numeric field of an input column, will be read from the accepted values
    too. A use whose inputs are only partly known, such as flow validation, is still forward. Determine runs once for
    each contract, and instantiation once for each instance.
