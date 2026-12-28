@@ -2,8 +2,8 @@
 contract:
   for_some:
     b: {domain: int}
-    gh: {domain: int, ge: 1, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
   accepts:
     t: [gh, [$mul, gh, gw], b]
 invocations:

@@ -2,6 +2,6 @@
 contract:
   for_some:
     h: {domain: int}
-    w: {domain: int}
+    w: {domain: int, witness: public}
   accepts:
     x: [[$abs, h]]

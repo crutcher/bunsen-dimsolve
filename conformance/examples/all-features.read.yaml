@@ -10,11 +10,11 @@ contract:
     r: {domain: rat, ge: 0, le: 1}
   for_some:
     b: {domain: int, ge: 1}
-    h_win: {domain: int, ge: 1}
+    h_win: {domain: int, ge: 1, witness: public}
     w_win: {domain: int, ge: 1}
     c: {domain: int, ge: 8, mod: 8}
-    gh: {domain: int, ge: 1, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
   let:
     side: [$add, [$mul, h_win, tile], [$mul, 2, pad]]
     width: {be: [$add, [$mul, w_win, tile], [$mul, 2, pad]], domain: int, mod: 4, rem: 2}

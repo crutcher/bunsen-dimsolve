@@ -12,10 +12,10 @@ system:
   variables:
     b: {domain: int, ge: 1}
     h_win: {domain: int, ge: 1}
-    w_win: {domain: int, ge: 1}
+    w_win: {domain: int, ge: 1, witness: internal}
     c: {domain: int, ge: 8, mod: 8}
-    gh: {domain: int, ge: 1, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
   accepts: {x: 4, t: 3}
   syms:
     - {name: side, be: {term: let.side}, time: call}

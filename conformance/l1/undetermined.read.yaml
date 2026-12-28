@@ -4,7 +4,7 @@ contract:
     b: {domain: int}
     h: {domain: int}
     w: {domain: int}
-    z: {domain: int}
+    z: {domain: int, witness: public}
   rules: {same: [$eq, z, h]}
   accepts:
     a: [b, [$add, h, w]]

@@ -4,8 +4,8 @@ system:
   params: {}
   variables:
     b: {domain: int}
-    gh: {domain: int, ge: 1, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
   accepts: {t: 1}
   syms:
     - {name: tokens, be: {term: let.tokens}, time: call}

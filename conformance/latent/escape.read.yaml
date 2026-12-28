@@ -2,8 +2,8 @@
 contract:
   for_some:
     h: {domain: int}
-    gh: {domain: int, ge: 1, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
   let: {tokens: [$mul, gh, gw]}
   accepts:
     t: [tokens]

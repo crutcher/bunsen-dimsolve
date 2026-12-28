@@ -1,12 +1,13 @@
-# The rounds bind a latent variable as any other: gh from t[0], then gw by
+# The rounds bind an internal variable as any other: gh from t[0], then gw by
 # inversion from t[1]. Nothing is sealed, and nothing needs an existence
 # condition, but gw must still be a member of its membership. The witness
-# holds b alone.
+# holds b alone. The rounds bind every internal variable, so the solve needs no
+# `latent`: L1 solves it.
 contract:
   for_some:
     b: {domain: int}
-    gh: {domain: int, ge: 1, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
   accepts:
     t: [gh, [$mul, gh, gw], b]
 invocations:

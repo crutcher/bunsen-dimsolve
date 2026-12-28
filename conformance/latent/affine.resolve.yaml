@@ -3,10 +3,10 @@ outcome: valid
 system:
   params: {}
   variables:
-    h: {domain: int, ge: 1, latent: true}
-    w: {domain: int, le: 4, latent: true}
-    p: {domain: int, latent: true}
-    q: {domain: int, ge: 1, le: 3, latent: true}
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, le: 4, witness: internal}
+    p: {domain: int, witness: internal}
+    q: {domain: int, ge: 1, le: 3, witness: internal}
   accepts: {x: 3}
   syms:
     - {name: rows, be: {term: let.rows}, time: call}
