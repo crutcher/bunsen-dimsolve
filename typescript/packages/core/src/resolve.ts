@@ -8,8 +8,9 @@
  * their binding times. A requirement whose operand is a constant in its membership is none of these. A constant node
  * whose value is past the bound, where its guards hold, is `bound`. The written rules and the declared requirements
  * over constants alone are checked here too (`never_holds`), and are not kept in the system, so no later stage checks
- * them again. It is the same at every level: it resolves every operator and relation, whatever the profile
- * (spec/levels.md, What a level cuts).
+ * them again. Each variable is public or internal: as its `witness` says, or by default public when a dim of `accepts`
+ * or `yields` names it as an atom, and internal otherwise. It is the same at every level: it resolves every operator
+ * and relation, whatever the profile (spec/levels.md, What a level cuts).
  *
  * @module
  */
@@ -22,17 +23,18 @@ import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import type { At, CaseTree, Entry, MembershipTree } from "./read.js";
 import { isRelation, negateRelation } from "./syntax.js";
-import type {
-  ParamDecl,
-  Rel,
-  Requirement,
-  RequiresDecl,
-  RuleDecl,
-  ShapeDecl,
-  SymDecl,
-  System,
-  Term,
-  VarDecl,
+import {
+  isWitnessState,
+  type ParamDecl,
+  type Rel,
+  type Requirement,
+  type RequiresDecl,
+  type RuleDecl,
+  type ShapeDecl,
+  type SymDecl,
+  type System,
+  type Term,
+  type VarDecl,
 } from "./system.js";
 
 /** An instance's given parameter values. */
@@ -158,7 +160,10 @@ class Resolver {
     return lhs === undefined || rhs === undefined ? undefined : { rel: e.op, lhs, rhs, at: e.at };
   }
 
-  /** Checks a membership's form, and makes it. `latent` is allowed only in `for_some`. */
+  /**
+   * Checks a membership's form, and makes it. `witness` is allowed only in `for_some`, and only as `public` or
+   * `internal`.
+   */
   membership(m: MembershipTree, inForSome: boolean): Membership | undefined {
     const before = this.problems.length;
     const named = Membership.NAMED.get(m.domain.value);
@@ -196,7 +201,11 @@ class Resolver {
         }
       }
     }
-    if (m.latent !== undefined && !inForSome) this.problem(m.latent.at, "membership_form", "latent is for for_some");
+    if (m.witness !== undefined && !inForSome) {
+      this.problem(m.witness.at, "membership_form", "witness is for for_some");
+    } else if (m.witness !== undefined && !isWitnessState(m.witness.value)) {
+      this.problem(m.witness.at, "membership_form", `'${m.witness.value}' is not public or internal`);
+    }
     if (this.problems.length > before) return undefined;
     const lowerKey = m.ge ?? m.gt;
     const upperKey = m.le ?? m.lt;
@@ -226,6 +235,12 @@ function findRequirements(t: Term, guards: readonly Rel[], out: Found[]): void {
     findRequirements(t.then, [...guards, t.cond], out);
     findRequirements(t.else, [...guards, { ...t.cond, rel: negateRelation(t.cond.rel) }], out);
   }
+}
+
+/** Adds each name that `e` reads as an atom, anywhere in it, to `out`. A sym's definition is not followed. */
+function namesIn(e: Expr, out: Set<string>): void {
+  if (e.kind === "name") out.add(e.name);
+  else if (e.kind === "list") for (const a of e.args) namesIn(a, out);
 }
 
 /** Whether a value is a valid `mod`: an integer >= 1. */
@@ -267,11 +282,17 @@ export function resolveCase(tree: CaseTree): ResolveOutcome {
     const m = r.membership(p.value, false);
     if (m !== undefined) paramDecls.push({ name: p.name, at: p.at, membership: m });
   }
+  // A variable named in a dim of `accepts` or `yields` is public by default; any other is internal.
+  const inDims = new Set<string>();
+  for (const s of [...c.accepts, ...c.yields]) for (const d of s.value) namesIn(d, inDims);
   const varDecls: VarDecl[] = [];
   for (const v of c.forSome) {
     const m = r.membership(v.value, true);
-    if (m !== undefined)
-      varDecls.push({ name: v.name, at: v.at, membership: m, latent: v.value.latent?.value ?? false });
+    if (m === undefined) continue;
+    const written = v.value.witness?.value;
+    const byDefault = inDims.has(v.name) ? "public" : "internal";
+    const witness = written !== undefined && isWitnessState(written) ? written : byDefault;
+    varDecls.push({ name: v.name, at: v.at, membership: m, witness });
   }
   const symDecls: SymDecl[] = [];
   c.let.forEach((s, i) => {

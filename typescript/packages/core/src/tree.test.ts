@@ -29,14 +29,14 @@ contract:
   accepts: {x: [b, 3]}
   rules: {}
   let: {}
-  for_some: {w: {latent: false, domain: int}, b: {ge: 1, domain: int}}
+  for_some: {w: {witness: public, domain: int}, b: {ge: 1, domain: int}}
   params: {tile: {domain: int_ge_1}}
 `);
     expect(printed(t)).toBe(
       [
         "contract:",
         "  params: {tile: {domain: int_ge_1}}",
-        "  for_some: {w: {domain: int, latent: false}, b: {domain: int, ge: 1}}",
+        "  for_some: {w: {domain: int, witness: public}, b: {domain: int, ge: 1}}",
         "  accepts: {x: [b, 3]}",
         '  yields: {"y": [[$mul, b, tile]]}',
         "instances: {k1: {tile: 4}}",

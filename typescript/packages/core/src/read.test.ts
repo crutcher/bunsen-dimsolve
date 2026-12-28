@@ -76,10 +76,10 @@ contract:
   });
 
   it("requires a shape, and the kinds of words", () => {
-    expect(problems("contract: {for_some: {h: {domain: 5, latent: yes}}}")).toEqual([
+    expect(problems("contract: {for_some: {h: {domain: 5, witness: 1}}}")).toEqual([
       "accepts missing_key",
       "for_some.h.domain wrong_kind",
-      "for_some.h.latent wrong_kind",
+      "for_some.h.witness wrong_kind",
     ]);
   });
 
@@ -102,12 +102,19 @@ contract:
     ]);
   });
 
-  it("wants a bool for latent and a domain in a let map", () => {
+  it("wants a string for witness and a domain in a let map", () => {
     expect(
       problems(
-        "contract: {for_some: {a: {domain: int, latent: maybe}}, let: {s: {be: [$mul, a, 2]}}, accepts: {x: [a]}}",
+        "contract: {for_some: {a: {domain: int, witness: true}}, let: {s: {be: [$mul, a, 2]}}, accepts: {x: [a]}}",
       ),
-    ).toEqual(["for_some.a.latent wrong_kind", "let.s.domain missing_key"]);
+    ).toEqual(["for_some.a.witness wrong_kind", "let.s.domain missing_key"]);
+  });
+
+  it("leaves the witness word to resolve, and knows latent as no key", () => {
+    expect(problems("contract: {for_some: {a: {domain: int, witness: hidden}}, accepts: {x: [a]}}")).toEqual([]);
+    expect(problems("contract: {for_some: {a: {domain: int, latent: true}}, accepts: {x: [a]}}")).toEqual([
+      "for_some.a.latent unknown_key",
+    ]);
   });
 
   it("reads any name as an invocation's id, and refuses a capital", () => {

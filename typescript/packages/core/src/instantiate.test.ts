@@ -73,11 +73,11 @@ instances: {i: {t: 0, u: 1}}
 });
 
 describe("instantiate at L1", () => {
-  // l1/requirements.yaml, with a second quotient over a parameter.
+  // l1/requirements.yaml, with a second quotient over a parameter, and n marked public.
   const text = `
 contract:
   params: {tile: {domain: int}, scale: {domain: int, ge: 1}, k: {domain: rat}, j: {domain: rat}}
-  for_some: {h: {domain: rat}, n: {domain: rat}, s: {domain: rat}, q: {domain: rat}, p: {domain: rat}, m: {domain: rat}}
+  for_some: {h: {domain: rat}, n: {domain: rat, witness: public}, s: {domain: rat}, q: {domain: rat}, p: {domain: rat}, m: {domain: rat}}
   rules: {after: [$eq, n, [$add, h, 1]], ratio: [$eq, [$ratio, 6, q], k], more: [$eq, m, [$mul, n, 2]], other: [$eq, [$add, [$ratio, 1, p], 1], j]}
   accepts: {a: [[$mul, h, tile], [$mul, s, scale]]}
 instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
@@ -91,10 +91,11 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
     expect(t.template.determinacy?.map(show)).toEqual(["accepts.a[0].$mul[1]", "accepts.a[1].$mul[1] pruned"]);
   });
 
-  it("is undetermined when a condition fails, with the variables defined from those it frees, directly or not", () => {
+  it("is undetermined when a condition fails, with the public variables defined from those it frees, directly or not", () => {
+    // m, defined from n, is freed too, but it is internal, so it isn't named.
     expect(instantiate(t, new Map(Object.entries({ ...values, tile: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
       outcome: "undetermined",
-      free: ["h", "m", "n"],
+      free: ["h", "n"],
     });
     expect(outcome(t, values)).toBe("instantiated");
   });

@@ -51,20 +51,49 @@ contract:
     s: {domain: int, rem: 1}
     t: {domain: int, mod: 4, rem: 4}
     u: {domain: int_ge_1, ge: 2}
-    v: {domain: int, latent: true}
-  for_some: {h: {domain: int}}
-  accepts: {a: [h]}
+    v: {domain: int, witness: internal}
+  for_some: {h: {domain: int}, g: {domain: int, witness: hidden}}
+  accepts: {a: [h, g]}
 instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}}
 `;
     expect(problems(text)).toEqual([
+      "for_some.g.witness membership_form",
       "params.p.domain membership_form",
       "params.q.mod membership_form",
       "params.r.gt membership_form",
       "params.s.rem membership_form",
       "params.t.rem membership_form",
       "params.u.ge membership_form",
-      "params.v.latent membership_form",
+      "params.v.witness membership_form",
     ]);
+  });
+
+  it("makes a variable named in a dim public by default, and any other internal, unless its witness says", () => {
+    const text = `
+contract:
+  for_some:
+    a: {domain: int}
+    b: {domain: int}
+    c: {domain: int}
+    d: {domain: int}
+    e: {domain: int, witness: public}
+    f: {domain: int, witness: internal}
+    g: {domain: int}
+  let: {s: [$mul, c, 2]}
+  rules: {r: [$eq, d, a]}
+  accepts: {x: [[$add, [$abs, a], 1], s, e, f]}
+  yields: {y: [[$if, [$lt, b, 0], 1, 2]]}
+`;
+    const witness = Object.fromEntries(resolved(text).system.variables.map((v) => [v.name, v.witness]));
+    expect(witness).toEqual({
+      a: "public",
+      b: "public",
+      c: "internal",
+      d: "internal",
+      e: "public",
+      f: "internal",
+      g: "internal",
+    });
   });
 
   it("checks rem only to be an integer against a mod that is itself wrong", () => {

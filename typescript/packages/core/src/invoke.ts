@@ -61,7 +61,7 @@ export interface Failure {
 
 /** What an accepted invocation gives: the witness, and every shape, evaluated. */
 export interface ProcessSolution {
-  /** Each determined variable's value, in the order written. */
+  /** Each public variable's value, in the order written, and nothing else: no internal variable, even by name. */
   readonly witness: ReadonlyMap<string, Rat>;
   /** Every shape's dims: the accepted shapes as given, then the yielded ones, in the order written. */
   readonly shapes: ReadonlyMap<string, readonly Rat[]>;
@@ -595,7 +595,7 @@ class Run {
     const witness = new Map<string, Rat>();
     for (const v of s.variables) {
       const value = this.unknown(v.name).value;
-      if (!v.latent && value !== undefined) witness.set(v.name, value);
+      if (v.witness === "public" && value !== undefined) witness.set(v.name, value);
     }
     const shapes = new Map<string, readonly Rat[]>();
     for (const shape of s.accepts) shapes.set(shape.name, this.shapes.get(shape.name) ?? []);

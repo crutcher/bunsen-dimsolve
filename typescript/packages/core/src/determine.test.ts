@@ -61,7 +61,7 @@ contract:
     expect(bindings(text)).toEqual(["0 h accepts.x[0]", "0 w accepts.x[1]", "1 n rules.half"]);
   });
 
-  it("is beyond L0 for an unknown it can't bind, stuck on a term above the level, and for a latent variable", () => {
+  it("is beyond L0 for an unknown it can't bind, stuck on a term above the level, and for an internal one", () => {
     const sys = (t: string) => resolvedCase(t).system;
     const inversion = determine(sys("contract: {for_some: {h: {domain: int}}, accepts: {a: [[$add, h, 1]]}}"), L0);
     expect(inversion).toMatchObject({ outcome: "beyond_profile", needs: { level: "L1" }, at: "for_some.h" });
@@ -79,8 +79,15 @@ contract:
       needs: { level: "L5" },
       at: "rules.r",
     });
-    const latent = determine(sys("contract: {for_some: {h: {domain: int, latent: true}}, accepts: {a: [h]}}"), L0);
-    expect(latent).toMatchObject({ outcome: "beyond_profile", needs: { level: "L2", extensions: ["latent"] } });
+    // An internal variable the rounds leave unbound needs `latent`; one they bind needs nothing more.
+    const unbound = "contract: {for_some: {h: {domain: int}, g: {domain: int}}, accepts: {a: [h]}}";
+    expect(determine(sys(unbound), L0)).toEqual({
+      outcome: "beyond_profile",
+      needs: { level: "L2", extensions: ["latent"] },
+      at: "for_some.g",
+    });
+    const bound = "contract: {for_some: {h: {domain: int, witness: internal}}, accepts: {a: [h]}}";
+    expect(determine(sys(bound), L0)).toMatchObject({ outcome: "solvable" });
   });
 
   it("checks every equation that binds nothing: dims, equality rules, and opened divisions' defining equations", () => {
@@ -197,12 +204,34 @@ instances: {i: {t: 1, k: 1}}
     // spec/levels.md, L1, and l1/undetermined.yaml.
     const text = `
 contract:
-  for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}, v: {domain: int}}
+  for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int, witness: public}, v: {domain: int}}
   rules: {same: [$eq, z, h]}
   accepts: {a: [b, [$add, h, w]]}
   yields: {y: [v]}
 `;
     expect(at1(text)).toEqual({ outcome: "undetermined", free: ["h", "v", "w", "z"] });
+  });
+
+  it("is beyond profile, needing latent, for an internal variable left unbound, before the under-determined part", () => {
+    // conformance/l1/undetermined.yaml with z internal: h and w are free, but z, unbound, needs latent first.
+    const text = `
+contract:
+  for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}
+  rules: {same: [$eq, z, h]}
+  accepts: {a: [b, [$add, h, w]]}
+`;
+    expect(at1(text)).toEqual({
+      outcome: "beyond_profile",
+      needs: { level: "L2", extensions: ["latent"] },
+      at: "for_some.z",
+    });
+    // conformance/latent/bound.yaml: the rounds bind gh and gw, internal, so L1 solves it.
+    const bound = `
+contract:
+  for_some: {b: {domain: int}, gh: {domain: int, ge: 1, witness: internal}, gw: {domain: int, ge: 1, witness: internal}}
+  accepts: {t: [gh, [$mul, gh, gw], b]}
+`;
+    expect(at1(bound)).toMatchObject({ outcome: "solvable" });
   });
 
   it("is beyond L1 for a block of more than one equation, or an unknown that occurs more than once", () => {
@@ -466,8 +495,9 @@ contract:
       outcome: "undetermined",
       free: ["w"],
     });
-    // A block binds what it can, and n, which nothing reads, is left free.
-    expect(at2(`contract: {${VARS}, accepts: {a: [[$add, h, w], [$sub, h, w]]}}`)).toEqual({
+    // A block binds what it can, and n, which nothing reads, public as marked, is left free.
+    const marked = "for_some: {h: {domain: rat}, w: {domain: rat}, n: {domain: rat, witness: public}}";
+    expect(at2(`contract: {${marked}, accepts: {a: [[$add, h, w], [$sub, h, w]]}}`)).toEqual({
       outcome: "undetermined",
       free: ["n"],
     });

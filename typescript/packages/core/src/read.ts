@@ -54,8 +54,8 @@ export interface MembershipTree {
   readonly mod?: At<Rat>;
   /** `rem`, if written. */
   readonly rem?: At<Rat>;
-  /** `latent`, if written. */
-  readonly latent?: At<boolean>;
+  /** The `witness` word, if written, unchecked: resolve checks that it is `public` or `internal`. */
+  readonly witness?: At<string>;
 }
 
 /** A `let` entry: its expression, and its membership when written as a map with `be`. */
@@ -119,7 +119,7 @@ export type ReadOutcome =
   | { readonly ok: true; readonly tree: CaseTree }
   | { readonly ok: false; readonly problems: Problem[] };
 
-const MEMBERSHIP_KEYS = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent"] as const;
+const MEMBERSHIP_KEYS = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "witness"] as const;
 
 /** Marks a position that has a problem: read looks no further into it. */
 const BAD = Symbol("bad");
@@ -200,11 +200,6 @@ class Reader {
     return { value: node.value, at };
   }
 
-  bool(node: YNode, at: Path): Read<At<boolean>> {
-    if (node.kind !== "bool") return this.problem(at, "wrong_kind", "a YAML bool is needed here");
-    return { value: node.value, at };
-  }
-
   /** The membership keys of a map already read as a fixed map. */
   membershipOf(m: Map<string, YNode>, at: Path): Read<MembershipTree> {
     let bad = false;
@@ -217,8 +212,8 @@ class Reader {
     };
     const d = m.get("domain");
     const domain = d === undefined ? BAD : this.word(d, keyPath(at, "domain"));
-    const l = m.get("latent");
-    const latent = l === undefined ? undefined : this.bool(l, keyPath(at, "latent"));
+    const w = m.get("witness");
+    const witness = w === undefined ? undefined : this.word(w, keyPath(at, "witness"));
     const fields = {
       ge: num("ge"),
       gt: num("gt"),
@@ -228,12 +223,12 @@ class Reader {
       mod: num("mod"),
       rem: num("rem"),
     };
-    if (bad || domain === BAD || latent === BAD) return BAD;
+    if (bad || domain === BAD || witness === BAD) return BAD;
     const out: { -readonly [K in keyof MembershipTree]: MembershipTree[K] } = { at, domain };
     for (const [k, v] of Object.entries(fields) as [keyof typeof fields, At<Rat> | undefined][]) {
       if (v !== undefined) out[k] = v;
     }
-    if (latent !== undefined) out.latent = latent;
+    if (witness !== undefined) out.witness = witness;
     return out;
   }
 

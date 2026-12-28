@@ -13,7 +13,7 @@ import { resolveCase } from "./resolve.js";
 import { runResolved } from "./result.js";
 import { compile } from "./template.js";
 import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText } from "./testing/arbitraries.js";
-import { resolvedCase } from "./testing/cases.js";
+import { allPublic, resolvedCase } from "./testing/cases.js";
 
 function instance(text: string, params: Record<string, bigint> = {}): ProcessInstance {
   const t = compile(resolvedCase(text), { level: "L0", extensions: [] });
@@ -156,7 +156,7 @@ describe("invoke at L1", () => {
     const text = `
 contract:
   params: {t: {domain: int, ge: 1}}
-  for_some: {b: {domain: int}, h: {domain: rat}, w: {domain: rat}, q: {domain: rat}}
+  for_some: {b: {domain: int}, h: {domain: rat}, w: {domain: rat, witness: public}, q: {domain: rat, witness: public}}
   let: {s: [$neg, [$sub, w, b]]}
   rules: {ratio: [$eq, [$ratio, 6, q], b]}
   accepts: {x: [b, [$add, [$mul, h, t], 2], s]}
@@ -242,7 +242,7 @@ contract:
         const read = readCase(text);
         const resolved = read.ok ? resolveCase(read.tree) : undefined;
         fc.pre(resolved?.ok === true);
-        const r = resolved.resolved;
+        const r = allPublic(resolved.resolved);
         const t = compile(r, L1);
         fc.pre(t.determination.outcome === "solvable");
         const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
@@ -286,6 +286,12 @@ function tryResolve(text: string) {
   return resolved?.ok === true ? resolved.resolved : undefined;
 }
 
+/** A case's text resolved with every variable public, so that its witness can be evaluated forward. */
+function tryResolvePublic(text: string) {
+  const r = tryResolve(text);
+  return r === undefined ? undefined : allPublic(r);
+}
+
 describe("invoke at L2", () => {
   const BLOCKS = `
 contract:
@@ -327,7 +333,7 @@ contract:
   it("agrees with forward evaluation of the witness it gives, for any contract L2 solves", async () => {
     await fc.assert(
       fc.property(fc.oneof(arbL2CaseText, arbL1CaseText), (text) => {
-        const r = tryResolve(text);
+        const r = tryResolvePublic(text);
         fc.pre(r !== undefined);
         const t = compile(r, L2);
         fc.pre(t.determination.outcome === "solvable");
@@ -365,7 +371,7 @@ contract:
         fc.oneof(arbL2CaseText, arbL1CaseText),
         fc.array(value, { minLength: 4, maxLength: 4 }),
         (text, values) => {
-          const r = tryResolve(text);
+          const r = tryResolvePublic(text);
           fc.pre(r !== undefined);
           const t = compile(r, L2);
           const d = t.determination;
@@ -497,7 +503,7 @@ contract:
   it("agrees with forward evaluation of the witness it gives, for any contract L3 solves", async () => {
     await fc.assert(
       fc.property(fc.oneof(arbL3CaseText, arbL2CaseText), (text) => {
-        const r = tryResolve(text);
+        const r = tryResolvePublic(text);
         fc.pre(r !== undefined);
         const t = compile(r, L3);
         fc.pre(t.determination.outcome === "solvable");
@@ -534,7 +540,7 @@ contract:
         arbL3CaseText,
         fc.array(fc.integer({ min: -3, max: 12 }), { minLength: 3, maxLength: 3 }),
         (text, xs) => {
-          const r = tryResolve(text);
+          const r = tryResolvePublic(text);
           fc.pre(r !== undefined);
           const t = compile(r, L3);
           fc.pre(t.determination.outcome === "solvable");
@@ -577,6 +583,43 @@ contract:
         const { profile: _a, ...l2 } = runResolved(r, L2);
         const { profile: _b, ...l3 } = runResolved(r, L3);
         expect(l3).toEqual(l2);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it("gives the outcomes and shapes it gives with every variable public, and a witness of the public ones alone", async () => {
+    const show = (m: ReadonlyMap<string, Rat | readonly Rat[]>) => [...m].map(([k, v]) => `${k}=${v}`);
+    await fc.assert(
+      fc.property(fc.oneof(arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText), (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        const tp = compile(allPublic(r), L3);
+        fc.pre(tp.determination.outcome === "solvable");
+        // The rounds bind every variable alike, so none is left unbound to need `latent`.
+        const t = compile(r, L3);
+        expect(t.determination.outcome).toBe("solvable");
+        const isPublic = new Set(r.system.variables.filter((v) => v.witness === "public").map((v) => v.name));
+        const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+        const op = instantiate(tp, params);
+        const o = instantiate(t, params);
+        expect(o.outcome).toBe(op.outcome);
+        if (o.outcome === "undetermined" && op.outcome === "undetermined") {
+          expect(o.free).toEqual(op.free.filter((v) => isPublic.has(v)));
+        }
+        if (o.outcome !== "instantiated" || op.outcome !== "instantiated") return;
+        for (const inv of r.invocations) {
+          const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
+          const outp = invoke(op.instance, shapes);
+          const out = invoke(o.instance, shapes);
+          if (out.outcome === "accepted" && outp.outcome === "accepted") {
+            const witness = new Map([...outp.solution.witness].filter(([k]) => isPublic.has(k)));
+            expect(show(out.solution.witness)).toEqual(show(witness));
+            expect(show(out.solution.shapes)).toEqual(show(outp.solution.shapes));
+          } else {
+            expect(out).toEqual(outp);
+          }
+        }
       }),
       { numRuns: 300 },
     );
