@@ -334,10 +334,11 @@ beyond profile (The caller's operations).
    over, as a check is in step 1: a block's determinant has none when a divisor in its coefficients is 0, and that
    divisor's requirement, guarded at the call, fails there.
 4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
-   - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
-     the instance is refused, as vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is
+   - the value that a quotient must take when its divisor is solved for, where that value and the numerator's are
+     known here: if it is 0, the instance is refused, as vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is
      reported. An instance that step 3 finds unsolvable is not checked for vacuity.
      From L4, such a quotient drops its case, and the instance is refused, as vacuous, when every case is dropped.
+     It is reported at the first case in case order, and at that case's first such quotient in path order.
 
 The result is the **concrete schedule**: assignments and checks, with every block's solve planned. A strategy may
 factor a block here, or at each call.

@@ -150,9 +150,11 @@ The committed *triangular* family: each variable is defined by one equation, fro
     requirement does.
 
   With the unknown in the divisor, the value that the quotient must take must be nonzero too, or no value of the
-  unknown satisfies the equation. This is decided at the earliest stage, too: a constant zero means that the
-  equation never defines the unknown; under a parameter's value, the instance is `refused`, as vacuous, with the quotient's
-  term path as its `at`; at a call, it fails as `membership` at the quotient's term path, with the value 0.
+  unknown satisfies the equation, as long as the numerator is nonzero: `0/h = 0` holds for every `h`. This is
+  decided at the earliest stage that has the quotient's value and the numerator's, too: when both are constant, a
+  zero means that the equation never defines the unknown; when both are known at instantiate, the instance is
+  `refused`, as vacuous, with the quotient's term path as its `at`; otherwise, at a call, it fails as `membership`
+  at the quotient's term path, with the value 0. A numerator that is 0 fails its own requirement, above.
 
   The requirements are checked on the way down, from the equation's side to the unknown, and the way stops at the
   first step where some fail: each that fails there is reported, unless it reads a tainted value
@@ -263,7 +265,8 @@ Class B of #3: `$div`, `$mod`, `$floor` and `$ceil`, solved by opening each divi
 - **Reference determination:** lowest level first. The rounds of L0, L1 and L2 run as before, over the variables.
   An equation that reads a quotient or a remainder not yet bound defines nothing. An opened division whose dividend
   is bound, and whose quotient and remainder are not, is bound with it, in the same round: its quotient and
-  remainder are computed forward, and its defining equation holds. When a round of blocks binds nothing, the quotients and remainders join the variables as
+  remainder are computed forward, and its defining equation holds: it binds nothing, so it is among the checks
+  ([`format.md`](format.md)), one that never fails. When a round of blocks binds nothing, the quotients and remainders join the variables as
   unknowns, and the rounds go on, L0's, inversion and blocks, with the defining equations among the equations,
   until a round of blocks binds nothing again.
 
@@ -314,8 +317,13 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   are bound is evaluated forward. When they bind nothing more, and the unknowns left have no under-determined part
   (Undetermined, below), the first piecewise term in path order that reads an unknown not yet bound, and that an
   equation defining nothing reads, directly or through syms, is **split**. There is a **case** for each of its
-  pieces: in it, the term is that piece, and the piece's guards are checks. A case with a guard that is false of
-  constants is dropped. In each case, the rounds go on from the bindings made so far, and split again when they
+  pieces: in it, the term is that piece, and the piece's guards are checks. A piece with a guard that is false of
+  constants is dropped, with its case, and a guard that is true of constants is left out of its piece's guards, as
+  resolve leaves one out of a requirement's guards ([`stages.md`](stages.md)). When one piece is left, the term is
+  that piece, as it is where forward evaluation reaches it, and no split is made: no case has a choice from it. Its
+  guards are then all true of constants, since dropping every other piece needs constant arguments, so none is
+  lost. A guard that a later split repeats is written again, in its place in split order. In
+  each case, the rounds go on from the bindings made so far, and split again when they
   are stuck, so the cases form a tree. A case's **choices** are the pieces chosen on the way to it, in split
   order, and cases are in **case order**: by their choices, each split's pieces in the order above.
 
@@ -328,7 +336,9 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   from the instance; otherwise at invoke. A false guard is reported as `rule`, at its piecewise term, with no
   value.
 - **At a call,** every case of the instance runs. A case is **taken** unless one of its guards is false of the
-  values it computes, tainted or not; a guard with a side that has no value doesn't decide. A case **holds** when
+  values it computes, tainted or not; a guard with a side that has no value doesn't decide. A case's guards are
+  evaluated on its own values: in it, every piecewise term split in it is its chosen piece, whether that split
+  comes before or after the one whose guard is evaluated. A case **holds** when
   it is taken and none of its checks fails.
 
   A failure **refutes** its case when every solution in the case would fail it too. Most failures do: a failed
@@ -355,7 +365,8 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
     no case is taken, that every case reports. A failure that every case reports doesn't depend on the split, and
     is reported as at L3;
   - when none holds and no failure is shared, it is rejected with one failure: `cases`, with no value, at the
-    first piecewise term whose split gave the cases different pieces. With it, `forced` gives each public
+    piecewise term of the first split, in split order, at which the taken cases' pieces differ, or, when no case
+    is taken, at which any cases' pieces differ. With it, `forced` gives each public
     variable whose clean values in the taken cases are one value, with that value, and `inadmissible` the
     public variables with a clean value in no taken case. When no case is taken, both are empty.
 
@@ -382,17 +393,24 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   `determinacy` at `x₀`: neither level can show its witness is the only one.
 - **Determinacy.** A determinacy condition or a block condition of an inversion or a block bound after a split
   holds in its case: it is published with the guards of the splits before it, as its `when`, in split order, and
-  only once for each `when`. At instantiate, a condition is checked in each case that is not dropped. When one
-  fails, the instance is unsolvable, as at L1: the variables left free are those of every such case. A case in
-  which a quotient that must be nonzero is 0 holds for no input, and is dropped; when every case is, the instance
-  is refused, as vacuous.
-- **Undetermined:** as at L3, before any split. A case whose rounds leave unknowns unbound with an
+  only once for each `when`. At instantiate, a condition is checked in each case that is not dropped. A guard that
+  reads a call-time value drops no case there: its case's conditions are checked, though calls outside the guard
+  never reach them. When one fails in any case, the instance is unsolvable, as at L1, and its `free` variables are
+  the union, over the cases where one fails, of the public variables each leaves free. A case in which a quotient
+  that must be nonzero is 0, with its numerator known at instantiate, holds for no input (L1), and is dropped; when
+  every case is, the instance is refused, as vacuous. With a numerator known only at the call, the case is kept,
+  and the call decides it.
+- **Undetermined:** as at L3, before any split. The under-determined part that decides whether to split holds
+  the public variables, and the quotients and remainders once they have joined: it is found with the internal
+  variables left out of the equations, as `latent` leaves them out, so an equation that reads one reads it as known:
+  a split never binds an under-determined part, since a piece only removes edges. With `latent`, sealing comes
+  after every split. A case whose rounds leave unknowns unbound with an
   under-determined part, as `[$max, h, 1]` does where `[$lt, h, 1]`, leaves a family of values that its guards and the
   memberships may still pin. L4 doesn't decide that: the contract is beyond profile, needing `propagate`.
 - **Beyond profile:** a case left with an under-determined part, as above; or one left with unknowns unbound, no
   under-determined part, and no term to split, as at L3: `monomial`, or worse.
-- **Results** name no case. A determinacy condition's `when` holds its case's guards, and a failure's `at` a
-  piecewise term.
+- **Results** name no case. A determinacy condition's `when` holds its case's guards, and is absent when they
+  are none, and a failure's `at` a piecewise term.
 
 ### L5: Powers
 
