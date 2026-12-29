@@ -7,8 +7,10 @@ still *evaluate* every operator once the unknowns under it are known.
 So the question for an author is never “which operators did I use?” It is **“where does each unknown sit, the
 first time the solver can get at it?”**
 
-Each level does everything the levels below it do, and never changes their answers. A contract that needs more
-than a solver's level is **beyond profile**: the solver says which level it needs, and doesn't reject the input.
+Each level does everything the levels below it do. Levels, and the solver's strategies, may say no at different
+stages, but whenever two of them accept a call, they give the same witness: a solve accepts only with the input's
+one solution. A contract that needs more than a solver's level is **beyond profile**: the solver says which level
+it needs, and doesn't reject the input.
 
 ## Reading a contract the way the solver does
 
