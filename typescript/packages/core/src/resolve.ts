@@ -12,6 +12,9 @@
  * or `yields` names it as an atom, and internal otherwise. It is the same at every level: it resolves every operator
  * and relation, whatever the profile (spec/levels.md, What a level cuts).
  *
+ * An instance's problems, a missing or unknown parameter, or read's inside its values, are its own, not the case's
+ * (spec/format.md, `instances`): the instance is kept as an invalid {@link InstanceGiven}, and the case stays valid.
+ *
  * @module
  */
 import { boundChecks, boundTime } from "./bound.js";
@@ -19,7 +22,7 @@ import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from ".
 import type { Expr } from "./expr.js";
 import { Excluded, Membership } from "./membership.js";
 import { CASE, compareText, keyPath, type Path, termPath } from "./path.js";
-import { type Problem, sortProblems } from "./problems.js";
+import { type Problem, type StageProblem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import type { At, CaseTree, Entry, MembershipTree } from "./read.js";
 import { isRelation, negateRelation } from "./syntax.js";
@@ -37,15 +40,29 @@ import {
   type VarDecl,
 } from "./system.js";
 
-/** An instance's given parameter values. */
-export interface InstanceGiven {
-  /** The instance's name. */
-  readonly name: string;
-  /** Its entry's path. */
-  readonly at: Path;
-  /** Each parameter's value, with its path. */
-  readonly values: ReadonlyMap<string, At<Rat>>;
-}
+/**
+ * An instance's given parameter values, or, when they have problems of their own, read's or resolve's, those
+ * problems, ordered by path then code: such an instance is `invalid`, and the case stays valid.
+ */
+export type InstanceGiven =
+  | {
+      readonly kind: "values";
+      /** The instance's name. */
+      readonly name: string;
+      /** Its entry's path. */
+      readonly at: Path;
+      /** Each parameter's value, with its path. */
+      readonly values: ReadonlyMap<string, At<Rat>>;
+    }
+  | {
+      readonly kind: "invalid";
+      /** The instance's name. */
+      readonly name: string;
+      /** Its entry's path. */
+      readonly at: Path;
+      /** Its problems, at paths inside its entry. */
+      readonly problems: readonly StageProblem[];
+    };
 
 /** An invocation's given values. */
 export interface InvocationGiven {
@@ -444,17 +461,29 @@ function resolveGivens(
   }
   const instanceNames = new Set<string>();
   const resolvedInstances: InstanceGiven[] = [];
+  // An instance's problems are its own: read's, which leave it unresolved, or else those found here.
   for (const inst of instances ?? []) {
     instanceNames.add(inst.name);
+    const written = inst.value;
+    if (!written.ok) {
+      resolvedInstances.push({ kind: "invalid", name: inst.name, at: inst.at, problems: written.problems });
+      continue;
+    }
+    const own: Problem[] = [];
     const values = new Map<string, At<Rat>>();
-    for (const v of inst.value) {
-      if (!paramNames.has(v.name)) r.problem(v.at, "given_mismatch", `'${v.name}' is not a parameter`);
-      else if (!values.has(v.name)) values.set(v.name, v.value);
+    for (const v of written.values) {
+      if (!paramNames.has(v.name)) {
+        own.push({ at: v.at, code: "given_mismatch", message: `'${v.name}' is not a parameter` });
+      } else if (!values.has(v.name)) values.set(v.name, v.value);
     }
     if ([...paramNames].some((p) => !values.has(p))) {
-      r.problem(inst.at, "given_mismatch", "the instance doesn't give every parameter");
+      own.push({ at: inst.at, code: "given_mismatch", message: "the instance doesn't give every parameter" });
     }
-    resolvedInstances.push({ name: inst.name, at: inst.at, values });
+    resolvedInstances.push(
+      own.length > 0
+        ? { kind: "invalid", name: inst.name, at: inst.at, problems: sortProblems(own) }
+        : { kind: "values", name: inst.name, at: inst.at, values },
+    );
   }
 
   const accepted = new Map(c.accepts.map((s) => [s.name, s.value.length]));

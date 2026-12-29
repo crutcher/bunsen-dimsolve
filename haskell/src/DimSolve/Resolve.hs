@@ -10,7 +10,9 @@ whose values are past the bound (@spec/stages.md@, Values past the bound), and
 whether given values match what they give. A constant past the bound has no
 value, so nothing that reads it is checked. A case that passes them all is
 'Resolved': its names each defined once, its relations where relations may
-stand, its memberships typed, and its given values matching.
+stand, its memberships typed, and its given values matching. An instance's
+own problems are not the case's: they make that instance invalid
+('InstanceInvalid'), and the case resolves without them.
 
 >>> let read' = either (error . show) id . readCase
 >>> let problems = either (map renderDiagnostic) (const []) . resolve . read'
@@ -34,6 +36,9 @@ module DimSolve.Resolve (
     resolvedAccepts,
     resolvedYields,
     resolvedInstances,
+    ResolvedInstance (..),
+    instanceValues,
+    validInstances,
     resolvedInvocations,
     Sym (..),
     ResolvedInvocation,
@@ -48,6 +53,7 @@ module DimSolve.Resolve (
 ) where
 
 import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe)
@@ -118,6 +124,35 @@ data Required = Required
     }
     deriving stock (Eq, Show)
 
+{- | An instance's values, resolved: every parameter's, or the instance's
+problems, which make it invalid (@spec/format.md@, @instances@).
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}\ninstances: {ok: {k: 2}, short: {}}")
+>>> [(nameText n, maybe "invalid" (const "values") (instanceValues i)) | (n, i) <- concat (resolvedInstances r)]
+[("ok","values"),("short","invalid")]
+-}
+data ResolvedInstance
+    = -- | Its values: every parameter's, in the parameters' order.
+      InstanceValues (Named Rational)
+    | -- | Its problems, read's or resolve's, ordered by @at@ and then by code.
+      InstanceInvalid (NonEmpty Diagnostic)
+    deriving stock (Eq, Show)
+
+-- | An instance's values, when it is not invalid.
+instanceValues :: ResolvedInstance -> Maybe (Named Rational)
+instanceValues = \case
+    InstanceValues vs -> Just vs
+    InstanceInvalid _ -> Nothing
+
+{- | The instances that are not invalid, each with its values, in the order written.
+
+>>> let r = either (error . show) id (resolve =<< readCase "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}\ninstances: {ok: {k: 2}, word: {k: two}}")
+>>> map (nameText . fst) (validInstances r)
+["ok"]
+-}
+validInstances :: Resolved -> Named (Named Rational)
+validInstances r = [(n, vs) | (n, i) <- concat (resolvedInstances r), Just vs <- [instanceValues i]]
+
 -- | An invocation, resolved.
 data ResolvedInvocation = ResolvedInvocation
     { invocationInstanceOf :: Maybe Name
@@ -156,8 +191,8 @@ data Resolved = Resolved
     -- ^ The accepted shapes.
     , resolvedYields :: Named [Expr]
     -- ^ The yielded shapes.
-    , resolvedInstances :: Maybe (Named (Named Rational))
-    -- ^ The instances, each giving every parameter, in the parameters' order; 'Nothing' when the case doesn't write the key.
+    , resolvedInstances :: Maybe (Named ResolvedInstance)
+    -- ^ The instances, in the order written, each giving every parameter or invalid; 'Nothing' when the case doesn't write the key.
     , resolvedInvocations :: Named ResolvedInvocation
     -- ^ The invocations.
     }
@@ -233,7 +268,7 @@ resolve (Case written instances invocations) =
                     <*> traverse required (contractRequires c)
                     <*> pure (contractAccepts c)
                     <*> pure (contractYields c)
-                    <*> pure (map (fmap inParamOrder) <$> instances)
+                    <*> pure (map resolvedInstance <$> instances)
                     <*> pure [(k, ResolvedInvocation i s) | (k, Invocation i s) <- invocations]
                )
   where
@@ -346,7 +381,6 @@ resolve (Case written instances invocations) =
             , [ problemAt (docRoot ./ "instances") GivenMismatch
               | hasParams /= hasInstances
               ]
-            , concat [instanceProblems n vs | (n, vs) <- concat instances]
             , concat
                 [ invocationProblems (docRoot ./ "invocations" ./ nameText k) k'
                 | (k, k') <- invocations
@@ -467,6 +501,13 @@ resolve (Case written instances invocations) =
     cleanRelation = \case
         Compare rel l r -> holds rel <$> fold cleanConstants l <*> fold cleanConstants r
         _ -> Nothing
+
+    -- An instance's problems are its own: they make it invalid, and never the case.
+    resolvedInstance (n, given) = (n,) $ case given of
+        GivenUnread _ ds -> InstanceInvalid ds
+        GivenValues vs -> case sortDiagnostics (instanceProblems n vs) of
+            d : ds -> InstanceInvalid (d :| ds)
+            [] -> InstanceValues (inParamOrder vs)
 
     instanceProblems n vs =
         [ problemAt (instancePath ./ nameText p) GivenMismatch

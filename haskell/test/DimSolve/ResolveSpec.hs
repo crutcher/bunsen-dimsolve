@@ -1,7 +1,8 @@
 -- | Tests of "DimSolve.Resolve".
-module DimSolve.ResolveSpec (tests, genResolvable) where
+module DimSolve.ResolveSpec (tests, genResolvable, genInvalidated, validGiven) where
 
 import Data.ByteString qualified as B
+import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
@@ -18,7 +19,7 @@ import DimSolve.Membership (
  )
 import DimSolve.MembershipSpec (excludesSeveral, genMembership)
 import DimSolve.Out (Out (..), membershipOut, renderOut)
-import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
+import DimSolve.Path (DocPath, docRoot, inDocument, inTerm, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.Syntax
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
@@ -29,6 +30,8 @@ import Test.Tasty.QuickCheck (
     checkCoverage,
     chooseInt,
     chooseInteger,
+    conjoin,
+    counterexample,
     cover,
     elements,
     forAll,
@@ -118,7 +121,8 @@ genResolvable = resize 6 $ do
     instances <-
         if null params
             then pure Nothing
-            else Just <$> vectorOfNames "i" (chooseInt (1, 2)) (mapM (\p -> (p,) <$> number) params)
+            else
+                Just <$> vectorOfNames "i" (chooseInt (1, 2)) (GivenValues <$> mapM (\p -> (p,) <$> number) params)
     invocations <- vectorOfNames "k" (chooseInt (0, 3)) $ do
         inst <- traverse (elements . map fst) instances
         given <- mapM (\(s, ds) -> (s,) <$> mapM (const number) ds) accepts
@@ -132,7 +136,11 @@ genResolvable = resize 6 $ do
                 requires
                 accepts
                 yields
-    pure (Case contract instances invocations)
+    let written = Case contract instances invocations
+    -- Sometimes an instance is invalid, which leaves the case resolvable.
+    if null params
+        then pure written
+        else frequency [(2, pure written), (1, snd <$> genInvalidated written)]
   where
     -- A membership, and for a variable's, sometimes a witness: public or internal, written or by default.
     membership isVariable = do
@@ -147,6 +155,66 @@ genResolvable = resize 6 $ do
     vectorOfNames prefix count g = do
         k <- count
         mapM (\i -> (name prefix i,) <$> g) [0 .. k - 1]
+
+{- | A case with one of its valid instances, picked at random, made invalid,
+and that instance's name: it gives a parameter too few, a name that is not a
+parameter, or a value that doesn't read. The case has an instance that gives
+exactly the parameters.
+-}
+genInvalidated :: Case -> Gen (Name, Case)
+genInvalidated c = do
+    (n, g) <- elements (validGiven c)
+    let at = docRoot ./ "instances" ./ nameText n
+        unread = case contractParams (caseContract c) of
+            Just ((p, _) : _) ->
+                GivenUnread
+                    (OMap [(nameText p, OText "two")])
+                    (Diagnostic (inDocument (at ./ nameText p)) NotANumber :| [])
+            _ -> error "genInvalidated: a case with instances has parameters"
+    invalid <- elements [GivenValues (drop 1 g), GivenValues (g <> [(name "zz" 0, 1)]), unread]
+    pure (n, c{caseInstances = map (\(m, h) -> (m, if m == n then invalid else h)) <$> caseInstances c})
+
+{- | An instance made invalid is invalid, with its own problems, and leaves
+the case resolvable and every other instance, and every invocation, as it
+was.
+-}
+invalidIsItsOwn :: Property
+invalidIsItsOwn = forAll (genResolvable `suchThat` (not . null . validGiven)) $ \p ->
+    forAll (genInvalidated p) $ \(n, p') ->
+        let others r = (filter ((/= n) . fst) <$> resolvedInstances r, resolvedInvocations r)
+            invalidOf r =
+                lookup n (concat (resolvedInstances r)) >>= \case
+                    InstanceInvalid ds -> Just (toList ds)
+                    InstanceValues _ -> Nothing
+            given = lookup n (concat (caseInstances p'))
+            expected = case given of
+                Just (GivenUnread _ ds) -> map renderDiagnostic (toList ds)
+                Just (GivenValues vs)
+                    | any ((== name "zz" 0) . fst) vs -> ["$case.instances." <> nameText n <> ".zz0: given_mismatch"]
+                    | otherwise -> ["$case.instances." <> nameText n <> ": given_mismatch"]
+                Nothing -> []
+         in checkCoverage
+                . cover 20 (maybe False isUnread given) "values that don't read"
+                . cover
+                    20
+                    (maybe False (\case GivenValues vs -> any ((== name "zz" 0) . fst) vs; _ -> False) given)
+                    "a name that is not a parameter"
+                $ case (resolve p, resolve p') of
+                    (Right r, Right r') ->
+                        conjoin [others r' === others r, fmap (map renderDiagnostic) (invalidOf r') === Just expected]
+                    other -> counterexample (show other) False
+  where
+    isUnread = \case
+        GivenUnread _ _ -> True
+        GivenValues _ -> False
+
+-- | The instances that give exactly the parameters, each with its values.
+validGiven :: Case -> Named (Named Rational)
+validGiven c =
+    [ (n, vs)
+    | (n, GivenValues vs) <- concat (caseInstances c)
+    , map fst vs == map fst (concat (contractParams (caseContract c)))
+    ]
 
 -- | An expression position of a case.
 data Position = Position
@@ -257,6 +325,19 @@ problemsOf text = case readCase text of
     Left ds -> "read:" : map renderDiagnostic ds
     Right p -> either (map renderDiagnostic) (const []) (resolve p)
 
+-- | Each instance's problems, in a case that resolves, as text: none for one that is not invalid.
+instanceProblemsOf :: B.ByteString -> [(Text, [Text])]
+instanceProblemsOf text = case readCase text >>= resolve of
+    Left ds -> [("the case", map renderDiagnostic ds)]
+    Right r ->
+        [ (nameText n, either (map renderDiagnostic . toList) (const []) (problems i))
+        | (n, i) <- concat (resolvedInstances r)
+        ]
+  where
+    problems = \case
+        InstanceInvalid ds -> Left ds
+        InstanceValues vs -> Right vs
+
 hasProblems :: B.ByteString -> [Text] -> Assertion
 hasProblems text expected = problemsOf text @?= expected
 
@@ -274,6 +355,7 @@ tests =
         [ testGroup
             "problems that resolve"
             [ testProperty "resolve keeps what it is given" kept
+            , testProperty "an invalid instance's problems are its own, and change nothing else" invalidIsItsOwn
             , testProperty "a membership written as YAML reads and resolves back to itself" writtenBack
             , testCase "the spec's example problem resolves" $ do
                 text <- B.readFile "../conformance/examples/all-features.yaml"
@@ -282,7 +364,7 @@ tests =
                     Right r -> do
                         map (kindOf r . unsafeName) ["tile", "gh", "margin", "x"]
                             @?= [Just Parameter, Just Variable, Just LetSym, Nothing]
-                        let given = lookup (unsafeName "odd_tile") (concat (resolvedInstances r))
+                        let given = lookup (unsafeName "odd_tile") (validInstances r)
                         map (nameText . fst) <$> given
                             @?= Just ["tile", "pad", "stride", "levels", "scale", "offset", "r"]
                         map (nameText . fst) (resolvedInvocations r)
@@ -426,11 +508,6 @@ tests =
                     (yaml ["contract: {params: {}, for_some: {}, yields: {a: [1]}}"])
                     ["$case.instances: given_mismatch"]
                 hasProblems
-                    ( contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"]
-                        <> "\ninstances: {i: {}, j: {t: 1, u: 2}}"
-                    )
-                    ["$case.instances.i: given_mismatch", "$case.instances.j.u: given_mismatch"]
-                hasProblems
                     ( contractOf
                         ["for_some: {c: {domain: int}}", "accepts: {a: [c, 2]}", "yields: {b: [c]}"]
                         <> "\ninvocations:"
@@ -444,6 +521,23 @@ tests =
                     , "$case.invocations.k3.shapes.b: given_mismatch"
                     , "$case.invocations.k4: given_mismatch"
                     ]
+            , testCase "given_mismatch in an instance is the instance's own, and the case resolves" $ do
+                let text =
+                        contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"]
+                            <> "\ninstances: {i: {}, j: {t: 1, u: 2}, k: {t: 1}, l: {u: 2}}"
+                hasProblems text []
+                instanceProblemsOf text
+                    @?= [ ("i", ["$case.instances.i: given_mismatch"])
+                        , ("j", ["$case.instances.j.u: given_mismatch"])
+                        , ("k", [])
+                        , ("l", ["$case.instances.l: given_mismatch", "$case.instances.l.u: given_mismatch"])
+                        ]
+            , testCase "an instance whose values don't read has read's problems alone" $
+                instanceProblemsOf
+                    ( contractOf ["params: {t: {domain: int}}", "for_some: {}", "yields: {a: [t]}"]
+                        <> "\ninstances: {i: {t: two, u: 2}}"
+                    )
+                    @?= [("i", ["$case.instances.i.t: not_a_number"])]
             , testCase "operand_domain: a constant operand outside its membership" $
                 hasProblems
                     ( contractOf

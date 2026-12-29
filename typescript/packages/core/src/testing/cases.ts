@@ -3,6 +3,7 @@
  *
  * @module
  */
+import type { Rat } from "../rational.js";
 import { readCase } from "../read.js";
 import { type ResolvedCase, resolveCase } from "../resolve.js";
 
@@ -21,4 +22,10 @@ export function resolvedCase(text: string): ResolvedCase {
  */
 export function allPublic(r: ResolvedCase): ResolvedCase {
   return { ...r, system: { ...r.system, variables: r.system.variables.map((v) => ({ ...v, witness: "public" })) } };
+}
+
+/** The parameter values of a case's first instance: none for a case with no instances, or an invalid first one. */
+export function firstValues(r: ResolvedCase): Map<string, Rat> {
+  const i = r.instances?.[0];
+  return new Map(i?.kind === "values" ? [...i.values].map(([k, v]) => [k, v.value]) : []);
 }

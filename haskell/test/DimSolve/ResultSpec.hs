@@ -11,8 +11,10 @@ import DimSolve.Expr (mkName)
 import DimSolve.Instantiate (CheckKind (..), Refusal (..), Unsettled (..))
 import DimSolve.Number (maxMagnitude, parseNumber)
 import DimSolve.Path (renderPath)
-import DimSolve.Plan (SolverLevel (..), atLevel)
+import DimSolve.Plan (SolverLevel (..), atLevel, solvers)
 import DimSolve.Profile (Guarantee (..))
+import DimSolve.Resolve (invocationInstanceOf, resolve, resolvedInvocations)
+import DimSolve.ResolveSpec (genInvalidated, genResolvable, validGiven)
 import DimSolve.Result
 import DimSolve.Run (Failure (..), Outcome (..))
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
@@ -24,6 +26,7 @@ import Test.Tasty.QuickCheck (
     checkCoverage,
     chooseInt,
     chooseInteger,
+    conjoin,
     counterexample,
     cover,
     elements,
@@ -33,6 +36,7 @@ import Test.Tasty.QuickCheck (
     oneof,
     resize,
     sized,
+    suchThat,
     testProperty,
     vectorOf,
     (===),
@@ -132,6 +136,57 @@ pushedPastBound = forAll gen $ \(stage, place, past, big, t, h) ->
         t <- chooseInteger (2, 9)
         h <- chooseInteger (2, 1000)
         pure (stage, place, past, big, t, h)
+
+-- * Instances
+
+{- | An instance made invalid is invalid, and every other instance's outcome,
+and every invocation's, is as it was, under every solver, but for an
+invocation of that instance, which is not run.
+-}
+invalidChangesNothingElse :: Property
+invalidChangesNothingElse = forAll (genResolvable `suchThat` (not . null . validGiven)) $ \p ->
+    forAll (genInvalidated p) $ \(n, p') ->
+        forAll (elements solvers) $ \l ->
+            case (resolve p, resolve p') of
+                (Right r, Right r') -> case (resultSolved (solveResolved l r), resultSolved (solveResolved l r')) of
+                    (Right v, Right v') ->
+                        let others = filter ((/= n) . fst) . solvedInstances
+                            invoked v'' = [(k, x) | Just is <- [solvedInvocations v''], (k, x) <- is]
+                            expected = [(k, if names k then NotRun else x) | (k, x) <- invoked v]
+                            names k = (lookup k (resolvedInvocations r) >>= invocationInstanceOf) == Just n
+                         in checkCoverage
+                                . cover 3 (any ((== InstantiatedClass) . instanceClass . snd) (others v)) "another instantiated"
+                                . cover 3 (any ((== RefusedClass) . instanceClass . snd) (others v)) "another refused"
+                                . cover 5 (any (names . fst) (invoked v)) "an invocation of the invalid instance"
+                                $ conjoin
+                                    [ others v' === others v
+                                    , fmap instanceClass (lookup n (solvedInstances v')) === Just InvalidClass
+                                    , invoked v' === expected
+                                    ]
+                    other -> counterexample (show other) False
+                other -> counterexample (show other) False
+
+-- | Each instance outcome class, at L1, as a result writes it, with an invocation of an invalid instance.
+instanceClasses :: B.ByteString
+instanceClasses =
+    B.intercalate
+        "\n"
+        [ "contract:"
+        , "  params: {t: {domain: rat}, k: {domain: rat, ge: -5}}"
+        , "  for_some: {h: {domain: rat}, z: {domain: rat}, w: {domain: rat}}"
+        , "  rules: {r: [$eq, [$ratio, 6, w], t]}"
+        , "  accepts: {a: [[$mul, h, k], [$add, z, h]]}"
+        , "instances:"
+        , "  base: {t: 2, k: 3}"
+        , "  still: {t: 2, k: 0}"
+        , "  empty: {t: 0, k: 3}"
+        , "  low: {t: 2, k: -9}"
+        , "  short: {t: 2}"
+        , "  word: {t: two, k: 1}"
+        , "invocations:"
+        , "  fits: {instance: base, shapes: {a: [6, 5]}}"
+        , "  lost: {instance: word, shapes: {a: [6, 5]}}"
+        ]
 
 -- * Written values
 
@@ -298,7 +353,7 @@ tests =
                     ]
                 )
                 @?= []
-        , testCase "the running example, tile: {domain: int}: one condition, tile_0 undetermined" $
+        , testCase "the running example, tile: {domain: int}: one condition, tile_0 unsolvable" $
             differencesAt
                 SolveL1
                 (runningExampleWith "{domain: int}")
@@ -328,7 +383,7 @@ tests =
                     , "    - {at: \"yields.b[3]\", membership: {domain: int, ge: 1}}"
                     , "instances:"
                     , "  tile_32: {outcome: instantiated}"
-                    , "  tile_0: {outcome: undetermined, free: [h_win, w_win]}"
+                    , "  tile_0: {outcome: unsolvable, free: [h_win, w_win]}"
                     , "invocations:"
                     , "  tiles_evenly:"
                     , "    outcome: accepted"
@@ -380,6 +435,45 @@ tests =
                         | ks <- [["signature"], ["instances"], ["template", "implied"]]
                         ]
                 _ -> assertFailure (T.unpack actual)
+        , testProperty
+            "an invalid instance changes no other instance's outcome, nor any invocation's but its own"
+            invalidChangesNothingElse
+        , testCase "each instance outcome class: its outcome and its report" $ do
+            let actual = renderOut (resultOut (solveCase (atLevel SolveL1) instanceClasses))
+                expected =
+                    B.intercalate
+                        "\n"
+                        [ "instances:"
+                        , "  base: {outcome: instantiated}"
+                        , "  still: {outcome: unsolvable, free: [h, z]}"
+                        , "  empty: {outcome: refused, check: vacuous, at: \"rules.r.$eq[0]\"}"
+                        , "  low: {outcome: refused, check: membership, at: $values.k, value: -9}"
+                        , "  short:"
+                        , "    outcome: invalid"
+                        , "    problems: [{at: $case.instances.short, code: given_mismatch}]"
+                        , "  word:"
+                        , "    outcome: invalid"
+                        , "    problems: [{at: $case.instances.word.t, code: not_a_number}]"
+                        , "invocations:"
+                        , "  fits: {outcome: accepted, witness: {h: 2, z: 3}, shapes: {a: [6, 5]}}"
+                        , "  lost: {outcome: not_run}"
+                        ]
+            case (readYaml expected, readYaml (encodeUtf8 actual)) of
+                (Right e, Right a) ->
+                    sequence_
+                        [ case (sectionAt [k] e, sectionAt [k] a) of
+                            (Just x, Just y) -> map renderDifference (compareResults [minBound ..] x y) @?= []
+                            _ -> assertFailure (T.unpack actual)
+                        | k <- ["instances", "invocations"]
+                        ]
+                _ -> assertFailure (T.unpack actual)
+        , testCase "an instance's class is its strict outcome, and what it holds a report" $ do
+            let classes =
+                    [ (n, instanceClassName (instanceClass o))
+                    | Right v <- [resultSolved (solveCase (atLevel SolveL1) instanceClasses)]
+                    , (n, o) <- solvedInstances v
+                    ]
+            map snd classes @?= ["instantiated", "unsolvable", "refused", "refused", "invalid", "invalid"]
         , testCase "an invalid case: its problems" $
             differences
                 "contract: {for_some: {c: {domain: int}}, accepts: {a: [[$add, c, zz]]}, yields: {y: [0]}}"

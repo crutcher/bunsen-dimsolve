@@ -178,6 +178,39 @@ contract:
     expect(problems(text)).toEqual(["accepts.x[1].$mul[1] bound", "accepts.x[3].$add[1] bound", "for_some.h.ge bound"]);
   });
 
+  it("keeps an instance's own problems as that instance's, and leaves the case valid", () => {
+    const r = readCase(`
+contract: {params: {k: {domain: int}}, for_some: {}, accepts: {a: [k]}}
+instances:
+  ok: {k: "6/4"}
+  word: {k: two, true: 1}
+  huge: {k: "9007199254740992"}
+  flat: [1]
+`);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const shown = r.tree.instances?.map((i) =>
+      i.value.ok
+        ? `${i.name} ${i.value.values.map((v) => `${v.name}=${v.value.value}`)}`
+        : `${i.name}: ${i.value.problems.map((p) => `${p.at} ${p.code}`).join(", ")}`,
+    );
+    expect(shown).toEqual([
+      "ok k=3/2",
+      "word: $case.instances.word.k not_a_number, $case.instances.word.true reserved_name",
+      "huge: $case.instances.huge.k bound",
+      "flat: $case.instances.flat wrong_kind",
+    ]);
+  });
+
+  it("leaves a problem with an instance's name, or with instances as a whole, the case's", () => {
+    expect(problems("contract: {for_some: {}, accepts: {a: [1]}}\ninstances: {Big: {k: two}}")).toEqual([
+      "$case.instances.Big syntax",
+    ]);
+    expect(problems("contract: {for_some: {}, accepts: {a: [1]}}\ninstances: [1]")).toEqual([
+      "$case.instances wrong_kind",
+    ]);
+  });
+
   it("reports a YAML integer past the bound as yaml, and reads one at the bound", () => {
     expect(problems("contract: {for_some: {h: {domain: int, le: 9007199254740992}}, accepts: {a: [h]}}")).toEqual([
       "$case yaml",

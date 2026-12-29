@@ -3,7 +3,8 @@
  * written as data and as YAML.
  *
  * {@link runCase} is the whole pipeline: read, resolve, compile for a target config (strategy.ts), instantiate each
- * instance, invoke each invocation. A result is the same under every target config: each invocation runs its
+ * instance, invoke each invocation. An instance with problems of its own is `invalid`, and is not instantiated; an
+ * invocation of an instance that is not instantiated is `not_run`. A result is the same under every target config: each invocation runs its
  * instance's first section, and a bare rejection is run again through the reference strategy (invoke.ts), so every
  * rejection written has the reference report. {@link runResolved} is the part from determine on, which runs on a resolved case however it was
  * made: resolved from the case, or loaded from its system file (systemfile.ts). {@link ResultData} is the document
@@ -17,6 +18,7 @@ import { isVariableKey, unknownOf } from "./divisions.js";
 import { type InstanceOutcome, instantiate } from "./instantiate.js";
 import { type InvocationOutcome, invoke } from "./invoke.js";
 import type { Membership } from "./membership.js";
+import type { StageProblem } from "./problems.js";
 import type { Profile } from "./profile.js";
 import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
@@ -25,10 +27,34 @@ import { DEFAULT_TARGET, type TargetConfig } from "./strategy.js";
 import { isOperator } from "./syntax.js";
 import { relData } from "./system.js";
 import { compile, type DeterminacyItem, type TemplateItem } from "./template.js";
-import { MAX_INTEGER } from "./yaml.js";
+import { MAX_INTEGER, type YNode } from "./yaml.js";
 
-/** A result document's data: words and paths as strings, numbers as rationals, lists and maps in order. */
-export type ResultData = string | boolean | Rat | readonly ResultData[] | ResultMap;
+/**
+ * A YAML value kept as a case writes it: the tree file's instance with problems (tree.ts), written back so that
+ * reading it finds the same problems. It is written with each scalar of the kind it was read as, a quoted string
+ * quoted, and it compares as the data a file that holds it reads as (compare.ts).
+ *
+ * @example
+ * ```ts
+ * writeYaml({ i: new Written({ kind: "map", entries: [{ key: { kind: "str", value: "k" }, text: "k", value: { kind: "str", value: "4" } }] }) });
+ * // 'i: {k: "4"}\n'
+ * ```
+ */
+export class Written {
+  /** The value, as read. */
+  readonly node: YNode;
+
+  /** Keeps a YAML value as written. */
+  constructor(node: YNode) {
+    this.node = node;
+  }
+}
+
+/**
+ * A result document's data: words and paths as strings, numbers as rationals, lists and maps in order, and a value
+ * a case writes kept as written ({@link Written}).
+ */
+export type ResultData = string | boolean | Rat | Written | readonly ResultData[] | ResultMap;
 
 /** A map of result data, its keys in the order written. */
 export interface ResultMap {
@@ -37,14 +63,6 @@ export interface ResultMap {
 
 function membershipData(m: Membership): ResultMap {
   return { ...m.data() };
-}
-
-/** A problem as a stage file or a result writes it: its path and its code, no message. */
-export interface StageProblem {
-  /** The path of the position at fault. */
-  readonly at: string;
-  /** The rule it breaks. */
-  readonly code: string;
 }
 
 function problemsData(problems: readonly StageProblem[]): ResultData[] {
@@ -113,14 +131,21 @@ function instanceData(o: InstanceOutcome): ResultMap {
   switch (o.outcome) {
     case "instantiated":
       return { outcome: "instantiated" };
+    case "invalid":
+      return { outcome: "invalid", problems: problemsData(o.problems) };
     case "refused":
-      return o.check === "membership"
-        ? { outcome: "refused", check: "membership", at: o.at, value: o.value }
-        : { outcome: "refused", check: o.check, at: o.at };
-    case "undetermined":
-      return { outcome: "undetermined", free: [...o.free] };
-    case "vacuous":
-      return o.at === undefined ? { outcome: "vacuous" } : { outcome: "vacuous", at: o.at };
+      switch (o.check) {
+        case "membership":
+          return { outcome: "refused", check: "membership", at: o.at, value: o.value };
+        case "vacuous":
+          return o.at === undefined
+            ? { outcome: "refused", check: "vacuous" }
+            : { outcome: "refused", check: "vacuous", at: o.at };
+        default:
+          return { outcome: "refused", check: o.check, at: o.at };
+      }
+    case "unsolvable":
+      return { outcome: "unsolvable", free: [...o.free] };
   }
 }
 
@@ -207,9 +232,14 @@ export function runResolved(r: ResolvedCase, profile: Profile, target: TargetCon
     template,
   };
 
-  // Each instance's outcome. A case with no parameters has one implicit instance, which no result names.
+  // Each instance's outcome: an instance with problems of its own is invalid, and is not instantiated. A case with
+  // no parameters has one implicit instance, which no result names.
   const instances = new Map<string | undefined, InstanceOutcome>();
   for (const i of r.instances ?? []) {
+    if (i.kind === "invalid") {
+      instances.set(i.name, { outcome: "invalid", problems: i.problems });
+      continue;
+    }
     const values = new Map([...i.values].map(([k, v]) => [k, v.value]));
     instances.set(i.name, instantiate(t, values));
   }
@@ -250,6 +280,30 @@ function isScalar(d: ResultData): d is string | boolean | Rat {
   return typeof d === "string" || typeof d === "boolean" || d instanceof Rat;
 }
 
+/**
+ * A YAML value as written, in flow style: each scalar of the kind it was read as, an integer in decimal, a float
+ * and a key that is not a string as their source text, and a string quoted wherever YAML would read it as
+ * something else.
+ */
+function writtenFlow(n: YNode): string {
+  switch (n.kind) {
+    case "null":
+      return "null";
+    case "bool":
+      return String(n.value);
+    case "int":
+      return n.value.toString();
+    case "float":
+      return n.text;
+    case "str":
+      return scalar(n.value);
+    case "seq":
+      return `[${n.items.map(writtenFlow).join(", ")}]`;
+    case "map":
+      return `{${n.entries.map((e) => `${e.key.kind === "str" ? scalar(e.text) : e.text}: ${writtenFlow(e.value)}`).join(", ")}}`;
+  }
+}
+
 /** Whether data is an expression's term: a list headed by an operator or a relation, written in flow style alone. */
 function isTerm(d: ResultData): boolean {
   return Array.isArray(d) && typeof d[0] === "string" && isOperator(d[0]);
@@ -257,6 +311,7 @@ function isTerm(d: ResultData): boolean {
 
 function flow(d: ResultData): string {
   if (isScalar(d)) return scalar(d);
+  if (d instanceof Written) return writtenFlow(d.node);
   if (Array.isArray(d)) return `[${d.map(flow).join(", ")}]`;
   return `{${Object.entries(d)
     .map(([k, v]) => `${scalar(k)}: ${flow(v)}`)
@@ -271,7 +326,8 @@ function block(d: ResultData, indent: string, out: string[]): void {
   for (const [k, v] of entries) {
     const lead = k === undefined ? `${indent}- ` : `${indent}${scalar(k)}: `;
     const f = flow(v);
-    const nested = !isScalar(v) && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0);
+    const nested =
+      !isScalar(v) && !(v instanceof Written) && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0);
     if (!nested || isTerm(v) || lead.length + f.length <= 100) out.push(lead + f);
     else {
       out.push(k === undefined ? `${indent}-` : `${indent}${scalar(k)}:`);
@@ -282,7 +338,8 @@ function block(d: ResultData, indent: string, out: string[]): void {
 
 /**
  * Writes result data as a YAML document, in block style, with each collection that fits on its line in flow
- * style, and each expression's term in flow style wherever it is (spec/format.md, Writing an expression). Strings
+ * style, and each expression's term and each value kept as written ({@link Written}) in flow style wherever it is
+ * (spec/format.md, Writing an expression). Strings
  * that YAML would read as something else are quoted, and a number that is not an integer, or is beyond ±(2⁵³ − 1),
  * is a quoted number atom.
  *

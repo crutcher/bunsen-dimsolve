@@ -22,7 +22,9 @@
 //!   alone (`never_holds`), and leaves them out of the system;
 //! - checks the given values: instances and invocations.
 //!
-//! Every problem is reported at a written term's path or at a given value.
+//! Every problem is reported at a written term's path or at a given value. An
+//! instance's problems are its own, kept in its [`InstanceValues`], and not
+//! the case's (`spec/format.md`, `instances`).
 
 use std::collections::BTreeMap;
 
@@ -80,15 +82,82 @@ use crate::{
     },
 };
 
-/// A resolved instance: a value for each parameter, by parameter.
+/// A resolved instance: a value for each parameter, by parameter, or the
+/// instance's own problems.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InstanceValues {
     /// The instance's name.
     pub name: String,
     /// Its entry's path.
     pub at: Path,
-    /// The parameters' values, in [`System::params`] order.
-    pub values: Vec<Rat>,
+    /// The parameters' values, in [`System::params`] order; or the problems
+    /// at paths inside the instance, read's or resolve's, which make it
+    /// `invalid` (`spec/format.md`, `instances`).
+    pub values: Result<Vec<Rat>, Problems>,
+}
+
+/// Matches named parameter values to a system's parameters (`spec/format.md`,
+/// `instances`): one value for each parameter, and nothing else. A value for
+/// a name that is not a parameter is `given_mismatch` at the value; a
+/// parameter with no value is `given_mismatch` at `at`, the values as a whole.
+/// A name given twice keeps its last value.
+///
+/// # Errors
+///
+/// The problems, when there are any.
+///
+/// ```
+/// use dimsolve::{
+///     path::Path,
+///     rational::Rat,
+///     read::read_case,
+///     resolve::{
+///         param_values,
+///         resolve_case,
+///     },
+/// };
+///
+/// let case = read_case(
+///     "contract: {params: {k: {domain: int}, t: {domain: int}}, for_some: {}, yields: {y: [k, t]}}
+/// instances: {}",
+/// )
+/// .unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let at = Path::values();
+/// let given = [("t", Path::value("t"), Rat::from(4)), ("k", Path::value("k"), Rat::from(2))];
+/// assert_eq!(
+///     param_values(&sys, &at, given.iter().map(|(n, p, v)| (*n, p, v))),
+///     Ok(vec![Rat::from(2), Rat::from(4)])
+/// );
+/// let typo = [("k", Path::value("k"), Rat::from(2)), ("tile", Path::value("tile"), Rat::from(4))];
+/// let found: Vec<String> = param_values(&sys, &at, typo.iter().map(|(n, p, v)| (*n, p, v)))
+///     .unwrap_err()
+///     .iter()
+///     .map(|p| format!("{} {}", p.at, p.code))
+///     .collect();
+/// assert_eq!(found, ["$values given_mismatch", "$values.tile given_mismatch"]);
+/// ```
+pub fn param_values<'v>(
+    sys: &System,
+    at: &Path,
+    given: impl IntoIterator<Item = (&'v str, &'v Path, &'v Rat)>,
+) -> Result<Vec<Rat>, Problems> {
+    let mut problems = Problems::default();
+    let mut values: Vec<Option<Rat>> = vec![None; sys.params.len()];
+    for (name, value_at, value) in given {
+        match sys.params.iter().position(|p| p.name == name) {
+            Some(i) => values[i] = Some(value.clone()),
+            None => problems.add(value_at.clone(), ProblemCode::GivenMismatch),
+        }
+    }
+    if values.iter().any(Option::is_none) {
+        problems.add(at.clone(), ProblemCode::GivenMismatch);
+    }
+    if problems.is_empty() {
+        Ok(values.into_iter().flatten().collect())
+    } else {
+        Err(problems)
+    }
 }
 
 /// A resolved invocation: its instance, and the given values of each accepted
@@ -987,31 +1056,20 @@ fn givens(
     if has_params != case.instances.is_some() {
         problems.add(instances_at.clone(), ProblemCode::GivenMismatch);
     }
-    let param_index: BTreeMap<&str, usize> = sys
-        .params
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.name.as_str(), i))
-        .collect();
+    // An instance's problems are its own: read's, or else resolve's.
     let instances = case.instances.as_ref().map(|entries| {
         entries
             .iter()
-            .map(|e| {
-                let mut values: Vec<Option<Rat>> = vec![None; sys.params.len()];
-                for v in &e.value.values {
-                    match param_index.get(v.name.as_str()) {
-                        Some(i) => values[*i] = Some(v.value.clone()),
-                        None => problems.add(v.at.clone(), ProblemCode::GivenMismatch),
-                    }
-                }
-                if values.iter().any(Option::is_none) {
-                    problems.add(e.at.clone(), ProblemCode::GivenMismatch);
-                }
-                InstanceValues {
-                    name: e.name.clone(),
-                    at: e.at.clone(),
-                    values: values.into_iter().map(Option::unwrap_or_default).collect(),
-                }
+            .map(|e| InstanceValues {
+                name: e.name.clone(),
+                at: e.at.clone(),
+                values: e.value.values.clone().and_then(|given| {
+                    param_values(
+                        sys,
+                        &e.at,
+                        given.iter().map(|v| (v.name.as_str(), &v.at, &v.value)),
+                    )
+                }),
             })
             .collect::<Vec<_>>()
     });
@@ -1254,8 +1312,6 @@ invocations:
 "
             ),
             [
-                "$case.instances.extra.j given_mismatch",
-                "$case.instances.short given_mismatch",
                 "$case.invocations.empty given_mismatch",
                 "$case.invocations.lost.instance unknown_name",
                 "$case.invocations.narrow.shapes.a given_mismatch",
@@ -1277,6 +1333,51 @@ invocations:
                 "$case.invocations.v.instance unknown_name"
             ]
         );
+    }
+
+    #[test]
+    fn an_instance_has_its_own_problems() {
+        let case = read_case(
+            "
+contract:
+  params: {k: {domain: int}, tile: {domain: int}}
+  for_some: {}
+  yields: {y: [k, tile]}
+instances:
+  ok: {tile: 4, k: 2}
+  short: {k: 2}
+  typo: {k: 2, tlie: 4}
+  word: {k: two}
+invocations: {v: {instance: short}}
+",
+        )
+        .unwrap();
+        let resolved = resolve_case(&case).unwrap();
+        let got: Vec<String> = resolved
+            .instances
+            .unwrap()
+            .into_iter()
+            .map(|i| match i.values {
+                Ok(values) => format!("{} {values:?}", i.name),
+                Err(ps) => {
+                    let ps: Vec<String> =
+                        ps.iter().map(|p| format!("{} {}", p.at, p.code)).collect();
+                    format!("{} {}", i.name, ps.join(", "))
+                }
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                format!("ok {:?}", [Rat::from(2), Rat::from(4)]),
+                "short $case.instances.short given_mismatch".into(),
+                "typo $case.instances.typo given_mismatch, $case.instances.typo.tlie given_mismatch"
+                    .into(),
+                // Read's problems alone: resolve doesn't look further.
+                "word $case.instances.word.k not_a_number".into(),
+            ]
+        );
+        assert_eq!(resolved.invocations[0].instance, Some(1));
     }
 
     #[test]

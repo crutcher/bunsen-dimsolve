@@ -1,0 +1,43 @@
+# The result of instances.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+    tile: {domain: int, ge: 1}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 0}
+      checks: ["accepts.a[1]", "accepts.a[2]"]
+template: {implied: [], determinacy: [], call: []}
+instances:
+  ok: {outcome: instantiated}
+  short:
+    outcome: invalid
+    problems:
+      - {at: $case.instances.short, code: given_mismatch}
+  typo:
+    outcome: invalid
+    problems:
+      - {at: $case.instances.typo, code: given_mismatch}
+      - {at: $case.instances.typo.tlie, code: given_mismatch}
+  word:
+    outcome: invalid
+    problems:
+      - {at: $case.instances.word.k, code: not_a_number}
+  huge:
+    outcome: invalid
+    problems:
+      - {at: $case.instances.huge.tile, code: bound}
+  zero: {outcome: refused, check: membership, at: $values.tile, value: 0}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 3}
+    shapes:
+      a: [3, 12, 5]
+  lost: {outcome: not_run}

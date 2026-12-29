@@ -1,7 +1,8 @@
-# Resolve's problems with given values: an instance that lacks a parameter, and
-# one that gives a name that is not one; an invocation of an instance that
-# doesn't exist; one that gives a yielded shape, and one that gives a shape
-# with the wrong number of dims; a given shape that is not a shape.
+# Resolve's problems with an invocation's given values: an invocation of an
+# instance that doesn't exist; one that gives a yielded shape, and one that
+# gives a shape with the wrong number of dims; a given shape that is not a
+# shape. These are the case's problems: an instance's own are its outcome
+# (instances.yaml).
 contract:
   params:
     k: {domain: int}
@@ -12,10 +13,9 @@ contract:
   yields:
     y: [[$mul, 2, h]]
 instances:
-  short: {}
-  extra: {k: 1, j: 2}
+  one: {k: 1}
 invocations:
   lost: {instance: missing, shapes: {a: [1, 2]}}
-  yielded: {instance: extra, shapes: {a: [1, 2], y: [2]}}
-  narrow: {instance: extra, shapes: {a: [1]}}
-  stray: {instance: extra, shapes: {a: [1, 2], b: [3]}}
+  yielded: {instance: one, shapes: {a: [1, 2], y: [2]}}
+  narrow: {instance: one, shapes: {a: [1]}}
+  stray: {instance: one, shapes: {a: [1, 2], b: [3]}}

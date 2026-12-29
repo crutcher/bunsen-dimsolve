@@ -40,7 +40,7 @@ const FAST: TargetConfig = TARGETS[2] as TargetConfig;
 export interface StrategyCounts {
   /** Instances instantiated. */
   instances: number;
-  /** Instances undetermined because a block the factored plan holds is singular at instantiate. */
+  /** Instances unsolvable because a block the factored plan holds is singular at instantiate. */
   singularAtInstantiate: number;
   /** Calls run. */
   calls: number;
@@ -101,11 +101,16 @@ function outcomeOf(o: SectionOutcome): string {
   return o.outcome === "accepted" ? show(o) : "rejected";
 }
 
-/** Each instance's parameter values, by name, as the result names them: `undefined` for the implicit one. */
+/**
+ * Each instance's parameter values, by name, as the result names them: `undefined` for the implicit one. An invalid
+ * instance has none, and is left out.
+ */
 function instanceValues(r: ResolvedCase): Map<string | undefined, Map<string, Rat>> {
   const out = new Map<string | undefined, Map<string, Rat>>();
   if (r.instances === undefined) out.set(undefined, new Map());
-  for (const i of r.instances ?? []) out.set(i.name, new Map([...i.values].map(([k, v]) => [k, v.value])));
+  for (const i of r.instances ?? []) {
+    if (i.kind === "values") out.set(i.name, new Map([...i.values].map(([k, v]) => [k, v.value])));
+  }
   return out;
 }
 
@@ -137,7 +142,7 @@ export function strategiesAgree(r: ResolvedCase, profile: Profile, counts: Strat
     const a = instantiate(all, values);
     const f = instantiate(fast, values);
     if (a.outcome !== f.outcome) out.push(`instance ${name}: ${a.outcome} under all, ${f.outcome} under fast-reject`);
-    if (a.outcome === "undetermined" && [...conditioned].some((k) => k.unknowns.some((v) => a.free.includes(v))))
+    if (a.outcome === "unsolvable" && [...conditioned].some((k) => k.unknowns.some((v) => a.free.includes(v))))
       counts.singularAtInstantiate++;
     if (a.outcome !== "instantiated" || f.outcome !== "instantiated") continue;
     counts.instances++;

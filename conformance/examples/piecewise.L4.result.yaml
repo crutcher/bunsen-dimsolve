@@ -44,7 +44,7 @@ template:
 instances:
   padded: {outcome: instantiated}
   bare: {outcome: instantiated}
-  flat: {outcome: undetermined, free: [h]}
+  flat: {outcome: unsolvable, free: [h]}
 invocations:
   fits:
     outcome: accepted

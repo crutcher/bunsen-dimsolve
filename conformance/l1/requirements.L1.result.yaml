@@ -28,9 +28,9 @@ template:
     - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
-  flat: {outcome: vacuous, at: "rules.ratio.$eq[0]"}
+  flat: {outcome: refused, check: vacuous, at: "rules.ratio.$eq[0]"}
   free:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, n]
 invocations:
   fits:

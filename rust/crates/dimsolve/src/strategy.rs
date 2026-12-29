@@ -658,13 +658,13 @@ instances: {}
     }
 
     #[test]
-    fn a_block_singular_at_instantiate_leaves_the_instance_undetermined() {
+    fn a_block_singular_at_instantiate_leaves_the_instance_unsolvable() {
         // k = -1: a's block is singular. No strategy instantiates it.
         for s in Strategy::ALL {
             let t = compile(FACTORED, alone(s));
             assert_eq!(
                 t.instantiate(vec![Rat::from(-1)]),
-                InstanceOutcome::Undetermined {
+                InstanceOutcome::Unsolvable {
                     free: vec!["h".into(), "w".into()]
                 },
                 "{s}"
@@ -797,7 +797,7 @@ contract:
         /// Of those, calls rejected, and accepted.
         rejected: usize,
         accepted: usize,
-        /// Instances undetermined by a factorable block singular under them.
+        /// Instances left unsolvable by a factorable block singular under them.
         singular: usize,
     }
 
@@ -824,9 +824,9 @@ contract:
     fn instance_printed(o: &InstanceOutcome<'_>) -> String {
         match o {
             InstanceOutcome::Instantiated(_) => "instantiated".into(),
+            InstanceOutcome::Invalid { problems } => format!("invalid {problems:?}"),
             InstanceOutcome::Refused(r) => format!("refused {r:?}"),
-            InstanceOutcome::Undetermined { free } => format!("undetermined {free:?}"),
-            InstanceOutcome::Vacuous { at } => format!("vacuous {at}"),
+            InstanceOutcome::Unsolvable { free } => format!("unsolvable {free:?}"),
         }
     }
 
@@ -859,16 +859,20 @@ contract:
         let others: Vec<ProcessTemplate> = targets().into_iter().map(compile).collect();
         let sys = reference.system();
         // Each instance's values, then the one-shot instance's, which an
-        // invocation that names no instance invokes.
-        let mut values: Vec<Vec<Rat>> = resolved
+        // invocation that names no instance invokes. An instance with
+        // problems of its own is invalid, under every strategy alike.
+        let mut values: Vec<Option<Vec<Rat>>> = resolved
             .instances
             .iter()
             .flatten()
-            .map(|i| i.values.clone())
+            .map(|i| i.values.clone().ok())
             .collect();
-        values.push(vec![Rat::zero(); sys.params.len()]);
+        values.push(Some(vec![Rat::zero(); sys.params.len()]));
         let one_shot = values.len() - 1;
         for (k, vals) in values.iter().enumerate() {
+            let Some(vals) = vals else {
+                continue;
+            };
             let expected = reference.instantiate(vals.clone());
             for other in &others {
                 prop_assert_eq!(
@@ -880,7 +884,7 @@ contract:
                 );
             }
             let InstanceOutcome::Instantiated(ri) = &expected else {
-                if matches!(expected, InstanceOutcome::Undetermined { .. })
+                if matches!(expected, InstanceOutcome::Unsolvable { .. })
                     && others[0].sections().first().is_some_and(|s| {
                         s.factor
                             .iter()
@@ -1095,7 +1099,7 @@ contract:
 
     /// The laws' coverage: of a fixed sample, enough calls reach a factored
     /// block, among them tainted ones, ones past the bound, rejections and
-    /// acceptances, and enough instances are undetermined by a factorable
+    /// acceptances, and enough instances are unsolvable under a factorable
     /// block, for the laws over the generator to say something.
     #[test]
     fn the_laws_cover_factored_blocks() {
@@ -1171,7 +1175,7 @@ contract:
             if fast.sections().is_empty() {
                 return Ok(());
             }
-            let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+            let params = resolved.instances.as_ref().unwrap()[0].values.clone().unwrap();
             let (InstanceOutcome::Instantiated(f), InstanceOutcome::Instantiated(r)) =
                 (fast.instantiate(params.clone()), reference.instantiate(params))
             else {

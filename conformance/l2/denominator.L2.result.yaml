@@ -22,7 +22,7 @@ template:
     - {at: "accepts.a[0].$add[0].$ratio[1]", membership: {domain: rat, ne: 0}}
 instances:
   zero:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, w]
   one: {outcome: instantiated}
 invocations:

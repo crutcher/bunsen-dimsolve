@@ -7,7 +7,7 @@ numbers by their value, so that @10@, @"10"@ and @"20/2"@ are equal; maps by
 their keys, whatever their order; lists in order; anything else exactly.
 
 What the format marks as for information only is skipped: the determination's
-@needs@ and @at@, and a @vacuous@ instance's @at@; so is every key that starts
+@needs@ and @at@, and the @at@ of an instance refused as @vacuous@; so is every key that starts
 with @x_@ in a map whose keys the format fixes, but never in a map keyed by
 names: a signature's @params@, the @instances@ and @invocations@, and an
 invocation's @witness@, @shapes@ and @forced@. So is each part that the
@@ -102,7 +102,7 @@ go compared guarantees at (Node _ e) (Node _ a) = case (e, a) of
                 [ k
                 | k <- keysOf xs
                 , not
-                    (skipped compared guarantees at k (outcomeOf es) || skipped compared guarantees at k (outcomeOf as))
+                    (skipped compared guarantees at k (scalarOf es) || skipped compared guarantees at k (scalarOf as))
                 ]
             keys = kept es <> [k | k <- kept as, k `notElem` kept es]
             shared = [k | k <- kept es, k `elem` kept as]
@@ -130,7 +130,7 @@ go compared guarantees at (Node _ e) (Node _ a) = case (e, a) of
     inOrder ks = "keys " <> T.intercalate ", " ks
     keysOf es = [scalarText k | Entry _ k _ <- es]
     entries es = [(scalarText k, v) | Entry _ k v <- es]
-    outcomeOf es = case lookup "outcome" (entries es) of
+    scalarOf es key = case lookup key (entries es) of
         Just (Node _ (Scalar s)) -> Just (scalarText s)
         _ -> Nothing
     count xs = case length xs of
@@ -147,15 +147,16 @@ place = T.dropWhile (== '.') . T.concat . map step
         Key k -> "." <> k
         Index i -> "[" <> T.pack (show i) <> "]"
 
-{- | Whether a key is skipped, below a place, in a map with this outcome,
-under the guarantees an implementation makes. In a stage file, only its
-problems may be.
+{- | Whether a key is skipped, below a place, in a map whose scalar keys hold
+these values, under the guarantees an implementation makes. Only an
+instance's class, its @outcome@, is strict: what it holds is its report. In a
+stage file, only its problems may be skipped.
 -}
-skipped :: Compared -> [Guarantee] -> [Step] -> Text -> Maybe Text -> Bool
+skipped :: Compared -> [Guarantee] -> [Step] -> Text -> (Text -> Maybe Text) -> Bool
 skipped AStageFile guarantees at k _ = case at of
     [] -> k == "problems" && DiagnosticsGuarantee `notElem` guarantees
     _ -> False
-skipped AResult guarantees at k outcome =
+skipped AResult guarantees at k scalar =
     ("x_" `T.isPrefixOf` k && not (keyedByName at))
         || case at of
             [Key "determination"] ->
@@ -163,10 +164,11 @@ skipped AResult guarantees at k outcome =
                     || report (k == "free")
                     || (k == "cases" && StagesGuarantee `notElem` guarantees)
             [Key "instances", Key _] ->
-                (k == "at" && outcome == Just "vacuous")
+                (k == "at" && outcome == Just "refused" && scalar "check" == Just "vacuous")
                     || report
-                        ( (outcome == Just "refused" && k `elem` ["check", "at", "value"])
-                            || (outcome == Just "undetermined" && k == "free")
+                        ( (outcome == Just "invalid" && k == "problems")
+                            || (outcome == Just "refused" && k `elem` ["check", "at", "value"])
+                            || (outcome == Just "unsolvable" && k == "free")
                         )
             [Key "invocations", Key _] ->
                 report (outcome == Just "rejected" && k `elem` ["failures", "forced", "inadmissible"])
@@ -174,6 +176,7 @@ skipped AResult guarantees at k outcome =
             [] -> report (k == "problems")
             _ -> False
   where
+    outcome = scalar "outcome"
     report b = b && DiagnosticsGuarantee `notElem` guarantees
 
 -- | Whether a result's map at a place is keyed by names, whatever they are, rather than by keys the format fixes.

@@ -26,7 +26,7 @@ template:
 instances:
   padded: {outcome: instantiated}
   scaled: {outcome: instantiated}
-  flat: {outcome: undetermined, free: [h]}
+  flat: {outcome: unsolvable, free: [h]}
 invocations:
   pads:
     outcome: accepted

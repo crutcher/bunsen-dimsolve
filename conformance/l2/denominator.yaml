@@ -1,6 +1,6 @@
 # A block's stage is its determinant's numerator's. The block {a₀, a₁} has
 # determinant k/n: its numerator, k, is known at instantiate, so it is a block
-# condition, and the instance with k = 0 is undetermined, though n is bound
+# condition, and the instance with k = 0 is unsolvable, though n is bound
 # only at the call. n's divisor requirement is a call requirement.
 contract:
   params:

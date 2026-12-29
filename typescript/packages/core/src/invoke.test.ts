@@ -13,7 +13,7 @@ import { resolveCase } from "./resolve.js";
 import { runResolved } from "./result.js";
 import { compile } from "./template.js";
 import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText } from "./testing/arbitraries.js";
-import { allPublic, resolvedCase } from "./testing/cases.js";
+import { allPublic, firstValues, resolvedCase } from "./testing/cases.js";
 
 function instance(text: string, params: Record<string, bigint> = {}): ProcessInstance {
   const t = compile(resolvedCase(text), { level: "L0", extensions: [] });
@@ -245,7 +245,7 @@ contract:
         const r = allPublic(resolved.resolved);
         const t = compile(r, L1);
         fc.pre(t.determination.outcome === "solvable");
-        const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+        const params = firstValues(r);
         const o = instantiate(t, params);
         fc.pre(o.outcome === "instantiated");
         for (const inv of r.invocations) {
@@ -337,7 +337,7 @@ contract:
         fc.pre(r !== undefined);
         const t = compile(r, L2);
         fc.pre(t.determination.outcome === "solvable");
-        const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+        const params = firstValues(r);
         const o = instantiate(t, params);
         fc.pre(o.outcome === "instantiated");
         for (const inv of r.invocations) {
@@ -376,7 +376,7 @@ contract:
           const t = compile(r, L2);
           const d = t.determination;
           fc.pre(d.outcome === "solvable");
-          const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+          const params = firstValues(r);
           const o = instantiate(t, params);
           fc.pre(o.outcome === "instantiated");
 
@@ -507,7 +507,7 @@ contract:
         fc.pre(r !== undefined);
         const t = compile(r, L3);
         fc.pre(t.determination.outcome === "solvable");
-        const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+        const params = firstValues(r);
         const o = instantiate(t, params);
         fc.pre(o.outcome === "instantiated");
         for (const inv of r.invocations) {
@@ -544,7 +544,7 @@ contract:
           fc.pre(r !== undefined);
           const t = compile(r, L3);
           fc.pre(t.determination.outcome === "solvable");
-          const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+          const params = firstValues(r);
           const o = instantiate(t, params);
           fc.pre(o.outcome === "instantiated");
           const s = r.system;
@@ -600,11 +600,11 @@ contract:
         const t = compile(r, L3);
         expect(t.determination.outcome).toBe("solvable");
         const isPublic = new Set(r.system.variables.filter((v) => v.witness === "public").map((v) => v.name));
-        const params = new Map([...(r.instances?.[0]?.values ?? [])].map(([k, v]) => [k, v.value]));
+        const params = firstValues(r);
         const op = instantiate(tp, params);
         const o = instantiate(t, params);
         expect(o.outcome).toBe(op.outcome);
-        if (o.outcome === "undetermined" && op.outcome === "undetermined") {
+        if (o.outcome === "unsolvable" && op.outcome === "unsolvable") {
           expect(o.free).toEqual(op.free.filter((v) => isPublic.has(v)));
         }
         if (o.outcome !== "instantiated" || op.outcome !== "instantiated") return;

@@ -33,6 +33,7 @@ const CONTRACT: &str = "$case.contract";
 /// );
 /// assert_eq!(Path::contract().to_string(), "$case.contract");
 /// assert_eq!(Path::case().key("instances").to_string(), "$case.instances");
+/// assert_eq!(Path::values().to_string(), "$values");
 /// assert_eq!(Path::value("tile").to_string(), "$values.tile");
 /// assert_eq!(Path::accept("x", 0).to_string(), "$accept.x[0]");
 /// let x = Path::contract().key("x");
@@ -54,9 +55,15 @@ impl Path {
         Path(CONTRACT.to_string())
     }
 
+    /// A caller's parameter values as a whole, written `$values`: the path of
+    /// a parameter missing from them.
+    pub fn values() -> Path {
+        Path("$values".to_string())
+    }
+
     /// The path to a parameter's value in an instance: `$values.<name>`.
     pub fn value(name: &str) -> Path {
-        Path(format!("$values.{name}"))
+        Path::values().key(name)
     }
 
     /// The path to the value given for an accepted dim: `$accept.<shape>[i]`.

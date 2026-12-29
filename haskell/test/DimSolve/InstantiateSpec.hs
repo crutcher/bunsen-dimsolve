@@ -191,7 +191,7 @@ refusals text = case resolve =<< readCase text of
     Left ds -> error (show (map renderDiagnostic ds))
     Right r ->
         [ (nameText n, renderRefusal <$> refusal r (Map.fromList vs))
-        | (n, vs) <- concat (resolvedInstances r)
+        | (n, vs) <- validInstances r
         ]
 
 -- | Each instance's outcome at L1, as text.
@@ -209,7 +209,7 @@ settledAt l text = case resolve =<< readCase text of
                     [ ( nameText n
                       , either renderUnsettled (const "instantiated") (instantiate r cases (Map.fromList vs))
                       )
-                    | (n, vs) <- concat (resolvedInstances r)
+                    | (n, vs) <- validInstances r
                     ]
                 _ -> error "not solvable"
 
@@ -386,8 +386,8 @@ tests =
                         ]
                     )
                     @?= [ ("base", "instantiated")
-                        , ("still", "undetermined: h, z")
-                        , ("empty", "vacuous at rules.r.$eq[0]")
+                        , ("still", "unsolvable: h, z")
+                        , ("empty", "refused: vacuous at rules.r.$eq[0]")
                         ]
             ]
         , testGroup
@@ -405,8 +405,8 @@ tests =
                         , "instances: {base: {k: 2}, flat: {k: -1}}"
                         ]
                     )
-                    @?= [("base", "instantiated"), ("flat", "undetermined: h, w, z")]
-            , testCase "an internal variable left free makes the instance undetermined, and is never named" $
+                    @?= [("base", "instantiated"), ("flat", "unsolvable: h, w, z")]
+            , testCase "an internal variable left free makes the instance unsolvable, and is never named" $
                 settledAt
                     SolveL1
                     ( B.intercalate
@@ -419,7 +419,7 @@ tests =
                         , "instances: {base: {k: 2}, flat: {k: 0}}"
                         ]
                     )
-                    @?= [("base", "instantiated"), ("flat", "undetermined: ")]
+                    @?= [("base", "instantiated"), ("flat", "unsolvable: ")]
             ]
         ]
   where

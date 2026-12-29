@@ -23,7 +23,7 @@ template:
     - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
 instances:
   base: {outcome: instantiated}
-  flat: {outcome: undetermined, free: [h, n, s, t, w]}
+  flat: {outcome: unsolvable, free: [h, n, s, t, w]}
 invocations:
   fits:
     outcome: accepted

@@ -1,7 +1,7 @@
 # A block's determinacy is decided at its determinant's stage, as a rational
 # function. The coefficient [$add, k, [$sub, n, n]] reads n, bound at the call, but it
 # is k, so the determinant, -1 - k, is decided at instantiate: a block
-# condition, and the instance with k = -1 is undetermined.
+# condition, and the instance with k = -1 is unsolvable.
 contract:
   params:
     k: {domain: int}

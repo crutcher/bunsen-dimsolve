@@ -12,12 +12,14 @@ import type {
   CaseTree,
   ContractTree,
   Entry,
+  InstanceTree,
   InvocationTree,
   LetTree,
   MembershipTree,
   RequiresTree,
 } from "../read.js";
 import { arityOk, type Operator, RELATIONS, VALUE_OPERATORS } from "../syntax.js";
+import type { YNode } from "../yaml.js";
 
 /** Any rational, from small numerators and denominators, so that laws reach equal values often. */
 export const arbRat: fc.Arbitrary<Rat> = fc
@@ -116,13 +118,62 @@ const arbInvocation: fc.Arbitrary<InvocationTree> = fc
     i.instance === undefined ? { at: "", shapes: i.shapes } : { at: "", instance: at(i.instance), shapes: i.shapes },
   );
 
+const str = (value: string): YNode => ({ kind: "str", value });
+
+/** A YAML value that is a number where a case gives one: an integer, or a number atom, quoted. */
+const arbNumberNode: fc.Arbitrary<YNode> = fc.oneof(
+  fc.bigInt({ min: -9n, max: 9n }).map((value): YNode => ({ kind: "int", value })),
+  fc.constantFrom("4", "3/2", "-6/4").map(str),
+);
+
+/** A YAML value that is not a number where a case gives one, or one past the bound. */
+const arbNotNumberNode: fc.Arbitrary<YNode> = fc.constantFrom<YNode>(
+  str("two"),
+  str("1/0"),
+  str("9007199254740992"),
+  { kind: "null" },
+  { kind: "bool", value: true },
+  { kind: "float", text: "1.5" },
+  { kind: "seq", items: [{ kind: "int", value: 1n }] },
+);
+
+/**
+ * An instance's YAML value that read finds problems in, as written: a value that is not a map, or a map with a key
+ * that is not a name or a value that is not a number, among numbers, some quoted.
+ */
+const arbWrittenInstance: fc.Arbitrary<YNode> = fc.oneof(
+  fc.constantFrom<YNode>({ kind: "null" }, { kind: "int", value: 5n }, str("k"), { kind: "seq", items: [] }),
+  fc
+    .tuple(
+      fc.uniqueArray(fc.constantFrom(...NAMES), { maxLength: 3 }),
+      fc.oneof(
+        arbNotNumberNode.map((value) => ({ key: str("k"), text: "k", value })),
+        arbNumberNode.map((value) => ({ key: { kind: "int", value: 7n } as YNode, text: "7", value })),
+      ),
+      fc.array(arbNumberNode, { minLength: 3, maxLength: 3 }),
+      fc.nat({ max: 3 }),
+    )
+    .map(([names, bad, values, i]): YNode => {
+      const good = names.map((n, j) => ({ key: str(n), text: n, value: values[j] as YNode }));
+      return { kind: "map", entries: [...good.slice(0, i), bad, ...good.slice(i)] };
+    }),
+);
+
+/** An instance as read gives it: its values, or its YAML value as written, with problems that read finds again. */
+const arbInstanceTree: fc.Arbitrary<InstanceTree> = fc.oneof(
+  { arbitrary: arbEntries(arbRat.map(at)).map((values): InstanceTree => ({ ok: true, values })), weight: 3 },
+  { arbitrary: arbWrittenInstance.map((written): InstanceTree => ({ ok: false, written, problems: [] })), weight: 1 },
+);
+
 /**
  * Any tree that read can give, with its paths left empty: names, keys and memberships of every form read accepts,
- * whatever resolve would make of them. Reading its printed text gives the same tree, with its paths.
+ * whatever resolve would make of them, and instances with problems of their own, kept as written, with their
+ * problems left out. Reading its printed text gives the same tree, with its paths and an invalid instance's
+ * problems.
  */
 export const arbCaseTree: fc.Arbitrary<CaseTree> = fc.record({
   contract: arbContract,
-  instances: fc.option(arbEntries(arbEntries(arbRat.map(at))), { nil: undefined }),
+  instances: fc.option(arbEntries(arbInstanceTree), { nil: undefined }),
   invocations: arbEntries(arbInvocation, 2),
 });
 

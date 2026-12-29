@@ -2,7 +2,7 @@
 # determinacy condition, which h needs; tile's membership (int) doesn't imply
 # it, so it is published, and an instance with tile = 0 leaves h free, and n,
 # defined from it. A quotient whose divisor is the unknown must not be 0: with
-# k = 0, [$ratio, 6, q] can't be k, so the instance flat is vacuous. The condition on
+# k = 0, [$ratio, 6, q] can't be k, so the instance flat is vacuous: refused. The condition on
 # scale, which its membership implies, is published too, and marked pruned.
 contract:
   params:

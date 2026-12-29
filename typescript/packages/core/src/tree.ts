@@ -5,7 +5,9 @@
  * format's order, named maps' entries in the order written, each term a flow list, numbers reduced, memberships as
  * written (a named class stays named, a written `rem: 0` stays), `$if`'s short forms kept. A section with no entries
  * is left out, apart from `params` and `instances`, which are written whenever the case writes them, and
- * `for_some`, which is required. {@link readStageData} is the whole file's data: the tree, or read's problems.
+ * `for_some`, which is required. An instance with problems of its own is written as its YAML value, as written
+ * ({@link Written}), so that reading the tree finds the same problems: a quoted number stays quoted.
+ * {@link readStageData} is the whole file's data: the tree, or read's problems.
  *
  * @module
  */
@@ -13,8 +15,17 @@
 import { type Expr, exprData } from "./expr.js";
 import type { Problem } from "./problems.js";
 import type { Rat } from "./rational.js";
-import type { CaseTree, Entry, InvocationTree, LetTree, MembershipTree, ReadOutcome, RequiresTree } from "./read.js";
-import type { ResultData, ResultMap } from "./result.js";
+import type {
+  CaseTree,
+  Entry,
+  InstanceTree,
+  InvocationTree,
+  LetTree,
+  MembershipTree,
+  ReadOutcome,
+  RequiresTree,
+} from "./read.js";
+import { type ResultData, type ResultMap, Written } from "./result.js";
 
 /** A membership's keys, as written, in the format's order. */
 function membershipKeys(m: MembershipTree): Record<string, ResultData> {
@@ -43,6 +54,10 @@ function requiresData(q: RequiresTree): ResultData {
     ...membershipKeys(q.membership),
     ...(q.when.length > 0 ? { when: q.when.map(exprData) } : {}),
   };
+}
+
+function instanceData(i: InstanceTree): ResultData {
+  return i.ok ? named(i.values, (v): Rat => v.value) : new Written(i.written);
 }
 
 function invocationData(i: InvocationTree): ResultData {
@@ -76,7 +91,7 @@ export function treeData(t: CaseTree): ResultMap {
   if (c.yields.length > 0) contract.yields = named(c.yields, dims);
   const out: Record<string, ResultData> = { contract };
   if (t.instances !== undefined) {
-    out.instances = named(t.instances, (values) => named(values, (v): Rat => v.value));
+    out.instances = named(t.instances, instanceData);
   }
   if (t.invocations.length > 0) out.invocations = named(t.invocations, invocationData);
   return out;

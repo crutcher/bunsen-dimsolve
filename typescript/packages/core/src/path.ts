@@ -20,6 +20,9 @@ export type Path = string;
 /** The path of the case document as a whole. */
 export const CASE: Path = "$case";
 
+/** The path of a caller's parameter values as a whole, as where one is missing. */
+export const VALUES: Path = "$values";
+
 /** The path of the contract as a whole, as where it is not a map. A path into it starts at a section instead. */
 export const CONTRACT: Path = "$case.contract";
 

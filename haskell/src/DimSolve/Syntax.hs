@@ -32,6 +32,8 @@ module DimSolve.Syntax (
     Definition (..),
     Declared (..),
     Invocation (..),
+    GivenInstance (..),
+    givenValues,
     Named,
 
     -- * Reading
@@ -40,6 +42,7 @@ module DimSolve.Syntax (
 ) where
 
 import Data.ByteString (ByteString)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -47,11 +50,13 @@ import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.Membership (Written (..), WrittenNe (..))
 import DimSolve.Number (isBounded, parseNumber)
+import DimSolve.Out (Out, fromNode)
 import DimSolve.Path
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 
 {- $setup
 >>> import Data.Ratio ((%))
+>>> import DimSolve.Expr (nameText)
 >>> import DimSolve.Diagnostic (renderDiagnostic)
 -}
 
@@ -62,12 +67,35 @@ type Named a = [(Name, a)]
 data Case = Case
     { caseContract :: Contract
     -- ^ @contract@.
-    , caseInstances :: Maybe (Named (Named Rational))
-    -- ^ @instances@, if present: each instance's parameter values.
+    , caseInstances :: Maybe (Named GivenInstance)
+    -- ^ @instances@, if present: each instance's parameter values, as read.
     , caseInvocations :: Named Invocation
     -- ^ @invocations@, or none.
     }
     deriving stock (Eq, Show)
+
+{- | An instance's values, as read. A problem inside an instance's own value,
+at @$case.instances.\<name\>@ or below, is the instance's: it makes that
+instance invalid, and the case reads on (@spec/format.md@, @instances@).
+
+>>> let given = either (error . show) (concat . caseInstances) . readCase
+>>> [(nameText n, maybe "unread" (const "read") (givenValues g)) | (n, g) <- given "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}\ninstances: {ok: {k: 2}, word: {k: two}}"]
+[("ok","read"),("word","unread")]
+-}
+data GivenInstance
+    = -- | Its values read: each value it gives, by the name it gives it with, in document order.
+      GivenValues (Named Rational)
+    | {- | Its values don't read: its YAML value as written, which the tree
+      writes again, and read's problems in it, ordered by @at@ and then by code.
+      -}
+      GivenUnread Out (NonEmpty Diagnostic)
+    deriving stock (Eq, Show)
+
+-- | An instance's values, when they read.
+givenValues :: GivenInstance -> Maybe (Named Rational)
+givenValues = \case
+    GivenValues vs -> Just vs
+    GivenUnread _ _ -> Nothing
 
 -- | A contract.
 data Contract = Contract
@@ -317,5 +345,13 @@ caseDoc :: Reader Case
 caseDoc = record ["contract", "instances", "invocations"] $ \fs ->
     Case
         <$> required "contract" contract fs
-        <*> optional "instances" (named (named number)) fs
+        <*> optional "instances" (named givenInstance) fs
         <*> orNone "invocations" (named invocation) fs
+
+-- | An instance's values: its problems are its own, never the case's.
+givenInstance :: Reader GivenInstance
+givenInstance path node = pure $ case runChecked (named number path node) of
+    Right vs -> GivenValues vs
+    Left ds -> case sortDiagnostics ds of
+        d : ds' -> GivenUnread (fromNode node) (d :| ds')
+        [] -> error "DimSolve.Syntax.givenInstance: a failed read gives a problem"

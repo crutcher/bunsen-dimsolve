@@ -25,12 +25,12 @@ template:
   call: []
 instances:
   zero:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, w]
   one:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, w]
   minus_one:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, p, q, r, s, w]
   two: {outcome: refused, check: bound, at: "accepts.a[0].$add[1].$mul[0]"}

@@ -1,0 +1,25 @@
+# Read's output for instances.yaml.
+contract:
+  params:
+    k: {domain: int}
+    tile: {domain: int, ge: 1}
+  for_some:
+    h: {domain: int}
+  accepts:
+    a: [h, [$mul, h, tile], [$add, h, k]]
+instances:
+  ok: {k: 2, tile: 4}
+  short: {k: 2}
+  typo: {k: 2, tlie: 4}
+  word: {k: two, tile: 4}
+  huge: {k: 2, tile: "9007199254740992"}
+  zero: {k: 2, tile: 0}
+invocations:
+  fits:
+    instance: ok
+    shapes:
+      a: [3, 12, 5]
+  lost:
+    instance: short
+    shapes:
+      a: [3, 12, 5]

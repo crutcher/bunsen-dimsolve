@@ -300,6 +300,26 @@ invocations: {four: {shapes: {x: [4, 1]}}, three: {shapes: {x: [3, 1]}}}
     expect(loadError(printed.replace("ne: [2, 3]", "ne: [3, 2]"))).toBe("system.variables.h.ne");
   });
 
+  it("writes an instance with problems of its own as the list of them, and loads it back as invalid", () => {
+    const text = `
+contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}}, accepts: {a: [[$add, h, k]]}}
+instances: {ok: {k: 2}, short: {}, word: {k: two}}
+invocations: {fits: {instance: ok, shapes: {a: [3]}}, lost: {instance: word, shapes: {a: [3]}}}
+`;
+    const resolved = resolvedCase(text);
+    const data = resolveStageData({ ok: true, resolved });
+    expect((data.system as Record<string, unknown>).instances).toEqual({
+      ok: { k: expect.anything() },
+      short: [{ at: "$case.instances.short", code: "given_mismatch" }],
+      word: [{ at: "$case.instances.word.k", code: "not_a_number" }],
+    });
+    const loaded = load(writeYaml(data));
+    expect(loaded.ok && loaded.resolved.instances?.map((i) => i.kind)).toEqual(["values", "invalid", "invalid"]);
+    if (!loaded.ok) return;
+    expect(compareResults(runResolved(resolved, L0), runResolved(loaded.resolved, L0), FULL)).toEqual([]);
+    expect(runResolved(loaded.resolved, L0).instances).toMatchObject({ short: { outcome: "invalid" } });
+  });
+
   it("loads an invalid stage's problems", () => {
     expect(load("outcome: invalid\nproblems: [{at: $case.instances, code: given_mismatch}]")).toEqual({
       ok: false,

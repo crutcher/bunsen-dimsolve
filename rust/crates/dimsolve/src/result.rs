@@ -149,11 +149,17 @@ pub fn try_run_case_under(
     ));
     doc.push(("template".into(), template_doc(template.template())));
 
-    // Instances: each instantiated, or refused.
+    // Instances: each with its own problems is invalid; the others are
+    // instantiated.
     let instances: Vec<InstanceOutcome<'_>> = match &resolved.instances {
         Some(list) => list
             .iter()
-            .map(|i| template.instantiate(i.values.clone()))
+            .map(|i| match &i.values {
+                Ok(values) => template.instantiate(values.clone()),
+                Err(problems) => InstanceOutcome::Invalid {
+                    problems: problems.clone(),
+                },
+            })
             .collect(),
         None => vec![],
     };
@@ -181,9 +187,9 @@ pub fn try_run_case_under(
                 InstanceOutcome::Instantiated(i) => i.invoke(&ProcessInvocation {
                     shapes: inv.shapes.clone(),
                 }),
-                InstanceOutcome::Refused(_)
-                | InstanceOutcome::Undetermined { .. }
-                | InstanceOutcome::Vacuous { .. } => None,
+                InstanceOutcome::Invalid { .. }
+                | InstanceOutcome::Refused(_)
+                | InstanceOutcome::Unsolvable { .. } => None,
             };
             (inv.name.clone(), invocation_doc(outcome))
         });
@@ -209,17 +215,23 @@ fn invalid(
     problems: &Problems,
 ) -> Doc {
     doc.push(("outcome".into(), Doc::str("invalid")));
-    let items = problems
-        .iter()
-        .map(|p| {
-            Doc::map([
-                ("at", Doc::str(p.at.to_string())),
-                ("code", Doc::str(p.code.name())),
-            ])
-        })
-        .collect();
-    doc.push(("problems".into(), Doc::List(items)));
+    doc.push(("problems".into(), problems_doc(problems)));
     Doc::Map(doc)
+}
+
+/// Problems, each `{at, code}`, in their order.
+fn problems_doc(problems: &Problems) -> Doc {
+    Doc::List(
+        problems
+            .iter()
+            .map(|p| {
+                Doc::map([
+                    ("at", Doc::str(p.at.to_string())),
+                    ("code", Doc::str(p.code.name())),
+                ])
+            })
+            .collect(),
+    )
 }
 
 fn profile_doc(p: &Profile) -> Doc {
@@ -317,6 +329,10 @@ fn template_doc(t: &CompleteTemplate) -> Doc {
 fn instance_doc(outcome: &InstanceOutcome<'_>) -> Doc {
     match outcome {
         InstanceOutcome::Instantiated(_) => Doc::map([("outcome", Doc::str("instantiated"))]),
+        InstanceOutcome::Invalid { problems } => Doc::map([
+            ("outcome", Doc::str("invalid")),
+            ("problems", problems_doc(problems)),
+        ]),
         InstanceOutcome::Refused(Refusal::Membership { at, value }) => Doc::map([
             ("outcome", Doc::str("refused")),
             ("check", Doc::str("membership")),
@@ -333,13 +349,14 @@ fn instance_doc(outcome: &InstanceOutcome<'_>) -> Doc {
             ("check", Doc::str("bound")),
             ("at", Doc::str(at.to_string())),
         ]),
-        InstanceOutcome::Undetermined { free } => Doc::map([
-            ("outcome", Doc::str("undetermined")),
-            ("free", names_doc(free)),
-        ]),
-        InstanceOutcome::Vacuous { at } => Doc::map([
-            ("outcome", Doc::str("vacuous")),
+        InstanceOutcome::Refused(Refusal::Vacuous { at }) => Doc::map([
+            ("outcome", Doc::str("refused")),
+            ("check", Doc::str("vacuous")),
             ("at", Doc::str(at.to_string())),
+        ]),
+        InstanceOutcome::Unsolvable { free } => Doc::map([
+            ("outcome", Doc::str("unsolvable")),
+            ("free", names_doc(free)),
         ]),
     }
 }
@@ -452,6 +469,41 @@ instances:
   odd: {outcome: refused, check: rule, at: rules.r}
 invocations:
   a: {outcome: accepted, witness: {b: 1}, shapes: {x: [1]}}
+  b: {outcome: not_run}
+",
+        );
+        assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_instance_with_problems_is_invalid_and_the_case_valid() {
+        let got = result(
+            "contract: {params: {k: {domain: int_ge_1}}, for_some: {b: {domain: int}}, accepts: {x: [[$mul, b, k]]}}
+instances: {ok: {k: 2}, short: {}, word: {k: two}, zero: {k: 0}}
+invocations: {a: {instance: ok, shapes: {x: [4]}}, b: {instance: short, shapes: {x: [4]}}}",
+        );
+        let want = expect(
+            "
+profile: {level: L3, extensions: []}
+outcome: valid
+signature: {params: {k: {domain: int, ge: 1}}, rules: [], requires: []}
+determination: {outcome: solvable}
+template:
+  implied: []
+  determinacy:
+    - {at: \"accepts.x[0].$mul[1]\", membership: {domain: rat, ne: 0}, pruned: true}
+  call: []
+instances:
+  ok: {outcome: instantiated}
+  short:
+    outcome: invalid
+    problems: [{at: $case.instances.short, code: given_mismatch}]
+  word:
+    outcome: invalid
+    problems: [{at: $case.instances.word.k, code: not_a_number}]
+  zero: {outcome: refused, check: membership, at: $values.k, value: 0}
+invocations:
+  a: {outcome: accepted, witness: {b: 2}, shapes: {x: [4]}}
   b: {outcome: not_run}
 ",
         );

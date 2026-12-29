@@ -92,8 +92,14 @@ tests =
                 @?= []
             differences "{template: {implied: [], determinacy: []}}" "{template: {implied: []}}"
                 @?= ["template.determinacy: expected a list of 0, got nothing"]
-            differences "{instances: {i: {outcome: vacuous, at: x}}}" "{instances: {i: {outcome: vacuous}}}"
+            differences
+                "{instances: {i: {outcome: refused, check: vacuous, at: x}}}"
+                "{instances: {i: {outcome: refused, check: vacuous}}}"
                 @?= []
+            differences
+                "{instances: {i: {outcome: refused, check: vacuous, at: x}}}"
+                "{instances: {i: {outcome: refused, check: membership, at: x}}}"
+                @?= ["instances.i.check: expected vacuous, got membership"]
             differences
                 "{instances: {i: {outcome: refused, at: x}}}"
                 "{instances: {i: {outcome: refused, at: y}}}"
@@ -107,9 +113,17 @@ tests =
                 "{determination: {outcome: undetermined}}"
                 @?= []
             under
-                "{instances: {i: {outcome: refused, check: rule, at: x}, j: {outcome: undetermined, free: [w]}}}"
-                "{instances: {i: {outcome: refused}, j: {outcome: undetermined, free: []}}}"
+                "{instances: {i: {outcome: refused, check: rule, at: x}, j: {outcome: unsolvable, free: [w]}}}"
+                "{instances: {i: {outcome: refused}, j: {outcome: unsolvable, free: []}}}"
                 @?= []
+            under
+                "{instances: {i: {outcome: invalid, problems: [{at: $case.instances.i, code: given_mismatch}]}}}"
+                "{instances: {i: {outcome: invalid}}}"
+                @?= []
+            under "{instances: {i: {outcome: invalid}}}" "{instances: {i: {outcome: refused}}}"
+                @?= ["instances.i.outcome: expected invalid, got refused"]
+            under "{instances: {i: {outcome: unsolvable, free: [h]}}}" "{instances: {i: {outcome: refused}}}"
+                @?= ["instances.i.outcome: expected unsolvable, got refused"]
             under
                 "{invocations: {k: {outcome: rejected, failures: [], forced: {w: 1}, inadmissible: []}}}"
                 "{invocations: {k: {outcome: rejected}}}"
@@ -117,9 +131,13 @@ tests =
             under "{invocations: {k: {outcome: rejected}}}" "{invocations: {k: {outcome: accepted}}}"
                 @?= ["invocations.k.outcome: expected rejected, got accepted"]
             differences
-                "{instances: {i: {outcome: undetermined, free: [h]}}}"
-                "{instances: {i: {outcome: undetermined}}}"
+                "{instances: {i: {outcome: unsolvable, free: [h]}}}"
+                "{instances: {i: {outcome: unsolvable}}}"
                 @?= ["instances.i.free: expected a list of 1, got nothing"]
+            differences
+                "{instances: {i: {outcome: invalid, problems: [{at: $case.instances.i, code: given_mismatch}]}}}"
+                "{instances: {i: {outcome: invalid, problems: []}}}"
+                @?= ["instances.i.problems: expected 1 item, got 0 items"]
         , testCase "without pruning, the template's marks are skipped, and its items are not" $ do
             let marked = "{template: {call: [{at: x, pruned: true}, {at: y}]}}"
                 unmarked = "{template: {call: [{at: x}, {at: y}]}}"

@@ -2,7 +2,7 @@
 # and at a[1].$mul[0]: a condition at each, the second covered by the first and so
 # marked pruned, and c = 0 frees both h and w.
 # The rules set two quotients to the parameter k.
-# - `both`: c = 0 and k = 0. Step 3 finds the instance undetermined, so it is
+# - `both`: c = 0 and k = 0. Step 3 finds the instance unsolvable, so it is
 #   not checked for vacuity.
 # - `vacuous`: k = 0 alone. Both quotients must be 0, and the first in path
 #   order, `one`'s, is reported.

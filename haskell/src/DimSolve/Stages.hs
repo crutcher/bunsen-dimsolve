@@ -78,7 +78,7 @@ module DimSolve.Stages (
 import Control.Monad (unless, when, (>=>))
 import Data.ByteString (ByteString)
 import Data.List (sortOn)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes, fromMaybe, isNothing)
@@ -154,7 +154,8 @@ names f xs = OMap [(nameText n, f x) | (n, x) <- xs]
 {- | A read case in normal form (@spec/format.md@, The tree): the keys in the
 format's order, a section with no entries left out, apart from @params@ and
 @instances@, which are written when the case writes them, and @for_some@,
-which every case writes; each expression in its one form ('exprOut'), and each membership as
+which every case writes; each expression in its one form ('exprOut'), each membership as
+written, and an instance whose values don't read as its YAML value as
 written. Reading it gives the same case.
 
 >>> let c = either (error . show) id (readCase "contract: {for_some: {}, let: {s: {be: [$if, [$lt, 1, 2]], domain: int}}, yields: {y: [s]}}\ninstances: {}")
@@ -171,7 +172,7 @@ treeOut :: Case -> Out
 treeOut (Case c instances invocations) =
     OMap $
         [("contract", contractOut)]
-            <> [("instances", names (names ONumber) is) | Just is <- [instances]]
+            <> [("instances", names givenOut is) | Just is <- [instances]]
             <> nonEmpty "invocations" (names invocationOut) invocations
   where
     contractOut =
@@ -184,6 +185,10 @@ treeOut (Case c instances invocations) =
                 <> nonEmpty "accepts" (names (OList . map exprOut)) (contractAccepts c)
                 <> nonEmpty "yields" (names (OList . map exprOut)) (contractYields c)
     nonEmpty k f xs = [(k, f xs) | not (null xs)]
+    -- An instance whose values don't read is written as it was, so that reading the tree finds its problems again.
+    givenOut = \case
+        GivenValues vs -> names ONumber vs
+        GivenUnread written _ -> written
     writtenOut = OMap . writtenFields
     definitionOut (Definition e m) = case m of
         Nothing -> exprOut e
@@ -274,7 +279,8 @@ resolveOut c = case resolve c of
 parameters and variables; its accepted shapes, each with its number of dims;
 its syms; its written terms, by path; its yields, equations, opened divisions
 and checks; the requirements that resolve doesn't decide; and its given
-values, @instances@ whenever the case writes the key. Every node is named by
+values, @instances@ whenever the case writes the key, an invalid instance as
+its problems in place of its values. Every node is named by
 its name or its written path, and every guard is a relation over operands,
 @[rel, a, b]@.
 
@@ -322,10 +328,13 @@ systemOut r =
                 )
             )
         ]
-            <> [("instances", names (names ONumber) is) | Just is <- [resolvedInstances r]]
+            <> [("instances", names instanceOut is) | Just is <- [resolvedInstances r]]
             <> [("invocations", names invocationOut ks) | let ks = resolvedInvocations r, not (null ks)]
   where
     s = purify r
+    instanceOut = \case
+        InstanceValues vs -> names ONumber vs
+        InstanceInvalid ds -> problemList (foldr (:) [] ds)
     yields = [(y, (y, es)) | (y, es) <- resolvedYields r]
     index = Map.fromList [(definedNode d, d) | d <- systemDefinitions s]
     -- The first definition at each path, which is the written one, less the syms and dims that are an atom.
@@ -700,7 +709,7 @@ caseOf node = do
     checks <- catMaybes <$> (required "checks" >>= itemsOf "checks" >>= traverse (check expr))
     _ <- required "divisions" >>= itemsOf "divisions"
     _ <- required "requirements" >>= itemsOf "requirements"
-    instances <- traverse (namedOf "instances" (`namedOf` numberOf)) (lookup "instances" es)
+    instances <- traverse (namedOf "instances" givenInstanceOf) (lookup "instances" es)
     invocations <- maybe (pure []) (namedOf "invocations" invocation) (lookup "invocations" es)
     let parts = equations <> checks
         dims = [(x, i, e) | AcceptedDim x i e <- parts]
@@ -779,6 +788,29 @@ caseOf node = do
                         (lookup "when" es)
                 Just <$> (RequiresPart <$> nameOf declared <*> pure (Declared term guards m))
             _ -> pure Nothing
+    -- An instance's values, or its problems; one given as its problems is rebuilt as one whose values don't read.
+    givenInstanceOf what n@(Node _ v) = case v of
+        Sequence ps -> do
+            instancePath <- T.stripPrefix "instances." what `orFail` (what <> " is not an instance")
+            ds <- traverse (problemOf ("$case.instances." <> instancePath)) ps
+            case ds of
+                d : ds' -> pure (GivenUnread (fromNode n) (d :| ds'))
+                [] -> loadFail (what <> " is invalid, with no problems")
+        _ -> GivenValues <$> namedOf what numberOf n
+    -- A problem at an instance's own path, or at a key of its values.
+    problemOf at n = do
+        es <- recordOf "an instance's problem" ["at", "code"] n
+        written <- field "an instance's problem" "at" es >>= textOf "an instance's problem's at"
+        word <- field "an instance's problem" "code" es >>= textOf "an instance's problem's code"
+        code <- lookup word [(codeName c, c) | c <- [minBound ..]] `orFail` ("not a code: " <> word)
+        path <- case T.stripPrefix at written of
+            Just "" -> pure instanceRoot
+            Just rest | Just key <- T.stripPrefix "." rest -> pure (instanceRoot ./ key)
+            _ -> loadFail ("an instance's problem is not at the instance: " <> written)
+        pure (Diagnostic (inDocument path) code)
+      where
+        instanceRoot = docRoot ./ "instances" ./ T.drop (T.length "$case.instances.") at
+    orFail x why = maybe (loadFail why) pure x
     invocation what n = do
         es <- recordOf what ["instance", "shapes"] n
         i <- traverse (textOf (what <> ".instance") >=> nameOf) (lookup "instance" es)
