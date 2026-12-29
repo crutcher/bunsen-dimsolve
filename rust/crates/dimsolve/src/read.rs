@@ -2,24 +2,27 @@
 //!
 //! Read applies the YAML rules ([`yaml`](crate::yaml::read)), then checks every position of the case
 //! (`spec/format.md`, Reading a case): maps and lists, their keys, numbers,
-//! names, words and expressions. It reports `yaml`, `wrong_kind`,
+//! names, text, words and expressions. It reports `yaml`, `wrong_kind`,
 //! `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name`,
-//! `arity`, and `bound` for a number written past the bound, and looks no
-//! further into a position that has a problem. `yaml` is reported alone, at
-//! `$case`.
+//! `text_form`, `arity`, and `bound` for a number written past the bound, and
+//! looks no further into a position that has a problem. `yaml` is reported
+//! alone, at `$case`.
 
 use crate::{
     case::{
         Case,
         Contract,
+        Description,
         Entry,
         ExcludedDecl,
         Instance,
         Invocation,
+        Label,
         LetDecl,
         Located,
         MembershipDecl,
         RequireDecl,
+        TextFormError,
     },
     expr::{
         self,
@@ -193,6 +196,34 @@ impl Reader {
         }
     }
 
+    /// A text position: a scalar that the core schema reads as a string,
+    /// kept when `make` accepts it; else `wrong_kind`, or `text_form`.
+    fn text<T>(
+        &mut self,
+        node: &Node,
+        at: &Path,
+        make: fn(&str) -> Result<T, TextFormError>,
+    ) -> Option<Located<T>> {
+        let Node::Scalar(Scalar {
+            value: ScalarValue::Str,
+            text,
+        }) = node
+        else {
+            self.problem(at, ProblemCode::WrongKind);
+            return None;
+        };
+        match make(text) {
+            Ok(value) => Some(Located {
+                at: at.clone(),
+                value,
+            }),
+            Err(_) => {
+                self.problem(at, ProblemCode::TextForm);
+                None
+            }
+        }
+    }
+
     /// A number position: a YAML integer, or a number atom in a string,
     /// within the bound once reduced.
     fn number(
@@ -304,7 +335,16 @@ impl Reader {
             node,
             at,
             &[
-                "params", "for_some", "let", "rules", "requires", "accepts", "yields",
+                "name",
+                "label",
+                "description",
+                "params",
+                "for_some",
+                "let",
+                "rules",
+                "requires",
+                "accepts",
+                "yields",
             ],
             &["for_some"],
         )?;
@@ -313,6 +353,23 @@ impl Reader {
         let mut shapes_known = true;
         for (key, path, value) in fields {
             match key {
+                "name" => match self.name_value(value, &path) {
+                    Some(name) => {
+                        c.name = Some(Located {
+                            at: path,
+                            value: name,
+                        })
+                    }
+                    None => ok = false,
+                },
+                "label" => match self.text(value, &path, Label::try_new) {
+                    Some(l) => c.label = Some(l),
+                    None => ok = false,
+                },
+                "description" => match self.text(value, &path, Description::try_new) {
+                    Some(d) => c.description = Some(d),
+                    None => ok = false,
+                },
                 "params" => match self.memberships(value, &path) {
                     Some(p) => c.params = Some(p),
                     None => ok = false,
@@ -1058,5 +1115,189 @@ invocations: {v: {instance: i, shapes: {x: [1, \"3/2\"]}}}
             case.invocations[0].value.shapes[0].value[1],
             "3/2".parse().unwrap()
         );
+    }
+
+    #[test]
+    fn name_label_and_description_are_kept_in_the_tree() {
+        let case = read_case(
+            "
+contract:
+  name: pad
+  label: \"Padding: n ≥ 1\"
+  description: |
+    The yielded dim.
+
+    One past the accepted one.
+  for_some: {pad: {domain: int}}
+  accepts: {t: [pad]}
+",
+        )
+        .unwrap();
+        let c = &case.contract;
+        let name = c.name.as_ref().unwrap();
+        assert_eq!(
+            (name.at.to_string(), name.value.as_str()),
+            ("name".to_string(), "pad")
+        );
+        let label = c.label.as_ref().unwrap();
+        assert_eq!(label.at.to_string(), "label");
+        assert_eq!(label.value.as_str(), "Padding: n ≥ 1");
+        let description = c.description.as_ref().unwrap();
+        assert_eq!(description.at.to_string(), "description");
+        assert_eq!(
+            description.value.as_str(),
+            "The yielded dim.\n\nOne past the accepted one.\n"
+        );
+
+        let bare = read_case("contract: {for_some: {}, yields: {y: [1]}}").unwrap();
+        assert_eq!(
+            (
+                bare.contract.name,
+                bare.contract.label,
+                bare.contract.description
+            ),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_name_is_a_name_position() {
+        let at = |name: &str| {
+            problems(&format!(
+                "contract: {{name: {name}, for_some: {{}}, yields: {{y: [1]}}}}"
+            ))
+        };
+        assert_eq!(at("Pad"), ["name syntax"]);
+        assert_eq!(at("1x"), ["name syntax"]);
+        assert_eq!(at("$add"), ["name syntax"]);
+        assert_eq!(at("[pad]"), ["name syntax"]);
+        assert_eq!(at("{a: 1}"), ["name syntax"]);
+        assert_eq!(at("3"), ["name syntax"]);
+        assert_eq!(at("off"), ["name reserved_name"]);
+        assert_eq!(at("class"), ["name reserved_name"]);
+        assert_eq!(at("true"), ["name reserved_name"]);
+        assert_eq!(at("~"), ["name reserved_name"]);
+        assert!(at("pad_2").is_empty());
+    }
+
+    #[test]
+    fn a_label_and_a_description_are_text_positions() {
+        for key in ["label", "description"] {
+            let at = |value: &str| {
+                problems(&format!(
+                    "contract: {{{key}: {value}, for_some: {{}}, yields: {{y: [1]}}}}"
+                ))
+            };
+            let wrong = [format!("{key} wrong_kind")];
+            for value in ["3", "1.5", "true", "~", "[a]", "{a: 1}", "0x10"] {
+                assert_eq!(at(value), wrong, "{key}: {value}");
+            }
+            for value in ["\"3\"", "'true'", "\"\"", "a b", "\"é ≥ 語 🦀\""] {
+                assert!(at(value).is_empty(), "{key}: {value}");
+            }
+            let form = [format!("{key} text_form")];
+            for value in [
+                "\"a\\tb\"",
+                "\"a\\rb\"",
+                "\"a\\x00\"",
+                "\"\\x7f\"",
+                "\"\\N\"",
+            ] {
+                assert_eq!(at(value), form, "{key}: {value}");
+            }
+        }
+        let line = |key: &str| {
+            problems(&format!(
+                "contract: {{{key}: \"two\\nlines\", for_some: {{}}, yields: {{y: [1]}}}}"
+            ))
+        };
+        assert_eq!(line("label"), ["label text_form"]);
+        assert!(line("description").is_empty());
+    }
+
+    #[test]
+    fn a_label_has_at_most_80_characters() {
+        let at = |label: String| {
+            problems(&format!(
+                "contract: {{label: \"{label}\", for_some: {{}}, yields: {{y: [1]}}}}"
+            ))
+        };
+        assert!(at("語".repeat(80)).is_empty());
+        assert_eq!(at("語".repeat(81)), ["label text_form"]);
+    }
+
+    #[test]
+    fn a_contract_with_text_problems_is_checked_whole() {
+        assert_eq!(
+            problems(
+                "contract: {name: Pad, label: [x], description: \"\\t\", for_some: {h: 1}, \
+                 accepts: {t: [h]}}"
+            ),
+            [
+                "description text_form",
+                "for_some.h wrong_kind",
+                "label wrong_kind",
+                "name syntax",
+            ]
+        );
+    }
+
+    proptest::proptest! {
+        /// Read keeps a contract's name, label and description as written,
+        /// and the rest of the case as it is without them.
+        #[test]
+        fn name_label_and_description_read_back_as_written(
+            text in crate::testing::case(),
+            described in crate::testing::described(),
+        ) {
+            let with = read_case(&described.in_case(&text));
+            let without = read_case(&text);
+            match (with, without) {
+                (Ok(with), Ok(without)) => {
+                    let c = &with.contract;
+                    proptest::prop_assert_eq!(
+                        c.name.as_ref().map(|n| n.value.as_str()),
+                        described.name.as_deref()
+                    );
+                    proptest::prop_assert_eq!(
+                        c.label.as_ref().map(|l| l.value.as_str()),
+                        described.label.as_deref()
+                    );
+                    proptest::prop_assert_eq!(
+                        c.description.as_ref().map(|d| d.value.as_str()),
+                        described.description.as_deref()
+                    );
+                    let mut bare = with.clone();
+                    bare.contract.name = None;
+                    bare.contract.label = None;
+                    bare.contract.description = None;
+                    proptest::prop_assert_eq!(bare, without);
+                }
+                (Err(with), Err(without)) => proptest::prop_assert_eq!(with, without),
+                (with, without) => proptest::prop_assert!(
+                    false,
+                    "with: {:?}\nwithout: {:?}",
+                    with.err(),
+                    without.err()
+                ),
+            }
+        }
+
+        /// A label or a description that breaks the text rules is
+        /// `text_form`, at its key, and nothing else.
+        #[test]
+        fn text_that_breaks_the_rules_is_text_form(
+            label in crate::testing::bad_label(),
+            description in crate::testing::bad_description(),
+            in_label in proptest::bool::ANY,
+        ) {
+            let (key, described) = if in_label {
+                ("label", crate::testing::Described { name: None, label: Some(label), description: None })
+            } else {
+                ("description", crate::testing::Described { name: None, label: None, description: Some(description) })
+            };
+            let text = described.in_case("contract:\n  for_some: {}\n  yields: {y: [1]}\n");
+            proptest::prop_assert_eq!(problems(&text), [format!("{key} text_form")], "{}", text);
+        }
     }
 }

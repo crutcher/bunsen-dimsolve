@@ -650,6 +650,30 @@ invocations:
     }
 
     proptest::proptest! {
+        /// A contract's name, label and description have no meaning for a
+        /// solve (`spec/format.md`, Text): a case's result is the same with
+        /// them as without, under every strategy.
+        #[test]
+        fn name_label_and_description_leave_the_result_alone(
+            text in proptest::prop_oneof![
+                crate::testing::case(),
+                crate::testing::blocks(),
+                crate::testing::piecewise(),
+                crate::testing::undecided(),
+            ],
+            described in crate::testing::described(),
+        ) {
+            let every = crate::strategy::TargetConfig::try_parse(
+                "reference,factored,fast-reject",
+                "all",
+            )
+            .unwrap();
+            let profile = implemented_profile();
+            let with = try_run_case_under(&described.in_case(&text), &profile, &every).unwrap();
+            let without = try_run_case_under(&text, &profile, &every).unwrap();
+            proptest::prop_assert_eq!(with, without, "{}", text);
+        }
+
         /// Every call that L4 and L5 both accept gets the same witness and
         /// shapes (`spec/levels.md`, Principles, Every solve that accepts
         /// agrees): the case's own, and the one forward evaluation gives from
