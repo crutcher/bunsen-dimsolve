@@ -198,6 +198,8 @@ contract:
     expect(beyond("1", "{r: [$eq, [$ratio, 6, h], 0]}")).toBe("beyond_profile");
     expect(beyond("1", "{r: [$eq, [$add, [$ratio, 6, h], 1], 1]}")).toBe("beyond_profile");
     expect(beyond("1", "{r: [$eq, [$add, [$ratio, 6, h], 1], 2]}")).toBe("solvable");
+    // Over a numerator read at the call, 0 / h is 0 for every h: the call decides.
+    expect(beyond("1", "{r: [$eq, [$ratio, [$sub, n, 6], h], 0]}")).toBe("solvable");
     // A zero factor, then a later equation in path order that defines h.
     expect(bindings1(`contract: {${VARS}, accepts: {a: [w, n, [$mul, h, 0], [$add, h, 1]]}}`)).toContain(
       "1 h accepts.a[3]",
@@ -901,13 +903,44 @@ describe("determine at L4", () => {
     ]);
   });
 
-  it("drops a case with a guard false of constants, and leaves a true one out of its guards", () => {
+  it("drops a piece with a guard false of constants, and leaves a true one out of its guards", () => {
+    // conformance/l4/constant-guards.yaml: the piece 1 is dropped, and 2 >= 1 is left out of the piece 2's guards.
+    const text = `contract: {for_some: {v: {domain: int}}, accepts: {x: [[$add, v, [$max, 2, 1, v]]]}}`;
+    expect(cases4(text)).toEqual(["[$ge, 2, v] | 1 v accepts.x[0]", "[$gt, v, 2] [$gt, v, 1] | 1 [v] accepts.x[0]"]);
+  });
+
+  it("makes no split where one piece is left: the term is that piece, with no choice and no guard", () => {
+    // conformance/l4/one-piece.yaml: the if over 2 > 1 is its then piece.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {x: [[$if, [$gt, 1, 0], [$add, h, 1], [$mul, 2, h]]]}}`;
     const d = determine(resolvedCase(text).system, L4);
     if (d.outcome !== "solvable") throw new Error(d.outcome);
     expect(d.reference.cases.map((c) => [c.choices.length, c.guards.length, caseText(c)])).toEqual([
-      [1, 0, " | 1 h accepts.x[0]"],
+      [0, 0, " | 1 h accepts.x[0]"],
     ]);
+    // The rounds go on through the piece, and a later term is split as the first.
+    expect(cases4(`contract: {for_some: {h: {domain: int}}, accepts: {x: [[$add, [$abs, 3], [$abs, h]]]}}`)).toEqual([
+      "[$ge, h, 0] | 1 h accepts.x[0]",
+      "[$lt, h, 0] | 1 h accepts.x[0]",
+    ]);
+  });
+
+  it("splits though internal variables are left under-determined: they never hold back a split", () => {
+    // The abs binds w in each case, then g; j and k are left, which needs latent, at the first of them. Held back by
+    // j and k, the split would leave g unbound, reported first.
+    const text = `
+contract:
+  for_some:
+    g: {domain: int, witness: internal}
+    j: {domain: int, ge: 1, witness: internal}
+    k: {domain: int, ge: 1, witness: internal}
+    w: {domain: int}
+  accepts: {x: [[$abs, [$sub, w, 4]]], y: [[$add, g, [$abs, [$sub, w, 4]]]], z: [[$mul, j, k]]}
+`;
+    expect(determine(resolvedCase(text).system, L4)).toEqual({
+      outcome: "beyond_profile",
+      needs: { level: "L4", extensions: ["latent"] },
+      at: "for_some.j",
+    });
   });
 
   it("decides the under-determined part before any split, and a case left with one is beyond profile, needing propagate", () => {
