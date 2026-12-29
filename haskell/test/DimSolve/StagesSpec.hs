@@ -9,7 +9,7 @@ import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Expr
-import DimSolve.Membership (Witness (..), Written (..), onlyDomain)
+import DimSolve.Membership (Witness (..), Written (..), WrittenNe (..), onlyDomain)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
 import DimSolve.Path (renderPath)
@@ -148,7 +148,10 @@ decorate (Case c instances _) = do
             | compoundWhen =
                 Declared (Apply Quot [Number 6, Ref v]) [Compare Gt (Apply Mul [Ref v, Number 2]) (Number 0)] rat
             | otherwise =
-                Declared (Apply Add [Ref v, Number 1]) [Compare Gt (Ref v) (Number 0)] rat{writtenNe = Just 0}
+                Declared
+                    (Apply Add [Ref v, Number 1])
+                    [Compare Gt (Ref v) (Number 0)]
+                    rat{writtenNe = Just (NeList [-1, 0])}
         contract' =
             c
                 { contractParams = if isJust instances' then Just (concat (contractParams c)) else contractParams c

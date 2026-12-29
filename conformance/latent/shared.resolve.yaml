@@ -31,3 +31,7 @@ system:
     - {at: for_some.gh, of: gh, membership: {domain: int, ge: 1}}
     - {at: for_some.gw, of: gw, membership: {domain: int, ge: 1}}
   requirements: []
+  invocations:
+    fits:
+      shapes:
+        t: [6, 10]

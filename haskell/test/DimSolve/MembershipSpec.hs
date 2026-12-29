@@ -1,5 +1,5 @@
 -- | Tests of "DimSolve.Membership".
-module DimSolve.MembershipSpec (tests, genMembership) where
+module DimSolve.MembershipSpec (tests, genMembership, excludesSeveral) where
 
 import Data.Maybe (isJust)
 import Data.Ratio (denominator, numerator, (%))
@@ -15,7 +15,10 @@ import Test.Tasty.QuickCheck (
     cover,
     elements,
     forAll,
+    frequency,
+    listOf1,
     oneof,
+    sublistOf,
     testProperty,
     (===),
  )
@@ -33,9 +36,15 @@ genLimit =
         , Just <$> elements [Inclusive 0, Inclusive 1, Exclusive 0]
         ]
 
--- | An excluded value, often 0.
-genExcluded :: Gen (Maybe Rational)
-genExcluded = oneof [pure Nothing, pure (Just 0), Just <$> genRational]
+-- | Excluded values: often 0, often one, sometimes several, and often small integers, which a membership may hold.
+genExcluded :: Gen (Maybe Excluded)
+genExcluded =
+    frequency
+        [ (4, pure Nothing)
+        , (3, pure (Just (excludeOne 0)))
+        , (3, Just . excludeOne <$> genRational)
+        , (2, mkExcluded <$> listOf1 (oneof [genRational, fromInteger <$> chooseInteger (-6, 6)]))
+        ]
 
 -- | Any membership.
 genMembership :: Gen Membership
@@ -66,7 +75,9 @@ tests =
         "DimSolve.Membership"
         [ testProperty "a membership reads back from how it is written" $
             forAll genMembership $ \m ->
-                fromWritten InForSome (toWritten m) === Right m
+                checkCoverage
+                    . cover 5 (excludesSeveral m) "several values excluded"
+                    $ fromWritten InForSome (toWritten m) === Right m
         , testProperty "a resugared membership expands to itself" $
             forAll genMembership $ \m ->
                 let named = writtenDomain (resugar (toWritten m)) `notElem` ["int", "rat"]
@@ -85,9 +96,15 @@ tests =
             , within (Membership Integers (mkResidue 4 2) Nothing Nothing Nothing) (residueOf 2 0)
             , within (Membership Integers (mkResidue 4 1) Nothing Nothing Nothing) (residueOf 2 0)
             , within (Membership Rationals Nothing (Just (Inclusive 1)) Nothing Nothing) dimMembership
-            , within dimMembership (Membership Rationals Nothing Nothing Nothing (Just 0))
+            , within dimMembership (Membership Rationals Nothing Nothing Nothing (Just (excludeOne 0)))
+            , within dimMembership (Membership Integers Nothing Nothing Nothing (mkExcluded [-1, 0]))
+            , within dimMembership (Membership Integers Nothing Nothing Nothing (mkExcluded [0, 2]))
+            , within (atLeast 4) (Membership Integers Nothing Nothing Nothing (mkExcluded [2, 3]))
             ]
-                @?= [False, True, False, False, True]
+                @?= [False, True, False, False, True, True, False, True]
+        , testCase "several values excluded" $ do
+            let m = (atLeast 1){membershipExcluded = mkExcluded [9, 2, 3]}
+            filter (member m) [0 .. 10] @?= [1, 4, 5, 6, 7, 8, 10]
         , testCase "the spec's stride-interval" $ do
             let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing Nothing
             filter (member m) [0 .. 70] @?= [2, 34, 66]
@@ -137,11 +154,23 @@ tests =
             , testCase "a key a class sets, or its pair, may not be written beside it" $ do
                 problems InParams (written "int_ge_1"){writtenGe = Just 2} @?= ["ge"]
                 problems InParams (written "int_ge_1"){writtenGt = Just 2, writtenLe = Just 9} @?= ["gt"]
-                problems InParams (written "rat_ne_0"){writtenNe = Just 1} @?= ["ne"]
+                problems InParams (written "rat_ne_0"){writtenNe = Just (NeNumber 1)} @?= ["ne"]
+                problems InParams (written "int_ne_0"){writtenNe = Just (NeList [1, 2])} @?= ["ne"]
                 problems InParams (written "rat_gt_0"){writtenMod = Just 2} @?= ["mod"]
             , testCase "a class keeps the keys written beside it" $
                 fromWritten InParams (written "int_ge_1"){writtenLe = Just 64}
                     @?= fromWritten InParams (written "int"){writtenGe = Just 1, writtenLe = Just 64}
+            , testCase "ne: a list of two numbers at least, in increasing order" $ do
+                let ne qs = (written "int"){writtenNe = Just (NeList qs)}
+                map (problems InParams . ne) [[], [3], [3, 2], [2, 2], [1, 3, 2]] @?= replicate 5 ["ne"]
+                map (problems InParams . ne) [[2, 3], [-1 % 2, 0, 7]] @?= [[], []]
+                (membershipExcluded <$> fromWritten InParams (ne [2, 3])) @?= Right (mkExcluded [3, 2])
+                (membershipExcluded <$> fromWritten InParams (written "int"){writtenNe = Just (NeNumber 2)})
+                    @?= Right (Just (excludeOne 2))
+            , testCase "ne is written back as a number when it excludes one value, as a list when more" $ do
+                writtenNe (toWritten (atLeast 1){membershipExcluded = mkExcluded [5]}) @?= Just (NeNumber 5)
+                writtenNe (toWritten (atLeast 1){membershipExcluded = mkExcluded [5, 2]}) @?= Just (NeList [2, 5])
+                writtenNe (toWritten (atLeast 1)) @?= Nothing
             , testCase "rem defaults to 0" $
                 (membershipResidue <$> fromWritten InParams (residue "int" (Just 2) Nothing))
                     @?= Right (mkResidue 2 0)
@@ -160,6 +189,14 @@ genValue m =
   where
     inClass r k = fromInteger (residueRemainder r + residueModulus r * k)
 
+-- | Whether a membership excludes more than one value.
+excludesSeveral :: Membership -> Bool
+excludesSeveral = maybe False ((> 1) . length . excludedValues) . membershipExcluded
+
+-- | The integers at or above a value.
+atLeast :: Rational -> Membership
+atLeast q = Membership Integers Nothing (Just (Inclusive q)) Nothing Nothing
+
 -- | A membership of the integers with only a residue class.
 residueOf :: Integer -> Integer -> Membership
 residueOf m r = Membership Integers (mkResidue m r) Nothing Nothing Nothing
@@ -169,6 +206,7 @@ loosened :: Membership -> Gen Membership
 loosened m = do
     let coin = elements [True, False]
     (lo, hi, ex, res, int) <- (,,,,) <$> coin <*> coin <*> coin <*> coin <*> coin
+    kept <- traverse (sublistOf . excludedValues) (membershipExcluded m)
     let pick k x = if k then x else Nothing
         residue = pick res (membershipResidue m)
     pure
@@ -176,7 +214,7 @@ loosened m = do
             { membershipDomain = if int || isJust residue then membershipDomain m else Rationals
             , membershipLower = pick lo (membershipLower m)
             , membershipUpper = pick hi (membershipUpper m)
-            , membershipExcluded = pick ex (membershipExcluded m)
+            , membershipExcluded = pick ex (kept >>= mkExcluded)
             , membershipResidue = residue
             }
 
@@ -195,7 +233,7 @@ memberLaw = forAll genMembership $ \m -> forAll (genValue m) $ \q ->
             Just r -> denominator q == 1 && numerator q `mod` residueModulus r == residueRemainder r
         above = maybe True (\case Inclusive a -> q >= a; Exclusive a -> q > a) (membershipLower m)
         below = maybe True (\case Inclusive a -> q <= a; Exclusive a -> q < a) (membershipUpper m)
-        kept = membershipExcluded m /= Just q
+        kept = maybe True (notElem q . excludedValues) (membershipExcluded m)
      in checkCoverage
             . cover 10 (member m q) "a member"
             . cover 3 (isJust (membershipResidue m) && member m q) "a member of a residue class"

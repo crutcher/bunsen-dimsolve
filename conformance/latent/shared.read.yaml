@@ -7,3 +7,7 @@ contract:
   let: {a: [$mul, gh, gw], c: [$mul, gh, gd]}
   accepts:
     t: [a, c]
+invocations:
+  fits:
+    shapes:
+      t: [6, 10]

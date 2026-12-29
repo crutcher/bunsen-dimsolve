@@ -32,3 +32,13 @@ system:
     - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
     - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
   requirements: []
+  invocations:
+    eight:
+      shapes:
+        t: [8]
+    twelve:
+      shapes:
+        t: [12]
+    sixteen:
+      shapes:
+        t: [16]

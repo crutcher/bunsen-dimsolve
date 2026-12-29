@@ -445,7 +445,7 @@ otherwise. An affine node over one variable is bound by inversion instead:
 it accepts the same values, and otherwise fails at the variable, with the
 value inversion gives it. The node @s@ is sealed by the rule
 @[$eq, s, [$sub, b, 50]]@, so the call gives its value plus 50. Nodes whose bounds
-bind are beyond profile, and left out.
+bind, but for lower bounds alone, are beyond profile, and left out.
 -}
 affineAccepts :: Property
 affineAccepts = forAll gen $ \(node@(AffineNode terms b), v) ->
@@ -458,16 +458,21 @@ affineAccepts = forAll gen $ \(node@(AffineNode terms b), v) ->
         outcome = outcomeWith latentSolver r Map.empty [(t, [fromInteger (v + 50)])]
         reached = reaches node v == Just True
         kind = affineKind node
+        oneVariable = case kind of
+            OneVariable{} -> True
+            _ -> False
         expected
             | reached = ["accepted"]
             | [(a, _, _)] <- terms =
                 ["membership at for_some.h0: " <> renderNumber (fromInteger (v - b) / fromInteger a)]
             | otherwise = ["membership at let.s: " <> renderNumber (fromInteger v)]
      in checkCoverage
-            . cover 10 (kind /= CannotBind && reached) "one variable, accepted"
-            . cover 10 (kind /= CannotBind && not reached) "one variable, rejected"
+            . cover 10 (oneVariable && reached) "one variable, accepted"
+            . cover 10 (oneVariable && not reached) "one variable, rejected"
             . cover 5 (kind == CannotBind && reached) "bounds that can't bind, accepted"
             . cover 3 (kind == CannotBind && not reached) "bounds that can't bind, rejected"
+            . cover 3 (kind == LowerBoundsBind && reached) "lower bounds that bind, accepted"
+            . cover 3 (kind == LowerBoundsBind && not reached) "lower bounds that bind, rejected"
             . counterexample (T.unpack text <> "s = " <> show v)
             $ fmap renderOutcome outcome === Just expected
   where

@@ -17,11 +17,12 @@ module DimSolve.PlanSpec (
 ) where
 
 import Data.ByteString qualified as B
-import Data.List (sort, sortOn)
+import Data.List (nub, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
+import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Algebra (RatFun, evalRatFun, rank, ratConst, ratVar)
@@ -30,10 +31,13 @@ import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
 import DimSolve.Membership (
     Domain (..),
+    Excluded,
     Limit (..),
     Membership (..),
     Written (..),
+    excludeOne,
     member,
+    mkExcluded,
     mkResidue,
  )
 import DimSolve.Number (boundedPower, exponentLimit, isBounded, maxMagnitude, renderNumber)
@@ -842,7 +846,9 @@ orderFreeOf gen l = forAll gen $ \(Planned c _) ->
 
 {- | An affine definition over internal variables, @a₁·h₁ + … + aₙ·hₙ + b@
 (@spec/levels.md@, @latent@): each variable's coefficient, never 0, and its
-range, either limit absent; and @b@. The variables are @h0@, @h1@, ….
+range of integers, either limit absent; and @b@. The variables are @h0@,
+@h1@, …. A range is written with open and closed limits both
+('lowerLimit', 'upperLimit').
 -}
 data AffineNode = AffineNode [(Integer, Maybe Integer, Maybe Integer)] Integer
     deriving stock (Show)
@@ -853,6 +859,8 @@ data AffineKind
       OneVariable Bool Bool
     | -- | Bounds that can't bind.
       CannotBind
+    | -- | Lower bounds that bind: every coefficient positive, every variable with a lower limit alone.
+      LowerBoundsBind
     | -- | Any other: its bounds bind, and its condition is beyond profile.
       BoundsBind
     deriving stock (Eq, Show)
@@ -862,17 +870,26 @@ affineKind (AffineNode terms _) = case terms of
     [(_, lo, hi)] -> OneVariable (isJust lo) (isJust hi)
     _
         | not (null unbounded) && all (\(a, _, _) -> a `mod` g == 0) terms -> CannotBind
+        | all (\(a, lo, hi) -> a > 0 && isJust lo && null hi) terms -> LowerBoundsBind
         | otherwise -> BoundsBind
   where
     unbounded = [a | (a, Nothing, Nothing) <- terms]
     g = foldr gcd 0 unbounded
 
--- | One to three variables, with small coefficients, limits and constant.
+{- | One to three variables, with small coefficients, limits and constant;
+often two or three with positive coefficients and lower limits alone, whose
+gaps are few.
+-}
 genAffineNode :: Gen AffineNode
-genAffineNode = do
-    n <- frequency [(3, pure 1), (2, pure 2), (1, pure 3)]
-    AffineNode <$> vectorOf n term <*> chooseInteger (-6, 6)
+genAffineNode = frequency [(4, anyNode), (1, lowerBounded)]
   where
+    anyNode = do
+        n <- frequency [(3, pure 1), (2, pure 2), (1, pure 3)]
+        AffineNode <$> vectorOf n term <*> chooseInteger (-6, 6)
+    lowerBounded = do
+        n <- elements [2, 3]
+        let positive = (,,) <$> chooseInteger (1, 6) <*> (Just <$> chooseInteger (-3, 3)) <*> pure Nothing
+        AffineNode <$> vectorOf n positive <*> chooseInteger (-6, 6)
     term = do
         a <- elements ([-4 .. -1] <> [1 .. 4])
         lo <- chooseInteger (-3, 3)
@@ -891,17 +908,27 @@ affineVar = name "h"
 
 -- | A variable's membership: @{domain: int}@, with its limits.
 affineMembership :: Maybe Integer -> Maybe Integer -> Membership
-affineMembership lo hi =
-    Membership
-        Integers
-        Nothing
-        (Inclusive . fromInteger <$> lo)
-        (Inclusive . fromInteger <$> hi)
-        Nothing
+affineMembership lo hi = Membership Integers Nothing (limit . lowerLimit <$> lo) (limit . upperLimit <$> hi) Nothing
+  where
+    limit (k, q) = (if k `elem` ["ge", "le"] then Inclusive else Exclusive) (fromInteger q)
+
+{- | A range's least integer, written: @ge@ when it is even, and @gt@, the one
+below, when it is odd.
+-}
+lowerLimit :: Integer -> (Text, Integer)
+lowerLimit l = if even l then ("ge", l) else ("gt", l - 1)
+
+{- | A range's greatest integer, written: @le@ when it is odd, and @lt@, the
+one above, when it is even.
+-}
+upperLimit :: Integer -> (Text, Integer)
+upperLimit u = if odd u then ("le", u) else ("lt", u + 1)
 
 {- | Whether some values of the variables, each in its range, give a value, by
 a bounded search; none where no window is known to be sound. With one
-variable, the search is the one value that could give it. With an unbounded
+variable, the search is the one value that could give it. With positive
+coefficients and lower limits alone, each variable's value is at most what
+leaves the others at their least. With an unbounded
 variable @u@, every other value is reached exactly when some values of the
 others leave a rest that @aᵤ@ divides; that depends only on each other value
 modulo @|aᵤ|@, so the search takes, for each other variable, @|aᵤ|@
@@ -918,8 +945,19 @@ reaches (AffineNode terms b) v = case terms of
                         (\hs -> (v - b - sum hs) `mod` au == 0)
                         (mapM (\(a, lo, hi) -> map (a *) (window m lo hi)) (before <> after))
                     )
-        _ -> Nothing
+        _
+            | Just lows <- traverse lowerOnly terms -> Just (sums lows (v - b))
+            | otherwise -> Nothing
   where
+    lowerOnly = \case
+        (a, Just l, Nothing) | a > 0 -> Just (a, l)
+        _ -> Nothing
+    -- Whether the rest is a sum of each coefficient times a value at or above its least.
+    sums lows rest = case lows of
+        [] -> rest == 0
+        (a, l) : others ->
+            let least = sum [a' * l' | (a', l') <- others]
+             in any (\h -> sums others (rest - a * h)) (takeWhile (\h -> a * h + least <= rest) [l ..])
     inRange lo hi h = maybe True (<= h) lo && maybe True (h <=) hi
     window m lo hi = case (lo, hi) of
         (Just l, Just u) -> take (fromInteger m) [l .. u]
@@ -956,9 +994,10 @@ affineLines (AffineNode terms _) e aux =
   where
     declared lo hi =
         "{domain: int"
-            <> maybe "" ((", ge: " <>) . T.pack . show) lo
-            <> maybe "" ((", le: " <>) . T.pack . show) hi
+            <> maybe "" (key . lowerLimit) lo
+            <> maybe "" (key . upperLimit) hi
             <> ", witness: internal}"
+    key (k, q) = ", " <> k <> ": " <> T.pack (show q)
 
 {- | An affine node's definition written in another form: its terms in another
 order, grouped, factored, negated or subtracted, its coefficients and
@@ -1047,31 +1086,34 @@ affineCover kind =
         . cover 5 (kind == OneVariable False True) "one variable, le"
         . cover 5 (kind == OneVariable True True) "one variable, ge and le"
         . cover 5 (kind == CannotBind) "bounds that can't bind"
+        . cover 5 (kind == LowerBoundsBind) "lower bounds that bind"
         . cover 5 (kind == BoundsBind) "bounds that bind"
 
 {- | A sealed affine node's condition, where it is decided, is exactly the set
 of values its definition reaches, over a window of values; and it is decided
-exactly where the bounds can't bind: some variable is unbounded, and the
-unbounded variables' coefficients have a gcd that divides every coefficient.
-A lone unbounded variable is such a case; a lone bounded one is not.
+exactly where the bounds can't bind, or where lower bounds bind: some
+variable is unbounded, and the unbounded variables' coefficients have a gcd
+that divides every coefficient; or every coefficient is positive, and every
+variable has a lower limit alone, with few gaps, as the generator gives them.
+A lone variable falls under the same rules.
 -}
 affineReaches :: Property
 affineReaches = forAll genAffineNode $ \node@(AffineNode terms b) ->
     let kind = affineKind node
+        decided = case kind of
+            OneVariable lo hi -> not hi && (not lo || all (\(a, _, _) -> a > 0) terms)
+            CannotBind -> True
+            LowerBoundsBind -> True
+            BoundsBind -> False
      in checkCoverage . affineCover kind . counterexample (show kind) $
             case affineExistence [(a, affineMembership lo hi) | (a, lo, hi) <- terms] b of
-                Nothing -> property (not (decided kind))
+                Nothing -> property (not decided)
                 Just m ->
                     conjoin
                         [ counterexample (show m <> " at " <> show v) (reaches node v === Just (member m (fromInteger v)))
                         | v <- [-30 .. 30]
                         ]
-                        .&&. property (decided kind)
-  where
-    decided = \case
-        OneVariable lo hi -> not lo && not hi
-        CannotBind -> True
-        BoundsBind -> False
+                        .&&. property decided
 
 {- | The form a definition is written in doesn't change its affine form, nor
 the determination's existence conditions.
@@ -1090,6 +1132,93 @@ affineFormFree = forAll ((\n -> (,) n <$> genForm n) =<< genAffineNode) $ \(node
                 === ([Just ([(VarNode (affineVar i), a) | (i, (a, _, _)) <- zip [0 ..] terms], b)], existing canonical)
   where
     name' = either (error . show) id . mkName
+
+-- * Sealed products that share variables
+
+{- | Sealed products over internal variables @g0@, @g1@, …: whether each
+variable is declared @{domain: int, ge: 1}@, or else @{domain: int, gt: 0}@,
+which holds the same values but is not the form the spec names; and each
+product's variables, two at least. Each product is a sym, @p0@, @p1@, …,
+sealed by its own dim.
+-}
+data Products = Products [Bool] [[Int]]
+    deriving stock (Show)
+
+{- | Products over any variables; or, as often, products that each have a
+private variable, and read one or two shared ones.
+-}
+genProducts :: Gen Products
+genProducts = frequency [(1, anyProducts), (1, withPrivate)]
+  where
+    anyProducts = do
+        k <- chooseInt (2, 4)
+        exact <- vectorOf k declared
+        n <- chooseInt (2, 3)
+        Products exact <$> vectorOf n (subsetOf [0 .. k - 1] `suchThat` ((>= 2) . length))
+    withPrivate = do
+        n <- chooseInt (2, 3)
+        shared <- chooseInt (1, 2)
+        exact <- vectorOf (shared + n) declared
+        ps <-
+            traverse
+                (\j -> (<> [shared + j]) <$> (subsetOf [0 .. shared - 1] `suchThat` (not . null)))
+                [0 .. n - 1]
+        pure (Products exact ps)
+    declared = frequency [(6, pure True), (1, pure False)]
+    subsetOf vs = concat <$> traverse (\i -> elements [[i], []]) vs
+
+-- | The contract of sealed products.
+productLines :: Products -> [Text]
+productLines (Products exact ps) =
+    [ "for_some: {"
+        <> T.intercalate ", " [variable i <> ": " <> declared e | (i, e) <- zip [0 ..] exact]
+        <> "}"
+    , "let: {"
+        <> T.intercalate
+            ", "
+            [node j <> ": [$mul, " <> T.intercalate ", " (map variable vs) <> "]" | (j, vs) <- zip [0 ..] ps]
+        <> "}"
+    , "accepts: {t: [" <> T.intercalate ", " (map node [0 .. length ps - 1]) <> "]}"
+    ]
+  where
+    variable i = "g" <> T.pack (show (i :: Int))
+    node j = "p" <> T.pack (show (j :: Int))
+    declared e = if e then latentInt else "{domain: int, gt: 0, witness: internal}"
+
+{- | Which sealed products the spec decides (@spec/levels.md@, @latent@): each
+variable of the form @{domain: int, ge: 1}@, and each read by no other product,
+or else read only by products that each have a private variable.
+-}
+productDecided :: Products -> [Bool]
+productDecided (Products exact ps) = [all (ok j) vs | (j, vs) <- zip [0 ..] ps]
+  where
+    readers v = [j | (j, vs) <- zip [0 :: Int ..] ps, v `elem` vs]
+    private j v = readers v == [j]
+    hasPrivate j = any (private j) (ps !! j)
+    ok j v = exact !! v && (private j v || all hasPrivate (readers v))
+
+{- | Sealed products that share variables are decided exactly as the spec
+says, and beyond profile at the first in path order that isn't; and where all
+are decided, each requires @{domain: int, ge: 1}@, and every tuple of values
+the requirements hold is one some values of the variables give, all at once:
+by brute force, over values 1 to 4.
+-}
+sharedProductsLaw :: Property
+sharedProductsLaw = forAll genProducts $ \nodes@(Products exact ps) ->
+    let decided = productDecided nodes
+        paths = ["let.p" <> T.pack (show j) | j <- [0 .. length ps - 1]]
+        values = [1 .. 4] :: [Integer]
+        reached = Set.fromList [map (product . map (hs !!)) ps | hs <- traverse (const values) exact]
+        shared = length (concat ps) > length (nub (concat ps))
+     in checkCoverage
+            . cover 20 (shared && and decided) "shared, decided"
+            . cover 20 (shared && not (and decided)) "shared, beyond profile"
+            . counterexample (T.unpack (T.unlines (productLines nodes)))
+            $ case [at | (at, False) <- zip paths decided] of
+                at : _ -> existing (productLines nodes) === Left (Left (latentProfile, at))
+                [] ->
+                    existing (productLines nodes) === Right [(at, positiveInt, CallTime) | at <- paths]
+                        .&&. all (`Set.member` reached) (traverse (const values) ps)
 
 -- * Fixed examples
 
@@ -1150,6 +1279,34 @@ stride m r lo hi =
 -- | A variable's membership in a sealed affine node: @{domain: int}@ with its limits.
 ranged :: Maybe Rational -> Maybe Rational -> Membership
 ranged lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi) Nothing
+
+-- | @{domain: int, ge: q}@, less the values excluded.
+atLeast :: Rational -> Maybe Excluded -> Membership
+atLeast q = Membership Integers Nothing (Just (Inclusive q)) Nothing
+
+-- | @a·h + b·w@, both variables of the membership given, sealed by a dim.
+twoTerms :: Integer -> Integer -> Text -> [Text]
+twoTerms a b = twoTermsWith (mul a "h") (mul b "w")
+  where
+    mul k v = "[$mul, " <> T.pack (show k) <> ", " <> v <> "]"
+
+-- | The sum of two terms over @h@ and @w@, both of the membership given, sealed by a dim.
+twoTermsWith :: Text -> Text -> Text -> [Text]
+twoTermsWith x y m =
+    [ "for_some: {h: " <> m <> ", w: " <> m <> "}"
+    , "let: {s: [$add, " <> x <> ", " <> y <> "]}"
+    , "accepts: {t: [s]}"
+    ]
+
+{- | Sealed nodes over @gw@ and @gd@, each @{domain: int, ge: 1}@, and the
+variables declared, each sealed by its own dim.
+-}
+sharedProducts :: Text -> [Text] -> [Text]
+sharedProducts declared nodes =
+    [ "for_some: {" <> declared <> ", gw: " <> latentInt <> ", gd: " <> latentInt <> "}"
+    , "let: {" <> T.intercalate ", " nodes <> "}"
+    , "accepts: {t: [" <> T.intercalate ", " (map (T.takeWhile (/= ':')) nodes) <> "]}"
+    ]
 
 -- | @2p + 6q + 1@, with @p@ unbounded and @q@'s membership as given, sealed by a dim.
 oddMix :: Text -> [Text]
@@ -1239,6 +1396,9 @@ tests =
             , testProperty
                 "the form an affine definition is written in doesn't change its condition"
                 affineFormFree
+            , testProperty
+                "sealed products that share variables are decided as the spec says, and each holds its own values"
+                sharedProductsLaw
             ]
         , testGroup
             "reference determination"
@@ -1723,11 +1883,11 @@ tests =
                     , "for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}"
                     , "accepts: {a: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]}"
                     ]
-                    @?= [ ("accepts.a[0].$pow[1]", Membership Integers Nothing Nothing Nothing (Just 0))
+                    @?= [ ("accepts.a[0].$pow[1]", Membership Integers Nothing Nothing Nothing (Just (excludeOne 0)))
                         , ("accepts.a[1].$pow[1]", Membership Integers (mkResidue 2 1) Nothing Nothing Nothing)
                         ,
                             ( "accepts.a[2].$pow[0]"
-                            , Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1)
+                            , Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just (excludeOne 1))
                             )
                         ]
             , testCase "in a coefficient, a power with a constant exponent is a product" $
@@ -1815,13 +1975,13 @@ tests =
                     , "yields: {z: [[$add, gh, h]]}"
                     ]
                     @?= Left (Right ["gh", "h"])
-            , testCase "a sum is not a sealed product: beyond profile at it" $
-                latentSummary
+            , testCase "a sum of variables at least 1: lower bounds that bind, with no gaps" $
+                existing
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"
                     , "let: {s: [$add, gh, gw]}"
                     , "accepts: {t: [s]}"
                     ]
-                    @?= Left (Left (latentProfile, "let.s"))
+                    @?= Right [("let.s", atLeast 2 Nothing, CallTime)]
             , testCase "an upper limit is not one of the product's memberships" $
                 latentSummary
                     [ "for_some: {gh: {domain: int, ge: 1, le: 8, witness: internal}, gw: " <> latentInt <> "}"
@@ -1829,12 +1989,39 @@ tests =
                     , "accepts: {t: [tokens]}"
                     ]
                     @?= Left (Left (latentProfile, "let.tokens"))
-            , testCase "an internal variable in two sealed nodes: beyond profile at the first" $
+            , testCase "the spec's shared products: each has a private variable, so each requires its own" $
+                existing (sharedProducts ("gh: " <> latentInt) ["a: [$mul, gh, gw]", "c: [$mul, gh, gd]"])
+                    @?= Right [("let.a", positiveInt, CallTime), ("let.c", positiveInt, CallTime)]
+            , testCase "shared products: a rational private variable gives the positive rationals" $
+                existing
+                    ( sharedProducts
+                        ("gh: " <> latentInt <> ", gr: {domain: rat, gt: 0, witness: internal}")
+                        ["a: [$mul, gh, gw]", "c: [$mul, gh, gd, gr]"]
+                    )
+                    @?= Right [("let.a", positiveInt, CallTime), ("let.c", positiveRat, CallTime)]
+            , testCase "the spec's covered products: a has no private variable, beyond profile at it" $
+                latentSummary (sharedProducts ("gh: " <> latentInt) ["a: [$mul, gh, gw]", "c: [$mul, gh, gw, gd]"])
+                    @?= Left (Left (latentProfile, "let.a"))
+            , testCase "products that share every variable they read: beyond profile at the first" $
                 latentSummary
-                    [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> ", gd: " <> latentInt <> "}"
-                    , "let: {a: [$mul, gh, gw], c: [$mul, gh, gd]}"
-                    , "accepts: {t: [a, c]}"
-                    ]
+                    (sharedProducts ("gh: " <> latentInt) ["a: [$mul, gh, gd]", "c: [$mul, gw, gh]", "e: [$mul, gw, gd]"])
+                    @?= Left (Left (latentProfile, "let.a"))
+            , testCase "shared products: a shared rational variable is beyond profile, at the first" $
+                latentSummary
+                    ( sharedProducts
+                        "gh: {domain: rat, gt: 0, witness: internal}"
+                        ["a: [$mul, gh, gw]", "c: [$mul, gh, gd]"]
+                    )
+                    @?= Left (Left (latentProfile, "let.a"))
+            , testCase "shared products: a shared variable must be {domain: int, ge: 1} exactly" $
+                latentSummary
+                    ( sharedProducts
+                        "gh: {domain: int, gt: 0, witness: internal}"
+                        ["a: [$mul, gh, gw]", "c: [$mul, gh, gd]"]
+                    )
+                    @?= Left (Left (latentProfile, "let.a"))
+            , testCase "a variable a product shares with a sealed affine node: beyond profile at the first" $
+                latentSummary (sharedProducts ("gh: " <> latentInt) ["a: [$mul, gh, gw]", "c: [$add, gh, gd]"])
                     @?= Left (Left (latentProfile, "let.a"))
             , testCase "a sealed node whose variables the rounds bind later: beyond profile" $
                 latentSummary
@@ -1857,12 +2044,34 @@ tests =
                     , "accepts: {t: [s]}"
                     ]
                     @?= Left (Left (latentProfile, "let.s"))
-            , testCase "the spec's 3h + 5w, h, w ≥ 1 (Frobenius): bounds that bind, beyond profile" $
-                latentSummary
-                    [ "for_some: {h: " <> latentInt <> ", w: " <> latentInt <> "}"
-                    , "let: {s: [$add, [$mul, 3, h], [$mul, 5, w]]}"
+            , testCase "the spec's 3h + 5w, h, w ≥ 1: lower bounds that bind, its gaps excluded" $
+                existing (twoTerms 3 5 "{domain: int, ge: 1, witness: internal}")
+                    @?= Right [("let.s", atLeast 8 (mkExcluded [9, 10, 12, 15]), CallTime)]
+            , testCase "the spec's 13h + 17w: 96 gaps, more than 64, beyond profile" $
+                latentSummary (twoTerms 13 17 "{domain: int, ge: 1, witness: internal}")
+                    @?= Left (Left (latentProfile, "let.s"))
+            , testCase "lower bounds bind with an open limit: its least integer" $
+                existing (twoTerms 2 3 "{domain: int, gt: -1, witness: internal}")
+                    @?= Right [("let.s", atLeast 0 (mkExcluded [1]), CallTime)]
+            , testCase "lower bounds bind with coefficients that share a factor: a residue class too" $
+                existing
+                    [ "for_some: {p: {domain: int, ge: 1, witness: internal}, q: {domain: int, gt: 0, witness: internal}}"
+                    , "let: {s: [$add, [$mul, 4, p], [$mul, 6, q], 1]}"
                     , "accepts: {t: [s]}"
                     ]
+                    @?= Right
+                        [("let.s", (atLeast 11 (mkExcluded [13])){membershipResidue = mkResidue 2 1}, CallTime)]
+            , testCase "lower bounds bind with three variables" $
+                existing
+                    [ "for_some: {p: " <> latentInt <> ", q: " <> latentInt <> ", r: " <> latentInt <> "}"
+                    , "let: {s: [$add, [$mul, 4, p], [$mul, 6, q], [$mul, 9, r], -19]}"
+                    , "accepts: {t: [s]}"
+                    ]
+                    @?= Right [("let.s", atLeast 0 (mkExcluded [1, 2, 3, 5, 7, 11]), CallTime)]
+            , testCase "a negative coefficient, or an upper limit, with lower limits: beyond profile" $ do
+                latentSummary (twoTermsWith "[$mul, -3, h]" "[$mul, 5, w]" latentInt)
+                    @?= Left (Left (latentProfile, "let.s"))
+                latentSummary (twoTerms 3 5 "{domain: int, ge: 1, le: 9, witness: internal}")
                     @?= Left (Left (latentProfile, "let.s"))
             , testCase "unbounded variables whose gcd is 1 reach every integer: no residue" $
                 existing
@@ -1920,8 +2129,8 @@ tests =
                 latentSummary
                     ["for_some: {h: " <> latentInt <> "}", "let: {s: [$add, [$mul, 2, h], 1]}", "accepts: {t: [s]}"]
                     @?= Right ([("h", 1, "accepts.t[0]")], [])
-            , testCase "a lone bounded variable: no condition, as inversion binds it" $ do
-                affineExistence [(2, ranged (Just 1) Nothing)] 1 @?= Nothing
+            , testCase "a lone bounded variable, which inversion binds, falls under the same rules" $ do
+                affineExistence [(2, ranged (Just 1) Nothing)] 1 @?= Just (stride 2 1 (Just 3) Nothing)
                 affineExistence [(-3, ranged Nothing (Just 4))] 2 @?= Nothing
                 affineExistence [(1, ranged (Just 1) (Just 4))] 5 @?= Nothing
             , testCase "a lone unbounded variable: its congruence, by the same rule" $ do

@@ -57,6 +57,8 @@ own, and its own types:
 * "DimSolve.Run": the invoke stage at L0 to L4: running a concrete schedule on an
   invocation's values, and the failures a rejection reports (@spec/stages.md@,
   invoke); or, as @fast-reject@ runs it, a rejection with no report.
+* "DimSolve.Semigroup": the gaps of a numerical semigroup, which a sealed
+  affine node whose lower bounds bind excludes (@spec/levels.md@, @latent@).
 * "DimSolve.Signature": binding times, implied rules and call requirements,
   and the parameter domain a template publishes (@spec/stages.md@, resolve).
 * "DimSolve.Stages": the stage files: read's tree and resolve's system,
@@ -96,6 +98,7 @@ module DimSolve (
     module DimSolve.Resolve,
     module DimSolve.Result,
     module DimSolve.Run,
+    module DimSolve.Semigroup,
     module DimSolve.Signature,
     module DimSolve.Stages,
     module DimSolve.Strategy,
@@ -121,6 +124,7 @@ import DimSolve.Profile
 import DimSolve.Resolve
 import DimSolve.Result
 import DimSolve.Run
+import DimSolve.Semigroup
 import DimSolve.Signature
 import DimSolve.Stages
 import DimSolve.Strategy

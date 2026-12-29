@@ -1,0 +1,13 @@
+# Read's output for excluded.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, ne: [2, 3]}
+  accepts:
+    a: [h]
+invocations:
+  four:
+    shapes:
+      a: [4]
+  three:
+    shapes:
+      a: [3]

@@ -6,3 +6,10 @@ contract:
   let: {s: [$add, gh, gw]}
   accepts:
     t: [s]
+invocations:
+  two:
+    shapes:
+      t: [2]
+  one:
+    shapes:
+      t: [1]

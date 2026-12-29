@@ -6,3 +6,13 @@ contract:
   let: {s: [$add, [$mul, 3, h], [$mul, 5, w]]}
   accepts:
     t: [s]
+invocations:
+  eight:
+    shapes:
+      t: [8]
+  twelve:
+    shapes:
+      t: [12]
+  sixteen:
+    shapes:
+      t: [16]

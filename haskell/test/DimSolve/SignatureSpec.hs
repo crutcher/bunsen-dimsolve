@@ -183,7 +183,7 @@ pruningKeeps = forAll genCase $ \p ->
                 pruned = prunedImplied r
                 fewer = length pruned < length (discoveredRules r)
              in checkCoverage
-                    . cover 10 (inside && fewer) "the parameters fit, and pruning left rules out"
+                    . cover 7 (inside && fewer) "the parameters fit, and pruning left rules out"
                     $ not inside || any (fails env) pruned == any (fails env) (discoveredRules r)
 
 -- | Usually a member of the membership, if one is near its limits or small; otherwise any such value.

@@ -4,11 +4,20 @@ module DimSolve.ResolveSpec (tests, genResolvable) where
 import Data.ByteString qualified as B
 import Data.Text (Text)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.ExprSpec (tagged)
-import DimSolve.Membership (Witness (..), Written (..), toWritten)
-import DimSolve.MembershipSpec (genMembership)
+import DimSolve.Membership (
+    Membership,
+    Owner (..),
+    Witness (..),
+    Written (..),
+    fromWritten,
+    toWritten,
+ )
+import DimSolve.MembershipSpec (excludesSeveral, genMembership)
+import DimSolve.Out (Out (..), membershipOut, renderOut)
 import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.Syntax
@@ -218,6 +227,29 @@ injectedAt places below fault code =
     candidates p = [(pos, bad) | pos <- positions p, Just bad <- [fault (positionSym pos)]]
     describe (pos, bad) = show (positionPath pos, bad)
 
+{- | A membership, written as a result writes it ("DimSolve.Out".'membershipOut'),
+in a variable's place, reads and resolves back to itself: @ne@ as a number
+when it excludes one value, and as a list when it excludes more.
+-}
+writtenBack :: Property
+writtenBack = forAll genMembership $ \m ->
+    checkCoverage
+        . cover 5 (excludesSeveral m) "several values excluded"
+        $ (readCase (caseWith m) >>= firstVariable) === Right (Right m)
+  where
+    caseWith :: Membership -> B.ByteString
+    caseWith m =
+        encodeUtf8 . renderOut $
+            OMap
+                [
+                    ( "contract"
+                    , OMap [("for_some", OMap [("h", membershipOut m)]), ("accepts", OMap [("a", OList [OText "h"])])]
+                    )
+                ]
+    firstVariable c = case contractForSome (caseContract c) of
+        [(_, w)] -> Right (fromWritten InForSome w)
+        _ -> Left []
+
 -- * Problems as text
 
 problemsOf :: B.ByteString -> [Text]
@@ -242,6 +274,7 @@ tests =
         [ testGroup
             "problems that resolve"
             [ testProperty "resolve keeps what it is given" kept
+            , testProperty "a membership written as YAML reads and resolves back to itself" writtenBack
             , testCase "the spec's example problem resolves" $ do
                 text <- B.readFile "../conformance/examples/all-features.yaml"
                 case readCase text >>= resolve of
@@ -357,6 +390,20 @@ tests =
                         , ("g", Internal)
                         , ("z", Public)
                         ]
+            , testCase "membership_form: an ne list of fewer than two numbers, or not in increasing order" $
+                hasProblems
+                    ( contractOf
+                        [ "params: {p: {domain: int, ne: [3]}, q: {domain: int, ne: [3, 2]}, r: {domain: int, ne: [2, 2]}}"
+                        , "for_some: {h: {domain: int, ne: []}, w: {domain: int, ne: [2, 3]}, d: {domain: int, ne: 2}}"
+                        , "accepts: {a: [[$add, h, w, d, p, q, r]]}"
+                        ]
+                        <> "\ninstances: {i: {p: 1, q: 1, r: 1}}"
+                    )
+                    [ "for_some.h.ne: membership_form"
+                    , "params.p.ne: membership_form"
+                    , "params.q.ne: membership_form"
+                    , "params.r.ne: membership_form"
+                    ]
             , testCase "membership_form: a key beside a named class that sets it" $
                 hasProblems
                     ( contractOf

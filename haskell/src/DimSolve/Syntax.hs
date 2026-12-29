@@ -45,7 +45,7 @@ import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Diagnostic
 import DimSolve.Expr
-import DimSolve.Membership (Written (..))
+import DimSolve.Membership (Written (..), WrittenNe (..))
 import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Path
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
@@ -222,6 +222,14 @@ number path (Node _ v) = case v of
         | Just q <- parseNumber t -> if isBounded q then pure q else problemAt path Bound
     _ -> problemAt path NotANumber
 
+{- | @ne@: a number position, or a list of them, each item a number position.
+Anything else is 'NotANumber'.
+-}
+excludedNumbers :: Reader WrittenNe
+excludedNumbers path node = case nodeValue node of
+    Sequence _ -> NeList <$> items number path node
+    _ -> NeNumber <$> number path node
+
 -- | An expression position: each problem 'readExpr' gives, at its term path.
 expression :: Reader Expr
 expression path node = case readExpr node of
@@ -251,7 +259,7 @@ membershipFields fs =
         <*> optional "gt" number fs
         <*> optional "le" number fs
         <*> optional "lt" number fs
-        <*> optional "ne" number fs
+        <*> optional "ne" excludedNumbers fs
         <*> optional "mod" number fs
         <*> optional "rem" number fs
         <*> optional "witness" witnessWord fs
