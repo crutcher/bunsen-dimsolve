@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitepress";
 
 const repo = "https://github.com/crutcher/bunsen-dimsolve";
@@ -52,5 +53,11 @@ export default defineConfig({
   vite: {
     // The examples are the corpus's docs cases, outside the docs root.
     server: { fs: { allow: [".."] } },
+    resolve: {
+      // The live demos run the TypeScript trial's core, from its source.
+      alias: { "@dimsolve/core": fileURLToPath(new URL("../../typescript/packages/core/src/index.ts", import.meta.url)) },
+      // The core's one dependency, from the docs' own install.
+      dedupe: ["yaml"],
+    },
   },
 });
