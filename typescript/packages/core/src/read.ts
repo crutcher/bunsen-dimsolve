@@ -48,8 +48,11 @@ export interface MembershipTree {
   readonly le?: At<Rat>;
   /** `lt`, if written. */
   readonly lt?: At<Rat>;
-  /** `ne`, if written. */
-  readonly ne?: At<Rat>;
+  /**
+   * `ne`, if written: a number, or a list of numbers, as written. Resolve checks that a list holds at least two, in
+   * increasing order.
+   */
+  readonly ne?: At<Rat | readonly Rat[]>;
   /** `mod`, if written. */
   readonly mod?: At<Rat>;
   /** `rem`, if written. */
@@ -210,6 +213,14 @@ class Reader {
       if (r === BAD) bad = true;
       return r === BAD ? undefined : r;
     };
+    const excluded = (): At<Rat | readonly Rat[]> | undefined => {
+      const n = m.get("ne");
+      if (n === undefined || n.kind !== "seq") return num("ne");
+      const neAt = keyPath(at, "ne");
+      const items = this.list(n, neAt, (x, p) => this.number(x, p));
+      if (items === BAD) bad = true;
+      return items === BAD ? undefined : { value: items.map((i) => i.value), at: neAt };
+    };
     const d = m.get("domain");
     const domain = d === undefined ? BAD : this.word(d, keyPath(at, "domain"));
     const w = m.get("witness");
@@ -219,15 +230,16 @@ class Reader {
       gt: num("gt"),
       le: num("le"),
       lt: num("lt"),
-      ne: num("ne"),
       mod: num("mod"),
       rem: num("rem"),
     };
+    const ne = excluded();
     if (bad || domain === BAD || witness === BAD) return BAD;
     const out: { -readonly [K in keyof MembershipTree]: MembershipTree[K] } = { at, domain };
     for (const [k, v] of Object.entries(fields) as [keyof typeof fields, At<Rat> | undefined][]) {
       if (v !== undefined) out[k] = v;
     }
+    if (ne !== undefined) out.ne = ne;
     if (witness !== undefined) out.witness = witness;
     return out;
   }

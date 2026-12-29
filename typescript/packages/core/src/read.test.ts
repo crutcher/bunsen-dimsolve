@@ -17,6 +17,22 @@ describe("readCase", () => {
     expect(r.tree.invocations[0]?.value.shapes[0]?.value.map((v) => v.value.toString())).toEqual(["1", "3/2"]);
   });
 
+  it("reads ne as a number or a list of numbers, as written, each item a number position", () => {
+    const r = readCase(
+      "contract: {for_some: {h: {domain: int, ne: [3, 2]}, g: {domain: int, ne: []}}, accepts: {a: [h, g]}}",
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const ne = r.tree.contract.forSome.map((e) => e.value.ne);
+    expect(ne.map((n) => n?.at)).toEqual(["for_some.h.ne", "for_some.g.ne"]);
+    expect(ne.map((n) => (Array.isArray(n?.value) ? n.value.map(String) : n?.value))).toEqual([["3", "2"], []]);
+    expect(
+      problems(
+        "contract: {params: {j: {domain: int, ne: {a: 1}}, m: {domain: int, ne: [1, two, 3.5]}}, for_some: {}, accepts: {a: [j, m]}}",
+      ),
+    ).toEqual(["params.j.ne not_a_number", "params.m.ne[1] not_a_number", "params.m.ne[2] not_a_number"]);
+  });
+
   it("reports a YAML problem alone, at $case", () => {
     expect(problems("contract: {colour: red}\ncontract: {}")).toEqual(["$case yaml"]);
   });

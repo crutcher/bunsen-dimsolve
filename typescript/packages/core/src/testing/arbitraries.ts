@@ -64,7 +64,7 @@ const arbMembershipTree: fc.Arbitrary<MembershipTree> = fc
       gt: arbRat,
       le: arbRat,
       lt: arbRat,
-      ne: arbRat,
+      ne: fc.oneof(arbRat, fc.array(arbRat, { maxLength: 3 })),
       mod: arbRat,
       rem: arbRat,
       witness: fc.constantFrom("public", "internal", "hidden"),
@@ -73,10 +73,11 @@ const arbMembershipTree: fc.Arbitrary<MembershipTree> = fc
   )
   .map((r) => {
     const out: { -readonly [K in keyof MembershipTree]: MembershipTree[K] } = { at: "", domain: at(r.domain) };
-    for (const k of ["ge", "gt", "le", "lt", "ne", "mod", "rem"] as const) {
+    for (const k of ["ge", "gt", "le", "lt", "mod", "rem"] as const) {
       const v = r[k];
       if (v !== undefined) out[k] = at(v);
     }
+    if (r.ne !== undefined) out.ne = at(r.ne);
     if (r.witness !== undefined) out.witness = at(r.witness);
     return out;
   });
