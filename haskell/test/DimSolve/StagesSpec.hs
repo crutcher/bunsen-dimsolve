@@ -2,17 +2,18 @@
 module DimSolve.StagesSpec (tests) where
 
 import Data.ByteString qualified as B
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isJust, isNothing)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Compare (compareStageFiles, renderDifference)
-import DimSolve.Diagnostic (renderDiagnostic)
+import DimSolve.Diagnostic (Code (..), Diagnostic (..), renderDiagnostic)
 import DimSolve.Expr
 import DimSolve.Membership (Witness (..), Written (..), WrittenNe (..), onlyDomain)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
-import DimSolve.Path (renderPath)
+import DimSolve.Path (docRoot, inDocument, renderPath, (./))
 import DimSolve.Plan (
     Determination (..),
     SolveCase (..),
@@ -76,12 +77,18 @@ treeReadsBack = forAll genCase $ \c ->
     let text = renderOut (treeOut c)
      in checkCoverage
             . cover 30 (isJust (caseInstances c)) "instances"
+            . cover 8 (any (isUnread . snd) (concat (caseInstances c))) "an instance whose values don't read"
             . cover 30 (isJust (contractParams (caseContract c))) "params"
             . cover 30 (not (null (caseInvocations c))) "invocations"
             . cover 5 (any shortIf (written c)) "an $if in a short form"
             . cover 30 (any (isJust . definitionMembership . snd) (contractLet (caseContract c))) "a long let"
             . counterexample (T.unpack text)
             $ readCase (encodeUtf8 text) === Right c
+
+isUnread :: GivenInstance -> Bool
+isUnread = \case
+    GivenUnread _ _ -> True
+    GivenValues _ -> False
 
 -- | Printing a tree read back from its print gives the same text.
 treeIdempotent :: Property
@@ -100,7 +107,8 @@ a declared requirement under a guard, whose side may be a compound term, a
 sym with a membership, a requirement under an @$if@'s guard or a @$pow@'s, the
 accepted shapes in either order, @params: {}@ and @instances: {}@ when there
 are no parameters, a variable's @witness@ written, a public variable named in
-no dim, and an invocation.
+no dim, an invalid instance, given a name that is not a parameter or a value
+that doesn't read, and an invocation, sometimes of the invalid instance.
 -}
 genStaged :: Gen (Text, Case)
 genStaged = do
@@ -138,12 +146,23 @@ decorate (Case c instances _) = do
               Just (Apply Pow [Apply Add [Ref v, Number 1], Apply Sub [Ref v, Ref v]])
             ]
     emptyInstances <- elements [False, True]
+    invalidKind <- elements [Nothing, Just False, Just True]
+    callInvalid <- elements [False, True]
     let marked = name "marked"
     witness <- elements [Nothing, Just "public", Just "internal"]
     withMarked <- elements [False, True]
     let accepts = (if reversed then reverse else id) (contractAccepts c)
         rat = onlyDomain "rat"
-        instances' = if emptyInstances && isNothing instances then Just [] else instances
+        badPath = docRoot ./ "instances" ./ "bad"
+        invalid = \case
+            False -> GivenValues [(name "zz", 1)]
+            True ->
+                GivenUnread
+                    (OMap [("zz", OText "two")])
+                    (Diagnostic (inDocument (badPath ./ "zz")) NotANumber :| [])
+        instances' =
+            fmap (<> [(name "bad", invalid k) | Just k <- [invalidKind]]) $
+                if emptyInstances && isNothing instances then Just [] else instances
         declared
             | compoundWhen =
                 Declared (Apply Quot [Number 6, Ref v]) [Compare Gt (Apply Mul [Ref v, Number 2]) (Number 0)] rat
@@ -173,8 +192,10 @@ decorate (Case c instances _) = do
                 }
     shapes <-
         traverse (\(x, dims) -> (x,) <$> vectorOf (length dims) (fromInteger <$> chooseInt' (1, 6))) accepts
-    let instanceName = case instances of
-            Just ((i, _) : _) -> Just i
+    let instanceName = case instances' of
+            Just ((i, _) : _)
+                | callInvalid, isJust invalidKind -> Just (name "bad")
+                | otherwise -> Just i
             _ -> Nothing
         invocations =
             [ (name "call", Invocation instanceName shapes)
@@ -248,9 +269,14 @@ systemLoads = forAll genStaged $ \(kind, c) ->
             . cover 15 (kind == "L4") "L4"
             . cover 15 (kind == "L5") "L5"
             . cover 30 (not (null (caseInvocations c))) "an invocation"
+            . cover 20 (isJust (lookup (name "bad") (concat (caseInstances c)))) "an invalid instance"
+            . cover
+                5
+                (any ((== Just (name "bad")) . invocationInstance . snd) (caseInvocations c))
+                "an invocation of it"
             . cover 30 (not (null (contractRequires contract'))) "a declared requirement"
             . cover 8 (length (contractAccepts contract') > 1) "two accepted shapes"
-            . cover 10 (caseInstances c == Just []) "instances: {}"
+            . cover 5 (caseInstances c == Just []) "instances: {}"
             . cover
                 15
                 (any ((== Just "internal") . writtenWitness . snd) (contractForSome contract'))
@@ -476,6 +502,12 @@ tests =
                         "contract: {for_some: {v: {domain: int_ge_1, rem: 0, witness: public}}, yields: {y: [[$if, [$lt, v, 2]]]}}"
                     )
                     @?= "contract:\n  for_some:\n    v: {domain: int_ge_1, rem: 0, witness: public}\n  yields:\n    y: [[$if, [$lt, v, 2]]]\n"
+            , testCase "an instance whose values don't read is written as written, a quoted number still quoted" $
+                renderOut
+                    ( readOut
+                        "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}\ninstances: {ok: {k: 6/4}, word: {k: two, j: 6/4}, huge: {k: '9007199254740992'}}"
+                    )
+                    @?= "contract:\n  params:\n    k: {domain: int}\n  for_some: {}\n  yields:\n    y: [k]\ninstances:\n  ok: {k: \"3/2\"}\n  word: {k: two, j: 6/4}\n  huge: {k: \"9007199254740992\"}\n"
             , testCase "a tree with problems loads as them" $
                 fmap
                     (\case StagedProblems ps -> Just ps; _ -> Nothing)
@@ -522,6 +554,21 @@ tests =
                             )
                         )
                     )
+            , testCase "an invalid instance is written as its problems, and loads as them" $ do
+                let text =
+                        "contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}\ninstances: {ok: {k: 2}, short: {}, word: {k: two}}"
+                    printed = renderOut (resolveOut (caseOf text))
+                filter ("    " `T.isPrefixOf`) (dropWhile (/= "  instances:") (T.lines printed))
+                    @?= [ "    ok: {k: 2}"
+                        , "    short:"
+                        , "      - {at: $case.instances.short, code: given_mismatch}"
+                        , "    word:"
+                        , "      - {at: $case.instances.word.k, code: not_a_number}"
+                        ]
+                reprinted text @?= Right printed
+                refusedWith
+                    "the file isn't a system that resolve gives: an instance's problem is not at the instance"
+                    (loadSystem (encodeUtf8 (T.replace "at: $case.instances.word.k" "at: $case.instances.ok.k" printed)))
             , testCase "instances: {} stays, and an accepted shape with no dims loads from accepts" $ do
                 let text = "contract: {params: {}, for_some: {}, accepts: {x: []}, yields: {y: [1]}}\ninstances: {}"
                     printed = renderOut (resolveOut (caseOf text))

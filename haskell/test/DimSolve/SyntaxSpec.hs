@@ -2,8 +2,10 @@
 module DimSolve.SyntaxSpec (tests, genCase) where
 
 import Data.ByteString qualified as B
+import Data.Either (isLeft)
 import Data.Function (on)
 import Data.List (nubBy)
+import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Maybe (isJust)
 import Data.Ratio (denominator, numerator, (%))
 import Data.Text (Text)
@@ -14,15 +16,17 @@ import DimSolve.Expr
 import DimSolve.ExprSpec (genExpr, genName)
 import DimSolve.Membership (Written (..), WrittenNe (..))
 import DimSolve.Number (isBounded, renderNumber)
-import DimSolve.Out (renderExpr)
+import DimSolve.Out (Out (..), renderExpr)
 import DimSolve.Path (
     DocPath,
     Path,
+    Segment (..),
     TermStep (..),
     docRoot,
     inDocument,
     inTerm,
     renderPath,
+    segments,
     (.!),
     (./),
  )
@@ -35,6 +39,7 @@ import Test.Tasty.QuickCheck (
     Property,
     checkCoverage,
     chooseInteger,
+    counterexample,
     cover,
     elements,
     forAll,
@@ -112,8 +117,46 @@ genCase = do
                 contract{contractAccepts = [shape]}
             | otherwise = contract
     Case contract'
-        <$> oneof [pure Nothing, Just <$> genNamed (genNamed genRational)]
+        <$> oneof [pure Nothing, Just <$> genInstances]
         <*> genNamed genInvocation
+
+-- | Instances, each name once.
+genInstances :: Gen (Named GivenInstance)
+genInstances = genNamed (pure ()) >>= mapM (\(n, ()) -> (n,) <$> genGivenInstance n)
+
+{- | An instance's values, as read: most often numbers, and sometimes values
+that don't read, some not a number and some past the bound, with read's
+problems at their paths.
+-}
+genGivenInstance :: Name -> Gen GivenInstance
+genGivenInstance n = frequency [(3, GivenValues <$> genNamed genRational), (1, unread)]
+  where
+    unread = do
+        vs <-
+            genNamed (oneof [Right <$> genRational, Left <$> elements faults]) `suchThat` any (isLeft . snd)
+        let at k = inDocument (docRoot ./ "instances" ./ nameText n ./ nameText k)
+            written = OMap [(nameText k, either (OText . fst) valueOut v) | (k, v) <- vs]
+        case sortDiagnostics [Diagnostic (at k) code | (k, Left (_, code)) <- vs] of
+            d : ds -> pure (GivenUnread written (d :| ds))
+            [] -> error "genGivenInstance: a fault gives a problem"
+    -- Each written as a quoted string.
+    faults =
+        [ ("two", NotANumber)
+        , ("1.5", NotANumber)
+        , ("", NotANumber)
+        , ("9007199254740992", Bound)
+        , ("1/9007199254740992", Bound)
+        ]
+    -- A value as read gives it back: an integer as a number, a fraction as the string that holds it.
+    valueOut q
+        | denominator q == 1 && abs q <= fromInteger maxInteger = ONumber q
+        | otherwise = OText (renderNumber q)
+
+-- | Whether an instance's values don't read.
+isUnread :: GivenInstance -> Bool
+isUnread = \case
+    GivenUnread _ _ -> True
+    GivenValues _ -> False
 
 -- * Writing problems
 
@@ -138,11 +181,20 @@ docCase :: Case -> Doc
 docCase (Case c is ks) =
     DRecord $
         [("contract", docContract c)]
-            <> maybe [] (\i -> [("instances", names (names number) i)]) is
+            <> maybe [] (\i -> [("instances", names given i)]) is
             <> nonEmpty "invocations" (names invocation) ks
   where
     names f xs = DNames [(nameText n, f x) | (n, x) <- xs]
     nonEmpty k f xs = [(k, f xs) | not (null xs)]
+    given = \case
+        GivenValues vs -> names number vs
+        GivenUnread written _ -> outDoc written
+    -- An instance's values as written: a string in a number position, quoted.
+    outDoc = \case
+        OMap kvs -> DNames [(k, outDoc v) | (k, v) <- kvs]
+        ONumber q -> number q
+        OText t -> DNumber ("\"" <> t <> "\"")
+        o -> error ("docCase: no instance is written as " <> show o)
     plainInteger q = denominator q == 1 && abs q <= fromInteger maxInteger
     number q
         | plainInteger q = DNumber (T.pack (show (numerator q)))
@@ -223,6 +275,13 @@ readDoc = readCase . encodeUtf8 . renderDoc
 problemsOf :: B.ByteString -> [Text]
 problemsOf = either (map renderDiagnostic) (const []) . readCase
 
+-- | The problems of each instance whose values don't read, of a case that reads, as text.
+instanceProblemsOf :: B.ByteString -> [(Text, [Text])]
+instanceProblemsOf text = case readCase text of
+    Left ds -> [("the case", map renderDiagnostic ds)]
+    Right c ->
+        [(nameText n, map renderDiagnostic (toList ds)) | (n, GivenUnread _ ds) <- concat (caseInstances c)]
+
 -- | That a document has exactly these problems.
 hasProblems :: B.ByteString -> [Text] -> Assertion
 hasProblems doc expected = problemsOf doc @?= expected
@@ -274,7 +333,7 @@ tests =
                             @?= Just 1048576
                         (lookupName "gh" (contractForSome c) >>= writtenWitness) @?= Just "internal"
                         (lookupName "w_win" (contractForSome c) >>= writtenWitness) @?= Nothing
-                        (caseInstances p >>= lookupName "base" >>= lookupName "scale")
+                        (caseInstances p >>= lookupName "base" >>= givenValues >>= lookupName "scale")
                             @?= Just (3 % 2)
                         map (nameText . fst) (caseInvocations p)
                             @?= ["fits", "nothing_kept", "under_odd_tile"]
@@ -323,7 +382,9 @@ tests =
                         , "instances: {i: {t: 18014398509481982/2, u: 1/9007199254740992}}"
                         ]
                     )
-                    ["$case.instances.i.u: bound", "for_some.c.le: bound"]
+                    ["for_some.c.le: bound"]
+                instanceProblemsOf (withBase "instances: {i: {t: 18014398509481982/2, u: 1/9007199254740992}}")
+                    @?= [("i", ["$case.instances.i.u: bound"])]
                 hasProblems
                     ( contractOf
                         ["for_some: {}", "accepts: {a: [[$mul, 2, '9007199254740992'], [$neg, 18014398509481982/2]]}"]
@@ -427,7 +488,7 @@ tests =
                         , "invocations: {k: {shapes: {a: ['007']}}}"
                         ]
                     )
-                    ["$case.instances.i.t: not_a_number", "$case.invocations.k.shapes.a[0]: not_a_number"]
+                    ["$case.invocations.k.shapes.a[0]: not_a_number"]
             , testCase "ne: a number, or a list whose every item is a number" $
                 hasProblems
                     ( contractOf
@@ -461,6 +522,22 @@ tests =
                         ]
                     )
                     []
+            , testCase "an instance's own problems are its own, and the case reads" $ do
+                let doc =
+                        withBase
+                            "instances: {ok: {t: 1}, word: {t: two, u: 1.5}, huge: {t: '9007199254740992'}, list: [1], keys: {2x: 1, true: 2}}"
+                hasProblems doc []
+                instanceProblemsOf doc
+                    @?= [ ("word", ["$case.instances.word.t: not_a_number", "$case.instances.word.u: not_a_number"])
+                        , ("huge", ["$case.instances.huge.t: bound"])
+                        , ("list", ["$case.instances.list: wrong_kind"])
+                        , ("keys", ["$case.instances.keys.2x: syntax", "$case.instances.keys.true: reserved_name"])
+                        ]
+            , testCase "a problem in instances, outside every instance, is the case's" $ do
+                hasProblems (withBase "instances: [1]") ["$case.instances: wrong_kind"]
+                hasProblems
+                    (withBase "instances: {true: {t: 1}, 2x: {t: 1}}")
+                    ["$case.instances.2x: syntax", "$case.instances.true: reserved_name"]
             , testCase "a position with a problem is looked no further into" $
                 hasProblems "contract: [{nonsense: 1}]" ["$case.contract: wrong_kind"]
             ]
@@ -483,13 +560,17 @@ roundTrip = forAll genCase $ \p ->
     checkCoverage
         . cover 30 (not (null (caseInvocations p))) "invocations"
         . cover 30 (isJust (caseInstances p)) "instances"
+        . cover 8 (any (isUnread . snd) (concat (caseInstances p))) "an instance whose values don't read"
         . cover 30 (any (isJust . definitionMembership . snd) (lets p)) "a long let"
         $ readDoc (docCase p) === Right p
   where
     lets = contractLet . caseContract
 
 {- | A fault injected into a generated case's document, at a node the
-predicate picks, is reported alone, at the path the injection gives.
+predicate picks, is reported alone, at the path the injection gives: as the
+case's problem, or, when it is injected in an instance's values, as that
+instance's, with the case read and the other instances as they were. No node
+is picked in an instance whose values already don't read.
 -}
 injected :: (Doc -> Bool) -> (DocPath -> Doc -> Maybe (Doc, DocPath, Code)) -> Property
 injected pick inject = injectedWith pick (\path d -> (\(new, at, code) -> (new, inDocument at, code)) <$> inject path d)
@@ -498,13 +579,25 @@ injected pick inject = injectedWith pick (\path d -> (\(new, at, code) -> (new, 
 injectedWith :: (Doc -> Bool) -> (DocPath -> Doc -> Maybe (Doc, Path, Code)) -> Property
 injectedWith pick inject = forAll (genCase `suchThat` hasPick) $ \p ->
     let doc = docCase p
-        candidates = [(path, d) | (path, d) <- nodes docRoot doc, pick d]
-     in forAll (elements candidates) $ \(path, d) -> case inject path d of
-            Just (new, at, code) ->
-                readDoc (replaceAt path new doc) === Left [Diagnostic at code]
+     in forAll (elements (candidates p)) $ \(path, d) -> case inject path d of
+            Just (new, at, code) -> case segments path of
+                Key "instances" : Key k : _ -> case readDoc (replaceAt path new doc) of
+                    Right c -> (without k c, instanceProblems k c) === (without k p, Just [Diagnostic at code])
+                    Left ds -> counterexample (show ds) False
+                _ -> readDoc (replaceAt path new doc) === Left [Diagnostic at code]
             Nothing -> readDoc doc === Right p
   where
-    hasPick p = any (pick . snd) (nodes docRoot (docCase p))
+    hasPick = not . null . candidates
+    candidates p = [(path, d) | (path, d) <- nodes docRoot (docCase p), pick d, not (inUnread p path)]
+    inUnread p path = case segments path of
+        Key "instances" : Key k : _ -> maybe False isUnread (instanceNamed k p)
+        _ -> False
+    instanceNamed k c = lookup k [(nameText n, g) | (n, g) <- concat (caseInstances c)]
+    without k c = c{caseInstances = filter ((/= k) . nameText . fst) <$> caseInstances c}
+    instanceProblems k c =
+        instanceNamed k c >>= \case
+            GivenUnread _ ds -> Just (toList ds)
+            GivenValues _ -> Nothing
 
 -- | A number atom past the bound, one of several, by the path it is written at.
 pastAtom :: DocPath -> Text
@@ -528,7 +621,7 @@ atomWithinBound = forAll genNear $ \(n, d, k) ->
             . cover 20 (isBounded q) "bounded"
             . cover 20 (not (isBounded q)) "past the bound"
             . cover 3 (isBounded q && denominator q * k > maxInteger) "bounded once reduced"
-            $ problemsOf doc === ["$case.instances.i.t: bound" | not (isBounded q)]
+            $ instanceProblemsOf doc === [("i", ["$case.instances.i.t: bound"]) | not (isBounded q)]
   where
     genNear = do
         n <- near >>= \x -> elements [x, -x]

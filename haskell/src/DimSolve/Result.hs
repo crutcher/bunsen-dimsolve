@@ -47,6 +47,9 @@ module DimSolve.Result (
     Result (..),
     Solved (..),
     InstanceOutcome (..),
+    InstanceClass (..),
+    instanceClass,
+    instanceClassName,
     InvocationOutcome (..),
     solveCase,
     solveCaseWith,
@@ -69,6 +72,7 @@ module DimSolve.Result (
 ) where
 
 import Data.ByteString (ByteString)
+import Data.List.NonEmpty (NonEmpty)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
 import Data.Text (Text)
@@ -116,6 +120,8 @@ import DimSolve.Yaml (
 >>> import DimSolve.Stages (Staged (..))
 >>> import DimSolve.Strategy (Strategy (..), onlyStrategy)
 >>> import DimSolve.Syntax (readCase)
+>>> import DimSolve.Path (inValues)
+>>> import DimSolve.Instantiate (Unsettled (..))
 -}
 
 -- | What a case gives.
@@ -142,13 +148,55 @@ data Solved = Solved
     }
     deriving stock (Eq, Show)
 
--- | An instance's outcome.
+{- | An instance's outcome (@spec/format.md@, An instance's outcome): its
+class, which is strict ('instanceClass'), with what the class holds, its
+report.
+-}
 data InstanceOutcome
     = -- | The values are inside the parameter domain, and settle a concrete schedule.
       Instantiated
-    | -- | They don't: refused, undetermined or vacuous.
+    | -- | The values break the format: the instance's problems, ordered by @at@ and then by code.
+      InvalidInstance (NonEmpty Diagnostic)
+    | -- | The values are legal, and don't settle a concrete schedule: refused or unsolvable.
       NotInstantiated Unsettled
     deriving stock (Eq, Show)
+
+-- | An instance's outcome class: the part of its outcome that every implementation gives alike.
+data InstanceClass
+    = -- | @instantiated@.
+      InstantiatedClass
+    | -- | @invalid@: the values break the format.
+      InvalidClass
+    | -- | @refused@: legal values that the contract rules out, by a check or as vacuous.
+      RefusedClass
+    | -- | @unsolvable@: legal values, consistent with the contract, for which the profile gives no solver.
+      UnsolvableClass
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+{- | An instance outcome's class.
+
+>>> instanceClass (NotInstantiated (Vacuous (inValues "k")))
+RefusedClass
+-}
+instanceClass :: InstanceOutcome -> InstanceClass
+instanceClass = \case
+    Instantiated -> InstantiatedClass
+    InvalidInstance _ -> InvalidClass
+    NotInstantiated (Refused _) -> RefusedClass
+    NotInstantiated (Vacuous _) -> RefusedClass
+    NotInstantiated (Unsolvable _) -> UnsolvableClass
+
+{- | The name a result writes a class with, as its @outcome@.
+
+>>> map instanceClassName [minBound ..]
+["instantiated","invalid","refused","unsolvable"]
+-}
+instanceClassName :: InstanceClass -> Text
+instanceClassName = \case
+    InstantiatedClass -> "instantiated"
+    InvalidClass -> "invalid"
+    RefusedClass -> "refused"
+    UnsolvableClass -> "unsolvable"
 
 -- | An invocation's outcome.
 data InvocationOutcome
@@ -199,21 +247,23 @@ solved target l r =
         { solvedSignature = processSignature template
         , solvedDetermination = processDetermination template
         , solvedTemplate = processComplete template
-        , solvedInstances =
-            [ (n, either NotInstantiated (const Instantiated) (instantiateProcess template (Map.fromList vs)))
-            | (n, vs) <- concat (resolvedInstances r)
-            ]
+        , solvedInstances = [(n, instanceOutcome i) | (n, i) <- instances]
         , solvedInvocations = case processDetermination template of
             Solvable _ -> Just [(k, invoked i) | (k, i) <- resolvedInvocations r]
             _ -> Nothing
         }
   where
     template = compile target l r
-    invoked i =
-        let values = maybe [] (\n -> concat (lookup n (concat (resolvedInstances r)))) (invocationInstanceOf i)
-         in case instantiateProcess template (Map.fromList values) of
-                Left _ -> NotRun
-                Right inst -> maybe NotRun Ran (invokeProcess inst (invocationGivenShapes i))
+    instances = concat (resolvedInstances r)
+    instanceOutcome = \case
+        InstanceInvalid ds -> InvalidInstance ds
+        InstanceValues vs -> either NotInstantiated (const Instantiated) (instantiateProcess template (Map.fromList vs))
+    -- An invocation of an invalid instance is not run; one that names none runs with no values.
+    invoked i = case maybe (Just []) (\n -> lookup n instances >>= instanceValues) (invocationInstanceOf i) of
+        Nothing -> NotRun
+        Just values -> case instantiateProcess template (Map.fromList values) of
+            Left _ -> NotRun
+            Right inst -> maybe NotRun Ran (invokeProcess inst (invocationGivenShapes i))
 
 -- | A profile, as a result writes it: @{level, extensions}@.
 profileOut :: Profile -> Out
@@ -232,11 +282,7 @@ resultOut (Result l body) =
             <> case body of
                 Left ds ->
                     [ ("outcome", OText "invalid")
-                    ,
-                        ( "problems"
-                        , OList
-                            [OMap [("at", path (diagnosticAt d)), ("code", OText (codeName (diagnosticCode d)))] | d <- ds]
-                        )
+                    , ("problems", problemList ds)
                     ]
                 Right v ->
                     [ ("outcome", OText "valid")
@@ -251,6 +297,9 @@ resultOut (Result l body) =
                            ]
   where
     path = OText . renderPath
+    problemList ds =
+        OList
+            [OMap [("at", path (diagnosticAt d)), ("code", OText (codeName (diagnosticCode d)))] | d <- ds]
     named f xs = OMap [(nameText n, f x) | (n, x) <- xs]
     signatureOut sig =
         OMap
@@ -289,14 +338,16 @@ resultOut (Result l body) =
         Solvable cases -> OMap [("outcome", OText "solvable"), ("cases", casesOut cases)]
         Undetermined vs -> OMap [("outcome", OText "undetermined"), ("free", names vs)]
         BeyondProfile p at -> OMap [("outcome", OText "beyond_profile"), ("needs", profileOut p), ("at", path at)]
-    instanceOut = \case
-        Instantiated -> OMap [("outcome", OText "instantiated")]
-        NotInstantiated (Refused (Refusal kind at value)) ->
-            OMap $
-                [("outcome", OText "refused"), ("check", OText (checkKindName kind)), ("at", path at)]
-                    <> [("value", ONumber q) | Just q <- [value]]
-        NotInstantiated (LeavesFree vs) -> OMap [("outcome", OText "undetermined"), ("free", names vs)]
-        NotInstantiated (Vacuous at) -> OMap [("outcome", OText "vacuous"), ("at", path at)]
+    instanceOut o =
+        OMap $
+            ("outcome", OText (instanceClassName (instanceClass o))) : case o of
+                Instantiated -> []
+                InvalidInstance ds -> [("problems", problemList (foldr (:) [] ds))]
+                NotInstantiated (Refused (Refusal kind at value)) ->
+                    [("check", OText (checkKindName kind)), ("at", path at)]
+                        <> [("value", ONumber q) | Just q <- [value]]
+                NotInstantiated (Vacuous at) -> [("check", OText "vacuous"), ("at", path at)]
+                NotInstantiated (Unsolvable vs) -> [("free", names vs)]
     invocationOut = \case
         NotRun -> OMap [("outcome", OText "not_run")]
         Ran (Accepted (ProcessSolution witness shapes)) ->

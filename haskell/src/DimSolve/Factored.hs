@@ -17,7 +17,7 @@ constants and parameters, they are known at instantiate, and the
   reads: a 'Factorization'. A block whose coefficients have no value, or
   a divisor of 0, at these parameter values is not factored: it is solved
   at each call as the reference solves it, and fails there as it does.
-  A block singular at these values leaves the instance undetermined before
+  A block singular at these values makes the instance unsolvable before
   any factoring ("DimSolve.Instantiate").
 * At each call, 'solveFactored' evaluates the rests, and gives
   @x = A⁻¹ · (−d)@.

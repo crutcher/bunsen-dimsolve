@@ -107,7 +107,7 @@ genBlocked = do
     given <- changed (map forward written)
     pure
         ( WithBlocks
-            (Case contract (Just [(name "i0", [(p, pValue)])]) [])
+            (Case contract (Just [(name "i0", GivenValues [(p, pValue)])]) [])
             (Map.fromList [(p, pValue)])
             [(x, given)]
         )

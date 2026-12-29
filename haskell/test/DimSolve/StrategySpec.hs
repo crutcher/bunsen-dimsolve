@@ -143,7 +143,7 @@ determinationKind = \case
 unsettledKind :: Unsettled -> Text
 unsettledKind = \case
     Refused _ -> "refused"
-    LeavesFree _ -> "undetermined"
+    Unsolvable _ -> "unsolvable"
     Vacuous _ -> "vacuous"
 
 solution :: Outcome -> Maybe ProcessSolution
@@ -202,7 +202,7 @@ strategiesAgree = forAll genInvocable $ \inv@(Invocable r params given) ->
             $ length (nub (map snd answers)) === 1
   where
     isFree = \case
-        LeavesFree _ -> True
+        Unsolvable _ -> True
         _ -> False
 
 {- | Under @select: all@, every strategy keeps a section, and every section
@@ -292,7 +292,7 @@ corpusAnswers target = do
   where
     outcomesOf l r =
         let template = compile target l r
-            instances = concat (resolvedInstances r)
+            instances = validInstances r
             instanced vs = instantiateProcess template (Map.fromList vs)
             invoked i =
                 let values = maybe [] (\n -> concat (lookup n instances)) (invocationInstanceOf i)
@@ -448,11 +448,11 @@ tests =
                         , (FactoredStrategy, (1, ["accepted"]))
                         , (FastRejectStrategy, (0, ["accepted"]))
                         ]
-            , testCase "a block singular at instantiate leaves the instance undetermined" $
+            , testCase "a block singular at instantiate makes the instance unsolvable" $
                 eachStrategy overParameter [("k", 1)] [5, 3]
-                    @?= [ (ReferenceStrategy, (0, ["undetermined: h, w"]))
-                        , (FactoredStrategy, (0, ["undetermined: h, w"]))
-                        , (FastRejectStrategy, (0, ["undetermined: h, w"]))
+                    @?= [ (ReferenceStrategy, (0, ["unsolvable: h, w"]))
+                        , (FactoredStrategy, (0, ["unsolvable: h, w"]))
+                        , (FastRejectStrategy, (0, ["unsolvable: h, w"]))
                         ]
             , testCase "a factored block whose rest reads a tainted value taints its variables" $ do
                 let r =

@@ -155,7 +155,7 @@ genPlannedWith genWitness = do
                 []
                 shapes
                 []
-        instances = if null ps then Nothing else Just [(name "i" 0, [(p, values Map.! p) | p <- ps])]
+        instances = if null ps then Nothing else Just [(name "i" 0, GivenValues [(p, values Map.! p) | p <- ps])]
     pure (Planned (Case contract instances []) values)
 
 {- | A contract that L1 solves by construction, as long as no constant is 0
@@ -184,7 +184,7 @@ genTriangular = (`suchThat` evaluates) $ do
                 []
                 [(name "x" 0, dims)]
                 []
-        instances = if null ps then Nothing else Just [(name "i" 0, [(p, values Map.! p) | p <- ps])]
+        instances = if null ps then Nothing else Just [(name "i" 0, GivenValues [(p, values Map.! p) | p <- ps])]
     pure (Planned (Case contract instances []) values)
   where
     around names = resize 3 (if null names then Number <$> genSmall else genL0 names)
@@ -243,7 +243,7 @@ genAffine = do
                 []
                 [(name "x" 0, zipWith expr dims constants)]
                 []
-        instances = if null ps then Nothing else Just [(name "i" 0, [(p, values Map.! p) | p <- ps])]
+        instances = if null ps then Nothing else Just [(name "i" 0, GivenValues [(p, values Map.! p) | p <- ps])]
     pure (AffineCase (Planned (Case contract instances []) values) [map snd ts | ts <- dims])
   where
     term ps v =

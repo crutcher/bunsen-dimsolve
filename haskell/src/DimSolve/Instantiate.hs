@@ -18,13 +18,13 @@ parameter values of one instance.
   parameters that is false (@spec/levels.md@, L4). It checks, in each case
   left, the determinacy conditions, none left out by pruning: the requirements of inversions
   ('conditions'), and the blocks whose determinant reads parameters
-  ('blockTime'), which must be nonsingular. When some fail, the instance
-  'LeavesFree' the variables whose inversion or block needs one, and those
-  defined from them, directly or not, in every case, and names the public
-  ones. Then it checks the value
+  ('blockTime'), which must be nonsingular. When some fail, the instance is
+  'Unsolvable': it leaves free the variables whose inversion or block needs
+  one, and those defined from them, directly or not, in every case, and names
+  the public ones. Then it checks the value
   each quotient over a variable must take, where the parameters give it: a case
-  where one is 0 is dropped, and when every case is, the instance is
-  'Vacuous', at the first such quotient in path order of the first case.
+  where one is 0 is dropped, and when every case is, the instance is refused
+  as 'Vacuous', at the first such quotient in path order of the first case.
   Otherwise it gives a 'ConcreteSchedule' for each case left, which an
   invocation runs: the generic schedule's bindings and blocks, with the
   equations and checks that read a call-time value. Every other check has run,
@@ -213,25 +213,30 @@ refusalWith r more values =
 contractAt :: Text -> Name -> DocPath
 contractAt section n = docRoot ./ "contract" ./ section ./ nameText n
 
--- | Why an instance is not instantiated.
+{- | Why an instance whose values are legal is not instantiated: it is
+refused, by a check or as vacuous, or it is unsolvable (@spec/format.md@, An
+instance's outcome).
+-}
 data Unsettled
-    = -- | Its values are outside the parameter domain.
+    = -- | Refused: its values are outside the parameter domain.
       Refused Refusal
-    | {- | A determinacy condition fails: the public variables left free, sorted.
-      An internal variable left free makes the instance undetermined too, but
-      is never named.
+    | {- | Refused, as vacuous: no input can be accepted. The quotient whose
+      value must be nonzero, and is 0.
       -}
-      LeavesFree [Name]
-    | -- | No input can be accepted: the quotient whose value must be nonzero, and is 0.
       Vacuous Path
+    | {- | Unsolvable: a determinacy condition fails. The public variables left
+      free, sorted. An internal variable left free makes the instance
+      unsolvable too, but is never named.
+      -}
+      Unsolvable [Name]
     deriving stock (Eq, Show)
 
 -- | Why an instance is not instantiated, as one line.
 renderUnsettled :: Unsettled -> Text
 renderUnsettled = \case
     Refused x -> "refused: " <> renderRefusal x
-    LeavesFree vs -> "undetermined: " <> T.intercalate ", " (map nameText vs)
-    Vacuous at -> "vacuous at " <> renderPath at
+    Vacuous at -> "refused: vacuous at " <> renderPath at
+    Unsolvable vs -> "unsolvable: " <> T.intercalate ", " (map nameText vs)
 
 {- | The concrete schedule of one case of an instance: the case's system and
 choices, the parameter values, and its generic schedule less what reads no
@@ -277,7 +282,7 @@ instantiate
 instantiate r cases values
     | Just x <- refusalWith r existing values = Left (Refused x)
     | free@(_ : _) <- concat [vs | Left (CaseFree vs) <- settled] =
-        Left (LeavesFree (Set.toList (Set.fromList (filter (`elem` publicVariables r) free))))
+        Left (Unsolvable (Set.toList (Set.fromList (filter (`elem` publicVariables r) free))))
     | otherwise = case nonEmpty [c | Right c <- settled] of
         Just cs -> Right cs
         Nothing -> case [at | Left (CaseVacuous at) <- settled] of

@@ -313,7 +313,7 @@ planned to, wherever the values let it ("DimSolve.Factored".'factor').
 >>> let Solvable cases = determine SolveL2 (purify r)
 >>> let section = planSection FactoredStrategy cases
 >>> either renderUnsettled (const "instantiated") (instantiateSection r section (Map.fromList [(unsafeName "k", 1)]))
-"undetermined: h, w"
+"unsolvable: h, w"
 >>> fmap (length . factoredAtInstantiate) (instantiateSection r section (Map.fromList [(unsafeName "k", 2)]))
 Right 1
 -}
