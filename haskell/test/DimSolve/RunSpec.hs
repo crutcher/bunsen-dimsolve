@@ -28,12 +28,21 @@ import DimSolve.PlanSpec (
     genPiecewise,
     genPlannedWith,
     genPowered,
+    genUndecided,
     reaches,
     withSyms,
  )
 import DimSolve.Profile (Extension (..), Level (..), extension, level)
 import DimSolve.Resolve
 import DimSolve.Run
+import DimSolve.Strategy (
+    Strategy (..),
+    compile,
+    instantiateProcess,
+    invokeBare,
+    onlyStrategy,
+    strategyName,
+ )
 import DimSolve.Syntax
 import DimSolve.System
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
@@ -44,6 +53,7 @@ import Test.Tasty.QuickCheck (
     checkCoverage,
     chooseInt,
     chooseInteger,
+    conjoin,
     counterexample,
     cover,
     elements,
@@ -135,49 +145,118 @@ outcomeWith l r values given =
 
 -- * Laws
 
-{- | A higher level never changes an answer a lower level gives: every level
-whose determination is not beyond profile gives the same outcomes as each
-other, the determination's and an invocation's, with the same solution when
-it is accepted (@spec/levels.md@, Principles). Among them, a level below an
-operator the contract writes, which it evaluates forward only (What a level
-cuts). Reports, such as @free@ and the failures, are not answers.
+{- | Every solve that accepts agrees: of the solves at each level whose
+determination is solvable, by each strategy at L4 and L5, and by the
+reference below them, any two that accept a contract
+and a call give the same solution, the same witness and shapes
+(@spec/levels.md@, Principles). Where each says no may differ. Among the
+contracts, those of 'genUndecided', where a case one level can follow may be
+undecided at another; and a level below an operator the contract writes,
+which it evaluates forward only (What a level cuts).
 -}
-levelsAgree :: Property
-levelsAgree = forAll
+acceptsAgree :: Property
+acceptsAgree = forAll
     ( oneof
         [ genInvoked
-        , invokedFrom genForward
         , invokedFrom genForward
         , invokedFrom genDivided
         , invokedFrom genPiecewise
         , invokedFrom genPowered
+        , genUndecidedInvoked
+        , genUndecidedInvoked
+        , genUndecidedInvoked
+        , genUndecidedInvoked
         ]
     )
     $ \(Invoked (Planned _ values) r given) ->
         let s = purify r
             written = maximum (L0 : [formulaLevel (definedBy d) | d <- systemDefinitions s])
-            answers =
-                [ (solverLevel l, (answer d, fmap outcomeAnswer (outcomeAt l r values given)))
+            -- At L4 and L5 by every strategy; below them by the reference.
+            byLevel =
+                [ (l, [(x, o) | x <- strategies, Just o <- [outcomeBy x l r values given]])
                 | l <- [minBound .. maxBound]
-                , let d = determine l s
-                , not (isBeyond d)
+                , let strategies = if l >= SolveL4 then [minBound .. maxBound] else [ReferenceStrategy]
                 ]
+            accepted = [((solverLevel l, strategyName x), solution) | (l, os) <- byLevel, (x, Accepted solution) <- os]
+            acceptsAt l = any (\((l', _), _) -> l' == solverLevel l) accepted
+            answersAt l = maybe False (not . null) (lookup l byLevel)
          in checkCoverage
-                . cover 5 (any ((< written) . fst) answers) "answered below an operator it writes"
-                . cover 20 (not (null answers)) "answered at some level"
-                . counterexample (show answers)
-                $ length (nub (map snd answers)) <= 1
+                . cover 2 (any (\((l, _), _) -> l < written) accepted) "accepted below an operator it writes"
+                . cover 10 (acceptsAt SolveL4 && acceptsAt SolveL5) "accepted at L4 and at L5"
+                . cover
+                    0.2
+                    (answersAt SolveL4 && answersAt SolveL5 && acceptsAt SolveL4 /= acceptsAt SolveL5)
+                    "accepted at one of L4 and L5, rejected at the other"
+                . counterexample (show accepted)
+                $ length (nub (map snd accepted)) <= 1
+
+{- | An accepted witness is the only one among the candidates that the solve
+can be checked against: the witness the given dims were evaluated from; the
+integers from -8 to 8, for each variable; and the solution of each case of
+the determination at L4 and at L5, run alone. A candidate is a solution when
+every variable is in its membership, and every accepted dim evaluates to
+its given value, which is in the dims' membership. Over 'genUndecided', whose
+contracts have no syms, rules or requirements.
+-}
+acceptedOnly :: Property
+acceptedOnly = forAll genUndecidedInvoked $ \(Invoked (Planned _ values) r given) ->
+    let public = publicVariables r
+        witness = Map.fromList [(v, values Map.! v) | v <- public]
+        grid = map Map.fromList (mapM (\v -> [(v, fromInteger q) | q <- [-8 .. 8]]) public)
+        perCase l = case determine l (purify r) of
+            Solvable cases -> case instantiate r cases Map.empty of
+                Right concrete ->
+                    [solutionWitness x | c <- foldr (:) [] concrete, Accepted x <- [run r (c :| []) given]]
+                Left _ -> []
+            _ -> []
+        solutions = filter (satisfies r given) (nub (witness : grid <> perCase SolveL4 <> perCase SolveL5))
+        outcomes' = [(l, o) | l <- [SolveL4, SolveL5], Just o <- [outcomeAt l r values given]]
+        accepted = [(l, solutionWitness x) | (l, Accepted x) <- outcomes']
+        ambiguous = \case
+            Rejected (Failure DeterminacyKind _ Nothing :| []) -> True
+            _ -> False
+     in checkCoverage
+            . cover 5 (not (null accepted)) "accepted"
+            . cover 3 (length solutions > 1) "several solutions"
+            . cover
+                3
+                (length solutions == 1 && any (ambiguous . snd) outcomes')
+                "one solution found, and rejected with determinacy"
+            . counterexample (show (outcomes', solutions))
+            $ conjoin [counterexample (show l) (solutions === [w]) | (l, w) <- accepted]
+
+-- | Whether a witness satisfies a contract with no syms, rules or requirements, at a call's given dims.
+satisfies :: Resolved -> Named [Rational] -> Map.Map Name Rational -> Bool
+satisfies r given w =
+    and [maybe False (member m) (Map.lookup v w) | (v, m) <- resolvedVariables r]
+        && and
+            [ member dimMembership g && evalExpr (`Map.lookup` w) e == Right g
+            | ((_, es), (_, gs)) <- zip (resolvedAccepts r) given
+            , (e, g) <- zip es gs
+            ]
+
+-- | An invocation of 'genUndecided': its dims evaluated forward from the witness, or one of them moved by a little.
+genUndecidedInvoked :: Gen Invoked
+genUndecidedInvoked = do
+    Invoked p r given <- invokedFrom genUndecided
+    frequency [(2, pure (Invoked p r given)), (1, Invoked p r <$> moved given)]
   where
-    isBeyond = \case
-        BeyondProfile{} -> True
-        _ -> False
-    answer = \case
-        Solvable _ -> "solvable"
-        Undetermined _ -> "undetermined"
-        BeyondProfile{} -> "beyond_profile" :: Text
-    outcomeAnswer = \case
-        Accepted solution -> Just solution
-        _ -> Nothing
+    moved given = do
+        (k, i) <- elements [(k, i) | (k, (_, vs)) <- zip [0 :: Int ..] given, i <- [0 .. length vs - 1]]
+        d <- elements [-2, -1, 1, 2]
+        pure
+            [ (x, if j == k then [if m == i then v + d else v | (m, v) <- zip [0 ..] vs] else vs)
+            | (j, (x, vs)) <- zip [0 ..] given
+            ]
+
+-- | Runs an invocation of a contract at a level, by a strategy, when the contract is solvable and instantiated.
+outcomeBy
+    :: Strategy -> SolverLevel -> Resolved -> Map.Map Name Rational -> Named [Rational] -> Maybe Outcome
+outcomeBy x l r values given =
+    either (const Nothing) Just (instantiateProcess (compile (onlyStrategy x) (atLevel l) r) params)
+        >>= (`invokeBare` given)
+  where
+    params = Map.filterWithKey (\k _ -> k `elem` map fst (resolvedParams r)) values
 
 {- | With the accepted shapes evaluated forward from a witness, an invocation is
 accepted, with that witness, exactly when every dim is a member of the dims'
@@ -215,8 +294,8 @@ solveEvalAt l gen = forAll gen $ \(Invoked (Planned _ values) r given) ->
 
 {- | At L4, with the accepted shapes evaluated forward from a witness: when
 every dim is a member of the dims' membership, an invocation is accepted with
-that witness, or, when another case holds too, rejected with one
-@determinacy@ failure; otherwise it is rejected, at the dims that are not,
+that witness, or, when another case holds too, or is undecided, rejected with
+one @determinacy@ failure; otherwise it is rejected, at the dims that are not,
 among others.
 -}
 solveEvalCases :: Property
@@ -500,7 +579,8 @@ tests =
         [ testGroup
             "laws"
             [ testProperty "given a witness's shapes, run gives it back, or the dims outside" solveEval
-            , testProperty "a higher level never changes an answer a lower level gives" levelsAgree
+            , testProperty "any two levels or strategies that accept give the same solution" acceptsAgree
+            , testProperty "an accepted witness is the only solution among the candidates" acceptedOnly
             , testProperty "the order shapes and rules are written in doesn't matter" orderFree
             , testProperty
                 "at L3, given a witness's shapes through divisions, run gives it back, or the dims outside"
@@ -710,6 +790,63 @@ tests =
                     , "  above: {shapes: {x: [7]}}"
                     ]
                     @?= [("below", ["rule at rules.r.$eq[1]"]), ("above", ["determinacy at rules.r.$eq[1]"])]
+            , testCase "levels.md: a case each level can't decide blocks acceptance, though another holds" $ do
+                let contract =
+                        [ "contract:"
+                        , "  for_some: {c: {domain: int}, h: {domain: int, ge: 1}}"
+                        , "  accepts: {x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]}"
+                        , "invocations:"
+                        , "  two: {shapes: {x: [2, 1, 12]}}"
+                        , "  one: {shapes: {x: [3, 2, 7]}}"
+                        ]
+                    expected = [("two", ["determinacy at accepts.x[0]"]), ("one", ["accepted"])]
+                outcomesAt SolveL4 contract @?= expected
+                outcomesAt SolveL5 contract @?= expected
+            , testCase "undecided: a factor, a numerator, a zero quotient over it, a singular block, an exponent" $ do
+                let split dims shapes =
+                        [ "contract:"
+                        , "  for_some: {c: {domain: int}, h: {domain: int, ge: 1}, w: {domain: int}}"
+                        , "  accepts: {x: [[$abs, [$sub, c, 2]], " <> dims <> "]}"
+                        , "invocations:"
+                        , "  call: {shapes: {x: " <> shapes <> "}}"
+                        ]
+                    blocked = [("call", ["determinacy at accepts.x[0]"])]
+                -- c is 4 or 0: where c is 0, the way to h can't be followed, though c = 4 holds.
+                outcomesAt SolveL4 (split "[$mul, h, c], w" "[2, 8, 1]") @?= blocked
+                outcomesAt SolveL4 (split "[$ratio, c, h], w" "[2, 2, 1]") @?= blocked
+                outcomesAt SolveL5 (split "[$pow, h, c], w" "[2, 16, 1]") @?= blocked
+                -- Where c is 4, the numerator c - 4 and the quotient are both 0: 0/h = 0 for every h.
+                outcomesAt SolveL4 (split "[$add, [$ratio, [$sub, c, 4], h], [$mul, -1, c], 5], w" "[2, 1, 1]")
+                    @?= blocked
+                -- c is 3 or 1: where c is 1, the block of h and w is singular.
+                outcomesAt SolveL4 (split "[$add, [$mul, c, h], w], [$add, h, w]" "[1, 7, 3]") @?= blocked
+            , testCase "refuted: a divisor's own requirement, a quotient's value, a membership; another accepted" $ do
+                let split dims shapes =
+                        [ "contract:"
+                        , "  for_some: {c: {domain: int}, h: {domain: int, ge: 1}}"
+                        , "  accepts: {x: [[$abs, [$sub, c, 2]], " <> dims <> "]}"
+                        , "invocations:"
+                        , "  call: {shapes: {x: " <> shapes <> "}}"
+                        ]
+                    accepted = [("call", ["accepted"])]
+                -- c is 4 or 0: where c is 0, the divisor is 0, and the case is refuted.
+                outcomesAt SolveL4 (split "[$ratio, h, c]" "[2, 2]") @?= accepted
+                -- Where c is 4, the quotient 8 / h must be 0.
+                outcomesAt SolveL4 (split "[$add, [$ratio, 8, h], c]" "[2, 4]") @?= accepted
+                -- c is 5 or -1: where c is -1, h is 1/32, not an integer.
+                outcomesAt SolveL5 (split "[$pow, h, c]" "[3, 32]") @?= accepted
+            , testCase "with no case holding, an undecided case leaves a variable neither forced nor inadmissible" $ do
+                let contract factor =
+                        [ "contract:"
+                        , "  for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}}"
+                        , "  accepts: {x: [[$abs, [$sub, w, 4]], [$mul, h, [$sub, w, " <> factor <> "]]]}"
+                        , "invocations:"
+                        , "  none: {shapes: {x: [3, 6]}}"
+                        ]
+                -- w is 7 or 1: where w is 7, the factor w - 7 is 0, and h may take any value.
+                outcomesAt SolveL4 (contract "7") @?= [("none", ["cases at accepts.x[0]"])]
+                -- With w - 8, both cases are refuted, and h has a clean value in neither.
+                outcomesAt SolveL4 (contract "8") @?= [("none", ["cases at accepts.x[0]", "inadmissible h"])]
             , testCase "a case dropped by a guard over parameters doesn't run" $
                 outcomesAt
                     SolveL4

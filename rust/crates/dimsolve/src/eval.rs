@@ -117,7 +117,8 @@ pub enum Check {
     Rule,
     /// A value past the bound.
     Bound,
-    /// A block is singular at the call, or more than one case holds (L4).
+    /// A block is singular at the call, or more than one case holds, or one
+    /// holds and another is undecided (L4).
     Determinacy,
     /// No case holds, and no failure is shared by every case taken (L4).
     Cases,
@@ -377,6 +378,8 @@ pub struct Evaluator<'a> {
     /// first equation.
     forwarded: BTreeSet<Equation>,
     failures: Vec<Failure>,
+    /// The failures that are undecided, by index in `failures`.
+    undecided: BTreeSet<usize>,
     /// The blocks factored ahead of the call, by first equation.
     factored: Option<&'a BTreeMap<Equation, Factorization>>,
     /// Whether to stop at the first failed check, keeping no failures.
@@ -409,6 +412,7 @@ impl<'a> Evaluator<'a> {
             blocks: BTreeMap::new(),
             forwarded: BTreeSet::new(),
             failures: Vec::new(),
+            undecided: BTreeSet::new(),
             factored: None,
             stopping: false,
             stopped: false,
@@ -504,6 +508,55 @@ impl<'a> Evaluator<'a> {
         &self.failures
     }
 
+    /// Whether a failure on the boundary refutes its case (`spec/levels.md`,
+    /// L4, At a call): a reported failure that is not undecided. A failure is
+    /// undecided when it says only that the way can't be followed: a
+    /// `membership` failure of a requirement an inversion adds that is not
+    /// its operator's own (the other factor of a `$mul`, the numerator of a
+    /// `$ratio` whose divisor holds the unknown, and the zero quotient at
+    /// the same step, a power's exponent or base), or a singular block's
+    /// `determinacy`. Every other failure refutes.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         implemented_profile,
+    ///         determine,
+    ///     },
+    ///     eval::{
+    ///         CallInputs,
+    ///         Evaluator,
+    ///         Def,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {w: {domain: int}, h: {domain: int}}, accepts: {a: [[$add, w, 1], [$mul, h, w]]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let r = r.unsplit().expect("the determination splits nothing");
+    /// let Def::Inverse(inv) = &r.defs.vars[1] else { panic!() };
+    /// // w = 0: the factor w can't be divided out, which says nothing of h.
+    /// let givens = [vec![Rat::from(1), Rat::from(5)]];
+    /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
+    /// assert_eq!(ev.invert(inv).value, None);
+    /// assert!(ev.failed() && !ev.refutes());
+    /// ```
+    pub fn refutes(&self) -> bool {
+        self.failures
+            .iter()
+            .enumerate()
+            .any(|(i, f)| f.reported && !self.undecided.contains(&i))
+    }
+
     /// Records a failed check.
     pub fn fail(
         &mut self,
@@ -522,6 +575,20 @@ impl<'a> Evaluator<'a> {
             value,
             reported,
         });
+    }
+
+    /// Records a failed check that is undecided ([`refutes`](Evaluator::refutes)).
+    fn fail_undecided(
+        &mut self,
+        check: Check,
+        at: Path,
+        value: Option<Rat>,
+        reported: bool,
+    ) {
+        if !self.stopping {
+            self.undecided.insert(self.failures.len());
+        }
+        self.fail(check, at, value, reported);
     }
 
     /// A value checked against a membership: a failure at `at` taints it.
@@ -1232,7 +1299,12 @@ impl<'a> Evaluator<'a> {
     /// operand meets the step's requirement
     /// ([`invert::power_requirement`]), or fails as `membership` at it, with
     /// its value; then a value with no root or log is an `inverse` failure at
-    /// the power, with the value the power must take. The way stops at the
+    /// the power, with the value the power must take. Each failure of a
+    /// requirement the inversion adds, not its operator's own, is undecided
+    /// ([`refutes`](Evaluator::refutes)): a zero factor of a `$mul`, a zero
+    /// numerator over a divisor that holds the unknown, with the zero
+    /// quotient at the same step, and a power's operand outside its step's
+    /// requirement. The way stops at the
     /// first step where some fail, and the unknown is tainted. Each term on the
     /// way down takes the value the step gives it, which must be bounded: one
     /// past the bound is a `bound` failure at the term. A step through a `$add`
@@ -1298,14 +1370,33 @@ impl<'a> Evaluator<'a> {
                 for (o, v) in &others {
                     if zero(v) {
                         let at = sys.term(*o).at.clone();
-                        self.fail(Check::Membership, at, Some(Rat::zero()), !v.tainted);
+                        // A `$ratio`'s divisor is its own requirement; the
+                        // other factor of a `$mul`, or the numerator over a
+                        // divisor that holds the unknown, is the inversion's.
+                        let own = op == Op::Ratio && step.arg == 0;
+                        if own {
+                            self.fail(Check::Membership, at, Some(Rat::zero()), !v.tainted);
+                        } else {
+                            self.fail_undecided(
+                                Check::Membership,
+                                at,
+                                Some(Rat::zero()),
+                                !v.tainted,
+                            );
+                        }
                         failed = true;
                     }
                 }
             }
             if invert::in_divisor(sys, *step) && zero(&target) {
                 let at = sys.term(step.term).at.clone();
-                self.fail(Check::Membership, at, Some(Rat::zero()), !target.tainted);
+                // A zero quotient refutes where the numerator is nonzero, and
+                // with a zero numerator, 0/h = 0 holds for every h.
+                if failed {
+                    self.fail_undecided(Check::Membership, at, Some(Rat::zero()), !target.tainted);
+                } else {
+                    self.fail(Check::Membership, at, Some(Rat::zero()), !target.tainted);
+                }
                 failed = true;
             }
             if let Some(need) = invert::power_requirement(sys, *step) {
@@ -1314,7 +1405,7 @@ impl<'a> Evaluator<'a> {
                     && !need.contains(q)
                 {
                     let at = sys.term(*o).at.clone();
-                    self.fail(Check::Membership, at, Some(q.clone()), !v.tainted);
+                    self.fail_undecided(Check::Membership, at, Some(q.clone()), !v.tainted);
                     failed = true;
                 }
             }
@@ -1506,7 +1597,7 @@ impl<'a> Evaluator<'a> {
                 .collect(),
             None => {
                 let at = sys.equation_at(block.equations[0]).clone();
-                self.fail(Check::Determinacy, at, None, !tainted);
+                self.fail_undecided(Check::Determinacy, at, None, !tainted);
                 none
             }
         }

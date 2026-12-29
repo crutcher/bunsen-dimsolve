@@ -1,7 +1,9 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { Evaluator } from "./evaluate.js";
 import { instantiate, type ProcessInstance } from "./instantiate.js";
 import { type BlockTrace, invoke, invokeSection, isBare, reportByReference, type SectionOutcome } from "./invoke.js";
+import { Membership } from "./membership.js";
 import type { Profile } from "./profile.js";
 import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
@@ -24,13 +26,15 @@ import {
   arbL3CaseText,
   arbL4CaseText,
   arbL5CaseText,
+  arbTwoWaysCaseText,
   withEdgeDims,
   withSingularBlocks,
 } from "./testing/arbitraries.js";
-import { onlyCase, resolvedCase } from "./testing/cases.js";
+import { allPublic, firstValues, onlyCase, resolvedCase } from "./testing/cases.js";
 import { noCounts, strategiesAgree, TARGETS } from "./testing/strategies.js";
 
 const L2: Profile = { level: "L2", extensions: [] };
+const L4: Profile = { level: "L4", extensions: [] };
 const L5: Profile = { level: "L5", extensions: [] };
 const ALL: TargetConfig = {
   strategies: [strategy("reference"), strategy("factored"), strategy("fast-reject")],
@@ -239,5 +243,136 @@ describe("every strategy agrees", () => {
     // no exact root or log.
     const { factoredNoValue: _rare, ...required } = counts;
     for (const [k, v] of Object.entries(required)) expect(v, `${k}: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
+  }, 600000);
+});
+
+/** conformance/l4/undecided.yaml: at L4 `h` is inverted through the factor `c + 4`, and at L5 from the power. */
+const UNDECIDED = `
+contract:
+  for_some: {c: {domain: int}, h: {domain: int, ge: 1}}
+  accepts: {x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]}
+invocations:
+  two: {shapes: {x: [2, 1, 12]}}
+  one: {shapes: {x: [3, 2, 7]}}
+`;
+
+/** Each section's outcome for a call, at a profile, under every strategy, by the strategy's name. */
+function everySection(text: string, profile: Profile, x: bigint[]): string[] {
+  const o = instantiate(compile(resolvedCase(text), profile, ALL), new Map());
+  if (o.outcome !== "instantiated") throw new Error(o.outcome);
+  const shapes = new Map([["x", x.map((v) => Rat.of(v))]]);
+  return o.instance.sections.map((s) => `${s.strategy}: ${show(invokeSection(o.instance, s, shapes)).join(", ")}`);
+}
+
+describe("every solve that accepts agrees", () => {
+  it("rejects where a case is undecided, under every strategy: fast-reject runs through a case it stopped", () => {
+    for (const profile of [L4, L5]) {
+      expect(everySection(UNDECIDED, profile, [2n, 1n, 12n])).toEqual([
+        "reference: determinacy accepts.x[0]",
+        "factored: determinacy accepts.x[0]",
+        "fast-reject: bare",
+      ]);
+      expect(everySection(UNDECIDED, profile, [3n, 2n, 7n])).toEqual([
+        "reference: c=1, h=2",
+        "factored: c=1, h=2",
+        "fast-reject: c=1, h=2",
+      ]);
+      expect(strategiesAgree(resolvedCase(UNDECIDED), profile, noCounts())).toEqual([]);
+    }
+  });
+
+  it("whenever L4 and L5, or two strategies, accept one contract and one input, with the same witness", async () => {
+    const seen = { calls: 0, both: 0, apart: 0, undecided: 0, chosen: 0 };
+    /** A determination's bindings of each case, as text, to tell two levels' ways apart. */
+    const ways = (inst: ProcessInstance) =>
+      inst.cases.map((c) => c.bindings.map((b) => `${b.unknown}@${b.at}`).join(" ")).join(" | ");
+    await fc.assert(
+      fc.property(
+        fc.oneof(
+          {
+            arbitrary: fc.record({
+              text: arbTwoWaysCaseText,
+              chosen: fc.option(fc.tuple(fc.integer({ min: -6, max: 6 }), fc.integer({ min: 0, max: 4 })), {
+                freq: 4,
+                nil: undefined,
+              }),
+              dims: fc.array(fc.integer({ min: 1, max: 20 }), { minLength: 3, maxLength: 3 }),
+            }),
+            weight: 4,
+          },
+          fc.record({
+            text: fc.oneof(withEdgeDims(arbL4CaseText), withEdgeDims(arbL5CaseText)),
+            chosen: fc.constant(undefined),
+            dims: fc.constant([]),
+          }),
+        ),
+        ({ text, chosen, dims }) => {
+          const resolved = tryResolve(text);
+          fc.pre(resolved !== undefined);
+          const r = allPublic(resolved);
+          const params = firstValues(r);
+          // The calls: the case's own; or the shapes a witness chosen first gives, else the dims drawn.
+          let witness: Map<string, Rat> | undefined;
+          const calls: Map<string, Rat[]>[] = r.invocations.map(
+            (inv) => new Map([...inv.shapes].map(([k, ds]) => [k, ds.map((d) => d.value)])),
+          );
+          if (r.invocations.length === 0) {
+            const [c, h] = chosen ?? [0, 0];
+            const w = new Map([
+              ["c", Rat.of(BigInt(c))],
+              ["h", Rat.of(BigInt(h))],
+            ]);
+            const ev = new Evaluator(r.system, { param: () => undefined, variable: (n) => w.get(n) });
+            const given = r.system.accepts[0]?.dims.map((d) => ev.term(d)) ?? [];
+            const ok =
+              chosen !== undefined &&
+              r.system.variables.every((v) => v.membership.contains(w.get(v.name) as Rat)) &&
+              given.every((x) => x !== undefined && Membership.INT_GE_1.contains(x));
+            if (ok) witness = w;
+            calls.push(new Map([["x", ok ? (given as Rat[]) : dims.map((d) => Rat.of(BigInt(d)))]]));
+          }
+          const instances = [L4, L5].flatMap((profile) => {
+            const t = compile(r, profile, ALL);
+            if (t.determination.outcome !== "solvable") return [];
+            const o = instantiate(t, params);
+            return o.outcome === "instantiated" ? [{ profile, instance: o.instance }] : [];
+          });
+          for (const shapes of calls) {
+            seen.calls++;
+            const accepted: string[] = [];
+            const byLevel = new Map<string, ProcessInstance>();
+            for (const { profile, instance } of instances) {
+              for (const s of instance.sections) {
+                const o = invokeSection(instance, s, shapes);
+                if (o.outcome === "rejected") {
+                  if (o.failures?.some((f) => f.check === "determinacy")) seen.undecided++;
+                  continue;
+                }
+                const w = r.system.variables.map((v) => `${v.name}=${o.solution.witness.get(v.name)}`).join(" ");
+                accepted.push(`${profile.level} ${s.strategy}: ${w}`);
+                byLevel.set(profile.level, instance);
+                // A solve accepts only with the input's one solution: the chosen witness, when there is one.
+                if (witness !== undefined) {
+                  for (const v of r.system.variables) {
+                    expect(o.solution.witness.get(v.name)?.toString()).toBe(witness.get(v.name)?.toString());
+                  }
+                  seen.chosen++;
+                }
+              }
+            }
+            const witnesses = new Set(accepted.map((a) => a.slice(a.indexOf(":"))));
+            expect(witnesses.size, accepted.join("\n")).toBeLessThanOrEqual(1);
+            const [l4, l5] = [byLevel.get("L4"), byLevel.get("L5")];
+            if (l4 !== undefined && l5 !== undefined) {
+              seen.both++;
+              if (ways(l4) !== ways(l5)) seen.apart++;
+            }
+          }
+        },
+      ),
+      { numRuns: 1500 },
+    );
+    // Both levels accept, by different ways, and a call is rejected where a case may hold another solution.
+    for (const [k, v] of Object.entries(seen)) expect(v, `${k}: ${JSON.stringify(seen)}`).toBeGreaterThan(0);
   }, 600000);
 });

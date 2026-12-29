@@ -1092,9 +1092,12 @@ pub enum Rejection {
         /// The `cases` failure.
         failure: Failure,
         /// Each public variable whose clean values in the cases taken are one
-        /// value, with that value, by name, sorted.
+        /// value, with that value, by name, sorted. A variable an undecided
+        /// case leaves with no clean value may take any value there, and is
+        /// not forced.
         forced: Vec<(String, Rat)>,
-        /// The public variables with a clean value in no case taken, sorted.
+        /// The public variables with a clean value in no case taken, sorted,
+        /// but for those an undecided case leaves with no clean value.
         inadmissible: Vec<String>,
     },
 }
@@ -1387,13 +1390,17 @@ impl<'t> ProcessInstance<'t> {
 }
 
 /// What one case's run gives (`spec/levels.md`, L4, At a call): whether it
-/// is taken, whether any check failed, its failures, each public variable's
-/// value, and its solution when no check failed.
+/// is taken, whether any check failed and whether a failure refutes it, its
+/// failures, each public variable's value, and its solution when no check
+/// failed.
 pub(crate) struct CaseRun {
     /// Whether none of its guards is false of the values it computes.
     pub(crate) taken: bool,
     /// Whether a check failed.
     pub(crate) failed: bool,
+    /// Whether a failure on the boundary refutes the case
+    /// ([`Evaluator::refutes`]). Unknown, and `false`, in a bare run.
+    pub(crate) refuting: bool,
     /// The failures on the boundary, in order, each once.
     pub(crate) reported: Vec<Failure>,
     /// Each public variable's value, by name, sorted.
@@ -1406,6 +1413,19 @@ impl CaseRun {
     /// Whether the case holds: it is taken, and none of its checks fails.
     pub(crate) fn holds(&self) -> bool {
         self.taken && !self.failed
+    }
+
+    /// Whether the case is refuted: it is not taken, or a failure on its
+    /// boundary refutes it. Every solution in it would fail too.
+    pub(crate) fn refuted(&self) -> bool {
+        !self.taken || (self.failed && self.refuting)
+    }
+
+    /// Whether the case is undecided: it is taken and doesn't hold, and every
+    /// failure on its boundary is undecided. It may hold a solution its way
+    /// didn't reach.
+    pub(crate) fn undecided(&self) -> bool {
+        self.taken && self.failed && !self.refuting
     }
 }
 
@@ -1445,6 +1465,7 @@ pub(crate) fn run_case(
             return CaseRun {
                 taken,
                 failed: true,
+                refuting: false,
                 reported: vec![],
                 public: vec![],
                 solution: None,
@@ -1486,6 +1507,7 @@ pub(crate) fn run_case(
         return CaseRun {
             taken,
             failed: false,
+            refuting: false,
             reported: vec![],
             public,
             solution: Some(ProcessSolution { witness, shapes }),
@@ -1507,6 +1529,7 @@ pub(crate) fn run_case(
     CaseRun {
         taken,
         failed: true,
+        refuting: ev.refutes(),
         reported,
         public,
         solution: None,
@@ -1515,12 +1538,20 @@ pub(crate) fn run_case(
 
 /// Runs every case an instance keeps on the given values, each by its plan,
 /// with the blocks factored ahead of the call, and gives the outcome
-/// (`spec/levels.md`, L4, At a call). When one case holds, the invocation is
-/// accepted, with its solution. Otherwise it is rejected: when `bare`, with
-/// the rejection alone; when several hold, with `determinacy` at the
-/// piecewise term where the first two part; when none holds, with the
-/// failures that every case taken reports, or, when none is taken, that every
-/// case reports; and when no failure is shared, with one `cases` failure.
+/// (`spec/levels.md`, L4, At a call). When one case holds and every other is
+/// refuted, the invocation is accepted, with its solution. Otherwise it is
+/// rejected: when `bare`, with the rejection alone; when several hold, with
+/// `determinacy` at the piecewise term where the first two part; when one
+/// holds and another is undecided, with `determinacy` where it and the first
+/// undecided case part; when none holds, with the failures that every case
+/// taken reports, or, when none is taken, that every case reports; and when
+/// no failure is shared, with one `cases` failure, and what the cases taken
+/// fix, where an undecided case fixes nothing of a variable it leaves with no
+/// clean value.
+///
+/// A bare run stops at its first failure, which doesn't say whether the case
+/// is refuted: beside a case that holds, each other case that failed is run
+/// again in full to tell.
 pub(crate) fn run(
     solved: &Solved,
     live: &[usize],
@@ -1550,12 +1581,47 @@ pub(crate) fn run(
         .map(|(c, _)| *c)
         .collect();
     if let [one] = holding[..] {
-        let (_, run) = runs.swap_remove(
-            runs.iter()
-                .position(|(c, _)| *c == one)
-                .expect("a case that holds ran"),
-        );
-        return InvocationOutcome::Accepted(run.solution.expect("a case that holds is solved"));
+        // The first other case, in case order, that is not refuted.
+        let undecided = runs.iter().find_map(|(c, r)| {
+            if *c == one || r.refuted() {
+                return None;
+            }
+            let undecided = if bare {
+                run_case(
+                    &solved.cases[*c],
+                    params,
+                    &plans[*c].schedule,
+                    &factored[*c],
+                    false,
+                    givens,
+                )
+                .undecided()
+            } else {
+                r.undecided()
+            };
+            undecided.then_some(*c)
+        });
+        let Some(other) = undecided else {
+            let (_, run) = runs.swap_remove(
+                runs.iter()
+                    .position(|(c, _)| *c == one)
+                    .expect("a case that holds ran"),
+            );
+            return InvocationOutcome::Accepted(run.solution.expect("a case that holds is solved"));
+        };
+        if bare {
+            return InvocationOutcome::Rejected(Rejection::Bare);
+        }
+        let at = solved
+            .parting(&[one, other])
+            .expect("two cases part")
+            .clone();
+        return InvocationOutcome::Rejected(Rejection::Reported(vec![Failure {
+            check: Check::Determinacy,
+            at,
+            value: None,
+            reported: true,
+        }]));
     }
     if bare {
         return InvocationOutcome::Rejected(Rejection::Bare);
@@ -1594,8 +1660,11 @@ pub(crate) fn run(
         .parting(&picked)
         .expect("cases that share no failure part")
         .clone();
-    // Each public variable's clean values in the cases taken.
+    // Each public variable's clean values in the cases taken, and the
+    // variables an undecided case leaves with no clean value, which may take
+    // any value there.
     let mut clean: BTreeMap<&str, BTreeSet<&Rat>> = BTreeMap::new();
+    let mut free: BTreeSet<&str> = BTreeSet::new();
     if let Some((_, r)) = taken.first() {
         for (name, _) in &r.public {
             clean.insert(name, BTreeSet::new());
@@ -1603,11 +1672,18 @@ pub(crate) fn run(
     }
     for (_, r) in &taken {
         for (name, v) in &r.public {
-            if let (false, Some(q)) = (v.tainted, &v.value) {
-                clean.entry(name).or_default().insert(q);
+            match (v.tainted, &v.value) {
+                (false, Some(q)) => {
+                    clean.entry(name).or_default().insert(q);
+                }
+                _ if r.undecided() => {
+                    free.insert(name);
+                }
+                _ => {}
             }
         }
     }
+    clean.retain(|name, _| !free.contains(name));
     let forced = clean
         .iter()
         .filter_map(
@@ -1738,6 +1814,7 @@ mod tests {
         profile::Level,
         read::read_case,
         resolve::resolve_case,
+        strategy::Strategy as Plan,
         system::{
             DivId,
             Part,
@@ -1855,6 +1932,171 @@ contract:
         assert_eq!(failures(i.invoke(&given(&[&[3]]))), ["rule rules.r.$eq[1]"]);
         // n is internal, named in no dim.
         assert_eq!(witness(i.invoke(&given(&[&[5]]))), ["k=0"]);
+    }
+
+    /// Each call's outcome, printed, at a level, under each strategy alone:
+    /// the witness of an acceptance, a rejection's report, or `bare`.
+    fn outcomes_at(
+        text: &str,
+        level: Level,
+        calls: &[&[i64]],
+    ) -> Vec<Vec<String>> {
+        let case = read_case(text).unwrap();
+        let resolved = resolve_case(&case).unwrap();
+        let mut out = Vec::new();
+        for s in [Plan::Reference, Plan::Factored, Plan::FastReject] {
+            let t = ProcessTemplate::compile(
+                case.contract.clone(),
+                resolved.system.clone(),
+                &Profile::of_level(level),
+                TargetConfig::of(&[s], Select::First),
+            );
+            let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+                panic!()
+            };
+            for call in calls {
+                let outcome = i.invoke_section(0, &given(&[call]));
+                out.push(match outcome {
+                    InvocationOutcome::Rejected(Rejection::Bare) => vec!["bare".to_string()],
+                    InvocationOutcome::Accepted(_) => witness(Some(outcome)),
+                    other => {
+                        assert_ne!(s, Plan::FastReject, "a fast rejection reports: {other:?}");
+                        report(Some(other))
+                    }
+                });
+            }
+        }
+        out
+    }
+
+    /// The outcomes [`outcomes_at`] gives: the reference's and `factored`'s
+    /// `outcomes`, and `fast-reject`'s, each rejection bare.
+    fn under_every_strategy(outcomes: &[&[&str]]) -> Vec<Vec<String>> {
+        let own: Vec<Vec<String>> = outcomes
+            .iter()
+            .map(|o| o.iter().map(|s| s.to_string()).collect())
+            .collect();
+        let fast = own
+            .iter()
+            .map(|o| {
+                if o.iter().any(|s| s.contains('=')) && !o[0].starts_with("cases") {
+                    o.clone()
+                } else {
+                    vec!["bare".to_string()]
+                }
+            })
+            .collect::<Vec<_>>();
+        [own.clone(), own, fast].concat()
+    }
+
+    const UNDECIDED: &str = "
+contract:
+  for_some: {c: {domain: int}, h: {domain: int, ge: 1}}
+  accepts:
+    x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]
+";
+
+    #[test]
+    fn a_case_that_holds_beside_an_undecided_one_is_rejected() {
+        // [2, 1, 12]: c = 0 or c = -4, and both {c: 0, h: 3} and
+        // {c: -4, h: 1} are solutions. At L4, h is inverted from x[2], whose
+        // factor c + 4 is 0 where c = -4; at L5, from x[1], whose exponent c
+        // is 0 where c = 0. Each level's other case holds.
+        // [3, 2, 7]: c = 1 or c = -5, and the second case is refuted: at L4
+        // by x[1], at L5 by inverse.
+        let want = under_every_strategy(&[&["determinacy accepts.x[0]"], &["c=1", "h=2"]]);
+        for level in [Level::L4, Level::L5] {
+            assert_eq!(
+                outcomes_at(UNDECIDED, level, &[&[2, 1, 12], &[3, 2, 7]]),
+                want,
+                "{level:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_undecided_case_fixes_nothing_it_leaves_without_a_clean_value() {
+        // w = 7: h's factor w - 7 is 0, undecided; w = 1: h = -1 fails its
+        // membership. h has no clean value in the undecided case, so it may
+        // take any value there, and is not inadmissible.
+        let text = "contract: {for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}},
+                    accepts: {x: [[$abs, [$sub, w, 4]], [$mul, h, [$sub, w, 7]]]}}";
+        assert_eq!(
+            outcomes_at(text, Level::L4, &[&[3, 6]]),
+            under_every_strategy(&[&["cases accepts.x[0]", "forced ", "inadmissible "]])
+        );
+    }
+
+    #[test]
+    fn a_zero_numerator_over_the_unknown_is_undecided() {
+        // w = 1: h = 6 / 3 holds; w = 7: the numerator 7 - w is 0, which says
+        // nothing of h.
+        let text = "contract: {for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}},
+                    accepts: {x: [[$abs, [$sub, w, 4]], [$ratio, [$sub, 7, w], h]]}}";
+        assert_eq!(
+            outcomes_at(text, Level::L4, &[&[3, 3]]),
+            under_every_strategy(&[&["determinacy accepts.x[0]"]])
+        );
+    }
+
+    #[test]
+    fn a_zero_quotient_refutes_only_where_its_numerator_is_nonzero() {
+        let text = "contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}},
+                    accepts: {x: [[$abs, c], [$add, [$ratio, [$add, c, -1], h], [$mul, -1, c], 2], [$pow, h, c]]}}";
+        // [1, 1, 1]: c = 1 or c = -1. Where c = 1, the numerator c - 1 and
+        // the quotient are both 0, which says nothing of h; where c = -1,
+        // h = 1 holds.
+        for level in [Level::L4, Level::L5] {
+            assert_eq!(
+                outcomes_at(text, level, &[&[1, 1, 1]]),
+                under_every_strategy(&[&["determinacy accepts.x[0]"]]),
+                "{level:?}"
+            );
+        }
+        // [1, 3, 1]: where c = 1, the numerator is 0, undecided; where
+        // c = -1, -2/h must be 0, which refutes. No case holds, and h, with
+        // no clean value in the undecided case, is not inadmissible.
+        // [3, 5, 1]: where c = 3, h = 1/3 fails its membership; where
+        // c = -3, -4/h must be 0, which refutes. Both are refuted, and h is
+        // inadmissible.
+        assert_eq!(
+            outcomes_at(text, Level::L4, &[&[1, 3, 1], &[3, 5, 1]]),
+            under_every_strategy(&[
+                &["cases accepts.x[0]", "forced ", "inadmissible "],
+                &["cases accepts.x[0]", "forced ", "inadmissible h"],
+            ])
+        );
+    }
+
+    #[test]
+    fn a_singular_block_is_undecided() {
+        // w = 7: 7a + b = 15 and a + b = 3 give a = 2, b = 1; w = 1: the
+        // block is singular. With [3, 3, 3], w = 1 has many solutions.
+        let text =
+            "contract: {for_some: {w: {domain: int, ge: 1}, a: {domain: int}, b: {domain: int}},
+                    accepts: {x: [[$abs, [$sub, w, 4]], [$add, [$mul, w, a], b], [$add, a, b]]}}";
+        assert_eq!(
+            outcomes_at(text, Level::L4, &[&[3, 15, 3], &[3, 3, 3]]),
+            under_every_strategy(&[&["determinacy accepts.x[0]"], &["determinacy accepts.x[0]"]])
+        );
+    }
+
+    #[test]
+    fn an_operator_s_own_requirement_refutes_its_case() {
+        // w = 7: the divisor w - 7 of $ratio is 0, which refutes; w = 1 holds.
+        let divisor = "contract: {for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}},
+                       accepts: {x: [[$abs, [$sub, w, 4]], [$add, [$mul, h, [$ratio, 12, [$sub, w, 7]]], 20]]}}";
+        assert_eq!(
+            outcomes_at(divisor, Level::L4, &[&[3, 16]]),
+            under_every_strategy(&[&["h=2", "w=1"]])
+        );
+        // w = 7: 6 / h must be 0, which refutes; w = 1 holds, with h = 1.
+        let quotient = "contract: {for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}},
+                        accepts: {x: [[$abs, [$sub, w, 4]], [$add, [$ratio, 6, h], w]]}}";
+        assert_eq!(
+            outcomes_at(quotient, Level::L4, &[&[3, 7]]),
+            under_every_strategy(&[&["h=1", "w=1"]])
+        );
     }
 
     #[test]
@@ -3353,7 +3595,8 @@ contract:
         /// A solve at L4 agrees with forward evaluation of the witness it
         /// gives, in the case that holds; and from the given values that a
         /// chosen witness gives, when every check holds of it, the solve
-        /// gives that witness back, or finds a second case that holds.
+        /// gives that witness back, or finds a second case that holds or is
+        /// undecided.
         #[test]
         fn an_l4_solve_agrees_with_forward_evaluation_of_its_witness(
             text in crate::testing::piecewise(),

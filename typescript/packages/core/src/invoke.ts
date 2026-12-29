@@ -27,15 +27,22 @@
  *
  * From L4, every case the instance keeps runs, each over its own opened system, in which each piecewise term it split
  * is its piece (spec/levels.md, L4). Its guards are checks: a false one, tainted or not, leaves the case not taken,
- * and is a `rule` failure at its piecewise term. A case **holds** when it is taken and none of its checks fails. When
- * one case holds, the call is accepted with its witness; when several do, it is rejected with `determinacy` at the
- * piecewise term where the first two part; when none does, with the failures that every taken case reports, or, when
- * none is taken, that every case reports; and, when none is shared, with one `cases` failure where those cases part,
- * and a {@link CasesReport} of the public variables the call fixes. A determination that splits nothing has one case,
- * with no guards, and its outcome is that case's.
+ * and is a `rule` failure at its piecewise term. A case **holds** when it is taken and none of its checks fails. A
+ * failure on the boundary **refutes** its case, unless it is **undecided**: a `membership` failure of a requirement an
+ * inversion adds beside its operator's own (another factor of a `$mul`, the numerator of a `$ratio` whose divisor holds
+ * the unknown, a power's exponent or base); with the unknown in a `$ratio`'s divisor, a zero quotient at the step where
+ * the numerator fails too; or a `determinacy` failure of a singular block. A case that doesn't hold is
+ * refuted when it is not taken or a failure refutes it, and undecided otherwise. When one case holds and every other is
+ * refuted, the call is accepted with its witness; when several hold, it is rejected with `determinacy` at the piecewise
+ * term where the first two part, and when one holds and another is undecided, where it and the first undecided one
+ * part; when none holds, with the failures that every taken case reports, or, when none is taken, that every case
+ * reports; and, when none is shared, with one `cases` failure where those cases part, and a {@link CasesReport} of the
+ * public variables the call fixes. A determination that splits nothing has one case, with no guards, and its outcome
+ * is that case's.
  *
  * A `fast-reject` section stops each case at the first check that fails, whatever the taint of what it reads, and
- * gives a {@link BareRejection} unless exactly one case holds. {@link invokeSection} gives a section's own outcome; {@link invoke} runs an instance's first
+ * gives a {@link BareRejection} unless exactly one case holds and every other is refuted: a case stopped at a failure
+ * that doesn't refute it is run through, to tell. {@link invokeSection} gives a section's own outcome; {@link invoke} runs an instance's first
  * section, and runs a bare rejection again through the reference strategy, so that what it gives always has the
  * reference report.
  *
@@ -60,8 +67,8 @@ export interface Failure {
    * What failed. L0 and L1 give `membership`, an inversion's requirement among them, `equality`, and `bound`, a value
    * past the bound, with no value; L2 gives `determinacy`, a block singular at the call, with no value; L3's are
    * `membership`, a quotient or a remainder out of its range, and `equality`, a defining equation; `rule` is a
-   * comparison rule's, from L4, or a false guard's; and from L4, `determinacy` when several cases hold, and `cases`
-   * when none holds and no failure is shared; L5 gives `inverse`, a power that must take a value with no exact root
+   * comparison rule's, from L4, or a false guard's; and from L4, `determinacy` when several cases hold, or one holds
+   * and another is undecided, and `cases` when none holds and no failure is shared; L5 gives `inverse`, a power that must take a value with no exact root
    * or log, with that value.
    */
   readonly check: "membership" | "equality" | "rule" | "determinacy" | "cases" | "inverse" | "bound";
@@ -84,9 +91,12 @@ export interface ProcessSolution {
  * over the cases taken.
  */
 export interface CasesReport {
-  /** Each public variable whose clean values in the taken cases are one value, with that value, by name. */
+  /**
+   * Each public variable whose clean values in the taken cases are one value, with that value, by name: none that an
+   * undecided case leaves without a clean value, where it may take any value.
+   */
   readonly forced: ReadonlyMap<string, Rat>;
-  /** The public variables with a clean value in no taken case, sorted. */
+  /** The public variables with a clean value in no taken case, and that no undecided case leaves without one, sorted. */
   readonly inadmissible: readonly string[];
 }
 
@@ -180,6 +190,11 @@ class Run {
   private readonly case: DeterminedCase;
   /** Whether the case is taken: none of its guards is false of the values it computes. */
   taken = true;
+  /**
+   * Whether a failure on the boundary refutes the case: one that every solution in the case fails too, any but an
+   * undecided one (spec/levels.md, L4). A run that stops sets it from the failure it stops at.
+   */
+  refuted = false;
 
   constructor(
     instance: ProcessInstance,
@@ -215,10 +230,12 @@ class Run {
   }
 
   /**
-   * A check that failed, `clean` when every value it reads is: it is on the boundary, and reported. A run that
-   * stops at its first failure stops here, clean or not.
+   * A check that failed, `clean` when every value it reads is: it is on the boundary, and reported. On the boundary,
+   * it refutes the case unless it is `undecided`: it says only that the case's way can't be followed (spec/levels.md,
+   * L4). A run that stops at its first failure stops here, clean or not.
    */
-  fail(clean: boolean, check: Failure["check"], at: Path, value: Rat | undefined): void {
+  fail(clean: boolean, check: Failure["check"], at: Path, value: Rat | undefined, undecided = false): void {
+    if (clean && !undecided) this.refuted = true;
     if (this.mode.stop) throw new Stop();
     if (clean) this.failures.push({ check, at, value });
   }
@@ -333,8 +350,12 @@ class Run {
       for (const r of stepRequirements(step)) {
         const operand = r.kind === "quotient" ? cur : others[r.index];
         if (operand?.value === undefined || requirementMembership(r).contains(operand.value)) continue;
+        // A requirement the inversion adds, beside its operator's own, is undecided: where it fails, the equation no
+        // longer pins the unknown. A divisor's refutes, as forward evaluation fails it too; so does a zero quotient,
+        // which no value of the unknown gives, unless the numerator failed at this step too: 0 / h is 0 for every h.
+        const undecided = r.kind === "operand" || (r.kind === "quotient" && failed);
         failed = true;
-        this.fail(!operand.tainted, "membership", requirementAt(step, r), operand.value);
+        this.fail(!operand.tainted, "membership", requirementAt(step, r), operand.value, undecided);
       }
       if (failed) return TAINTED;
       const values = others.map((o) => o.value);
@@ -435,7 +456,8 @@ class Run {
         rows.map((r) => (r.rest.value as Rat).neg()),
       );
       if (values === undefined) {
-        this.fail(!tainted, "determinacy", firstPath(k), undefined);
+        // A singular block may have no solution or many: undecided.
+        this.fail(!tainted, "determinacy", firstPath(k), undefined, true);
         done("singular", tainted);
         return none;
       }
@@ -674,6 +696,38 @@ function holdsIn(r: CaseRun): boolean {
   return !r.stopped && r.run.taken && r.failures.length === 0;
 }
 
+/**
+ * What a case comes to at a call (spec/levels.md, L4): it **holds**; it is **refuted**, when it is not taken or a
+ * failure on its boundary refutes it, so that no solution lies in it; or it is **undecided**, when it is taken and
+ * every failure on its boundary is undecided, so that it may hold a solution its way didn't reach. A run that stopped
+ * at a failure that doesn't refute it is undecided here, though running it through may refute it.
+ */
+type Verdict = "holds" | "refuted" | "undecided";
+
+function verdictOf(r: CaseRun): Verdict {
+  if (holdsIn(r)) return "holds";
+  return !r.run.taken || r.run.refuted ? "refuted" : "undecided";
+}
+
+/** Runs one case, every assignment and check of it, or up to its first failure in a run that stops. */
+function runCase(
+  instance: ProcessInstance,
+  c: DeterminedCase,
+  shapes: ReadonlyMap<string, readonly Rat[]>,
+  mode: RunMode,
+): CaseRun {
+  const run = new Run(instance, c, shapes, mode);
+  try {
+    run.all();
+  } catch (e) {
+    if (e instanceof Stop) return { case: c, run, stopped: true, failures: [] };
+    throw e;
+  }
+  const sorted = [...run.failures].sort(compareFailures);
+  const failures = sorted.filter((f, i) => i === 0 || compareFailures(f, sorted[i - 1] as Failure) !== 0);
+  return { case: c, run, stopped: false, failures };
+}
+
 /** A failure's key, for comparing failures across cases: its check, `at` and value. */
 function failureKey(f: Failure): string {
   return `${f.check} ${f.at} ${f.value?.toString() ?? ""}`;
@@ -694,19 +748,24 @@ function partingTerm(cases: readonly DeterminedCase[]): Path {
 
 /**
  * Combines the runs of every case of an instance, in case order, into the invocation's outcome (spec/levels.md,
- * L4): accepted when one case holds, with its witness; rejected with `determinacy` at the term where the first two
- * that hold part, when several do; otherwise with the failures that every taken case reports, or, when no case is
- * taken, that every case reports; or, when none is shared, with one `cases` failure at the term where those cases
- * part, and what the call fixes.
+ * L4): accepted when one case holds and every other is refuted, with its witness; rejected with `determinacy` at the
+ * term where the first two that hold part, when several do, or where the one that holds and the first undecided one
+ * part; otherwise with the failures that every taken case reports, or, when no case is taken, that every case
+ * reports; or, when none is shared, with one `cases` failure at the term where those cases part, and what the call
+ * fixes.
  */
 function combine(runs: readonly CaseRun[]): InvocationOutcome {
-  const held = runs.filter(holdsIn);
+  const verdicts = runs.map(verdictOf);
+  const held = runs.filter((_, i) => verdicts[i] === "holds");
   const [one, two] = held;
-  if (one !== undefined && two === undefined) return { outcome: "accepted", solution: one.run.solution() };
-  if (one !== undefined && two !== undefined) {
+  const undecided = runs.find((_, i) => verdicts[i] === "undecided");
+  if (one !== undefined) {
+    // Several hold, or one holds and another may: the solve can't show that the witness is the only one.
+    const other = two ?? undecided;
+    if (other === undefined) return { outcome: "accepted", solution: one.run.solution() };
     return {
       outcome: "rejected",
-      failures: [{ check: "determinacy", at: partingTerm([one.case, two.case]), value: undefined }],
+      failures: [{ check: "determinacy", at: partingTerm([one.case, other.case]), value: undefined }],
     };
   }
   const taken = runs.filter((r) => r.run.taken);
@@ -716,12 +775,14 @@ function combine(runs: readonly CaseRun[]): InvocationOutcome {
     others.every((r) => r.failures.some((g) => failureKey(g) === failureKey(f))),
   );
   if (shared.length > 0) return { outcome: "rejected", failures: shared };
-  // A variable's value in any solution is among its clean values in the taken cases.
+  // A variable's value in any solution is among its clean values in the taken cases, or any value where an undecided
+  // case leaves it without one: then it is neither forced nor inadmissible.
   const forced = new Map<string, Rat>();
   const inadmissible: string[] = [];
   const publics = (runs[0]?.case.opened.variables ?? []).filter((v) => v.witness === "public");
   for (const v of [...publics].sort((a, b) => compareText(a.name, b.name))) {
     if (taken.length === 0) break;
+    if (runs.some((r, i) => verdicts[i] === "undecided" && r.run.clean(v.name) === undefined)) continue;
     const values: Rat[] = [];
     for (const r of taken) {
       const x = r.run.clean(v.name);
@@ -741,7 +802,7 @@ function combine(runs: readonly CaseRun[]): InvocationOutcome {
 /**
  * Runs one strategy section of an instance on the accepted shapes' values, and gives the section's own outcome:
  * every case of the instance runs, and a `fast-reject` section, which stops each case at its first failure, gives a
- * {@link BareRejection} for a call unless exactly one case holds. `trace`, when given, hears what became of each
+ * {@link BareRejection} for a call unless exactly one case holds and every other is refuted. `trace`, when given, hears what became of each
  * block. The instance's template must be `solvable`.
  *
  * @example
@@ -761,26 +822,19 @@ export function invokeSection(
 ): SectionOutcome {
   const factors = section.strategy === "reference" ? new Map<Block, Factor>() : section.plan.factors;
   const stop = section.strategy === "fast-reject";
-  const runs: CaseRun[] = instance.cases.map((c) => {
-    const run = new Run(instance, c, shapes, { factors, stop, trace });
-    try {
-      run.all();
-    } catch (e) {
-      if (e instanceof Stop) return { case: c, run, stopped: true, failures: [] };
-      throw e;
-    }
-    const sorted = [...run.failures].sort(compareFailures);
-    const failures = sorted.filter((f, i) => i === 0 || compareFailures(f, sorted[i - 1] as Failure) !== 0);
-    return { case: c, run, stopped: false, failures };
-  });
-  if (stop) {
-    const held = runs.filter(holdsIn);
-    const [one, two] = held;
-    return one !== undefined && two === undefined
-      ? { outcome: "accepted", solution: one.run.solution() }
-      : { outcome: "rejected", failures: undefined };
+  const runs = instance.cases.map((c) => runCase(instance, c, shapes, { factors, stop, trace }));
+  if (!stop) return combine(runs);
+  const bare: BareRejection = { outcome: "rejected", failures: undefined };
+  const [one, two] = runs.filter(holdsIn);
+  if (one === undefined || two !== undefined) return bare;
+  // One case holds: the call is accepted when every other is refuted. A case stopped at a failure that doesn't
+  // refute it, an undecided one or a tainted one, is run through, to tell.
+  for (const r of runs) {
+    if (r === one || verdictOf(r) === "refuted") continue;
+    const through = runCase(instance, r.case, shapes, { factors, stop: false, trace: undefined });
+    if (verdictOf(through) !== "refuted") return bare;
   }
-  return combine(runs);
+  return { outcome: "accepted", solution: one.run.solution() };
 }
 
 /**

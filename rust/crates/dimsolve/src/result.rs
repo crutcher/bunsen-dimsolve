@@ -544,12 +544,118 @@ invocations:
         }
     }
 
+    /// A case's text with one more invocation, `forward`, of the given
+    /// values that forward evaluation gives from a chosen witness, of the
+    /// first instance when there is one; the text alone when forward
+    /// evaluation gives a dim no value, or the text doesn't end with its
+    /// invocations.
+    fn with_forward_call(
+        text: &str,
+        chosen: &[i64],
+    ) -> String {
+        let Ok(case) = crate::read::read_case(text) else {
+            return text.to_string();
+        };
+        let Ok(resolved) = crate::resolve::resolve_case(&case) else {
+            return text.to_string();
+        };
+        let sys = &resolved.system;
+        let (instance, params) = match resolved.instances.as_ref().and_then(|is| is.first()) {
+            Some(i) => match &i.values {
+                Ok(values) => (format!("instance: {}, ", i.name), values.clone()),
+                Err(_) => return text.to_string(),
+            },
+            None => (String::new(), vec![Rat::zero(); sys.params.len()]),
+        };
+        if sys.vars.len() > chosen.len() || sys.accepts.len() != 1 {
+            return text.to_string();
+        }
+        let witness: Vec<Rat> = chosen[..sys.vars.len()]
+            .iter()
+            .map(|v| Rat::from(*v))
+            .collect();
+        let mut ev = crate::eval::Evaluator::with_witness(sys, &params, &witness);
+        let Some(dims) = sys.accepts[0]
+            .dims
+            .iter()
+            .map(|d| ev.term(d.term).value.map(|v| v.to_string()))
+            .collect::<Option<Vec<String>>>()
+        else {
+            return text.to_string();
+        };
+        let more = format!(
+            "{text}  forward: {{{instance}shapes: {{{}: [{}]}}}}\n",
+            sys.accepts[0].name,
+            dims.join(", ")
+        );
+        // The text alone, when its invocations don't come last.
+        match crate::read::read_case(&more)
+            .ok()
+            .and_then(|c| crate::resolve::resolve_case(&c).ok())
+        {
+            Some(r) if r.invocations.len() == resolved.invocations.len() + 1 => more,
+            _ => text.to_string(),
+        }
+    }
+
+    /// The invocations two results both accept, by name, each with its
+    /// result in each.
+    fn accepted_at_both<'d>(
+        a: &'d Doc,
+        b: &'d Doc,
+    ) -> Vec<(&'d str, &'d Doc, &'d Doc)> {
+        let accepted = |d: &Doc| d.get("outcome").and_then(Doc::as_str) == Some("accepted");
+        match (a.get("invocations"), b.get("invocations")) {
+            (Some(Doc::Map(xs)), Some(ys)) => xs
+                .iter()
+                .filter_map(|(name, x)| {
+                    let y = ys.get(name)?;
+                    (accepted(x) && accepted(y)).then_some((name.as_str(), x, y))
+                })
+                .collect(),
+            _ => vec![],
+        }
+    }
+
+    /// The law over L4 and L5's coverage: of a fixed sample of each of its
+    /// generators with cases, enough calls are accepted at both levels for it
+    /// to say something. The power generator's contracts are seldom solved at
+    /// L4.
+    #[test]
+    fn the_l4_l5_agreement_law_covers_calls_accepted_at_both() {
+        use proptest::strategy::{
+            Strategy,
+            ValueTree,
+        };
+        let mut runner = proptest::test_runner::TestRunner::deterministic();
+        let generators = [
+            crate::testing::piecewise().boxed(),
+            crate::testing::undecided().boxed(),
+        ];
+        for generator in generators {
+            let mut both = 0;
+            for _ in 0..300 {
+                let text = generator.new_tree(&mut runner).unwrap().current();
+                let chosen = proptest::collection::vec(-3i64..6, 4)
+                    .new_tree(&mut runner)
+                    .unwrap()
+                    .current();
+                let text = with_forward_call(&text, &chosen);
+                let at_l4 = run_case(&text, &Profile::of_level(crate::profile::Level::L4));
+                let at_l5 = run_case(&text, &Profile::of_level(crate::profile::Level::L5));
+                both += accepted_at_both(&at_l4, &at_l5).len();
+            }
+            assert!(both >= 30, "{both}");
+        }
+    }
+
     proptest::proptest! {
-        /// L5 gives every contract that L4 solves the same outcomes as L4,
-        /// and the same reports: the same result, but for its profile. A
-        /// power L4 evaluates forward is a check at L5 too.
+        /// Every call that L4 and L5 both accept gets the same witness and
+        /// shapes (`spec/levels.md`, Principles, Every solve that accepts
+        /// agrees): the case's own, and the one forward evaluation gives from
+        /// a chosen witness. The levels may say no at different stages.
         #[test]
-        fn l5_gives_every_l4_solvable_contract_the_outcomes_of_l4(
+        fn every_call_l4_and_l5_both_accept_gets_the_same_witness(
             text in proptest::prop_oneof![
                 crate::testing::case(),
                 crate::testing::wide_blocks(),
@@ -557,21 +663,20 @@ invocations:
                 crate::testing::wide_quasi(),
                 crate::testing::piecewise(),
                 crate::testing::powers(),
+                crate::testing::undecided(),
             ],
+            chosen in proptest::collection::vec(-3i64..6, 4),
         ) {
+            let text = with_forward_call(&text, &chosen);
             let at_l4 = run_case(&text, &Profile::of_level(crate::profile::Level::L4));
-            let solvable = at_l4
-                .get("determination")
-                .and_then(|d| d.get("outcome"))
-                .and_then(Doc::as_str)
-                == Some("solvable");
-            if solvable {
-                let at_l5 = run_case(&text, &Profile::of_level(crate::profile::Level::L5));
+            let at_l5 = run_case(&text, &Profile::of_level(crate::profile::Level::L5));
+            for (name, l4, l5) in accepted_at_both(&at_l4, &at_l5) {
                 proptest::prop_assert_eq!(
-                    crate::doc::compare(&without_profile(at_l4), &without_profile(at_l5)),
+                    crate::doc::compare(l4, l5),
                     Vec::<String>::new(),
-                    "{}",
-                    text
+                    "{}: {}",
+                    text,
+                    name
                 );
             }
         }

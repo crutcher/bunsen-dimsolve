@@ -974,3 +974,46 @@ export const arbL5CaseText: fc.Arbitrary<string> = fc
         return `${lines.join("\n")}\n`;
       });
   });
+
+/**
+ * The text of a case that L4 and L5 solve by different ways, as conformance/l4/undecided.yaml does: a split that
+ * binds `c` in each case, by an `$abs`, a `$max` or an `$if`; then `h` two ways, by a power that L5 inverts, a root
+ * whose exponent is `c` or `c + b`, or a log whose base is `c + b`, and by a product, `h · (c + d)`, or a `$ratio`
+ * with `h` in its numerator or its divisor, plus `e · c`, which L4 inverts. Which comes first in path order is
+ * random, so L5 takes either way. `h`'s membership gives it a sign, or none. No invocations: a law gives the shapes.
+ */
+export const arbTwoWaysCaseText: fc.Arbitrary<string> = fc
+  .record({
+    h: fc.constantFrom("{domain: int, ge: 1}", "{domain: int}", "{domain: rat, gt: 0}", "{domain: int, ge: 0}"),
+    split: fc.constantFrom("abs", "max", "if"),
+    a: fc.integer({ min: -3, max: 3 }),
+    power: fc.constantFrom("root", "rootShift", "log"),
+    b: fc.integer({ min: -2, max: 2 }),
+    product: fc.constantFrom("mul", "mul", "ratioNumerator", "ratioDivisor"),
+    d: fc.integer({ min: -4, max: 4 }),
+    e: fc.integer({ min: -3, max: 3 }),
+    f: fc.integer({ min: 0, max: 12 }),
+    powerFirst: fc.boolean(),
+  })
+  .map((g) => {
+    const shift = (b: number) => (b === 0 ? "c" : `[$add, c, ${b}]`);
+    const split = {
+      abs: `[$abs, ${shift(g.a)}]`,
+      max: `[$max, ${shift(g.a)}, [$neg, c]]`,
+      if: `[$if, [$gt, c, ${g.a}], [$add, c, 4], [$neg, c]]`,
+    }[g.split];
+    const power = {
+      root: "[$pow, h, c]",
+      rootShift: `[$pow, h, ${shift(g.b)}]`,
+      log: `[$pow, ${shift(g.b === 0 ? 2 : g.b)}, h]`,
+    }[g.power];
+    const factor = shift(g.d);
+    const product = {
+      mul: `[$mul, h, ${factor}]`,
+      ratioNumerator: `[$ratio, h, ${factor}]`,
+      ratioDivisor: `[$ratio, ${factor}, h]`,
+    }[g.product];
+    const linear = `[$add, ${product}, [$mul, ${g.e}, c], ${g.f}]`;
+    const dims = g.powerFirst ? [split, power, linear] : [split, linear, power];
+    return `contract:\n  for_some:\n    c: {domain: int}\n    h: ${g.h}\n  accepts:\n    x: [${dims.join(", ")}]\n`;
+  });

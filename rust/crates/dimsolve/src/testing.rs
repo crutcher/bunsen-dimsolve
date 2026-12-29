@@ -37,6 +37,13 @@
 //! `k`, with memberships that give the base's sign or not, so that some
 //! contracts are solved by roots and logs, some are beyond L5, some
 //! instances leave a variable free, and some calls have no root or log.
+//!
+//! [`undecided`] generates a case whose split variable `c` sits in the way
+//! another variable `h` is inverted: in a factor of a `$mul`, the numerator
+//! over `h`, with a quotient that may be 0, a power's exponent or base, or a
+//! `$ratio`'s own divisor; so that
+//! a case's way fails undecided at one level or another, beside a case that
+//! holds, and some inputs have two solutions.
 
 use proptest::prelude::*;
 
@@ -677,6 +684,67 @@ pub(crate) fn powers() -> impl Strategy<Value = String> {
                 "  g1: {{instance: i, shapes: {{x: [{}]}}}}\n",
                 pool.join(", ")
             ));
+            text
+        })
+}
+
+/// The number of patterns [`undecided_dim`] writes.
+const UNDECIDED_PATTERNS: usize = 9;
+
+/// A dim that reads `h`, and `c` in a place an inversion of `h` may require
+/// of it, with the constant `n`.
+fn undecided_dim(
+    pattern: usize,
+    n: i64,
+) -> String {
+    match pattern {
+        0 => "[$pow, h, c]".to_string(),
+        1 => format!("[$sub, [$mul, h, [$add, c, {n}]], [$mul, 3, c]]"),
+        2 => format!("[$add, [$mul, h, [$sub, c, {n}]], 20]"),
+        3 => format!("[$ratio, [$add, c, {n}], h]"),
+        4 => format!("[$pow, [$add, c, {n}], h]"),
+        5 => "[$add, h, [$abs, c]]".to_string(),
+        6 => format!("[$add, [$mul, h, [$ratio, 12, [$sub, c, {n}]]], 20]"),
+        7 => format!("[$add, [$ratio, [$add, c, {n}], h], [$mul, -1, c], 2]"),
+        _ => format!("[$add, [$mul, h, h], [$add, c, {n}]]"),
+    }
+}
+
+/// A case of two variables: `c`, split by a piecewise dim, and `h`, read by
+/// two dims in [`undecided_dim`]'s patterns, in shuffled order; and two
+/// invocations of small values.
+pub(crate) fn undecided() -> impl Strategy<Value = String> {
+    (
+        prop::sample::select(vec!["{domain: int}", "{domain: int, ge: -5, le: 5}"]),
+        prop::sample::select(vec![
+            "{domain: int, ge: 1}",
+            "{domain: int}",
+            "{domain: int, ge: 0}",
+        ]),
+        (0usize..3, 0i64..4),
+        prop::collection::vec((0..UNDECIDED_PATTERNS, -3i64..5), 2),
+        0usize..3,
+        prop::collection::vec(prop::collection::vec(1i64..24, 3), 2),
+    )
+        .prop_map(|(mc, mh, (split, a), patterns, at, givens)| {
+            let split = match split {
+                0 => format!("[$abs, [$add, c, {a}]]"),
+                1 => format!("[$abs, [$sub, [$mul, 2, c], {a}]]"),
+                _ => format!("[$max, [$add, c, {a}], [$sub, {a}, c]]"),
+            };
+            let mut dims: Vec<String> = patterns
+                .iter()
+                .map(|(p, n)| undecided_dim(*p, *n))
+                .collect();
+            dims.insert(at, split);
+            let mut text = format!(
+                "contract:\n  for_some: {{c: {mc}, h: {mh}}}\n  accepts: {{x: [{}]}}\ninvocations:\n",
+                dims.join(", ")
+            );
+            for (j, g) in givens.iter().enumerate() {
+                let g: Vec<String> = g.iter().map(i64::to_string).collect();
+                text.push_str(&format!("  g{j}: {{shapes: {{x: [{}]}}}}\n", g.join(", ")));
+            }
             text
         })
 }

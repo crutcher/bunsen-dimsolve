@@ -652,6 +652,9 @@ function run4(inst: ProcessInstance, shapes: Record<string, bigint[]>): string[]
   return [...run(inst, shapes), `forced ${forced}`, `inadmissible ${o.cases.inadmissible.join(" ")}`];
 }
 
+/** conformance/l4/undecided.yaml's contract: a split, then `h` two ways, by a power (L5) and by a product. */
+const UNDECIDED = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]}}`;
+
 const ABS = (w: string) => `contract: {for_some: {w: ${w}}, accepts: {x: [[$abs, [$sub, w, 4]]]}, yields: {y: [w]}}`;
 
 describe("invoke at L4", () => {
@@ -725,6 +728,54 @@ instances: {i: {pad: 0, s: 1}}
     expect(run4(instance4(text, { pad: 0n, s: 3n }), { x: [7n] })).toEqual(["membership for_some.h 7/3"]);
   });
 
+  it("accepts a case that holds only when every other is refuted, and rejects where another is undecided", () => {
+    // conformance/l4/undecided.yaml: at L4, h is inverted from x₂ through the factor c + 4, and at L5 from the power.
+    for (const inst of [instance4(UNDECIDED), instance5(UNDECIDED)]) {
+      // c = 0 or c = -4: at L4 the factor is 0 where c = -4, and at L5 the exponent where c = 0. Both are solutions.
+      expect(run4(inst, { x: [2n, 1n, 12n] })).toEqual(["determinacy accepts.x[0]"]);
+      // c = 1 or c = -5: the second is refuted, by x₁ at L4, and by inverse at L5.
+      expect(run4(inst, { x: [3n, 2n, 7n] })).toEqual(["c=1", "h=2"]);
+    }
+  });
+
+  it("refutes a case by an operator's own requirement, and leaves it undecided by one an inversion adds", () => {
+    const own = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, c, 2]], [$ratio, h, [$sub, c, 1]], [$mul, h, [$sub, c, 1]]]}}`;
+    // c = 3 or c = 1: where c = 1, h's divisor c - 1 is 0, the $ratio's own requirement, which refutes.
+    expect(run4(instance4(own), { x: [1n, 2n, 8n] })).toEqual(["c=3", "h=4"]);
+    const factor = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, c, 2]], [$mul, h, [$sub, c, 1]], [$add, h, c]]}}`;
+    // Where c = 1, the other factor c - 1 is 0: undecided, though x₁ = 4 can't be h · 0.
+    expect(run4(instance4(factor), { x: [1n, 4n, 5n] })).toEqual(["determinacy accepts.x[0]"]);
+    const numerator = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, c, 2]], [$ratio, [$sub, c, 1], h], [$add, h, c]]}}`;
+    // Where c = 1, the numerator c - 1 of a $ratio whose divisor holds h is 0: undecided.
+    expect(run4(instance4(numerator), { x: [1n, 1n, 5n] })).toEqual(["determinacy accepts.x[0]"]);
+  });
+
+  it("refutes a case by a zero quotient where the numerator is nonzero, and leaves it undecided where it is 0", () => {
+    const nonzero = `contract: {for_some: {c: {domain: int}, h: {domain: rat, gt: 0}}, accepts: {x: [[$abs, c], [$add, [$ratio, 6, h], [$mul, -1, c], 1], [$mul, 2, [$add, h, c]]]}}`;
+    // c = 2 or c = -2: where c = -2, 6 / h must be 0, which no h gives.
+    expect(run4(instance4(nonzero), { x: [2n, 3n, 7n] })).toEqual(["c=2", "h=3/2"]);
+    // conformance/l4/undecided-zero.yaml: c = 1 or c = -1; where c = 1, (c - 1) / h must be 0, and is, for every h.
+    const zero = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, c], [$add, [$ratio, [$add, c, -1], h], [$mul, -1, c], 2], [$pow, h, c]]}}`;
+    for (const inst of [instance4(zero), instance5(zero)]) {
+      expect(run4(inst, { x: [1n, 1n, 1n] })).toEqual(["determinacy accepts.x[0]"]);
+    }
+  });
+
+  it("leaves a case whose block is singular undecided", () => {
+    const block = (c: string) =>
+      `contract: {for_some: {c: ${c}, a: {domain: rat}, b: {domain: rat}}, accepts: {x: [[$abs, [$sub, c, 2]], [$add, a, [$mul, c, b]], [$add, a, b]]}}`;
+    // c = 3 or c = 1, where the block's coefficients are those of a + b twice.
+    expect(run4(instance4(block("{domain: int}")), { x: [1n, 3n, 3n] })).toEqual(["determinacy accepts.x[0]"]);
+    // With c = 1 refuted by c's membership, the case that holds is accepted.
+    expect(run4(instance4(block("{domain: int, ge: 2}")), { x: [1n, 3n, 3n] })).toEqual(["c=3", "a=3", "b=0"]);
+  });
+
+  it("leaves a variable with no clean value in an undecided case neither forced nor inadmissible", () => {
+    // conformance/l4/undecided-none.yaml: w = 7 leaves h's factor w - 7 at 0, undecided; w = 1 gives h = -1, refuted.
+    const text = `contract: {for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, w, 4]], [$mul, h, [$sub, w, 7]]]}}`;
+    expect(run4(instance4(text), { x: [3n, 6n] })).toEqual(["cases accepts.x[0]", "forced ", "inadmissible "]);
+  });
+
   it("agrees with forward evaluation of the witness it gives, for any contract L4 solves", async () => {
     let split = 0;
     await fc.assert(
@@ -795,7 +846,7 @@ instances: {i: {pad: 0, s: 1}}
           const out = invoke(o.instance, shapes as Map<string, Rat[]>);
           const split = new Set(o.instance.cases.flatMap((c) => c.choices.map((x) => x.term)));
           if (out.outcome === "rejected") {
-            // The chosen witness's case holds: so does another, and they part at a split term.
+            // The chosen witness's case holds: so does another, or another is undecided, and they part at a split term.
             expect(out.failures.map((f) => f.check)).toEqual(["determinacy"]);
             expect(split.has(out.failures[0]?.at ?? "")).toBe(true);
             seen.ambiguous++;
@@ -919,8 +970,8 @@ contract:
     expect(powers).toBeGreaterThan(0);
   });
 
-  it("gives back a witness chosen first, unless several cases hold, or an inversion's need fails at the call", async () => {
-    const seen = { accepted: 0, powers: 0, ambiguous: 0, needs: 0, otherCase: 0 };
+  it("gives back a witness chosen first, unless another case holds or is undecided, or an inversion's need fails", async () => {
+    const seen = { accepted: 0, powers: 0, ambiguous: 0, needs: 0 };
     await fc.assert(
       fc.property(
         arbL5CaseText,
@@ -966,7 +1017,8 @@ contract:
           );
           if (out.outcome === "rejected") {
             if (out.failures.length === 1 && out.failures[0]?.check === "determinacy") {
-              // The chosen witness's case holds: so does another, and they part at a split term.
+              // The chosen witness's case holds: so does another, or another is undecided, and they part at a split
+              // term.
               expect(split.has(out.failures[0]?.at ?? "")).toBe(true);
               seen.ambiguous++;
               return;
@@ -978,13 +1030,9 @@ contract:
             seen.needs++;
             return;
           }
-          const same = s.variables.every((v) => out.solution.witness.get(v.name)?.equals(chosen.get(v.name) as Rat));
-          if (!same) {
-            // Another case holds, and the chosen witness's fails an inversion's requirement at the call: a power
-            // whose exponent is 0 is 1 whatever its base, and the root's requirement fails.
-            expect(split.size).toBeGreaterThan(0);
-            seen.otherCase++;
-            return;
+          // A solve accepts only with the input's one solution, and the chosen witness is one.
+          for (const v of s.variables) {
+            expect(out.solution.witness.get(v.name)?.toString()).toBe(chosen.get(v.name)?.toString());
           }
           seen.accepted++;
           if (o.instance.cases.some((c) => c.bindings.some((b) => b.way.steps.some((x) => x.node.op === "$pow")))) {
