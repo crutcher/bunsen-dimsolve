@@ -297,7 +297,7 @@ applies exactly these rules. One that doesn't may leave out less, or more, under
 | `gt: q` | `gt: p` with p ≥ q, or `ge: p` with p > q |
 | `le: q` | `le: p` with p ≤ q, or `lt: p` with p ≤ q |
 | `lt: q` | `lt: p` with p ≤ q, or `le: p` with p < q |
-| `ne: q` | no member q |
+| `ne: q`, or `q` in its list | no member q |
 | `mod: m, rem: r` | `mod: m'` with m dividing m', and `rem: r'` with r' ≡ r (mod m) |
 
 Each parameter's membership and each variable's are a requirement on its name, with no guards, and each declared

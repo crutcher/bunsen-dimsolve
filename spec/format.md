@@ -302,7 +302,7 @@ requires:
 | `domain` | `int`, `rat`, or a named class (below). Required. |
 | `ge`, `gt` | Optional, at most one of the two: a lower bound, inclusive or exclusive. A number. |
 | `le`, `lt` | Optional, at most one of the two: an upper bound, inclusive or exclusive. A number. |
-| `ne` | Optional: a value excluded from the membership. A number. |
+| `ne` | Optional: the values excluded from the membership. A number, or a list of at least two numbers in strictly increasing order. A membership that a result or a stage file writes gives one excluded value as a number, and several as a list. |
 | `mod`, `rem` | Optional, only with `domain: int`: a residue class. The value is `rem` modulo `mod`. `mod` is an integer ≥ 1, and `rem` is an integer with 0 ≤ `rem` < `mod`, default 0. Together with the bounds, it gives a stride-interval ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). |
 | `witness` | Optional, `for_some` only: `public` or `internal`. The default is `public` for a variable named anywhere in a dim of `accepts` or `yields`, and `internal` for any other. A public variable's value is in every accepted invocation's witness; an internal variable's never is, below. |
 
@@ -388,7 +388,7 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 | Position | Where | Holds | Otherwise |
 |----|----|----|----|
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | an atom, or a term: a YAML list (Expressions, Syntax) | a bool or a null: `reserved_name`; a float: `syntax`; a map: `wrong_kind`; within a list, at each item, as below |
-| **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number`; a number atom past the bound: `bound` |
+| **number** | a membership's bounds, `ne` or each item of its list, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number`, and for `ne`, anything but a number or a YAML list; a number atom past the bound: `bound` |
 | **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
 | **word** | `domain`; `witness` | for `domain`, a YAML string: `int`, `rat` or a named class; for `witness`, a YAML string: `public` or `internal` | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
@@ -617,7 +617,7 @@ Pruning leaves out no block condition.
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
-| `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `witness` outside `for_some`, or other than `public` or `internal`. |
+| `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `ne` a list of fewer than two numbers, or not in strictly increasing order; `witness` outside `for_some`, or other than `public` or `internal`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
 | `never_holds` | A written rule or a declared requirement over constants alone that doesn't hold ([`stages.md`](stages.md), rule 1). |
