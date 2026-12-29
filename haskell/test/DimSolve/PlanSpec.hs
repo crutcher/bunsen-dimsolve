@@ -149,6 +149,9 @@ genPlannedWith genWitness = do
     let rat = Written "rat" Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
         contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (if null ps then Nothing else Just [(p, rat) | p <- ps])
                 [(v, rat) | v <- vs]
                 [(s, Definition e Nothing) | (s, e) <- zip ss lets]
@@ -178,6 +181,9 @@ genTriangular = (`suchThat` evaluates) $ do
     let rat = Written "rat" Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
         contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (if null ps then Nothing else Just [(p, rat) | p <- ps])
                 [(v, rat) | v <- vs]
                 []
@@ -237,6 +243,9 @@ genAffine = do
             es -> Apply Add (es <> [Number c])
         contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (if null ps then Nothing else Just [(p, rat) | p <- ps])
                 [(v, rat{writtenWitness = Just "public"}) | v <- vs]
                 []

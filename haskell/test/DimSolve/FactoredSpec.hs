@@ -97,6 +97,9 @@ genBlocked = do
         written = Ref b : dims
         contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (Just [(p, domain "rat")])
                 ((b, domain "int") : [(v, domain (if integral then "int" else "rat")) | v <- vs])
                 []

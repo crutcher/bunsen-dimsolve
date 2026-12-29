@@ -46,6 +46,7 @@ tests =
                     , "syntax"
                     , "not_a_number"
                     , "reserved_name"
+                    , "text_form"
                     , "arity"
                     , "bound"
                     ]

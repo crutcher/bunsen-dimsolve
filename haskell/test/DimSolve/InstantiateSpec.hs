@@ -73,6 +73,9 @@ genInstance = do
     let v = name "v" 0
         contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (Just (zip params (map toWritten memberships)))
                 [(v, toWritten (Membership minBound Nothing Nothing Nothing Nothing))]
                 [(s, Definition e Nothing) | (s, e) <- zip syms lets]

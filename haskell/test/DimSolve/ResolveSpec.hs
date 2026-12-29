@@ -129,6 +129,9 @@ genResolvable = resize 6 $ do
         pure (Invocation inst given)
     let contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (if null params then Nothing else Just (zip params paramMs))
                 (zip vars varMs)
                 (zip syms lets)
