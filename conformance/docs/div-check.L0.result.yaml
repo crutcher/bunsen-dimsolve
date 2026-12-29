@@ -1,0 +1,17 @@
+# The result of div-check.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 0}
+      checks: ["accepts.a[1]", "accepts.a[1].$div[0]"]
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 101}
+    shapes:
+      a: [101, 3]

@@ -1,0 +1,18 @@
+# The result of known-first.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "accepts.a[1]", round: 0}
+        - {unknown: w, at: "accepts.a[0]", round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 3, w: 4}
+    shapes:
+      a: [12, 3]

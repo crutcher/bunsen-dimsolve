@@ -1,0 +1,10 @@
+# Unknowns read directly make a piecewise term a check, at L0.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [h, w, [$max, h, w]]
+invocations:
+  fits: {shapes: {a: [3, 5, 5]}}
+  apart: {shapes: {a: [3, 5, 3]}}

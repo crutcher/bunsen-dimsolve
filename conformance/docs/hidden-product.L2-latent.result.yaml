@@ -1,0 +1,25 @@
+# The result of hidden-product.yaml under L2 + latent.
+profile:
+  level: L2
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: b, at: "accepts.t[0]", round: 0}
+      sealed:
+        - {node: tokens, at: "accepts.t[1]", round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: let.tokens, membership: {domain: int, ge: 1}}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {b: 2}
+    shapes:
+      t: [2, 12]

@@ -1,0 +1,8 @@
+# A piece that drops an unknown: where h >= w, the max is h, and says nothing
+# about w. L4 needs propagate.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [h, [$max, h, w]]

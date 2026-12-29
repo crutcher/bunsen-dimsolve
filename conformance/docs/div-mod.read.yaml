@@ -1,0 +1,14 @@
+# Read's output for div-mod.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$div, h, 32], [$mod, h, 32], w]
+invocations:
+  fits:
+    shapes:
+      a: [3, 5, 1]
+  wide:
+    shapes:
+      a: [3, 40, 1]

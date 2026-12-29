@@ -1,0 +1,22 @@
+# The result of backward.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature:
+  params:
+    k: {domain: int, ge: 1}
+    s: {domain: int, ge: 1}
+    p: {domain: int, ge: 0}
+  rules: []
+  requires: []
+determination:
+  outcome: beyond_profile
+  needs:
+    level: L3
+    extensions: [propagate]
+  at: for_some.n
+template:
+  implied:
+    - {at: "accepts.y[0].$add[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
+  call: []
+instances:
+  k3: {outcome: instantiated}

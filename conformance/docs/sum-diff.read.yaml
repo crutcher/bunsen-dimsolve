@@ -1,0 +1,14 @@
+# Read's output for sum-diff.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$add, h, w], [$sub, h, w]]
+invocations:
+  fits:
+    shapes:
+      a: [7, 3]
+  halves:
+    shapes:
+      a: [6, 3]

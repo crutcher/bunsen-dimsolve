@@ -1,0 +1,10 @@
+# Read's output for div-check.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: [h, [$div, h, 32]]
+invocations:
+  fits:
+    shapes:
+      a: [101, 3]

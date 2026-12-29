@@ -1,0 +1,43 @@
+# Resolve's output for two-abs.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts: {a: 2}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $abs
+      args:
+        - {term: "accepts.a[0].$abs[0]"}
+      time: call
+    "accepts.a[0].$abs[0]":
+      apply: $sub
+      args: [h, 4]
+      time: call
+    "accepts.a[1]":
+      apply: $abs
+      args:
+        - {term: "accepts.a[1].$abs[0]"}
+      time: call
+    "accepts.a[1].$abs[0]":
+      apply: $sub
+      args: [w, 4]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements: []
+  invocations:
+    fits:
+      shapes:
+        a: [4, 5]

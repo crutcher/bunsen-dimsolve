@@ -1,0 +1,9 @@
+# The result of div-mod.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs: {level: L3, extensions: []}
+  at: "accepts.a[0]"
+template: {implied: [], call: []}

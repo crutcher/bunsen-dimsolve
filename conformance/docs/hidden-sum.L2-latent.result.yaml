@@ -1,0 +1,28 @@
+# The result of hidden-sum.yaml under L2 + latent.
+profile:
+  level: L2
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      sealed:
+        - {node: s, at: "accepts.t[0]", round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: let.s, membership: {domain: int, ge: 8, ne: [9, 10, 12, 15]}}
+invocations:
+  sixteen:
+    outcome: accepted
+    witness: {}
+    shapes:
+      t: [16]
+  twelve:
+    outcome: rejected
+    failures:
+      - {check: membership, at: let.s, value: 12}
