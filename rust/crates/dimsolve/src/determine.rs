@@ -24,9 +24,12 @@
 //! reads an unknown not yet bound, and that an equation defining nothing
 //! reads, is split: there is a [`Case`] for each of its pieces, in which the
 //! term is that piece, with the piece's guards as checks
-//! ([`Case::guards`]), and the rounds go on in each. The cases form a tree,
-//! and a solvable determination ([`Solved`]) holds its leaves, in case order.
-//! A determination that splits nothing has one case, with no choices.
+//! ([`Case::guards`]), and the rounds go on in each. A piece with a guard
+//! false of constants has no case, and a guard true of constants is not among
+//! its case's; when one piece is left, the term is that piece, and no split is
+//! made. The cases form a tree, and a solvable determination ([`Solved`])
+//! holds its leaves, in case order. A determination that splits nothing has
+//! one case, with no choices.
 //!
 //! L5 adds powers to L1's rounds of inversion: a step through `$pow` is an
 //! exact root, with the unknown in the base, or an exact log, with the
@@ -94,6 +97,7 @@ use crate::{
     },
     path::Path,
     piece::{
+        Piece,
         is_piecewise,
         pieces,
         with_piece,
@@ -760,9 +764,10 @@ impl Node {
 /// first piecewise term in path order that reads an unknown not yet bound,
 /// and that an equation defining nothing reads, is split: in a case for each
 /// of its pieces, the term is that piece, and the piece's guards are checks.
-/// A case with a guard false of constants is dropped. In each case the
-/// rounds go on, and split again when they are stuck, so the cases form a
-/// tree, in case order.
+/// A piece with a guard false of constants is dropped, with its case, and
+/// when one piece is left, the term is that piece, with no split. In each
+/// case the rounds go on, and split again when they are stuck, so the cases
+/// form a tree, in case order.
 fn rounds(
     sys: &System,
     level: Level,
@@ -917,7 +922,9 @@ fn descend(
 /// Splits a node at a piecewise term: a child for each of its pieces whose
 /// guards are not false of constants, each descended in turn, in the order
 /// of the pieces. A guard true of constants is left out of the case's
-/// guards, as a requirement's is (`spec/stages.md`, resolve).
+/// guards, as a requirement's is (`spec/stages.md`, resolve). When one piece
+/// is left, no split is made: the term is that piece, with no choice and no
+/// guards, and the node descends as it is.
 fn split(
     equations: &[Equation],
     level: Level,
@@ -927,20 +934,28 @@ fn split(
 ) -> Result<(), Determination> {
     let sys = &node.sys;
     let at = sys.term(t).at.clone();
-    let pieces = pieces(sys, t).expect("a split term is piecewise");
-    for (index, piece) in pieces.into_iter().enumerate() {
-        let mut ev = Evaluator::constant(sys);
-        let decided: Vec<Option<bool>> = piece.guards.iter().map(|g| ev.guard(g).0).collect();
-        if decided.contains(&Some(false)) {
-            continue;
-        }
-        let kept: Vec<Guard> = piece
-            .guards
-            .into_iter()
-            .zip(decided)
-            .filter(|(_, d)| d.is_none())
-            .map(|(g, _)| g)
-            .collect();
+    let left: Vec<(usize, Piece, Vec<Guard>)> = pieces(sys, t)
+        .expect("a split term is piecewise")
+        .into_iter()
+        .enumerate()
+        .filter_map(|(index, piece)| {
+            let mut ev = Evaluator::constant(sys);
+            let decided: Vec<Option<bool>> = piece.guards.iter().map(|g| ev.guard(g).0).collect();
+            if decided.contains(&Some(false)) {
+                return None;
+            }
+            let kept = piece
+                .guards
+                .iter()
+                .zip(decided)
+                .filter(|(_, d)| d.is_none())
+                .map(|(g, _)| g.clone())
+                .collect();
+            Some((index, piece, kept))
+        })
+        .collect();
+    let one = left.len() == 1;
+    for (index, piece, kept) in left {
         let (case_sys, by) = with_piece(sys, t, piece.value);
         let mut child = node.clone();
         child.sys = Arc::new(case_sys);
@@ -952,17 +967,19 @@ fn split(
                 }
             }
         }
-        child.choices.push(Choice {
-            term: t,
-            at: at.clone(),
-            piece: index,
-            guards: kept.len(),
-        });
-        child.guards.extend(kept.into_iter().map(|g| CaseGuard {
-            at: at.clone(),
-            written: g.clone(),
-            guard: g,
-        }));
+        if !one {
+            child.choices.push(Choice {
+                term: t,
+                at: at.clone(),
+                piece: index,
+                guards: kept.len(),
+            });
+            child.guards.extend(kept.into_iter().map(|g| CaseGuard {
+                at: at.clone(),
+                written: g.clone(),
+                guard: g,
+            }));
+        }
         descend(equations, level, child, out)?;
     }
     Ok(())
@@ -2389,16 +2406,70 @@ instances: {}
     #[test]
     fn a_piece_whose_guard_is_false_of_constants_is_no_case() {
         // [$gt, 2, 0] is true of constants: the else branch is dropped, and
-        // the then branch's case has no guard.
+        // with one piece left there is no split: the term is the then branch.
         let text = "contract: {for_some: {h: {domain: int}}, accepts: {x: [[$if, [$gt, 2, 0], [$add, h, 1], h]]}}";
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         let Determination::Solvable(s) = determine(&sys, &l4()) else {
             panic!()
         };
         assert_eq!(s.cases.len(), 1);
-        assert_eq!(s.cases[0].choices[0].piece, 0);
+        assert!(s.cases[0].choices.is_empty());
         assert!(s.cases[0].guards.is_empty());
-        assert_eq!(s.unsplit(), None);
+        let r = s.unsplit().expect("one piece left is no split");
+        assert_eq!(r.rounds, [vec![], vec![Unknown::Var(VarId(0))]]);
+    }
+
+    #[test]
+    fn a_term_with_one_piece_left_is_no_split_for_the_under_determined_part() {
+        // The $if is its then piece, [$mul, h, w]: with no split made, h and
+        // w left under-determined are undetermined, not a case's family of
+        // values that needs propagate.
+        let text = "contract: {for_some: {h: {domain: rat}, w: {domain: rat}},
+                    accepts: {x: [[$if, [$gt, 2, 1], [$add, h, w], h]]}}";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        assert_eq!(
+            determine(&sys, &l4()),
+            Determination::Undetermined {
+                free: vec!["h".into(), "w".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn a_guard_true_of_constants_is_left_out_of_its_piece_s() {
+        // [$max, 2, 1, v]: the piece 1 has 1 > 2, false of constants, and is
+        // dropped; the piece 2 has 2 >= 1, true of constants, left out, and
+        // 2 >= v; the piece v has v > 2 and v > 1.
+        let text =
+            "contract: {for_some: {v: {domain: int}}, accepts: {x: [[$add, v, [$max, 2, 1, v]]]}}";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        let Determination::Solvable(s) = determine(&sys, &l4()) else {
+            panic!()
+        };
+        let guards: Vec<Vec<String>> = s
+            .cases
+            .iter()
+            .map(|c| {
+                c.guards
+                    .iter()
+                    .map(|g| sys.print_guard(&g.written))
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            guards,
+            [
+                vec!["[$ge, 2, v]".to_string()],
+                vec!["[$gt, v, 2]".to_string(), "[$gt, v, 1]".to_string()]
+            ]
+        );
+        assert_eq!(
+            s.cases
+                .iter()
+                .map(|c| c.choices[0].piece)
+                .collect::<Vec<_>>(),
+            [0, 2]
+        );
     }
 
     #[test]

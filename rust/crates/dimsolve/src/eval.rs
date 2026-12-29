@@ -78,6 +78,19 @@ use crate::{
     },
 };
 
+/// A quotient on an inversion's way down whose divisor holds the unknown
+/// ([`Evaluator::quotient_targets`]): the value it must take, which must be
+/// nonzero unless its numerator is 0 (`spec/levels.md`, L1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuotientTarget {
+    /// The quotient's term.
+    pub term: TermId,
+    /// The value the quotient must take.
+    pub quotient: Val,
+    /// The numerator's value.
+    pub numerator: Val,
+}
+
 /// A computed value: a value or none, and whether it reads a failure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Val {
@@ -1727,9 +1740,10 @@ impl<'a> Evaluator<'a> {
     }
 
     /// The value each quotient on an inversion's way down must take, where the
-    /// unknown is in its divisor: the quotient's term, and the value, or none
-    /// where the evaluator doesn't know it. Under parameter values alone, a
-    /// value here is known at instantiate. No requirement is checked.
+    /// unknown is in its divisor, with its numerator's value
+    /// ([`QuotientTarget`]): each value none where the evaluator doesn't know
+    /// it. Under parameter values alone, a value here is known at instantiate.
+    /// No requirement is checked.
     ///
     /// ```
     /// use dimsolve::{
@@ -1759,20 +1773,25 @@ impl<'a> Evaluator<'a> {
     /// let params = [Rat::from(1)];
     /// let mut ev = Evaluator::with_params(&sys, &params);
     /// let targets = ev.quotient_targets(inv);
-    /// assert_eq!(sys.term(targets[0].0).at.to_string(), "rules.r.$eq[0].$add[0]");
-    /// assert_eq!(targets[0].1.value, Some(Rat::zero()));
+    /// assert_eq!(sys.term(targets[0].term).at.to_string(), "rules.r.$eq[0].$add[0]");
+    /// assert_eq!(targets[0].quotient.value, Some(Rat::zero()));
+    /// assert_eq!(targets[0].numerator.value, Some(Rat::from(6)));
     /// ```
     pub fn quotient_targets(
         &mut self,
         inv: &Inversion,
-    ) -> Vec<(TermId, Val)> {
+    ) -> Vec<QuotientTarget> {
         let mut out = Vec::new();
         let mut target = self.target(inv.target);
         for step in &inv.steps {
-            if invert::in_divisor(self.sys, *step) {
-                out.push((step.term, target.clone()));
-            }
             let (_, others) = self.others(*step);
+            if invert::in_divisor(self.sys, *step) {
+                out.push(QuotientTarget {
+                    term: step.term,
+                    quotient: target.clone(),
+                    numerator: others[0].1.clone(),
+                });
+            }
             let tainted = target.tainted || others.iter().any(|(_, v)| v.tainted);
             let xs: Option<Vec<Rat>> = others.into_iter().map(|(_, v)| v.value).collect();
             let value = match (&target.value, xs) {

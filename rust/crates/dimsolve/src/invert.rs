@@ -15,10 +15,12 @@
 //! rule 1):
 //!
 //! - **constant:** a zero means the equation never defines the unknown, so
-//!   [`try_define`] gives `None`;
+//!   [`try_define`] gives `None`; for a quotient's value, only over a constant
+//!   numerator;
 //! - **parameter:** an other factor or a numerator is a determinacy condition,
-//!   [`Inversion::conditions`], checked at instantiate; a quotient's value
-//!   makes the instance vacuous ([`crate::process`]);
+//!   [`Inversion::conditions`], checked at instantiate; a quotient's value of
+//!   0, with its numerator known there too, makes the instance vacuous
+//!   ([`crate::process`]);
 //! - **call:** the evaluator checks it as it inverts
 //!   ([`Evaluator::invert`](crate::eval::Evaluator::invert)).
 //!
@@ -628,7 +630,13 @@ pub fn try_define(
                 {
                     return None;
                 }
-                if in_divisor(sys, step) && target_const.as_ref().is_some_and(Rat::is_zero) {
+                // A constant zero quotient over a constant numerator, which is
+                // nonzero here: no value of the unknown gives it. Over a
+                // numerator that is not constant, 0/h = 0 may hold.
+                if in_divisor(sys, step)
+                    && target_const.as_ref().is_some_and(Rat::is_zero)
+                    && sys.term(args[0]).bt == BindingTime::Constant
+                {
                     return None;
                 }
                 // A power's requirement on its other operand, of a constant.
@@ -904,6 +912,34 @@ mod tests {
         // [$add, [$ratio, 6, u], 1] = 1: the quotient must be 0.
         let text = "contract: {for_some: {u: {domain: rat}}, rules: {r: [$eq, 1, [$add, [$ratio, 6, u], 1]]}, yields: {y: [1]}}";
         assert_eq!(defines(text), None);
+    }
+
+    #[test]
+    fn a_constant_quotient_of_zero_over_a_numerator_not_constant_defines_its_divisor() {
+        // [$ratio, [$sub, n, 6], u] = 0 holds for every u where n = 6: the
+        // equation defines u, and the call decides.
+        let text =
+            "contract: {params: {k: {domain: int}}, for_some: {n: {domain: int}, u: {domain: rat}},
+                    rules: {r: [$eq, [$ratio, NUM, u], 0]}, accepts: {a: [n]}}\ninstances: {}";
+        let sys = |num: &str| {
+            resolve_case(&read_case(&text.replace("NUM", num)).unwrap())
+                .unwrap()
+                .system
+        };
+        let u = Unknown::Var(VarId(1));
+        for (num, defined) in [("[$sub, n, 6]", true), ("k", true), ("6", false)] {
+            let s = sys(num);
+            let r = s
+                .equations()
+                .into_iter()
+                .find(|e| matches!(e, Equation::Rule(_)))
+                .unwrap();
+            assert_eq!(
+                try_define(&s, r, u, Level::L5, |_| true).is_some(),
+                defined,
+                "{num}"
+            );
+        }
     }
 
     #[test]
