@@ -1,0 +1,21 @@
+# A guard true of constants is left out of its piece's guards. The $max's
+# first piece, 2, has the guards 2 >= 1, true of constants, and 2 >= v: its
+# case's when, and the determinacy condition of t in it, hold 2 >= v alone.
+# The piece 1 has the guard 1 > 2, false of constants, and is dropped.
+# - three: low (v = 1, w = 2) is in the piece 2; high (v = 4, w = 1) in v.
+# - zero: t = 0 fails the condition in both cases, and w is left free.
+contract:
+  params:
+    t: {domain: int}
+  for_some:
+    v: {domain: int}
+    w: {domain: int}
+  accepts:
+    x: [[$add, v, [$max, 2, 1, v]]]
+    y: [[$add, v, [$mul, t, w]]]
+instances:
+  three: {t: 3}
+  zero: {t: 0}
+invocations:
+  low: {instance: three, shapes: {x: [3], y: [7]}}
+  high: {instance: three, shapes: {x: [8], y: [7]}}
