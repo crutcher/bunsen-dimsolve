@@ -7,7 +7,7 @@ import Data.Text qualified as T
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.ExprSpec (tagged)
-import DimSolve.Membership (Membership (..), toWritten)
+import DimSolve.Membership (Witness (..), Written (..), toWritten)
 import DimSolve.MembershipSpec (genMembership)
 import DimSolve.Path (DocPath, docRoot, inTerm, (.!), (./))
 import DimSolve.Resolve
@@ -125,9 +125,11 @@ genResolvable = resize 6 $ do
                 yields
     pure (Case contract instances invocations)
   where
-    membership mayBeLatent = do
-        m <- genMembership
-        pure (toWritten (if mayBeLatent then m else m{membershipLatent = False}))
+    -- A membership, and for a variable's, sometimes a witness: public or internal, written or by default.
+    membership isVariable = do
+        w <- toWritten <$> genMembership
+        witness <- if isVariable then elements [Nothing, Just "public", Just "internal"] else pure Nothing
+        pure w{writtenWitness = witness}
     number = fromInteger <$> chooseInteger (1, 50)
     readingAVariable vars e = (\v -> Apply Add [Ref v, e]) <$> elements vars
     dims known = do
@@ -318,17 +320,43 @@ tests =
                 hasProblems
                     ( contractOf
                         [ "params: {t: {domain: float, mod: 0}}"
-                        , "for_some: {c: {domain: rat, ge: 1, gt: 0, rem: 1}}"
-                        , "let: {s: {be: 1, domain: int, latent: true}}"
+                        , "for_some: {c: {domain: rat, ge: 1, gt: 0, rem: 1}, g: {domain: int, witness: hidden}}"
+                        , "let: {s: {be: 1, domain: int, witness: internal}}"
                         , "accepts: {a: [c]}"
                         ]
                         <> "\ninstances: {i: {t: 1}}"
                     )
                     [ "for_some.c.gt: membership_form"
                     , "for_some.c.rem: membership_form"
-                    , "let.s.latent: membership_form"
+                    , "for_some.g.witness: membership_form"
+                    , "let.s.witness: membership_form"
                     , "params.t.domain: membership_form"
                     ]
+            , testCase "a witness: its own key, or public exactly when a dim names the variable" $ do
+                let witnesses text = map (\(n, w) -> (nameText n, w)) . resolvedWitnesses <$> (readCase text >>= resolve)
+                witnesses
+                    ( contractOf
+                        [ "for_some:"
+                        , "  b: {domain: int}"
+                        , "  h: {domain: int}"
+                        , "  w: {domain: int}"
+                        , "  y: {domain: int}"
+                        , "  g: {domain: int, witness: internal}"
+                        , "  z: {domain: int, witness: public}"
+                        , "let: {s: [$mul, w, 2]}"
+                        , "rules: {r: [$eq, z, h]}"
+                        , "accepts: {a: [b, [$add, [$mul, h, 3], g], s]}"
+                        , "yields: {o: [[$if, [$lt, y, 0], 1, 2]]}"
+                        ]
+                    )
+                    @?= Right
+                        [ ("b", Public)
+                        , ("h", Public)
+                        , ("w", Internal)
+                        , ("y", Public)
+                        , ("g", Internal)
+                        , ("z", Public)
+                        ]
             , testCase "membership_form: a key beside a named class that sets it" $
                 hasProblems
                     ( contractOf
@@ -428,20 +456,20 @@ tests =
                     cond = Compare Lt c (Number 0)
                 fmap (map snd . resolvedAccepts) (readCase text >>= resolve)
                     @?= Right [[Apply If [cond, Number 1, Number 0], Apply If [cond, c, Number 0]]]
-            , testCase "requires: its term is a value, its guards relations, and it is never latent" $
+            , testCase "requires: its term is a value, its guards relations, and it has no witness" $
                 hasProblems
                     ( contractOf
                         [ "for_some: {c: {domain: int}}"
                         , "requires:"
                         , "  a: {term: [$lt, c, 1], domain: int}"
-                        , "  b: {term: c, domain: int, when: [c, [$lt, c, 1]], latent: false}"
+                        , "  b: {term: c, domain: int, when: [c, [$lt, c, 1]], witness: public}"
                         , "  c: {term: zz, domain: int, when: [[$lt, 1, 0]]}"
                         , "accepts: {x: [c]}"
                         ]
                     )
                     [ "requires.a.term: relation_position"
-                    , "requires.b.latent: membership_form"
                     , "requires.b.when[0]: relation_position"
+                    , "requires.b.witness: membership_form"
                     , "requires.c.term: unknown_name"
                     ]
             , testCase "requires: a constant operand is checked only where the guards before it hold" $

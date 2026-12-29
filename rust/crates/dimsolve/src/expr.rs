@@ -252,6 +252,41 @@ pub enum Expr {
     Rel(Rel, Box<Expr>, Box<Expr>),
 }
 
+impl Expr {
+    /// Every name atom of the expression, anywhere in it, in written order,
+    /// with repeats.
+    ///
+    /// ```
+    /// use dimsolve::expr::{
+    ///     Expr,
+    ///     Op,
+    /// };
+    ///
+    /// let e = Expr::Op(
+    ///     Op::Mul,
+    ///     vec![
+    ///         Expr::Name("gh".into()),
+    ///         Expr::Num(2.into()),
+    ///         Expr::Name("gw".into()),
+    ///     ],
+    /// );
+    /// assert_eq!(e.names(), ["gh", "gw"]);
+    /// ```
+    pub fn names(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        let mut stack = vec![self];
+        while let Some(e) = stack.pop() {
+            match e {
+                Expr::Num(_) => {}
+                Expr::Name(n) => out.push(n.as_str()),
+                Expr::Op(_, args) => stack.extend(args.iter().rev()),
+                Expr::Rel(_, a, b) => stack.extend([b.as_ref(), a.as_ref()]),
+            }
+        }
+        out
+    }
+}
+
 impl fmt::Display for Expr {
     /// The written form: each term a YAML flow list, its items separated by
     /// `, `, and each number reduced, written plain when it is an integer
@@ -641,6 +676,13 @@ mod tests {
         assert_eq!(e.to_string(), "[$add, -7, 16]");
     }
 
+    #[test]
+    fn names_are_every_atom_in_written_order() {
+        let e = read_text("[$if, [$lt, h, 2], [$mul, h, w], [$add, 1, k]]").unwrap();
+        assert_eq!(e.names(), ["h", "h", "w", "k"]);
+        assert!(read_text("\"3/2\"").unwrap().names().is_empty());
+    }
+
     /// A name: often an operator's word without its `$`, which is a name
     /// like any other, unless it is reserved (`if`).
     fn name() -> impl Strategy<Value = String> {
@@ -693,6 +735,17 @@ mod tests {
         fn reading_a_written_expression_gives_it_back(e in expr()) {
             let written = e.to_string();
             prop_assert_eq!(read_text(&written), Ok(e));
+        }
+
+        /// An expression's names are the names of its written form, in order.
+        #[test]
+        fn names_are_the_written_names(e in expr()) {
+            let written = e.to_string();
+            let tokens: Vec<&str> = written
+                .split(['[', ']', ',', ' '])
+                .filter(|t| is_name(t))
+                .collect();
+            prop_assert_eq!(e.names(), tokens);
         }
 
         /// A result writes an expression as a YAML value that reads back as

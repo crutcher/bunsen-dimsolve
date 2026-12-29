@@ -7,8 +7,8 @@ system:
   variables:
     h: {domain: rat}
     w: {domain: rat}
-    u: {domain: rat}
-    v: {domain: rat}
+    u: {domain: rat, witness: internal}
+    v: {domain: rat, witness: internal}
   accepts: {a: 2}
   syms:
     - {name: s, be: {term: let.s}, time: parameter}

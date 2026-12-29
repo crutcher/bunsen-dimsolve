@@ -7,10 +7,11 @@ contract:
     s: {domain: int, rem: 1}
     t: {domain: int, mod: 4, rem: 4}
     u: {domain: int_ge_1, ge: 2}
-    v: {domain: int, latent: true}
+    v: {domain: int, witness: internal}
   for_some:
     h: {domain: int}
+    g: {domain: int, witness: hidden}
   accepts:
-    a: [[$add, h, p, q, r, s, t, u, v]]
+    a: [[$add, h, g, p, q, r, s, t, u, v]]
 instances:
   i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}

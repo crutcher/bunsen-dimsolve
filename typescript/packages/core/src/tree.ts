@@ -23,7 +23,7 @@ function membershipKeys(m: MembershipTree): Record<string, ResultData> {
     const v = m[k];
     if (v !== undefined) out[k] = v.value;
   }
-  if (m.latent !== undefined) out.latent = m.latent.value;
+  if (m.witness !== undefined) out.witness = m.witness.value;
   return out;
 }
 

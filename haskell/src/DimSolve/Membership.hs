@@ -43,6 +43,11 @@ module DimSolve.Membership (
     fromWritten,
     toWritten,
 
+    -- * Witnesses
+    Witness (..),
+    witnessWord,
+    parseWitness,
+
     -- * Named classes
     namedClasses,
     resugar,
@@ -107,8 +112,6 @@ data Membership = Membership
     -- ^ The upper limit, if any.
     , membershipExcluded :: Maybe Rational
     -- ^ The excluded value, if any: @ne@.
-    , membershipLatent :: Bool
-    -- ^ Whether the variable is latent (#5). Only a variable's can be.
     }
     deriving stock (Eq, Show)
 
@@ -118,7 +121,7 @@ data Membership = Membership
 [False,True,False,True]
 -}
 member :: Membership -> Rational -> Bool
-member (Membership d res lo hi ex _) q = inDomain && inResidue && above lo && below hi && ex /= Just q
+member (Membership d res lo hi ex) q = inDomain && inResidue && above lo && below hi && ex /= Just q
   where
     integral = denominator q == 1
     inDomain = d == Rationals || integral
@@ -141,7 +144,7 @@ and its residue class refines the second's. Every member of the first is then a
 member of the second. The test is not complete: @{int, gt: 0}@ does not lie
 within @{int, ge: 1}@ key by key, though the two hold the same values.
 
->>> let m d lo ex = Membership d Nothing lo Nothing ex False
+>>> let m d lo ex = Membership d Nothing lo Nothing ex
 >>> within dimMembership (m Rationals Nothing (Just 0))
 True
 >>> within (m Integers (Just (Exclusive 0)) Nothing) dimMembership
@@ -169,7 +172,7 @@ within a b = domain && lower && upper && excluded && residue
 
 -- | The implicit membership of every dim position: ℤ ∩ [1, ∞).
 dimMembership :: Membership
-dimMembership = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing False
+dimMembership = Membership Integers Nothing (Just (Inclusive 1)) Nothing Nothing
 
 -- | A membership as written, each key's value as read.
 data Written = Written
@@ -189,8 +192,8 @@ data Written = Written
     -- ^ @mod@.
     , writtenRem :: Maybe Rational
     -- ^ @rem@.
-    , writtenLatent :: Maybe Bool
-    -- ^ @latent@.
+    , writtenWitness :: Maybe Text
+    -- ^ @witness@: the word as written, which 'fromWritten' checks.
     }
     deriving stock (Eq, Show)
 
@@ -198,11 +201,11 @@ data Written = Written
 onlyDomain :: Text -> Written
 onlyDomain d = Written d Nothing Nothing Nothing Nothing Nothing Nothing Nothing Nothing
 
--- | What a membership belongs to, which decides whether it may be latent.
+-- | What a membership belongs to, which decides whether it may have a @witness@.
 data Owner
     = -- | A parameter.
       InParams
-    | -- | A variable: the only owner that may be latent.
+    | -- | A variable: the only owner that may have a @witness@.
       InForSome
     | -- | A sym.
       InLet
@@ -221,20 +224,27 @@ that break it, each once, in the order of @spec/format.md@'s membership table:
 * @mod@, if the domain is @rat@, or it is not an integer ≥ 1;
 * @rem@, if the domain is @rat@, or there is no @mod@, or it is not an integer,
   or, when @mod@ is well formed, it is not in [0, @mod@);
-* @latent@, if the owner is not 'InForSome'.
+* @witness@, if the owner is not 'InForSome', or its word is not @public@ or
+  @internal@ ('parseWitness').
+
+The membership itself holds no witness: a variable's is its own key, read
+with 'parseWitness', or else the default by its origin, which resolve decides
+(@spec/format.md@, Membership).
 
 >>> let both = Just 0
->>> fromWritten InLet ((onlyDomain "rat"){writtenGe = both, writtenGt = both, writtenMod = Just 2, writtenLatent = Just False})
-Left ["gt","mod","latent"]
+>>> fromWritten InLet ((onlyDomain "rat"){writtenGe = both, writtenGt = both, writtenMod = Just 2, writtenWitness = Just "internal"})
+Left ["gt","mod","witness"]
+>>> fromWritten InForSome ((onlyDomain "int"){writtenWitness = Just "hidden"})
+Left ["witness"]
 >>> fromWritten InParams ((onlyDomain "int_ge_1"){writtenGt = Just 3, writtenLe = Just 9})
 Left ["gt"]
 -}
 fromWritten :: Owner -> Written -> Either [Text] Membership
 fromWritten owner w = case problems of
-    [] -> Right (Membership domain residue lower upper ne (lat == Just True))
+    [] -> Right (Membership domain residue lower upper ne)
     _ -> Left problems
   where
-    (clashes, Written d ge gt le lt ne md rm lat) = expand w
+    (clashes, Written d ge gt le lt ne md rm wit) = expand w
     domainOf = case d of
         "int" -> Just Integers
         "rat" -> Just Rationals
@@ -249,7 +259,7 @@ fromWritten owner w = case problems of
                     , "lt" `when'` (isJust le && isJust lt)
                     , "mod" `when'` (isJust domainOf && isJust md && modBroken)
                     , "rem" `when'` (isJust domainOf && isJust rm && remBroken)
-                    , "latent" `when'` (isJust lat && owner /= InForSome)
+                    , "witness" `when'` (isJust wit && (owner /= InForSome || isNothing (wit >>= parseWitness)))
                     ]
     when' k c = if c then Just k else Nothing
     modBroken = domainOf == Just Rationals || isNothing modulus
@@ -272,7 +282,7 @@ fromWritten owner w = case problems of
 
 -- | The keys of a membership, in the order of @spec/format.md@'s table.
 keyOrder :: [Text]
-keyOrder = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "latent"]
+keyOrder = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem", "witness"]
 
 {- | The named classes, in the order of @spec/format.md@'s table: each name, and
 what it is short for.
@@ -328,7 +338,7 @@ first class in 'namedClasses' whose domain and keys the membership holds, with
 its other keys beside it. Expanding it gives back the same membership.
 
 >>> resugar ((onlyDomain "int"){writtenGe = Just 1, writtenLe = Just 64})
-Written {writtenDomain = "int_ge_1", writtenGe = Nothing, writtenGt = Nothing, writtenLe = Just (64 % 1), writtenLt = Nothing, writtenNe = Nothing, writtenMod = Nothing, writtenRem = Nothing, writtenLatent = Nothing}
+Written {writtenDomain = "int_ge_1", writtenGe = Nothing, writtenGt = Nothing, writtenLe = Just (64 % 1), writtenLt = Nothing, writtenNe = Nothing, writtenMod = Nothing, writtenRem = Nothing, writtenWitness = Nothing}
 >>> writtenDomain (resugar ((onlyDomain "rat"){writtenGe = Just 2}))
 "rat"
 -}
@@ -353,7 +363,7 @@ resugar w = fromMaybe w (listToMaybe [named n c | (n, c) <- namedClasses, fits c
 with its @rem@ only when it is not 0.
 -}
 toWritten :: Membership -> Written
-toWritten (Membership d res lo hi ex lat) =
+toWritten (Membership d res lo hi ex) =
     Written
         { writtenDomain = case d of
             Integers -> "int"
@@ -365,7 +375,7 @@ toWritten (Membership d res lo hi ex lat) =
         , writtenNe = ex
         , writtenMod = fromInteger . residueModulus <$> res
         , writtenRem = fromInteger <$> (res >>= nonZero . residueRemainder)
-        , writtenLatent = if lat then Just True else Nothing
+        , writtenWitness = Nothing
         }
   where
     nonZero r = if r == 0 then Nothing else Just r
@@ -375,3 +385,36 @@ toWritten (Membership d res lo hi ex lat) =
     exclusive = \case
         Just (Exclusive a) -> Just a
         _ -> Nothing
+
+{- | Whether a variable's value is given back to the caller (@spec/format.md@,
+Membership, @witness@).
+-}
+data Witness
+    = {- | In every accepted invocation's witness, and so determined by the
+      parameters and the accepted shapes.
+      -}
+      Public
+    | {- | Never in a witness, even by name. The rounds bind it where they can;
+      where they don't, only its existence is asserted (@spec/levels.md@,
+      @latent@).
+      -}
+      Internal
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+{- | A witness's word, as @witness@ writes it.
+
+>>> map witnessWord [minBound .. maxBound]
+["public","internal"]
+-}
+witnessWord :: Witness -> Text
+witnessWord = \case
+    Public -> "public"
+    Internal -> "internal"
+
+{- | The witness a word names, if it names one.
+
+>>> map parseWitness ["public", "internal", "latent"]
+[Just Public,Just Internal,Nothing]
+-}
+parseWitness :: Text -> Maybe Witness
+parseWitness w = lookup w [(witnessWord x, x) | x <- [minBound .. maxBound]]

@@ -1,6 +1,6 @@
-# Affine nodes over latent variables. rows, 2h + 1 with h ≥ 1, and cols,
+# Affine nodes over internal variables. rows, 2h + 1 with h ≥ 1, and cols,
 # 14 - 3w with w ≤ 4, a negative coefficient on an upper bound, each read
-# one latent variable once, so L1's inversion binds it from its dim before
+# one internal variable once, so L1's inversion binds it from its dim before
 # anything is sealed: it is computed and checked, and never in a witness.
 # mix, 2p + 6q + 1, reads two, so the rounds leave them unbound, and its
 # dim seals it: a sealed affine node. p is unbounded, and 2 divides 6, so
@@ -10,10 +10,10 @@
 # and mix, at the sealed node, with 8.
 contract:
   for_some:
-    h: {domain: int, ge: 1, latent: true}
-    w: {domain: int, le: 4, latent: true}
-    p: {domain: int, latent: true}
-    q: {domain: int, ge: 1, le: 3, latent: true}
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, le: 4, witness: internal}
+    p: {domain: int, witness: internal}
+    q: {domain: int, ge: 1, le: 3, witness: internal}
   let:
     rows: [$add, [$mul, 2, h], 1]
     cols: [$sub, 14, [$mul, 3, w]]

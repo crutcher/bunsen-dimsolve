@@ -69,7 +69,7 @@ instances:
 invocations:
   fits:
     outcome: accepted
-    witness: {b: 2, h_win: 4, w_win: 4, c: 16}
+    witness: {b: 2, h_win: 4, c: 16}
     shapes:
       x: [2, 130, 130, 16]
       t: [2, 12, 16]

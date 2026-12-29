@@ -101,7 +101,7 @@ impl fmt::Display for Level {
 pub enum Extension {
     /// Systems of pure products of unknowns.
     Monomial,
-    /// Latent `for_some` variables.
+    /// Internal `for_some` variables the rounds leave unbound.
     Latent,
     /// Stride-interval propagation.
     Propagate,

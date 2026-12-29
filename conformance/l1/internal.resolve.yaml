@@ -1,0 +1,37 @@
+# Resolve's output for internal.yaml.
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+  variables:
+    h: {domain: int}
+    u: {domain: int, witness: internal}
+  accepts: {a: 1}
+  syms: []
+  terms:
+    "rules.r.$eq[0]":
+      apply: $mul
+      args: [k, u]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: h}
+    - {at: rules.r, left: {term: "rules.r.$eq[0]"}, right: h}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
+    - {at: for_some.u, of: u, membership: {domain: int}}
+  requirements: []
+  instances:
+    zero: {k: 0}
+    two: {k: 2}
+  invocations:
+    even:
+      instance: two
+      shapes:
+        a: [6]
+    odd:
+      instance: two
+      shapes:
+        a: [5]

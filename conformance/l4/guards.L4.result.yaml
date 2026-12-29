@@ -30,6 +30,6 @@ invocations:
       - {check: determinacy, at: "rules.r.$eq[1]"}
   level:
     outcome: accepted
-    witness: {k: 0, n: 0}
+    witness: {k: 0}
     shapes:
       x: [5]

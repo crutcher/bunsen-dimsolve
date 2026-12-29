@@ -25,9 +25,16 @@
 //! one over bound values alone is a check. So `x: [h, w, [$max, h, w]]` is
 //! solved at L0, with `x₂` a check.
 //!
-//! When the rounds leave a variable unbound, the determination is beyond
+//! An internal variable ([`Witness::Internal`]) is an unknown as a public one
+//! is, and the rounds bind it where they can; only its value is never given
+//! back. This implementation has no `latent` extension, so a contract whose
+//! rounds leave an internal variable unbound is beyond profile, needing the
+//! level and `latent` (`spec/levels.md`, `latent`).
+//!
+//! When the rounds leave an unknown unbound, the determination is beyond
 //! profile when an equation that defines no variable reads an unbound one
-//! through a term above the level: it needs that term's level. Otherwise, at
+//! through a term above the level: it needs that term's level. Otherwise, it
+//! is beyond profile when an internal variable is unbound. Otherwise, at
 //! L0, which can't tell an undetermined contract from one that needs
 //! inversion, it needs L1 (`spec/format.md`, The determination's outcome).
 //! From L1 it is `undetermined` when the Dulmage–Mendelsohn decomposition of
@@ -64,7 +71,10 @@ use crate::{
     },
     expr::Rel,
     invert::try_define,
-    membership::Membership,
+    membership::{
+        Membership,
+        Witness,
+    },
     path::Path,
     profile::{
         Extension,
@@ -106,10 +116,10 @@ pub fn implemented_profile() -> Profile {
 /// The determination's outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Determination {
-    /// The parameters and the accepted shapes determine every determined
-    /// variable.
+    /// The parameters and the accepted shapes determine every variable,
+    /// public and internal.
     Solvable(Reference),
-    /// Some determined variables are never determined: `free`, sorted.
+    /// Some public variables are never determined: `free`, sorted.
     Undetermined {
         /// The free variables' names, sorted.
         free: Vec<String>,
@@ -349,12 +359,6 @@ pub fn try_determine(
     if !profile.within(&implemented_profile()) {
         return Err(Unsupported(profile.clone()));
     }
-    if let Some((needs, at)) = latent_profile(sys, profile) {
-        return Ok(Determination::BeyondProfile {
-            needs,
-            at: Some(at),
-        });
-    }
     Ok(rounds(sys, profile.level()))
 }
 
@@ -369,26 +373,6 @@ pub fn determine(
     profile: &Profile,
 ) -> Determination {
     try_determine(sys, profile).unwrap_or_else(|e| panic!("{e}"))
-}
-
-/// The profile a latent variable needs, when the profile lacks `latent`: the
-/// first latent variable in path order, and the profile with `latent`, from L2.
-fn latent_profile(
-    sys: &System,
-    profile: &Profile,
-) -> Option<(Profile, Path)> {
-    if profile.has(Extension::Latent) {
-        return None;
-    }
-    let v = sys
-        .vars
-        .iter()
-        .filter(|v| v.latent)
-        .min_by(|a, b| a.at.cmp(&b.at))?;
-    Some((
-        Profile::new(profile.level().max(Level::L2), [Extension::Latent]),
-        v.at.clone(),
-    ))
 }
 
 /// The level that introduces a term's operator, when it applies one: `$if` is
@@ -641,7 +625,7 @@ fn rounds(
             break;
         }
         let candidate = |u: Unknown| match u {
-            Unknown::Var(v) => !sys.vars[v.0].latent,
+            Unknown::Var(_) => true,
             Unknown::Part(..) => joined,
         };
         // One round of inversion.
@@ -749,25 +733,45 @@ fn rounds(
         .collect();
     rule_checks.sort_by(|a, b| sys.rules[a.0].relation.at.cmp(&sys.rules[b.0].relation.at));
 
-    let unbound = |u: Unknown| match u {
-        Unknown::Var(v) => !sys.vars[v.0].latent && !st.is_bound(u),
+    // Every unknown left unbound, internal variables among them, and the
+    // public variables and parts alone, which the under-determined part
+    // considers.
+    let left_unbound = |u: Unknown| match u {
+        Unknown::Var(_) => !st.is_bound(u),
         Unknown::Part(..) => joined && !st.is_bound(u),
     };
-    let first_unbound = sys
-        .vars
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| unbound(Unknown::Var(VarId(*i))))
-        .map(|(_, v)| &v.at)
-        .min();
-    if let Some(at) = first_unbound {
+    let unbound = |u: Unknown| match u {
+        Unknown::Var(v) => sys.vars[v.0].witness == Witness::Public && left_unbound(u),
+        Unknown::Part(..) => left_unbound(u),
+    };
+    let first_unbound = |pick: &dyn Fn(Unknown) -> bool| {
+        sys.vars
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| pick(Unknown::Var(VarId(*i))))
+            .map(|(_, v)| &v.at)
+            .min()
+    };
+    let first_internal = first_unbound(&|u| left_unbound(u) && !unbound(u));
+    if first_internal.is_some() || first_unbound(&unbound).is_some() {
         let left = unused(|_| true);
-        if let Some((needs, at)) = stuck_above(sys, level, &unbound, &left) {
+        if let Some((needs, at)) = stuck_above(sys, level, &left_unbound, &left) {
             return Determination::BeyondProfile {
                 needs: Profile::of_level(needs),
                 at: Some(at),
             };
         }
+    }
+    // Without `latent`, an internal variable left unbound is beyond profile,
+    // decided before the under-determined part (`spec/levels.md`, `latent`).
+    if let Some(at) = first_internal {
+        return Determination::BeyondProfile {
+            needs: Profile::new(level.max(Level::L2), [Extension::Latent]),
+            at: Some(at.clone()),
+        };
+    }
+    if let Some(at) = first_unbound(&unbound) {
+        let left = unused(|_| true);
         let unknowns: Vec<Unknown> = all_unknowns(sys)
             .into_iter()
             .filter(|u| unbound(*u))
@@ -1154,13 +1158,57 @@ contract:
                 at: Some(Path::contract().key("for_some").key("d")),
             }
         );
-        let latent = determination(
-            "contract: {for_some: {b: {domain: int}, g: {domain: int, latent: true}}, accepts: {a: [b]}}",
+        // `g` is named in no dim, so it is internal, and nothing binds it.
+        let internal = determination(
+            "contract: {for_some: {b: {domain: int}, g: {domain: int}}, accepts: {a: [b]}}",
         );
+        assert_eq!(
+            internal,
+            Determination::BeyondProfile {
+                needs: Profile::new(Level::L2, [Extension::Latent]),
+                at: Some(Path::contract().key("for_some").key("g")),
+            }
+        );
+    }
+
+    #[test]
+    fn the_rounds_bind_an_internal_variable_as_any_other() {
+        // `gh` from t[0], then `gw` by inversion from t[1]: L1 needs no
+        // `latent`.
+        let text =
+            "contract: {for_some: {b: {domain: int}, gh: {domain: int, ge: 1, witness: internal},
+            gw: {domain: int, ge: 1, witness: internal}}, accepts: {t: [gh, [$mul, gh, gw], b]}}";
+        let Determination::Solvable(r) = at_l1(text) else {
+            panic!("solvable at L1")
+        };
+        assert_eq!(r.rounds.len(), 2);
+        // At L0 `gw` is left unbound, and needs `latent`.
         assert!(matches!(
-            latent,
+            determination(text),
             Determination::BeyondProfile { needs, .. } if needs.has(Extension::Latent)
         ));
+    }
+
+    #[test]
+    fn an_internal_variable_left_unbound_comes_before_the_under_determined_part() {
+        // `h` and `w` are public and under-determined; `g` is internal, read
+        // by nothing, and unbound, so the contract is beyond profile, not
+        // `undetermined`.
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}, g: {domain: int}},
+            accepts: {a: [[$add, h, w]]}}";
+        assert!(matches!(
+            at_l1(text),
+            Determination::BeyondProfile { needs, at: Some(at) }
+                if needs.has(Extension::Latent) && at.to_string() == "for_some.g"
+        ));
+        // Without `g`, it is `undetermined`, and `free` holds public variables.
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$add, h, w]]}}";
+        assert_eq!(
+            at_l1(text),
+            Determination::Undetermined {
+                free: vec!["h".to_string(), "w".to_string()]
+            }
+        );
     }
 
     #[test]
@@ -1208,8 +1256,8 @@ contract:
         let pow = "contract: {for_some: {h: {domain: int}}, let: {sq: [$pow, h, 2]}, accepts: {x: [[$add, sq, 1]]}}";
         assert_eq!(beyond(pow), (Level::L5, "accepts.x[0]".to_string()));
         // A comparison rule, the only rule that reads h, is a check, never
-        // an equation: nothing is stuck, and h needs L1.
-        let rel = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, rules: {r: [$lt, h, w]}, accepts: {x: [w]}}";
+        // an equation: nothing is stuck, and h, public, needs L1.
+        let rel = "contract: {for_some: {h: {domain: int, witness: public}, w: {domain: int}}, rules: {r: [$lt, h, w]}, accepts: {x: [w]}}";
         assert_eq!(beyond(rel), (Level::L1, "for_some.h".to_string()));
         // The first stuck equation in path order: L4 splits the `$abs`, which
         // binds w.
@@ -1290,16 +1338,17 @@ instances: {}
 
     #[test]
     fn undetermined_names_the_under_determined_part() {
-        // h and w occur only in their sum; z is defined from h by a rule.
-        let text = "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}, rules: {same: [$eq, z, h]}, accepts: {a: [b, [$add, h, w]]}}";
+        // h and w occur only in their sum; z, public, is defined from h by a
+        // rule.
+        let text = "contract: {for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int, witness: public}}, rules: {same: [$eq, z, h]}, accepts: {a: [b, [$add, h, w]]}}";
         assert_eq!(
             at_l1(text),
             Determination::Undetermined {
                 free: vec!["h".into(), "w".into(), "z".into()]
             }
         );
-        // A variable read by no equation at all.
-        let text = "contract: {for_some: {b: {domain: int}, g: {domain: int}}, accepts: {a: [b]}}";
+        // A public variable read by no equation at all.
+        let text = "contract: {for_some: {b: {domain: int}, g: {domain: int, witness: public}}, accepts: {a: [b]}}";
         assert_eq!(
             at_l1(text),
             Determination::Undetermined {
@@ -1465,6 +1514,36 @@ contract:
             let at_l1 = determine(&sys, &l1());
             if matches!(at_l1, Determination::Solvable(_)) {
                 prop_assert_eq!(determine(&sys, &Profile::of_level(Level::L2)), at_l1);
+            }
+        }
+
+        /// The witness marks don't change what the rounds bind: with every
+        /// variable public, and with the marks resolve gives, a contract is
+        /// solvable at a level in both or in neither, with the same
+        /// determination.
+        #[test]
+        fn the_rounds_bind_internal_variables_as_public_ones(
+            text in prop_oneof![
+                crate::testing::case(),
+                crate::testing::blocks(),
+                crate::testing::quasi(),
+            ],
+            level in prop::sample::select(vec![Level::L0, Level::L1, Level::L2, Level::L3]),
+        ) {
+            let Ok(case) = read_case(&text) else { return Ok(()) };
+            let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
+            let sys = resolved.system;
+            let mut public = sys.clone();
+            for v in &mut public.vars {
+                v.witness = Witness::Public;
+            }
+            let profile = Profile::of_level(level);
+            let marked = determine(&sys, &profile);
+            let all_public = determine(&public, &profile);
+            if matches!(marked, Determination::Solvable(_))
+                || matches!(all_public, Determination::Solvable(_))
+            {
+                prop_assert_eq!(&all_public, &marked, "{}", text);
             }
         }
 

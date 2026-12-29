@@ -76,7 +76,7 @@ genMembership =
         <*> maybeOf genRational
         <*> maybeOf genRational
         <*> maybeOf genRational
-        <*> maybeOf (elements [False, True])
+        <*> maybeOf (elements ["public", "internal", "hidden"])
   where
     maybeOf g = oneof [pure Nothing, Just <$> g]
 
@@ -147,13 +147,13 @@ docCase (Case c is ks) =
         | otherwise = DNumber ("\"" <> renderNumber q <> "\"")
     expr = DExpr . renderExpr
     membership m = DRecord (membershipFields m)
-    membershipFields (Written d ge gt le lt ne md rm lat) =
+    membershipFields (Written d ge gt le lt ne md rm wit) =
         [("domain", DWord d)]
             <> concat
                 [ [(k, number q) | Just q <- [v]]
                 | (k, v) <- zip ["ge", "gt", "le", "lt", "ne", "mod", "rem"] [ge, gt, le, lt, ne, md, rm]
                 ]
-            <> [("latent", DWord (if b then "true" else "false")) | Just b <- [lat]]
+            <> [("witness", DWord w) | Just w <- [wit]]
     definition (Definition e m) = case m of
         Nothing -> expr e
         Just m' -> DRecord (("be", expr e) : membershipFields m')
@@ -265,7 +265,8 @@ tests =
                                 ]
                         (lookupName "area" (contractLet c) >>= definitionMembership >>= writtenLe)
                             @?= Just 1048576
-                        (lookupName "gh" (contractForSome c) >>= writtenLatent) @?= Just True
+                        (lookupName "gh" (contractForSome c) >>= writtenWitness) @?= Just "internal"
+                        (lookupName "w_win" (contractForSome c) >>= writtenWitness) @?= Nothing
                         (caseInstances p >>= lookupName "base" >>= lookupName "scale")
                             @?= Just (3 % 2)
                         map (nameText . fst) (caseInvocations p)
@@ -340,9 +341,12 @@ tests =
                     ["$case.invocations.k.shapes: wrong_kind"]
                 hasProblems
                     ( contractOf
-                        ["for_some: {c: {domain: int, latent: 'yes'}}", "accepts: {a: [{b: 1}, [$neg, {b: 1}]]}"]
+                        ["for_some: {c: {domain: int, witness: true}}", "accepts: {a: [{b: 1}, [$neg, {b: 1}]]}"]
                     )
-                    ["accepts.a[0]: wrong_kind", "accepts.a[1].$neg[0]: wrong_kind", "for_some.c.latent: wrong_kind"]
+                    ["accepts.a[0]: wrong_kind", "accepts.a[1].$neg[0]: wrong_kind", "for_some.c.witness: wrong_kind"]
+                hasProblems
+                    (contractOf ["for_some: {c: {domain: int, latent: true}}", "accepts: {a: [c]}"])
+                    ["for_some.c.latent: unknown_key"]
             , testCase "unknown_key" $ do
                 hasProblems (withBase "extra: 1") ["$case.extra: unknown_key"]
                 hasProblems

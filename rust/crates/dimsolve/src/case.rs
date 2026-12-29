@@ -81,8 +81,8 @@ pub struct MembershipDecl {
     pub modulus: Option<Located<Rat>>,
     /// `rem`.
     pub rem: Option<Located<Rat>>,
-    /// `latent`: a YAML bool.
-    pub latent: Option<Located<bool>>,
+    /// `witness`: a word, `public` or `internal` when it is well formed.
+    pub witness: Option<Located<String>>,
 }
 
 /// A `let` entry: its expression, and its membership when it is written as a

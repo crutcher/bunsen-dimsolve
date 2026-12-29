@@ -114,6 +114,30 @@ export interface ParamDecl {
   readonly membership: Membership;
 }
 
+/**
+ * Whether a `for_some` variable's value is given back to the caller (spec/format.md, `witness`): a **public**
+ * variable's value is in every accepted invocation's witness; an **internal** variable's never is, even by name.
+ *
+ * @example
+ * ```ts
+ * const w: WitnessState = "internal";
+ * ```
+ */
+export type WitnessState = "public" | "internal";
+
+/**
+ * Whether a word is a {@link WitnessState}.
+ *
+ * @example
+ * ```ts
+ * isWitnessState("internal"); // true
+ * isWitnessState("hidden"); // false
+ * ```
+ */
+export function isWitnessState(word: string): word is WitnessState {
+  return word === "public" || word === "internal";
+}
+
 /** A `for_some` variable. */
 export interface VarDecl {
   /** Its name. */
@@ -122,8 +146,11 @@ export interface VarDecl {
   readonly at: Path;
   /** Its membership. */
   readonly membership: Membership;
-  /** Whether it is latent: only its existence is asserted. */
-  readonly latent: boolean;
+  /**
+   * Whether it is public or internal, written or by default: public when named in a dim of `accepts` or `yields`.
+   * An internal variable is bound by the rounds where they can, and is never in a witness.
+   */
+  readonly witness: WitnessState;
 }
 
 /** A `let` sym. */

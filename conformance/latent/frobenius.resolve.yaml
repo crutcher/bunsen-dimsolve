@@ -3,8 +3,8 @@ outcome: valid
 system:
   params: {}
   variables:
-    h: {domain: int, ge: 1, latent: true}
-    w: {domain: int, ge: 1, latent: true}
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, ge: 1, witness: internal}
   accepts: {t: 1}
   syms:
     - {name: s, be: {term: let.s}, time: call}

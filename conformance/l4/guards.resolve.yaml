@@ -4,7 +4,7 @@ system:
   params: {}
   variables:
     k: {domain: int}
-    n: {domain: int}
+    n: {domain: int, witness: internal}
   accepts: {x: 1}
   syms: []
   terms:

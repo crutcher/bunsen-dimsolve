@@ -10,8 +10,8 @@
  * no value is passed over: an implied rule or a bound inside them fails, and is reported.
  *
  * Then the determination's inversions and blocks (determine.ts) are settled on the values: when a determinacy
- * condition fails, or a block condition's block is singular, the instance is undetermined, with the variables whose
- * defining equation or block needs it free, and those defined from them, directly or not, through a division's
+ * condition fails, or a block condition's block is singular, the instance is undetermined, with the public variables
+ * whose defining equation or block needs it free, and those defined from them, directly or not, through a division's
  * quotient and remainder too, which are never named free; else, when a quotient whose divisor is solved for must take
  * the value 0 under these values, no input can be accepted, and the instance is vacuous, at the first such quotient in
  * path order. These are settled over the determination's opened system (divisions.ts).
@@ -189,8 +189,13 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
         grew = true;
       }
     }
-    // A quotient or a remainder is never free: `free` names variables (spec/levels.md, L3: Results).
-    return { outcome: "undetermined", free: [...free].filter(isVariableKey).sort(compareText) };
+    // A quotient or a remainder is never free, nor is an internal variable: `free` names public variables
+    // (spec/format.md, An instance's outcome).
+    const internal = new Set(system.variables.filter((v) => v.witness === "internal").map((v) => v.name));
+    return {
+      outcome: "undetermined",
+      free: [...free].filter((k) => isVariableKey(k) && !internal.has(k)).sort(compareText),
+    };
   }
 
   // The value a quotient must take, where its divisor is solved for and that value is known here.

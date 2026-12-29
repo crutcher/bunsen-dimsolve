@@ -67,7 +67,7 @@ const arbMembershipTree: fc.Arbitrary<MembershipTree> = fc
       ne: arbRat,
       mod: arbRat,
       rem: arbRat,
-      latent: fc.boolean(),
+      witness: fc.constantFrom("public", "internal", "hidden"),
     },
     { requiredKeys: ["domain"] },
   )
@@ -77,7 +77,7 @@ const arbMembershipTree: fc.Arbitrary<MembershipTree> = fc
       const v = r[k];
       if (v !== undefined) out[k] = at(v);
     }
-    if (r.latent !== undefined) out.latent = at(r.latent);
+    if (r.witness !== undefined) out.witness = at(r.witness);
     return out;
   });
 
@@ -176,7 +176,8 @@ function arbRelationText(names: readonly string[]): fc.Arbitrary<string> {
 }
 
 /**
- * The text of a case that is likely to be valid: parameters, variables, syms in `let` order, rules, a declared
+ * The text of a case that is likely to be valid: parameters, variables, each public or internal as written or by
+ * default, syms in `let` order, rules, a declared
  * requirement with guards, one or two accepted shapes, the second often with no dims, and a yielded shape over
  * them, and instances and invocations that give what they must. Its `$if`s and its powers with an exponent that is
  * not a constant give requirements under guards of every kind. Some of its numbers are near the bound, so some
@@ -198,7 +199,8 @@ export const arbCaseText: fc.Arbitrary<string> = fc
       .record({
         params: fc.tuple(...params.map(() => fc.constantFrom(...MEMBERSHIPS))),
         vars: fc.tuple(...vars.map(() => fc.constantFrom(...MEMBERSHIPS))),
-        latent: fc.boolean().map((b) => b && vars.length > 1),
+        // Each variable's `witness`: by default, or written either way.
+        witness: fc.tuple(...vars.map(() => fc.constantFrom("", "public", "internal"))),
         syms: fc.tuple(...syms.map((_, i) => fc.tuple(value(scope(i)), fc.option(fc.constantFrom(...MEMBERSHIPS))))),
         rules: fc.array(arbRelationText(all), { maxLength: 2 }),
         requires: fc.option(fc.tuple(value(all), fc.array(arbRelationText(all), { maxLength: 1 }))),
@@ -229,7 +231,8 @@ export const arbCaseText: fc.Arbitrary<string> = fc
         lines.push("  for_some:");
         vars.forEach((v, i) => {
           const m = g.vars[i] as string;
-          lines.push(`    ${v}: ${g.latent && i === vars.length - 1 ? m.replace("}", ", latent: true}") : m}`);
+          const w = g.witness[i] as string;
+          lines.push(`    ${v}: ${w === "" ? m : m.replace("}", `, witness: ${w}}`)}`);
         });
         if (syms.length > 0) {
           lines.push("  let:");

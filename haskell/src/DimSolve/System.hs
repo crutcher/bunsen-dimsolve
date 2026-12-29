@@ -53,6 +53,7 @@ module DimSolve.System (
     systemEquations,
     systemChecks,
     systemDivisions,
+    isInternal,
     Division (..),
     Defined (..),
     definedAt,
@@ -81,10 +82,11 @@ import Data.Map.Lazy qualified as Lazy
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Set (Set)
 import Data.Set qualified as Set
 import DimSolve.Eval (EvalProblem (..), OperatorError (..), applyOperator, holds)
 import DimSolve.Expr
-import DimSolve.Membership (Membership, dimMembership)
+import DimSolve.Membership (Membership, Witness (..), dimMembership)
 import DimSolve.Operand (opStep, relStep)
 import DimSolve.Path
 import DimSolve.Resolve
@@ -337,10 +339,25 @@ data System = System
     -- ^ The checks: memberships and comparison rules.
     , systemDivisions :: [Division]
     -- ^ The opened divisions.
+    , systemInternal :: Set Name
+    -- ^ The internal variables ('DimSolve.Resolve.resolvedWitnesses').
     , systemTimes :: Map Node Time
     , systemIndex :: Map Node Defined
     }
     deriving stock (Eq, Show)
+
+{- | Whether a node is an internal variable (@spec/format.md@, Membership,
+@witness@): one whose value no witness gives.
+
+>>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {r: [$eq, n, b]}, accepts: {x: [b]}}"
+>>> let system = purify (either (error . show) id (resolve =<< readCase text))
+>>> map (isInternal system . VarNode . either (error . show) id . mkName) ["b", "n"]
+[False,True]
+-}
+isInternal :: System -> Node -> Bool
+isInternal s = \case
+    VarNode v -> v `Set.member` systemInternal s
+    _ -> False
 
 {- | A node's binding time: a parameter's is 'ParameterTime'; a variable's and
 an accepted dim's 'CallTime'; a defined node's, the latest of its operands',
@@ -422,6 +439,7 @@ purify r =
             , systemEquations = dimEquations <> ruleEquations
             , systemChecks = memberChecks <> orderChecks <> requiredChecks
             , systemDivisions = []
+            , systemInternal = Set.fromList [v | (v, Internal) <- resolvedWitnesses r]
             , systemTimes = indexTimes definitions
             , systemIndex = Map.fromList [(definedNode d, d) | d <- definitions]
             }

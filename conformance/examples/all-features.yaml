@@ -1,5 +1,5 @@
 # Every feature of spec/format.md in one case: a padded, tiled feature map
-# `x`, with a token sequence `t` over latent groups. It yields a pooled,
+# `x`, with a token sequence `t` over internal groups. It yields a pooled,
 # rescaled pyramid `y`, and a shifted token map `z`. Its result under
 # L5 + latent is all-features.L5-latent.result.yaml.
 contract:
@@ -13,16 +13,16 @@ contract:
     r:      {domain: rat, ge: 0, le: 1}            # a rational knob
   for_some:
     b:     {domain: int, ge: 1}
-    h_win: {domain: int, ge: 1}
-    w_win: {domain: int, ge: 1}
+    h_win: {domain: int, ge: 1, witness: public}    # named in no dim: public only when marked
+    w_win: {domain: int, ge: 1}                     # internal by default: never in the witness
     c:     {domain: int, ge: 8, mod: 8}            # a multiple of 8
-    gh:    {domain: int, ge: 1, latent: true}      # only their product is observable
-    gw:    {domain: int, ge: 1, latent: true}
+    gh:    {domain: int, ge: 1, witness: internal}  # only their product is observable
+    gw:    {domain: int, ge: 1, witness: internal}
   let:                                             # ordered: each uses only earlier syms
     side:    [$add, [$mul, h_win, tile], [$mul, 2, pad]]          # short form: expression only
     width:   {be: [$add, [$mul, w_win, tile], [$mul, 2, pad]], domain: int, mod: 4, rem: 2}
     area:    {be: [$mul, h_win, w_win], domain: int, ge: 1, le: 1048576}  # a whole number: never quoted
-    tokens:  [$mul, gh, gw]                             # determined, though gh and gw are latent
+    tokens:  [$mul, gh, gw]                             # determined, though gh and gw are internal
     pooled:  [$ceil, [$ratio, side, stride]]
     up_h:    {be: [$mul, side, scale], domain: int}     # a rational scale must land on an integer
     pyramid: {be: [$pow, 2, levels], domain: int, ge: 1, le: 64}

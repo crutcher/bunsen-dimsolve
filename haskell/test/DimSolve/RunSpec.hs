@@ -204,7 +204,7 @@ solveEvalAt l gen = forAll gen $ \(Invoked (Planned _ values) r given) ->
                 Just o@(Accepted solution) ->
                     counterexample (show o) $
                         (outside, solutionWitness solution)
-                            === ([], Map.fromList [(v, values Map.! v) | (v, _) <- resolvedVariables r])
+                            === ([], Map.fromList [(v, values Map.! v) | v <- publicVariables r])
                 Just o -> counterexample (show o) (renderOutcome o === sortText outside)
   where
     isAccepted = \case
@@ -227,7 +227,7 @@ solveEvalCases = forAll (invokedFrom genPiecewise) $ \(Invoked (Planned _ values
             , (i, v) <- zip [0 :: Int ..] vs
             , not (member dimMembership v)
             ]
-        witness = Map.fromList [(v, values Map.! v) | (v, _) <- resolvedVariables r]
+        witness = Map.fromList [(v, values Map.! v) | v <- publicVariables r]
         outcome = outcomeAt SolveL4 r values given
         ambiguous = \case
             Just (Rejected (Failure DeterminacyKind _ Nothing :| [])) -> True
@@ -336,7 +336,7 @@ back the witness its shapes were evaluated from.
 wellInside :: Property
 wellInside = forAll genAnyInvoked $ \(Invoked (Planned _ values) r given) ->
     let outcome = outcomeAt SolveL5 r values given
-        witness = Map.fromList [(v, values Map.! v) | (v, _) <- resolvedVariables r]
+        witness = Map.fromList [(v, values Map.! v) | v <- publicVariables r]
         small q = abs (numerator q) <= 2 ^ (20 :: Int) && denominator q <= 2 ^ (20 :: Int)
      in checkCoverage
             . cover 20 (case outcome of Just (Accepted _) -> True; _ -> False) "accepted"
@@ -368,11 +368,19 @@ outcomesWith l ls = case resolve =<< readCase (B.concat [encode l' <> "\n" | l' 
   where
     encode = B.pack . map (fromIntegral . fromEnum) . T.unpack
 
+-- | The names an accepted invocation's witness gives, at a solver, for the values of the shape @t@.
+witnessNames :: Solver -> B.ByteString -> [Rational] -> Either String [Text]
+witnessNames solver text t = case resolve =<< readCase text of
+    Left ds -> Left (show (map renderDiagnostic ds))
+    Right r -> case outcomeWith solver r Map.empty [(either (error . show) id (mkName "t"), t)] of
+        Just (Accepted (ProcessSolution w _)) -> Right (map nameText (Map.keys w))
+        o -> Left (show o)
+
 -- | The solver at L5 with @latent@.
 latentSolver :: Solver
 latentSolver = fromMaybe (error "no L5 + latent solver") (solverFor (level L5 <> extension Latent))
 
-{- | A sealed product of two or three latent variables, each @{int, ge: 1}@ or
+{- | A sealed product of two or three internal variables, each @{int, ge: 1}@ or
 @{rat, gt: 0}@, sealed by a parameter: an instance is instantiated exactly
 when values of the variables give the parameter's value. The values searched
 are the integers 1 to 6 for an integer, and @p/q@ with each of @p@ and @q@ in
@@ -382,7 +390,10 @@ those, or 0, negative, or a fraction.
 sealedExists :: Property
 sealedExists = forAll gen $ \(rationals, v) ->
     let names = ["g" <> T.pack (show i) | i <- [0 .. length rationals - 1]]
-        declared isRat = if isRat then "{domain: rat, gt: 0, latent: true}" else "{domain: int, ge: 1, latent: true}"
+        declared isRat =
+            if isRat
+                then "{domain: rat, gt: 0, witness: internal}"
+                else "{domain: int, ge: 1, witness: internal}"
         text =
             T.unlines
                 [ "contract:"
@@ -496,7 +507,7 @@ tests =
                 "at L5, given a witness's shapes through powers, run gives it back, or the dims outside"
                 (solveEvalAt SolveL5 (invokedFrom genPowered))
             , testProperty
-                "a sealed product's value is accepted exactly when latent values give it"
+                "a sealed product's value is accepted exactly when internal values give it"
                 sealedExists
             , testProperty
                 "a sealed affine node accepts exactly the values its definition reaches"
@@ -535,8 +546,8 @@ tests =
                     [ "contract:"
                     , "  for_some:"
                     , "    b: {domain: int}"
-                    , "    gh: {domain: int, ge: 1, latent: true}"
-                    , "    gw: {domain: int, ge: 1, latent: true}"
+                    , "    gh: {domain: int, ge: 1, witness: internal}"
+                    , "    gw: {domain: int, ge: 1, witness: internal}"
                     , "  let: {tokens: [$mul, gh, gw]}"
                     , "  rules: {fit: [$eq, tokens, [$sub, b, 3]]}"
                     , "  accepts: {t: [b]}"
@@ -551,8 +562,8 @@ tests =
                     latentSolver
                     [ "contract:"
                     , "  for_some:"
-                    , "    p: {domain: int, latent: true}"
-                    , "    q: {domain: int, ge: 1, le: 3, latent: true}"
+                    , "    p: {domain: int, witness: internal}"
+                    , "    q: {domain: int, ge: 1, le: 3, witness: internal}"
                     , "  let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
                     , "  accepts: {t: [s]}"
                     , "invocations:"
@@ -565,7 +576,7 @@ tests =
                         T.unlines
                             [ "contract:"
                             , "  params: {n: {domain: rat}}"
-                            , "  for_some: {b: {domain: int}, p: {domain: int, latent: true}, q: {domain: int, ge: 1, latent: true}}"
+                            , "  for_some: {b: {domain: int}, p: {domain: int, witness: internal}, q: {domain: int, ge: 1, witness: internal}}"
                             , "  let: {s: [$add, [$mul, 2, p], [$mul, 6, q], 1]}"
                             , "  rules: {fit: [$eq, s, n]}"
                             , "  accepts: {t: [b]}"
@@ -583,14 +594,24 @@ tests =
                         d -> Just (T.pack (show d))
                 map refusedAt [5, 4, 1 / 2]
                     @?= [Nothing, Just "membership at let.s: 4", Just "membership at let.s: 1/2"]
-            , testCase "a witness holds no latent variable, even one the rounds bind" $
-                case resolve
-                    =<< readCase
-                        "contract: {for_some: {b: {domain: int}, gh: {domain: int, ge: 1, latent: true}}, accepts: {t: [b, gh]}}" of
-                    Left ds -> assertFailure (show (map renderDiagnostic ds))
-                    Right r -> case outcomeWith latentSolver r Map.empty [(either (error . show) id (mkName "t"), [2, 5])] of
-                        Just (Accepted (ProcessSolution w _)) -> map nameText (Map.keys w) @?= ["b"]
-                        o -> assertFailure (show o)
+            , testCase "a witness holds no internal variable, even one the rounds bind" $
+                witnessNames
+                    latentSolver
+                    "contract: {for_some: {b: {domain: int}, gh: {domain: int, ge: 1, witness: internal}}, accepts: {t: [b, gh]}}"
+                    [2, 5]
+                    @?= Right ["b"]
+            , testCase "without latent, a witness holds the public variables alone" $ do
+                let l1 = fromMaybe (error "no L1 solver") (solverFor (level L1))
+                witnessNames
+                    l1
+                    "contract: {for_some: {b: {domain: int}, n: {domain: int}}, rules: {r: [$eq, n, [$mul, 2, b]]}, accepts: {t: [b, b]}}"
+                    [2, 2]
+                    @?= Right ["b"]
+                witnessNames
+                    l1
+                    "contract: {for_some: {b: {domain: int}, n: {domain: int, witness: public}}, rules: {r: [$eq, n, [$mul, 2, b]]}, accepts: {t: [b, b]}}"
+                    [2, 2]
+                    @?= Right ["b", "n"]
             ]
         , testGroup
             "L5"

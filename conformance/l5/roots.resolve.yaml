@@ -4,7 +4,7 @@ system:
   params: {}
   variables:
     h: {domain: int, le: -1}
-    w: {domain: int}
+    w: {domain: int, witness: internal}
     c: {domain: int}
     r: {domain: rat, gt: 0}
     f: {domain: rat, ge: 0}

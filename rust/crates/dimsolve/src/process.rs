@@ -58,6 +58,7 @@ use crate::{
         Failure,
     },
     expr::Rel,
+    membership::Witness,
     path::Path,
     profile::Profile,
     rational::Rat,
@@ -435,8 +436,7 @@ impl ProcessTemplate {
             return InstanceOutcome::Refused(refusal);
         }
         if let Determination::Solvable(reference) = &self.determination {
-            let free = undetermined_under(sys, reference, &values);
-            if !free.is_empty() {
+            if let Some(free) = undetermined_under(sys, reference, &values) {
                 return InstanceOutcome::Undetermined { free };
             }
             if let Some(at) = vacuous_under(sys, reference, &values) {
@@ -616,9 +616,10 @@ pub enum InstanceOutcome<'t> {
     /// They are not.
     Refused(Refusal),
     /// They are, but a determinacy condition fails under them: the accepted
-    /// shapes don't determine these variables, by name, sorted.
+    /// shapes don't determine some variables.
     Undetermined {
-        /// The variables left free, sorted.
+        /// The public variables left free, by name, sorted: empty when every
+        /// variable left free is internal.
         free: Vec<String>,
     },
     /// No input can be accepted under them: a quotient whose divisor is
@@ -632,13 +633,14 @@ pub enum InstanceOutcome<'t> {
 /// The variables a reference leaves free under parameter values: those whose
 /// defining equation needs a determinacy condition that fails, the unknowns of
 /// each block condition that is singular under them, and those defined from
-/// them, directly or not, through quotients and remainders too; by name,
-/// sorted.
+/// them, directly or not, through quotients and remainders too. `None` when
+/// it leaves no variable free; otherwise the public ones, by name, sorted,
+/// which is empty when every variable it leaves free is internal.
 fn undetermined_under(
     sys: &System,
     reference: &Reference,
     values: &[Rat],
-) -> Vec<String> {
+) -> Option<Vec<String>> {
     let mut ev = Evaluator::with_params(sys, values);
     let mut free: BTreeSet<Unknown> = BTreeSet::new();
     for c in reference.conditions(sys) {
@@ -659,7 +661,7 @@ fn undetermined_under(
         }
     }
     if free.is_empty() {
-        return vec![];
+        return None;
     }
     // A definition reads only unknowns of earlier rounds, or of its own.
     for round in &reference.rounds {
@@ -675,15 +677,23 @@ fn undetermined_under(
             }
         }
     }
-    let mut names: Vec<String> = free
+    let vars: Vec<&crate::system::Variable> = free
         .iter()
         .filter_map(|u| match u {
-            Unknown::Var(v) => Some(sys.vars[v.0].name.clone()),
+            Unknown::Var(v) => Some(&sys.vars[v.0]),
             Unknown::Part(..) => None,
         })
         .collect();
+    if vars.is_empty() {
+        return None;
+    }
+    let mut names: Vec<String> = vars
+        .iter()
+        .filter(|v| v.witness == Witness::Public)
+        .map(|v| v.name.clone())
+        .collect();
     names.sort();
-    names
+    Some(names)
 }
 
 /// The first quotient in path order, among those whose divisor a reference
@@ -772,7 +782,8 @@ pub struct ProcessInvocation {
 /// An accepted invocation's solution: the witness and every shape, evaluated.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcessSolution {
-    /// Every determined variable's value, by name, sorted.
+    /// Every public variable's value, by name, sorted; no internal variable
+    /// appears, even by name.
     pub witness: Vec<(String, Rat)>,
     /// Every shape, accepted then yielded, in written order.
     pub shapes: Vec<(String, Vec<Rat>)>,
@@ -1066,7 +1077,7 @@ pub(crate) fn run(
             .vars
             .iter()
             .enumerate()
-            .filter(|(_, v)| !v.latent)
+            .filter(|(_, v)| v.witness == Witness::Public)
             .map(|(i, v)| {
                 let value = ev
                     .var(VarId(i))
@@ -1470,6 +1481,26 @@ contract:
     }
 
     #[test]
+    fn an_instance_that_frees_only_internal_variables_is_undetermined() {
+        // u is named in no dim, so it is internal: k = 0 frees it alone.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int}, u: {domain: int}}
+  rules: {r: [$eq, [$mul, k, u], h]}
+  accepts: {a: [h]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[2]), "instantiated");
+        assert!(matches!(
+            t.instantiate(vec![Rat::from(0)]),
+            InstanceOutcome::Undetermined { free } if free.is_empty()
+        ));
+    }
+
+    #[test]
     fn requirements_of_inversion_are_checked_at_their_binding_time() {
         // tile, a parameter, is a determinacy condition; d, bound at the call,
         // is checked there; 3, a constant, is decided at determine.
@@ -1616,12 +1647,13 @@ contract:
     #[test]
     fn undetermined_instances_free_what_is_defined_from_them() {
         // h needs tile; n is defined from h by a rule, and m from n by
-        // inversion; b needs nothing.
+        // inversion; b needs nothing. n and m are marked public, so that
+        // `free` lists them.
         let (t, _) = template(
             "
 contract:
   params: {tile: {domain: int}, k: {domain: rat}}
-  for_some: {b: {domain: int}, h: {domain: rat}, n: {domain: rat}, m: {domain: rat}, q: {domain: rat}}
+  for_some: {b: {domain: int}, h: {domain: rat}, n: {domain: rat, witness: public}, m: {domain: rat, witness: public}, q: {domain: rat}}
   rules: {after: [$eq, n, [$add, h, 1]], twice: [$eq, [$mul, 2, m], n], ratio: [$eq, [$ratio, b, q], k]}
   accepts: {a: [b, [$mul, h, tile]]}
 instances: {}
@@ -1691,7 +1723,7 @@ instances: {}
             "
 contract:
   params: {k: {domain: int}, m: {domain: int}}
-  for_some: {h: {domain: rat}, w: {domain: rat}, u: {domain: rat}, z: {domain: rat}}
+  for_some: {h: {domain: rat}, w: {domain: rat}, u: {domain: rat}, z: {domain: rat, witness: public}}
   rules: {after: [$eq, z, [$add, u, 1]]}
   accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w], [$mul, u, m]]}
 instances: {}
@@ -1937,11 +1969,30 @@ contract:
         Ok(())
     }
 
+    /// The witness of every variable's value: the public variables', by
+    /// name, sorted.
+    fn public_witness(
+        sys: &System,
+        values: &[Rat],
+    ) -> Vec<(String, Rat)> {
+        let mut out: Vec<(String, Rat)> = sys
+            .vars
+            .iter()
+            .zip(values)
+            .filter(|(v, _)| v.witness == Witness::Public)
+            .map(|(v, x)| (v.name.clone(), x.clone()))
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
     /// A solve at a profile agrees with forward evaluation of the witness it
-    /// gives: every accepted dim gives back its given value, every rule
-    /// holds, every membership holds, every sym and requirement is defined,
-    /// and the yields are the solution's. And from the given values that a
-    /// chosen witness gives, the solve gives that witness back.
+    /// gives, with the internal variables' values that the reference's
+    /// definitions give: the witness is the public variables' values, every
+    /// accepted dim gives back its given value, every rule holds, every
+    /// membership holds, every sym and requirement is defined, and the yields
+    /// are the solution's. And from the given values that a chosen witness
+    /// gives, the solve gives that witness's public variables back.
     fn agrees_with_forward_evaluation(
         text: &str,
         chosen: &[i64],
@@ -1980,18 +2031,26 @@ contract:
             let InvocationOutcome::Accepted(s) = outcome else {
                 continue;
             };
-            let w: Vec<Rat> = sys
-                .vars
-                .iter()
-                .map(|v| {
-                    s.witness
-                        .iter()
-                        .find(|(n, _)| *n == v.name)
-                        .unwrap()
-                        .1
-                        .clone()
+            let Determination::Solvable(reference) = t.determination() else {
+                unreachable!()
+            };
+            let mut solve = Evaluator::with_call(
+                sys,
+                &params,
+                CallInputs {
+                    givens: &inv.shapes,
+                    defs: &reference.defs,
+                },
+            );
+            let w: Vec<Rat> = (0..sys.vars.len())
+                .map(|k| {
+                    solve
+                        .var(VarId(k))
+                        .value
+                        .expect("an accepted invocation's variables have values")
                 })
                 .collect();
+            prop_assert_eq!(&s.witness, &public_witness(sys, &w), "{}", text);
             let mut ev = Evaluator::with_witness(sys, &params, &w);
             for (k, dim) in sys.accepts[0].dims.iter().enumerate() {
                 prop_assert_eq!(
@@ -2102,10 +2161,7 @@ contract:
         }
         match i.invoke(&ProcessInvocation { shapes: givens }).unwrap() {
             InvocationOutcome::Accepted(s) => {
-                let mut expected: Vec<(String, Rat)> =
-                    sys.vars.iter().map(|v| v.name.clone()).zip(w).collect();
-                expected.sort_by(|a, b| a.0.cmp(&b.0));
-                prop_assert_eq!(s.witness, expected, "{}", text);
+                prop_assert_eq!(s.witness, public_witness(sys, &w), "{}", text);
             }
             InvocationOutcome::Rejected(fs) => prop_assert!(false, "{}: {:?}", text, fs),
         }

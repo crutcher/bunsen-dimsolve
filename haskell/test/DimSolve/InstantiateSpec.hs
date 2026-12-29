@@ -65,7 +65,7 @@ genInstance = do
             [ do
                 term <- genTerm known
                 guards <- chooseInt (0, 1) >>= \k -> vectorOf k (relation known)
-                m <- notLatent <$> genMembership
+                m <- genMembership
                 pure (name "q" i, Declared term guards (toWritten m))
             | i <- [0 .. nRequires - 1]
             ]
@@ -74,7 +74,7 @@ genInstance = do
         contract =
             Contract
                 (Just (zip params (map toWritten memberships)))
-                [(v, toWritten (Membership minBound Nothing Nothing Nothing Nothing False))]
+                [(v, toWritten (Membership minBound Nothing Nothing Nothing Nothing))]
                 [(s, Definition e Nothing) | (s, e) <- zip syms lets]
                 rules
                 requires
@@ -84,10 +84,9 @@ genInstance = do
         Left _ -> genInstance
         Right r -> (,) r . Map.fromList . zip params <$> mapM value filled
   where
-    notLatent m = m{membershipLatent = False}
     -- A membership, with a member of it.
     withAMember = do
-        m <- notLatent <$> genMembership
+        m <- genMembership
         v <- genMember m
         if member m v then pure (m, v) else withAMember
     -- Most often the member, sometimes any small value.
@@ -400,13 +399,27 @@ tests =
                         "\n"
                         [ "contract:"
                         , "  params: {k: {domain: rat}}"
-                        , "  for_some: {h: {domain: rat}, w: {domain: rat}, z: {domain: rat}, b: {domain: rat}}"
+                        , "  for_some: {h: {domain: rat}, w: {domain: rat}, z: {domain: rat, witness: public}, b: {domain: rat}}"
                         , "  rules: {r: [$eq, z, [$mul, 2, h]]}"
                         , "  accepts: {a: [[$add, h, [$mul, k, w]], [$sub, h, w], b]}"
                         , "instances: {base: {k: 2}, flat: {k: -1}}"
                         ]
                     )
                     @?= [("base", "instantiated"), ("flat", "undetermined: h, w, z")]
+            , testCase "an internal variable left free makes the instance undetermined, and is never named" $
+                settledAt
+                    SolveL1
+                    ( B.intercalate
+                        "\n"
+                        [ "contract:"
+                        , "  params: {k: {domain: rat}}"
+                        , "  for_some: {h: {domain: rat}, z: {domain: rat}}"
+                        , "  rules: {r: [$eq, [$mul, k, z], h]}"
+                        , "  accepts: {a: [h]}"
+                        , "instances: {base: {k: 2}, flat: {k: 0}}"
+                        ]
+                    )
+                    @?= [("base", "instantiated"), ("flat", "undetermined: ")]
             ]
         ]
   where

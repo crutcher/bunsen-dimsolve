@@ -2,10 +2,10 @@
 contract:
   for_some:
     b: {domain: int}
-    gh: {domain: rat, gt: 0, latent: true}
-    gw: {domain: int, ge: 1, latent: true}
-    gd: {domain: int, ge: 1, latent: true}
-    ge: {domain: int, ge: 1, latent: true}
+    gh: {domain: rat, gt: 0, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+    gd: {domain: int, ge: 1, witness: internal}
+    ge: {domain: int, ge: 1, witness: internal}
   rules: {half: [$eq, [$mul, gd, ge], [$ratio, b, 2]]}
   accepts:
     t: [b, [$mul, gh, gw]]

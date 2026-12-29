@@ -27,17 +27,18 @@ import type { At } from "./read.js";
 import type { InstanceGiven, InvocationGiven, NameKind, ResolvedCase, ResolveOutcome } from "./resolve.js";
 import type { ResultData, ResultMap } from "./result.js";
 import { arityOk, isOperator, isRelation, type Relation, VALUE_OPERATORS, type ValueOperator } from "./syntax.js";
-import type {
-  ParamDecl,
-  Rel,
-  Requirement,
-  RequiresDecl,
-  RuleDecl,
-  ShapeDecl,
-  SymDecl,
-  System,
-  Term,
-  VarDecl,
+import {
+  isWitnessState,
+  type ParamDecl,
+  type Rel,
+  type Requirement,
+  type RequiresDecl,
+  type RuleDecl,
+  type ShapeDecl,
+  type SymDecl,
+  type System,
+  type Term,
+  type VarDecl,
 } from "./system.js";
 import { problemsData } from "./tree.js";
 import type { YEntry, YNode } from "./yaml.js";
@@ -138,7 +139,10 @@ export function systemData(resolved: ResolvedCase): ResultMap {
     Object.fromEntries(xs.map((x) => [x.name, f(x)]));
   const system: Record<string, ResultData> = {
     params: named(s.params, (p) => membershipData(p.membership)),
-    variables: named(s.variables, (v) => ({ ...membershipData(v.membership), ...(v.latent ? { latent: true } : {}) })),
+    variables: named(s.variables, (v) => ({
+      ...membershipData(v.membership),
+      ...(v.witness === "internal" ? { witness: "internal" } : {}),
+    })),
     accepts: named(s.accepts, (a) => Rat.of(BigInt(a.dims.length))),
     syms: s.syms.map((sym) => ({
       name: sym.name,
@@ -408,13 +412,14 @@ export function loadSystem(file: YNode): LoadedStage {
   }));
   const variables: VarDecl[] = mapEntries(get("variables"), "system.variables").map((e) => {
     const at = `system.variables.${e.text}`;
-    const latent = field(e.value, at, "latent");
-    if (latent !== undefined && latent.kind !== "bool") fail(`${at}.latent`, "latent is a bool");
+    const written = field(e.value, at, "witness");
+    const witness = written === undefined ? "public" : text(written, `${at}.witness`);
+    if (!isWitnessState(witness)) fail(`${at}.witness`, "witness is public or internal");
     return {
       name: e.text,
       at: keyPath("for_some", e.text),
-      membership: membership(e.value, at, ["latent"]),
-      latent: latent?.kind === "bool" && latent.value,
+      membership: membership(e.value, at, ["witness"]),
+      witness,
     };
   });
   // Each accepted shape, in the order written, with its number of dims: its dims are filled from its equations.

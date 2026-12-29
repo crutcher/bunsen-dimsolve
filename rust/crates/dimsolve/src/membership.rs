@@ -5,7 +5,8 @@
 //! [`Domain`], optional bounds, an excluded value, and, for integers, a residue
 //! class. Resolve builds one from its keys as written, with
 //! [`Membership::resolve`], which expands a named class and reports
-//! `membership_form`.
+//! `membership_form`. A `for_some` variable's membership may also say whether
+//! the variable is [`Witness::Public`] or [`Witness::Internal`].
 
 use std::fmt;
 
@@ -28,6 +29,60 @@ use crate::{
     },
     rational::Rat,
 };
+
+/// Whether a `for_some` variable's value is given back to the caller
+/// (`spec/format.md`, Membership, `witness`).
+///
+/// A public variable's value is in every accepted invocation's witness; an
+/// internal variable's never is, even by name. Where a variable's entry
+/// doesn't say, a variable named in a dim of `accepts` or `yields` is public,
+/// and any other is internal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Witness {
+    /// In the witness.
+    Public,
+    /// Never in the witness.
+    Internal,
+}
+
+impl Witness {
+    /// The word for the state, as written in a case.
+    ///
+    /// ```
+    /// use dimsolve::membership::Witness;
+    ///
+    /// assert_eq!(Witness::Internal.word(), "internal");
+    /// ```
+    pub fn word(self) -> &'static str {
+        match self {
+            Witness::Public => "public",
+            Witness::Internal => "internal",
+        }
+    }
+
+    /// The state a word names, when it names one.
+    ///
+    /// ```
+    /// use dimsolve::membership::Witness;
+    ///
+    /// assert_eq!(Witness::parse("public"), Some(Witness::Public));
+    /// assert_eq!(Witness::parse("hidden"), None);
+    /// ```
+    pub fn parse(word: &str) -> Option<Witness> {
+        [Witness::Public, Witness::Internal]
+            .into_iter()
+            .find(|w| w.word() == word)
+    }
+}
+
+impl fmt::Display for Witness {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        f.write_str(self.word())
+    }
+}
 
 /// A membership's class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -346,7 +401,8 @@ impl Membership {
 
     /// Resolves a membership from its keys as written: expands a named class,
     /// and checks the membership's own rules. `in_for_some` says whether
-    /// `latent` is allowed. Gives the membership, and whether it is latent.
+    /// `witness` is allowed. Gives the membership, and the variable's
+    /// [`Witness`] when its entry writes one.
     ///
     /// # Errors
     ///
@@ -363,14 +419,14 @@ impl Membership {
     ///     "contract: {for_some: {h: {domain: int_ge_1, le: 64}}, accepts: {a: [h]}}",
     /// )
     /// .unwrap();
-    /// let (m, latent) = Membership::resolve(&case.contract.for_some[0].value, true).unwrap();
+    /// let (m, witness) = Membership::resolve(&case.contract.for_some[0].value, true).unwrap();
     /// assert_eq!(m.to_string(), "{domain: int, ge: 1, le: 64}");
-    /// assert!(!latent);
+    /// assert_eq!(witness, None);
     /// ```
     pub fn resolve(
         decl: &MembershipDecl,
         in_for_some: bool,
-    ) -> Result<(Membership, bool), Problems> {
+    ) -> Result<(Membership, Option<Witness>), Problems> {
         let mut problems = Problems::default();
         let form = |problems: &mut Problems, at: &Path| {
             problems.add(at.clone(), ProblemCode::MembershipForm)
@@ -477,15 +533,14 @@ impl Membership {
             None => {}
         }
 
-        // Latent.
-        let mut latent = false;
-        if let Some(l) = &decl.latent {
-            if in_for_some {
-                latent = l.value;
-            } else {
-                form(&mut problems, &l.at);
+        // The witness: a word, in `for_some` only.
+        let witness = decl.witness.as_ref().and_then(|w| {
+            let parsed = Witness::parse(&w.value).filter(|_| in_for_some);
+            if parsed.is_none() {
+                form(&mut problems, &w.at);
             }
-        }
+            parsed
+        });
 
         match domain {
             Some(domain) if problems.is_empty() => {
@@ -506,7 +561,7 @@ impl Membership {
                 if let Some(r) = residue {
                     m = m.with_residue(r);
                 }
-                Ok((m, latent))
+                Ok((m, witness))
             }
             _ => Err(problems),
         }
@@ -565,6 +620,42 @@ mod tests {
     }
 
     #[test]
+    fn a_variable_s_witness_is_a_word() {
+        let case = read_case(
+            "contract: {for_some: {a: {domain: int, witness: public}, b: {domain: int, witness: internal}, \
+             c: {domain: int}, d: {domain: int, witness: hidden}}, accepts: {x: [a]}}",
+        )
+        .unwrap();
+        let got: Vec<Result<Option<Witness>, Vec<String>>> = case
+            .contract
+            .for_some
+            .iter()
+            .map(|e| {
+                Membership::resolve(&e.value, true)
+                    .map(|(_, w)| w)
+                    .map_err(|ps| ps.iter().map(|p| p.at.to_string()).collect())
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                Ok(Some(Witness::Public)),
+                Ok(Some(Witness::Internal)),
+                Ok(None),
+                Err(vec!["for_some.d.witness".to_string()]),
+            ]
+        );
+    }
+
+    #[test]
+    fn witness_words_round_trip() {
+        for w in [Witness::Public, Witness::Internal] {
+            assert_eq!(Witness::parse(w.word()), Some(w));
+            assert_eq!(w.to_string(), w.word());
+        }
+    }
+
+    #[test]
     fn named_classes_expand() {
         let got = resolve_params(
             "{a: {domain: int_ge_1, le: 64}, b: {domain: rat_ne_0, gt: 1}, c: {domain: int_ge_0, mod: 4, rem: 2}}",
@@ -584,7 +675,7 @@ mod tests {
         let got = resolve_params(
             "{p: {domain: real}, q: {domain: rat, mod: 2}, r: {domain: int, gt: 0, ge: 1}, \
              s: {domain: int, rem: 1}, t: {domain: int, mod: 4, rem: 4}, u: {domain: int_ge_1, ge: 2}, \
-             v: {domain: int, latent: true}, w: {domain: int, mod: 1/2}, x: {domain: int_ge_1, gt: 0}}",
+             v: {domain: int, witness: internal}, w: {domain: int, mod: 1/2}, x: {domain: int_ge_1, gt: 0}}",
         );
         let errs: Vec<Vec<String>> = got.into_iter().map(|r| r.unwrap_err()).collect();
         assert_eq!(
@@ -596,7 +687,7 @@ mod tests {
                 vec!["params.s.rem"],
                 vec!["params.t.rem"],
                 vec!["params.u.ge"],
-                vec!["params.v.latent"],
+                vec!["params.v.witness"],
                 vec!["params.w.mod"],
                 vec!["params.x.gt"],
             ]

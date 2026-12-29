@@ -47,6 +47,11 @@
  * under-determined part that holds one leaves a stride family, beyond profile, needing `propagate`. Below L3 a
  * defining equation is never a row. L0 can't tell the two apart: it is beyond profile, needing L1.
  *
+ * An internal variable is an unknown as a public one is, and the rounds bind it where they can. One they leave
+ * unbound needs the `latent` extension, which this determination doesn't implement: the contract is beyond profile,
+ * needing `latent`, decided after the check for a term above the level and before the under-determined part
+ * (spec/levels.md, `latent`). So the under-determined part, and `free`, hold only public variables.
+ *
  * @module
  */
 
@@ -66,7 +71,7 @@ import { decompose, underDetermined } from "./matching.js";
 import { Membership } from "./membership.js";
 import { compareText, type Path } from "./path.js";
 import { type Poly, RatFunc } from "./poly.js";
-import { LEVELS, type Level, levelRank, type Profile, withinProfile } from "./profile.js";
+import { LEVELS, type Level, levelRank, type Profile } from "./profile.js";
 import { operatorLevel } from "./syntax.js";
 import {
   type BindingTime,
@@ -432,11 +437,6 @@ function affineBasis(
  * ```
  */
 export function determine(system: System, profile: Profile): Determination {
-  const latent = system.variables.filter((v) => v.latent);
-  if (latent.length > 0) {
-    const needs: Profile = { level: "L2", extensions: ["latent"] };
-    if (!withinProfile(needs, profile)) return { outcome: "beyond_profile", needs, at: latent[0]?.at };
-  }
   const inverts = levelRank(profile.level) >= levelRank("L1");
   const solvesBlocks = levelRank(profile.level) >= levelRank("L2");
   const opens = levelRank(profile.level) >= levelRank("L3");
@@ -576,6 +576,13 @@ export function determine(system: System, profile: Profile): Determination {
     // level, which leaves the rounds stuck on it.
     const stuck = stuckOn(opened, profile, new Set([...unboundVars.map((v) => v.name), ...unboundParts]), open);
     if (stuck !== undefined) return stuck;
+    // An internal variable the rounds leave unbound needs `latent`, which this determination doesn't implement: that
+    // is decided before the under-determined part, since sealing may bind more.
+    const internal = unboundVars.find((v) => v.witness === "internal");
+    if (internal !== undefined) {
+      const level = levelRank(profile.level) >= levelRank("L2") ? profile.level : "L2";
+      return { outcome: "beyond_profile", needs: { level, extensions: ["latent"] }, at: internal.at };
+    }
     const names = new Set([...unboundVars.map((v) => v.name), ...(opens ? unboundParts : [])]);
     const part = unboundParts[0] === undefined ? undefined : unknownOf(unboundParts[0]);
     const first = unboundVars[0]?.at ?? (part?.kind === "part" ? part.division : undefined);

@@ -44,7 +44,7 @@ genMembership = do
     res <- case d of
         Integers -> oneof [pure Nothing, residue]
         Rationals -> pure Nothing
-    Membership d res <$> genLimit <*> genLimit <*> genExcluded <*> elements [False, True]
+    Membership d res <$> genLimit <*> genLimit <*> genExcluded
   where
     residue = do
         m <- chooseInteger (1, 12)
@@ -81,18 +81,18 @@ tests =
                 \m -> forAll (loosened m) $ \l -> within m m && within m l
         , testProperty "a member of a membership within another is a member of it" withinLaw
         , testCase "within, key by key" $
-            [ within (Membership Integers Nothing (Just (Exclusive 0)) Nothing Nothing False) dimMembership
-            , within (Membership Integers (mkResidue 4 2) Nothing Nothing Nothing False) (residueOf 2 0)
-            , within (Membership Integers (mkResidue 4 1) Nothing Nothing Nothing False) (residueOf 2 0)
-            , within (Membership Rationals Nothing (Just (Inclusive 1)) Nothing Nothing False) dimMembership
-            , within dimMembership (Membership Rationals Nothing Nothing Nothing (Just 0) False)
+            [ within (Membership Integers Nothing (Just (Exclusive 0)) Nothing Nothing) dimMembership
+            , within (Membership Integers (mkResidue 4 2) Nothing Nothing Nothing) (residueOf 2 0)
+            , within (Membership Integers (mkResidue 4 1) Nothing Nothing Nothing) (residueOf 2 0)
+            , within (Membership Rationals Nothing (Just (Inclusive 1)) Nothing Nothing) dimMembership
+            , within dimMembership (Membership Rationals Nothing Nothing Nothing (Just 0))
             ]
                 @?= [False, True, False, False, True]
         , testCase "the spec's stride-interval" $ do
-            let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing Nothing False
+            let m = Membership Integers (mkResidue 32 2) (Just (Inclusive 1)) Nothing Nothing
             filter (member m) [0 .. 70] @?= [2, 34, 66]
         , testCase "open limits" $ do
-            let m = Membership Rationals Nothing (Just (Exclusive 0)) (Just (Exclusive 4)) Nothing False
+            let m = Membership Rationals Nothing (Just (Exclusive 0)) (Just (Exclusive 4)) Nothing
             map (member m) [0, 1 % 1000, 3 / 2, 4] @?= [False, True, True, False]
         , testCase "the dims' membership" $
             map (member dimMembership) [-1, 0, 1, 1 % 2, 64] @?= [False, False, True, False, True]
@@ -115,10 +115,16 @@ tests =
                 problems InParams (residue "int" (Just 4) (Just (1 % 2))) @?= ["rem"]
             , testCase "a remainder against a broken modulus is checked only as an integer" $
                 problems InParams (residue "int" (Just 0) (Just 7)) @?= ["mod"]
-            , testCase "latent outside for_some" $ do
-                problems InParams (written "int"){writtenLatent = Just False} @?= ["latent"]
-                problems InLet (written "int"){writtenLatent = Just True} @?= ["latent"]
-                problems InForSome (written "int"){writtenLatent = Just True} @?= []
+            , testCase "witness outside for_some, or a word other than public or internal" $ do
+                problems InParams (written "int"){writtenWitness = Just "public"} @?= ["witness"]
+                problems InLet (written "int"){writtenWitness = Just "internal"} @?= ["witness"]
+                problems InRequires (written "int"){writtenWitness = Just "internal"} @?= ["witness"]
+                problems InForSome (written "int"){writtenWitness = Just "internal"} @?= []
+                problems InForSome (written "int"){writtenWitness = Just "public"} @?= []
+                problems InForSome (written "int"){writtenWitness = Just "latent"} @?= ["witness"]
+                problems InForSome (written "int"){writtenWitness = Just "Public"} @?= ["witness"]
+            , testCase "a witness's word reads back as the witness" $
+                [parseWitness (witnessWord w) | w <- [minBound .. maxBound]] @?= map Just [Public, Internal]
             , testCase "a named class expands to what it is short for" $
                 sequence
                     [fromWritten InParams (onlyDomain n) | (n, _) <- namedClasses]
@@ -156,7 +162,7 @@ genValue m =
 
 -- | A membership of the integers with only a residue class.
 residueOf :: Integer -> Integer -> Membership
-residueOf m r = Membership Integers (mkResidue m r) Nothing Nothing Nothing False
+residueOf m r = Membership Integers (mkResidue m r) Nothing Nothing Nothing
 
 -- | A membership with some of its keys left out: one that holds every member of the given one.
 loosened :: Membership -> Gen Membership

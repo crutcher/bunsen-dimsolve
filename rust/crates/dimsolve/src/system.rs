@@ -20,7 +20,10 @@ use crate::{
         Op,
         Rel,
     },
-    membership::Membership,
+    membership::{
+        Membership,
+        Witness,
+    },
     path::Path,
     rational::Rat,
 };
@@ -230,8 +233,10 @@ pub struct Variable {
     pub at: Path,
     /// Its membership.
     pub membership: Membership,
-    /// Whether it is latent.
-    pub latent: bool,
+    /// Whether its value is given back in a witness: as its entry writes it,
+    /// or by default, public when it is named in a dim of `accepts` or
+    /// `yields`, and internal otherwise (`spec/format.md`, Membership).
+    pub witness: Witness,
 }
 
 /// A `let` sym.

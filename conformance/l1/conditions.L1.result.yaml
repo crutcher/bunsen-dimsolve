@@ -33,6 +33,6 @@ instances:
 invocations:
   fits:
     outcome: accepted
-    witness: {h: 2, u: 2, v: "4/3", w: 3}
+    witness: {h: 2, w: 3}
     shapes:
       a: [4, 6]
