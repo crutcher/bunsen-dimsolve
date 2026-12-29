@@ -40,6 +40,10 @@
  * public variables the call fixes. A determination that splits nothing has one case, with no guards, and its outcome
  * is that case's.
  *
+ * With `latent`, a case's sealed nodes read their syms (determine.ts, `Seal`): a node an accepted dim seals takes
+ * the given value, and each sym's membership is its node's existence condition, so a value outside it is a
+ * `membership` failure at the node's path, and taints what reads it. The equation that seals a node is no check.
+ *
  * A `fast-reject` section stops each case at the first check that fails, whatever the taint of what it reads, and
  * gives a {@link BareRejection} unless exactly one case holds and every other is refuted: a case stopped at a failure
  * that doesn't refute it is run through, to tell. {@link invokeSection} gives a section's own outcome; {@link invoke} runs an instance's first
@@ -209,6 +213,8 @@ class Run {
     this.system = c.opened;
     this.forwardDivisions = new Set(c.forward);
     for (const b of c.bindings) this.bindingOf.set(b.unknown, b);
+    // A node an accepted dim seals takes the given value, by a binding of its own (spec/levels.md, `latent`).
+    for (const s of c.sealed) if (s.given !== undefined) this.bindingOf.set(s.given.unknown, s.given);
     for (const k of c.blocks) for (const v of k.unknowns) this.blockOf.set(v, k);
     for (const k of this.system.divisions) {
       this.divisionOf.set(k.quotient, k);
@@ -588,6 +594,7 @@ class Run {
     const defining = new Set([
       ...c.bindings.map((b) => b.at),
       ...c.blocks.flatMap((k) => k.equations.map((e) => e.at)),
+      ...c.sealed.map((s) => s.at),
     ]);
     for (const v of s.variables) this.unknown(v.name);
     // A quotient or a remainder an equation or a block binds is checked against its range, whatever reads it.

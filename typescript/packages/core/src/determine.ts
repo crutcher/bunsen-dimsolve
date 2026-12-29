@@ -69,15 +69,30 @@
  * under-determined part that holds one leaves a stride family, beyond profile, needing `propagate`. Below L3 a
  * defining equation is never a row. L0 can't tell the two apart: it is beyond profile, needing L1.
  *
- * An internal variable is an unknown as a public one is, and the rounds bind it where they can. One they leave
- * unbound needs the `latent` extension, which this determination doesn't implement: the contract is beyond profile,
- * needing `latent`, decided after the check for a term above the level and before the under-determined part
- * (spec/levels.md, `latent`). So the under-determined part, and `free`, hold only public variables.
+ * An internal variable is an unknown as a public one is, and the rounds bind it where they can. Without the
+ * `latent` extension, one they leave unbound makes the contract beyond profile, needing `latent`, decided after the
+ * check for a term above the level and before the under-determined part (spec/levels.md, `latent`). So the
+ * under-determined part, and `free`, hold only public variables.
+ *
+ * **`latent`** decides the internal variables the rounds leave unbound. In a case whose rounds bind nothing more,
+ * after every split its level performs, a node over internal variables is **sealed** ({@link Seal}): a sym or a term
+ * that reads, among the unknowns not bound, only internal variables, and that an equation defining nothing has alone
+ * on one side, with no unknown not bound on the other. The first such equation in path order seals its node, in a
+ * round of its own, and the rounds go on. In the case's system the node then reads a sym of its own, `$sealed:` and
+ * its path, defined by the other side, or, for an accepted dim, by a variable bound from the given value: what reads
+ * the node reads that value, and its definition is not evaluated. When nothing more is sealed, the under-determined
+ * part and beyond profile consider only the public variables, and the quotients and remainders; then
+ * **non-escape**: an equation, a check or a yielded dim that reads an internal variable left unbound other than
+ * through a sealed node makes the contract `undetermined`, with that variable free. Last, each sealed node's
+ * **existence condition** (latent.ts), a membership at its path, which its sym holds: a sealed product, shared or not,
+ * or a sealed affine node whose condition is decided; any other makes the contract beyond profile, at the first such
+ * node in path order. Each existence condition is an implied rule where its value is known at instantiate, and
+ * otherwise a call requirement ({@link ExistenceCondition}).
  *
  * @module
  */
 
-import { affineForm, Symbolic } from "./affine.js";
+import { affineForm, linearize, numeric, Symbolic } from "./affine.js";
 import {
   compareUnknowns,
   isVariableKey,
@@ -99,7 +114,9 @@ import {
   valuesDown,
   type Way,
 } from "./invert.js";
+import { type AffineTerm, affineExistence, productExistence, shareable } from "./latent.js";
 import { decompose, underDetermined } from "./matching.js";
+import type { Membership } from "./membership.js";
 import { compareText, itemPath, type Path } from "./path.js";
 import { type Poly, RatFunc } from "./poly.js";
 import { LEVELS, type Level, levelRank, type Profile } from "./profile.js";
@@ -114,6 +131,7 @@ import {
   type Requirement,
   readsRelVariables,
   readsVariables,
+  type SymDecl,
   type System,
   type Term,
   type VarDecl,
@@ -257,6 +275,47 @@ export interface Guard {
 }
 
 /**
+ * A node sealed over internal variables (spec/levels.md, `latent`): a sym or a term that reads, among the unknowns not
+ * bound, only internal variables, bound by the equation that has it alone on one side. In its case's system it reads
+ * the sym {@link Seal.sym}, defined by the equation's other side, or, for an accepted dim, by a variable bound from
+ * the given value ({@link Seal.given}). That sym holds the node's existence condition as its membership.
+ */
+export interface Seal {
+  /** The node: a sym, by its name, or a term, by its path. */
+  readonly node: { readonly kind: "sym"; readonly name: string } | { readonly kind: "term"; readonly at: Path };
+  /** The node's path: a sym's `let` entry, or the term's path. Its existence condition is at it. */
+  readonly path: Path;
+  /** The node as written, an operand: what the cover rule compares, and what its condition is about. */
+  readonly operand: Term;
+  /** The path of the equation that sealed it. */
+  readonly at: Path;
+  /** The round that sealed it. */
+  readonly round: number;
+  /** The name of the sym that stands for its value in its case's system: `$sealed:` and its path. */
+  readonly sym: string;
+  /** For a node an accepted dim seals, the binding of the variable that takes the given value; else `undefined`. */
+  readonly given: Binding | undefined;
+  /** The binding time of its value: its sealing side's. */
+  readonly time: BindingTime;
+}
+
+/**
+ * A sealed node's existence condition (spec/levels.md, `latent`; spec/stages.md, The complete template): a requirement
+ * at its path, with no guards, that its value be in the membership its internal variables can reach. It is an implied
+ * rule where its value is known at instantiate, `time` constant or parameter, and a call requirement otherwise.
+ */
+export interface ExistenceCondition {
+  /** The requirement: at the node's path, on the node as written, with no guards. */
+  readonly requirement: Requirement;
+  /** The binding time of the node's value. */
+  readonly time: BindingTime;
+  /** The system of the first case, in case order, that seals the node: where {@link ExistenceCondition.value} is read. */
+  readonly system: OpenedSystem;
+  /** The term for the node's value in {@link ExistenceCondition.system}: its sealed sym. */
+  readonly value: Term;
+}
+
+/**
  * One case of the reference determination (spec/format.md, The reference determination): each unknown's binding and
  * each block in round order, the divisions bound with their dividends, and the equations that define nothing, over
  * the case's opened system, in which each piecewise term it split is the piece it chose. Below L4, and at L4 when
@@ -278,6 +337,8 @@ export interface DeterminedCase {
    * forward, and their defining equations hold.
    */
   readonly forward: readonly Path[];
+  /** With `latent`, each node sealed in it, by round, then by the sealing equation's path. */
+  readonly sealed: readonly Seal[];
   /**
    * The paths of the equations that define nothing, sorted: accepted dims, equality rules, and the defining equations
    * of opened divisions.
@@ -300,6 +361,11 @@ export interface ReferenceDetermination {
   readonly conditions: readonly Requirement[];
   /** The block conditions of every case, each once for each `when`, in case order. */
   readonly blockConditions: readonly Block[];
+  /**
+   * With `latent`, the existence conditions of every case's sealed nodes, each once for each node and membership,
+   * ordered by `at`, and then in case order.
+   */
+  readonly existence: readonly ExistenceCondition[];
 }
 
 /**
@@ -415,8 +481,47 @@ export function replaceRel(r: Rel, at: Path, by: Term): Rel {
  * ```
  */
 export function replaceInSystem(s: OpenedSystem, at: Path, by: Term): OpenedSystem {
-  const term = (t: Term) => replaceTerm(t, at, by);
-  const rel = (r: Rel) => replaceRel(r, at, by);
+  return mapSystem(s, (t) => replaceTerm(t, at, by));
+}
+
+/**
+ * A term with the operator or `$if` written at `at` replaced by `by`: a sealed term's place in its case's system
+ * (spec/levels.md, `latent`). Every other node keeps its path.
+ *
+ * @example
+ * ```ts
+ * printTerm(substituteTerm(dim, "accepts.y[0]", { kind: "sym", name: "$sealed:accepts.y[0]", at: "accepts.y[0]" }));
+ * // "$sealed:accepts.y[0]", for [$mul, g, k]
+ * ```
+ */
+export function substituteTerm(t: Term, at: Path, by: Term): Term {
+  if (t.at === at && (t.kind === "op" || t.kind === "if")) return by;
+  switch (t.kind) {
+    case "op":
+      return { ...t, args: t.args.map((a) => substituteTerm(a, at, by)) };
+    case "if": {
+      const sub = (u: Term) => substituteTerm(u, at, by);
+      const then = sub(t.then);
+      return {
+        kind: "if",
+        cond: { ...t.cond, lhs: sub(t.cond.lhs), rhs: sub(t.cond.rhs) },
+        then,
+        else: sub(t.else),
+        at: t.at,
+      };
+    }
+    case "part":
+      return t.written === undefined
+        ? t
+        : { ...t, written: { ...t.written, args: t.written.args.map((a) => substituteTerm(a, at, by)) } };
+    default:
+      return t;
+  }
+}
+
+/** An opened system with `term` applied to every term written in it, the requirements kept as resolve gives them. */
+function mapSystem(s: OpenedSystem, term: (t: Term) => Term): OpenedSystem {
+  const rel = (r: Rel): Rel => ({ ...r, lhs: term(r.lhs), rhs: term(r.rhs) });
   return {
     ...s,
     syms: s.syms.map((x) => ({ ...x, def: term(x.def) })),
@@ -676,8 +781,15 @@ interface Node {
   readonly choices: readonly Choice[];
   /** The guards so far, as each split wrote them, with their piecewise terms. */
   readonly guards: readonly { readonly rel: Rel; readonly term: Path }[];
-  /** Each split's replacement, in split order: a piecewise term's path, and its piece. */
-  readonly replacements: readonly { readonly at: Path; readonly by: Term }[];
+  /**
+   * Each rewrite of a term made on the way, in order: a split's piece in place of its piecewise term, and a sealed
+   * term's sym in place of the term. A guard is evaluated with every one applied.
+   */
+  readonly rewrites: readonly ((t: Term) => Term)[];
+  /** The case's system with only its splits' pieces, no node sealed: what a sealed node's definition is read in. */
+  readonly unsealed: OpenedSystem;
+  /** The nodes sealed so far, in order. */
+  readonly seals: readonly Seal[];
 }
 
 function nodeOver(
@@ -729,7 +841,7 @@ function piecewiseReading(
 }
 
 /**
- * Determines a contract at a profile within L5: the reference determination, `undetermined` with the variables
+ * Determines a contract at a profile within L5 with `latent`: the reference determination, `undetermined` with the variables
  * the accepted shapes never determine, or `beyond_profile` with what the contract needs, for information.
  *
  * From L4, when the rounds bind nothing more and the unknowns left have no under-determined part, the first
@@ -738,6 +850,9 @@ function piecewiseReading(
  * rounds go on from the bindings made so far. Internal variables never hold back a split. A piece with a guard false
  * of constants is dropped, a guard true of constants is left out, and a term with one piece left is that piece, with
  * no split. A case left with an under-determined part is beyond profile, needing `propagate`.
+ *
+ * With `latent`, a case whose rounds and splits bind nothing more seals a node over internal variables, one a round,
+ * and its rounds go on; then non-escape, and each sealed node's existence condition (module docs).
  *
  * @example
  * ```ts
@@ -750,6 +865,7 @@ export function determine(system: System, profile: Profile): Determination {
   const solvesBlocks = levelRank(profile.level) >= levelRank("L2");
   const opens = levelRank(profile.level) >= levelRank("L3");
   const splits = levelRank(profile.level) >= levelRank("L4");
+  const latent = profile.extensions.includes("latent");
   const invertible = levelRank(profile.level) >= levelRank("L5") ? INVERTIBLE_L5 : INVERTIBLE;
   const opened = openSystem(system);
   const variables = system.variables.map((v) => v.name);
@@ -934,7 +1050,12 @@ export function determine(system: System, profile: Profile): Determination {
 
   // A node in which the piecewise term `t` is `piece`: a case of its split, with the choice and the guards kept, or,
   // when no choice is made, the same case.
-  const withPiece = (n: Node, t: Term, piece: Piece, choice: { index: number; kept: readonly Rel[] } | undefined) => ({
+  const withPiece = (
+    n: Node,
+    t: Term,
+    piece: Piece,
+    choice: { index: number; kept: readonly Rel[] } | undefined,
+  ): Node => ({
     ...nodeOver(replaceInSystem(n.system, t.at, piece.term), invertible),
     bound: new Map(n.bound),
     blocks: [...n.blocks],
@@ -945,28 +1066,194 @@ export function determine(system: System, profile: Profile): Determination {
     next: n.next,
     choices: choice === undefined ? n.choices : [...n.choices, { term: t.at, piece: choice.index }],
     guards: choice === undefined ? n.guards : [...n.guards, ...choice.kept.map((rel) => ({ rel, term: t.at }))],
-    replacements: [...n.replacements, { at: t.at, by: piece.term }],
+    rewrites: [...n.rewrites, (u: Term) => replaceTerm(u, t.at, piece.term)],
+    unsealed: replaceInSystem(n.unsealed, t.at, piece.term),
+    seals: n.seals,
   });
 
-  const caseOf = (n: Node): DeterminedCase => {
-    const times = new BindingTimes(n.system);
+  // With `latent`, seals the first node, in the path order of the equations that define nothing, that one of them
+  // has alone on a side: a sym or a term that reads, among the unknowns not bound, only internal variables, and one at
+  // least, with no unknown not bound on the other side (spec/levels.md, `latent`). Gives the node in which it is
+  // sealed, in a round of its own, or `undefined` when there is none.
+  const seal = (n: Node): Node | undefined => {
+    const internal = new Set(
+      system.variables.filter((v) => v.witness === "internal" && !n.boundNames.has(v.name)).map((v) => v.name),
+    );
+    if (internal.size === 0) return undefined;
+    const known = (k: string) => n.boundNames.has(k);
+    for (const e of activeOf(n)) {
+      if (n.definers.has(e.at)) continue;
+      for (const { side, source } of sides(e)) {
+        if (side.kind !== "sym" && side.kind !== "op" && side.kind !== "if") continue;
+        const reads = [...readsVariables(n.system, side)];
+        if (!reads.some((k) => internal.has(k)) || !reads.every((k) => known(k) || internal.has(k))) continue;
+        if (source.kind === "term" && ![...readsVariables(n.system, source.term)].every(known)) continue;
+        return sealed(n, e, side, source);
+      }
+    }
+    return undefined;
+  };
+
+  // The node in which `node`, a side of `e`, is sealed by `e`'s other side, `source`.
+  const sealed = (n: Node, e: Equation, node: Term, source: Source): Node => {
+    const decl = node.kind === "sym" ? n.system.syms.find((x) => x.name === node.name) : undefined;
+    const path = decl?.at ?? node.at;
+    const sym = `$sealed:${path}`;
+    const ref: Term = { kind: "sym", name: sym, at: decl?.def.at ?? node.at };
+    // The value it takes: the other side's, or, for an accepted dim, a variable's bound from the given value.
+    const key = `${sym}#given`;
+    const given: Binding | undefined =
+      source.kind === "given"
+        ? { unknown: key, round: n.next, at: e.at, equation: e, source, way: { steps: [] }, conditions: [] }
+        : undefined;
+    const value: Term = source.kind === "given" ? { kind: "var", name: key, at: `${path}#given` } : source.term;
+    const own: SymDecl = { name: sym, at: path, def: value, membership: undefined };
+    const rewrite = (t: Term) => (node.kind === "sym" ? t : substituteTerm(t, node.at, ref));
+    const next =
+      node.kind === "sym"
+        ? { ...n.system, syms: [...n.system.syms.map((x) => (x.name === node.name ? { ...x, def: ref } : x)), own] }
+        : (() => {
+            const s = mapSystem(n.system, rewrite);
+            return { ...s, syms: [...s.syms, own] };
+          })();
+    const boundNames = new Set(n.boundNames);
+    if (given !== undefined) boundNames.add(key);
+    const operand: Term = decl === undefined ? node : { kind: "sym", name: decl.name, at: path };
+    const s: Seal = {
+      node: decl === undefined ? { kind: "term", at: node.at } : { kind: "sym", name: decl.name },
+      path,
+      operand,
+      at: e.at,
+      round: n.next,
+      sym,
+      given,
+      time: source.kind === "given" ? "call" : n.inverter.times.term(source.term),
+    };
+    return {
+      ...nodeOver(next, invertible),
+      bound: new Map(n.bound),
+      blocks: [...n.blocks],
+      boundNames,
+      definers: new Set([...n.definers, e.at]),
+      forward: new Set(n.forward),
+      joined: n.joined,
+      next: n.next + 1,
+      choices: n.choices,
+      guards: n.guards,
+      rewrites: [...n.rewrites, rewrite],
+      unsealed: n.unsealed,
+      seals: [...n.seals, s],
+    };
+  };
+
+  // Non-escape: the internal variables of `left` that an equation, a check or a yielded dim reads other than through
+  // a sealed node, sorted. A variable's own membership doesn't count.
+  const escaping = (n: Node, left: ReadonlySet<string>): string[] => {
+    const s = n.system;
+    const reads = new Set<string>();
+    for (const a of s.accepts) for (const d of a.dims) readsVariables(s, d, reads);
+    for (const r of s.rules) readsRelVariables(s, r.rel, reads);
+    for (const q of s.requires) {
+      readsVariables(s, q.term, reads);
+      for (const w of q.when) readsRelVariables(s, w, reads);
+    }
+    for (const y of s.yields) for (const d of y.dims) readsVariables(s, d, reads);
+    for (const d of s.divisions) {
+      readsVariables(s, d.dividend, reads);
+      readsVariables(s, d.rest, reads);
+    }
+    for (const x of s.syms) if (x.membership !== undefined) readsVariables(s, x.def, reads);
+    for (const g of n.guards) readsRelVariables(s, rewritten(n, g.rel), reads);
+    return [...reads].filter((k) => left.has(k)).sort(compareText);
+  };
+
+  // Each sealed node's existence condition, by its sym, or the first node in path order whose condition isn't
+  // decided (latent.ts): a sealed product, whose variables other sealed products may share where each has a private
+  // one, or a sealed affine node, whose variables no other sealed node reads.
+  const existenceOf = (n: Node, left: ReadonlySet<string>): Map<string, Membership> | Seal => {
+    const u = n.unsealed;
+    const membership = (name: string) => system.variables.find((v) => v.name === name)?.membership as Membership;
+    const reads = n.seals.map((s) => [...readsVariables(u, s.operand)].filter((k) => left.has(k)));
+    const readers = (v: string) => reads.flatMap((r, j) => (r.includes(v) ? [j] : []));
+    const products = n.seals.map((s) => productOf(u, s.operand, left));
+    const isPrivate = (v: string) => readers(v).length === 1;
+    const out = new Map<string, Membership>();
+    const order = n.seals.map((s, i) => ({ s, i })).sort((a, b) => compareText(a.s.path, b.s.path));
+    for (const { s, i } of order) {
+      const vars = products[i];
+      let m: Membership | undefined;
+      if (vars !== undefined) {
+        const shared = vars.filter((v) => !isPrivate(v));
+        // A shared variable is an integer from 1, and every sealed node that reads it is a product with a private one.
+        const ok = shared.every(
+          (v) => shareable(membership(v)) && readers(v).every((j) => products[j]?.some(isPrivate) === true),
+        );
+        m = ok ? productExistence(vars.map(membership)) : undefined;
+      } else {
+        const own = reads[i] ?? [];
+        m = own.every(isPrivate) ? affineOf(u, s.operand, own, membership) : undefined;
+      }
+      if (m === undefined) return s;
+      out.set(s.sym, m);
+    }
+    return out;
+  };
+
+  const caseOf = (n: Node, existence: ReadonlyMap<string, Membership> = new Map()): DeterminedCase => {
+    // Each sealed node's sym holds its existence condition: what reads the node reads a value checked against it.
+    const opened: OpenedSystem =
+      existence.size === 0
+        ? n.system
+        : {
+            ...n.system,
+            syms: n.system.syms.map((x) => ({ ...x, membership: existence.get(x.name) ?? x.membership })),
+          };
+    const times = new BindingTimes(opened);
     const guards = n.guards.map((g) => {
-      const check = n.replacements.reduce((r, x) => replaceRel(r, x.at, x.by), g.rel);
+      const check = rewritten(n, g.rel);
       return { rel: g.rel, check, term: g.term, time: times.rel(check) };
     });
     const checks = [...n.eqs, ...n.defining].map((e) => e.at).filter((at) => !n.definers.has(at));
     return {
-      opened: n.system,
+      opened,
       choices: n.choices,
       guards,
       bindings: [...n.bound.values()].sort((a, b) => a.round - b.round || compareText(a.at, b.at)),
       blocks: [...n.blocks].sort((a, b) => a.round - b.round || compareText(firstPath(a), firstPath(b))),
       forward: [...n.forward].sort(compareText),
+      sealed: [...n.seals].sort((a, b) => a.round - b.round || compareText(a.at, b.at)),
       checks: checks.sort(compareText),
     };
   };
 
-  // Runs a node's rounds to the end, and gives its cases, splitting where the level does, or why it is not solved.
+  // With `latent`, what follows the rounds once nothing more is split or sealed: the under-determined part and beyond
+  // profile over the public variables and the quotients and remainders, then non-escape, then the existence
+  // conditions; the case, or why the contract is not solved.
+  const finish = (n: Node, unboundVars: readonly VarDecl[], unboundParts: readonly string[]) => {
+    if (!latent) return unsolved(n, unboundVars, unboundParts);
+    const left = new Set(unboundVars.filter((v) => v.witness === "internal").map((v) => v.name));
+    const publics = unboundVars.filter((v) => v.witness !== "internal");
+    const escapes = escaping(n, left);
+    if (publics.length > 0 || unboundParts.length > 0) {
+      const d = unsolved(n, publics, unboundParts);
+      if (d.outcome !== "undetermined") return d;
+      return { outcome: "undetermined", free: [...new Set([...d.free, ...escapes])].sort(compareText) } as const;
+    }
+    if (escapes.length > 0) return { outcome: "undetermined", free: escapes } as const;
+    const existence = existenceOf(n, left);
+    if (!(existence instanceof Map)) {
+      return {
+        outcome: "beyond_profile",
+        needs: { level: profile.level, extensions: ["latent"] },
+        at: existence.path,
+      } as const;
+    }
+    cases.push(caseOf(n, existence));
+    return undefined;
+  };
+
+  // Runs a node's rounds to the end, and gives its cases, splitting where the level does, and then sealing, with
+  // `latent`, or why it is not solved.
   const cases: DeterminedCase[] = [];
   const solve = (n: Node): Determination | undefined => {
     rounds(n);
@@ -1011,7 +1298,10 @@ export function determine(system: System, profile: Profile): Determination {
         }
       }
     }
-    return unsolved(n, unboundVars, unboundParts);
+    // Sealing comes after every split the level performs, and the rounds go on after it.
+    const next = latent ? seal(n) : undefined;
+    if (next !== undefined) return solve(next);
+    return finish(n, unboundVars, unboundParts);
   };
 
   const root: Node = {
@@ -1025,7 +1315,9 @@ export function determine(system: System, profile: Profile): Determination {
     next: 1,
     choices: [],
     guards: [],
-    replacements: [],
+    rewrites: [],
+    unsealed: opened,
+    seals: [],
   };
   // Round 0: direct reads, from the first accepted dim in path order.
   for (const e of root.eqs) {
@@ -1040,6 +1332,7 @@ export function determine(system: System, profile: Profile): Determination {
   // Each condition once for each `when`, in case order, then ordered by `at`, a stable sort.
   const conditions = new Map<string, Requirement>();
   const blockConditions = new Map<string, Block>();
+  const existence = new Map<string, ExistenceCondition>();
   for (const c of cases) {
     for (const b of c.bindings) {
       for (const r of b.conditions) {
@@ -1052,6 +1345,18 @@ export function determine(system: System, profile: Profile): Determination {
       const key = `${k.equations.map((e) => e.at).join(" ")} ${k.when.map(printRel).join(" ")}`;
       if (!blockConditions.has(key)) blockConditions.set(key, k);
     }
+    // Each existence condition once for each node and membership: it has no guards.
+    for (const s of c.sealed) {
+      const m = c.opened.syms.find((x) => x.name === s.sym)?.membership as Membership;
+      const key = `${s.path} ${printTerm(s.operand)} ${membershipText(m)}`;
+      if (existence.has(key)) continue;
+      existence.set(key, {
+        requirement: { at: s.path, operand: s.operand, membership: m, guards: [] },
+        time: s.time,
+        system: c.opened,
+        value: { kind: "sym", name: s.sym, at: s.path },
+      });
+    }
   }
   return {
     outcome: "solvable",
@@ -1059,8 +1364,82 @@ export function determine(system: System, profile: Profile): Determination {
       cases: cases as [DeterminedCase, ...DeterminedCase[]],
       conditions: [...conditions.values()].sort((a, b) => compareText(a.at, b.at)),
       blockConditions: [...blockConditions.values()],
+      existence: [...existence.values()].sort((a, b) => compareText(a.requirement.at, b.requirement.at)),
     },
   };
+}
+
+/** A relation as a case evaluates it: with every rewrite made on the way to the case applied to its sides. */
+function rewritten(n: Pick<Node, "rewrites">, r: Rel): Rel {
+  let lhs = r.lhs;
+  let rhs = r.rhs;
+  for (const f of n.rewrites) {
+    lhs = f(lhs);
+    rhs = f(rhs);
+  }
+  return { ...r, lhs, rhs };
+}
+
+/** A membership's text, by its data: two memberships with the same text hold the same keys. */
+function membershipText(m: Membership): string {
+  return Object.entries(m.data())
+    .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(" ") : String(v)}`)
+    .join(", ");
+}
+
+/**
+ * The variables of a sealed product (spec/levels.md, `latent`): its definition, through syms, is a product of
+ * internal variables of `left`, each once, nested products flattened; `undefined` for any other node.
+ */
+function productOf(system: Pick<System, "syms">, t: Term, left: ReadonlySet<string>): string[] | undefined {
+  const factors: string[] = [];
+  const visit = (u: Term): boolean => {
+    switch (u.kind) {
+      case "var":
+        if (!left.has(u.name) || factors.includes(u.name)) return false;
+        factors.push(u.name);
+        return true;
+      case "sym": {
+        const def = system.syms.find((s) => s.name === u.name)?.def;
+        return def !== undefined && visit(def);
+      }
+      case "op":
+        return u.op === "$mul" && u.args.every(visit);
+      default:
+        return false;
+    }
+  };
+  if (t.kind === "var" || !visit(t) || factors.length < 2) return undefined;
+  return factors;
+}
+
+/**
+ * The existence condition of a sealed affine node over the internal variables `vars` (spec/levels.md, `latent`):
+ * its definition, through syms, is `a₁·h₁ + … + aₙ·hₙ + b`, each variable occurring once, with constant integers
+ * `aᵢ ≠ 0` and `b`; `undefined` for any other node, or one whose condition isn't decided (latent.ts).
+ */
+function affineOf(
+  system: Pick<System, "syms">,
+  t: Term,
+  vars: readonly string[],
+  membership: (name: string) => Membership,
+): Membership | undefined {
+  if (vars.length === 0 || !vars.every((v) => occurrences(system, t, v) === 1)) return undefined;
+  const constants = new Evaluator(system, CONSTANTS_ONLY);
+  const form = linearize(
+    system,
+    t,
+    new Set(vars),
+    numeric((u) => constants.term(u)),
+  );
+  if (form === undefined || !form.rest.isInteger()) return undefined;
+  const terms: AffineTerm[] = [];
+  for (const v of vars) {
+    const c = form.coefs.get(v);
+    if (c === undefined || !c.isInteger() || c.isZero()) return undefined;
+    terms.push({ coefficient: c.num, membership: membership(v) });
+  }
+  return affineExistence(terms, form.rest.num);
 }
 
 /** A block's first equation's path, in path order. */

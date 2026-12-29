@@ -26,12 +26,13 @@ describe("the conformance corpus, by stages", () => {
     expect(report.counts.stagesPassed).toBeGreaterThan(cases.length);
   });
 
-  it("passes every result within L5, L0's to L4's among them, run from its system file, and skips the rest", () => {
+  it("passes every result within L5 with latent, L0's to L4's among them, run from its system file, and skips the rest", () => {
     const failed = report.results.filter((r) => r.status === "failed");
     expect(failed.length, formatCorpusReport(report)).toBe(0);
-    expect(IMPLEMENTED).toEqual({ level: "L5", extensions: [] });
-    const within = ["L0", "L1", "L2", "L3", "L4", "L5"];
-    for (const label of within) {
+    expect(IMPLEMENTED).toEqual({ level: "L5", extensions: ["latent"] });
+    const levels = ["L0", "L1", "L2", "L3", "L4", "L5"];
+    const within = [...levels, ...levels.slice(2).map((l) => `${l}-latent`)];
+    for (const label of [...levels, "L2-latent", "L4-latent", "L5-latent"]) {
       expect(report.results.filter((r) => r.label === label && r.status === "passed").length).toBeGreaterThan(0);
     }
     for (const r of report.results) {
@@ -44,7 +45,7 @@ describe("the conformance corpus, by stages", () => {
 describe("the conformance corpus, without stages", () => {
   const report = runCorpus(loadCorpus(CORPUS), IMPLEMENTED, { ...GUARANTEES, stages: false });
 
-  it("passes every result within L5, run from its case, and reads no stage file", () => {
+  it("passes every result within L5 with latent, run from its case, and reads no stage file", () => {
     expect(report.malformed).toEqual([]);
     expect(report.results.filter((r) => r.status === "failed")).toEqual([]);
     expect(report.stageFiles).toEqual([]);

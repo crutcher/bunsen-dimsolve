@@ -26,6 +26,7 @@ import {
   arbL3CaseText,
   arbL4CaseText,
   arbL5CaseText,
+  arbLatentCaseText,
   arbTwoWaysCaseText,
   withEdgeDims,
   withSingularBlocks,
@@ -36,6 +37,7 @@ import { noCounts, strategiesAgree, TARGETS } from "./testing/strategies.js";
 const L2: Profile = { level: "L2", extensions: [] };
 const L4: Profile = { level: "L4", extensions: [] };
 const L5: Profile = { level: "L5", extensions: [] };
+const L5_LATENT: Profile = { level: "L5", extensions: ["latent"] };
 const ALL: TargetConfig = {
   strategies: [strategy("reference"), strategy("factored"), strategy("fast-reject")],
   select: "all",
@@ -227,11 +229,13 @@ describe("every strategy agrees", () => {
           { arbitrary: withSingularBlocks(withEdgeDims(arbL3CaseText)), weight: 2 },
           { arbitrary: withEdgeDims(arbL4CaseText), weight: 3 },
           { arbitrary: withEdgeDims(arbL5CaseText), weight: 3 },
+          { arbitrary: arbLatentCaseText.map((t) => `${t}# latent\n`), weight: 3 },
         ),
         (text) => {
           const r = tryResolve(text);
           fc.pre(r !== undefined);
-          expect(strategiesAgree(r, L5, counts)).toEqual([]);
+          // A case that `latent` seals runs at L5 with it; every other at L5 alone, which it gives as before.
+          expect(strategiesAgree(r, text.endsWith("# latent\n") ? L5_LATENT : L5, counts)).toEqual([]);
         },
       ),
       { numRuns: 1500 },
@@ -240,7 +244,7 @@ describe("every strategy agrees", () => {
     // under a factored plan; blocks singular at instantiate; acceptances and rejections, bare ones among them; and at
     // L3, blocks that hold a quotient, and divisions bound with their dividends; at L4, calls split into cases,
     // accepted by one, rejected where several hold, and with a cases failure; at L5, powers inverted, and values with
-    // no exact root or log.
+    // no exact root or log; with `latent`, nodes sealed, and calls their existence conditions reject.
     const { factoredNoValue: _rare, ...required } = counts;
     for (const [k, v] of Object.entries(required)) expect(v, `${k}: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
   }, 600000);

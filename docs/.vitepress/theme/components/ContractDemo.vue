@@ -1,8 +1,20 @@
 <script setup lang="ts">
 // A docs case, editable, solved live in the browser by the TypeScript trial's
-// core. The levels offered are those the trial implements, so a case above
-// them shows its expected result only, from the corpus.
-import { IMPLEMENTED, LEVELS, type Level, levelRank, runCase, writeYaml } from "@dimsolve/core";
+// core. The levels and extensions offered are those the trial implements, so a
+// case above them shows its expected result only, from the corpus. `at` is a
+// profile label, such as L4 or L2-latent.
+import {
+  type Extension,
+  IMPLEMENTED,
+  isExtension,
+  LEVELS,
+  type Level,
+  levelRank,
+  profileLabel,
+  runCase,
+  withinProfile,
+  writeYaml,
+} from "@dimsolve/core";
 import { computed, ref } from "vue";
 
 const files = import.meta.glob("../../../../conformance/docs/*.yaml", {
@@ -11,18 +23,23 @@ const files = import.meta.glob("../../../../conformance/docs/*.yaml", {
   eager: true,
 }) as Record<string, string>;
 
-const props = defineProps<{ case: string; at: Level }>();
+const props = defineProps<{ case: string; at: string }>();
 
 const original = files[`../../../../conformance/docs/${props.case}.yaml`] ?? "";
+const [atLevel, ...atExtensions] = props.at.split("-");
+const asked = { level: atLevel as Level, extensions: atExtensions.filter(isExtension) };
 const levels = LEVELS.filter((l) => levelRank(l) <= levelRank(IMPLEMENTED.level));
-const live = levelRank(props.at) <= levelRank(IMPLEMENTED.level);
+const live = withinProfile(asked, IMPLEMENTED);
+const latentOffered = IMPLEMENTED.extensions.includes("latent");
 
 const text = ref(original);
-const level = ref<Level>(live ? props.at : IMPLEMENTED.level);
+const level = ref<Level>(live ? asked.level : IMPLEMENTED.level);
+const latent = ref(live && asked.extensions.includes("latent"));
 
 const output = computed(() => {
+  const extensions: Extension[] = latent.value ? ["latent"] : [];
   try {
-    return writeYaml(runCase(text.value, { level: level.value, extensions: [] }));
+    return writeYaml(runCase(text.value, { level: level.value, extensions }));
   } catch (e) {
     return `# the solver failed: ${String(e)}`;
   }
@@ -39,10 +56,11 @@ const edited = computed(() => text.value !== original);
           <option v-for="l in levels" :key="l" :value="l">{{ l }}</option>
         </select>
       </label>
+      <label v-if="latentOffered"><input v-model="latent" type="checkbox" :disabled="!live" /> latent</label>
       <button type="button" :disabled="!edited" @click="text = original">Reset</button>
     </div>
     <p v-if="!live" class="demo-note">
-      The live solver is the TypeScript trial, which implements up to {{ IMPLEMENTED.level }}. This example needs
+      The live solver is the TypeScript trial, which implements {{ profileLabel(IMPLEMENTED) }}. This example needs
       {{ props.at }}, so its verdict above is the corpus's expected result, and the live answer below is
       the trial's: beyond its profile.
     </p>

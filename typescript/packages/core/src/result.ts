@@ -113,6 +113,16 @@ function caseData(c: DeterminedCase): ResultMap {
           })),
         }
       : {}),
+    // With `latent`, each node sealed: a sym by its name, a term as `{term: P}`.
+    ...(c.sealed.length > 0
+      ? {
+          sealed: c.sealed.map((s) => ({
+            node: s.node.kind === "sym" ? s.node.name : { term: s.node.at },
+            at: s.at,
+            round: Rat.of(BigInt(s.round)),
+          })),
+        }
+      : {}),
     checks: [...c.checks],
   };
 }

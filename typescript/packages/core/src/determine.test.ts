@@ -18,6 +18,7 @@ import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
 import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
+import { runResolved, writeYaml } from "./result.js";
 import { printRel, printTerm, readsVariables, type Term } from "./system.js";
 import {
   arbCaseText,
@@ -1176,4 +1177,124 @@ instances: {odd: {k: 3, c: 2}}
       { numRuns: 300 },
     );
   });
+});
+
+describe("determine with latent (spec/levels.md, latent)", () => {
+  const LATENT: Profile = { level: "L5", extensions: ["latent"] };
+  const latent = (text: string) => determine(resolvedCase(text).system, LATENT);
+  const seals = (d: Determination) =>
+    d.outcome === "solvable"
+      ? d.reference.cases.map((c) =>
+          c.sealed.map((s) => `${s.round} ${s.node.kind === "sym" ? s.node.name : `{term: ${s.node.at}}`} ${s.at}`),
+        )
+      : d;
+  const existence = (d: Determination) =>
+    d.outcome === "solvable"
+      ? d.reference.existence.map((e) => {
+          const m = Object.entries(e.requirement.membership.data()).map(([k, v]) => `${k}: ${String(v)}`);
+          return `${e.requirement.at} ${e.time} {${m.join(", ")}}`;
+        })
+      : d;
+  const G = "{domain: int, ge: 1, witness: internal}";
+
+  it("seals one node a round, in the path order of the equations, and the rounds go on", () => {
+    // conformance/latent/term.yaml: the dim seals a term; the rule, then, a second.
+    const text = `
+contract:
+  for_some: {b: {domain: int}, gh: {domain: rat, gt: 0, witness: internal}, gw: ${G}, gd: ${G}, ge: ${G}}
+  rules: {half: [$eq, [$mul, gd, ge], [$ratio, b, 2]]}
+  accepts: {t: [b, [$mul, gh, gw]]}
+`;
+    const d = latent(text);
+    expect(seals(d)).toEqual([["1 {term: accepts.t[1]} accepts.t[1]", "2 {term: rules.half.$eq[0]} rules.half"]]);
+    expect(existence(d)).toEqual([
+      "accepts.t[1] call {domain: rat, gt: 0}",
+      "rules.half.$eq[0] call {domain: int, ge: 1}",
+    ]);
+    if (d.outcome !== "solvable") throw new Error(d.outcome);
+    expect(d.reference.cases[0]?.checks).toEqual([]);
+  });
+
+  it("binds through a sealed node: what reads it reads its value", () => {
+    // tokens is sealed by t[0], and then t[1] defines b by inversion through it.
+    const text = `
+contract:
+  for_some: {b: {domain: int}, gh: ${G}, gw: ${G}}
+  let: {tokens: [$mul, gh, gw]}
+  accepts: {t: [tokens, [$add, tokens, b]]}
+`;
+    const d = latent(text);
+    expect(seals(d)).toEqual([["1 tokens accepts.t[0]"]]);
+    if (d.outcome !== "solvable") throw new Error(d.outcome);
+    expect(d.reference.cases[0]?.bindings.map((b) => `${b.round} ${b.unknown} ${b.at}`)).toEqual(["2 b accepts.t[1]"]);
+  });
+
+  it("places an existence condition over parameters among the implied rules, by its sealing side's binding time", () => {
+    const text = `
+contract:
+  params: {n: {domain: rat}}
+  for_some: {b: {domain: int}, gh: ${G}, gw: ${G}}
+  let: {tokens: [$mul, gh, gw]}
+  rules: {fit: [$eq, tokens, n]}
+  accepts: {t: [b]}
+instances: {six: {n: 6}}
+`;
+    expect(existence(latent(text))).toEqual(["let.tokens parameter {domain: int, ge: 1}"]);
+  });
+
+  it("finds a choice of an internal variable's value exposed other than through a sealed node: undetermined", () => {
+    // conformance/latent/escape.yaml: z reads gh directly, and h is never bound.
+    const text = `
+contract:
+  for_some: {h: {domain: int}, gh: ${G}, gw: ${G}}
+  let: {tokens: [$mul, gh, gw]}
+  accepts: {t: [tokens]}
+  yields: {z: [[$add, gh, h]]}
+`;
+    expect(latent(text)).toEqual({ outcome: "undetermined", free: ["gh", "h"] });
+  });
+
+  it("decides shared products with private variables, and no other sealed nodes over shared variables", () => {
+    const shared = (c: string) => `
+contract:
+  for_some: {gh: ${G}, gw: ${G}, gd: ${G}}
+  let: {a: [$mul, gh, gw], c: ${c}}
+  accepts: {t: [a, c]}
+`;
+    expect(seals(latent(shared("[$mul, gh, gd]")))).toEqual([["1 a accepts.t[0]", "2 c accepts.t[1]"]]);
+    // a has no private variable: c must be a multiple of a. Beyond profile at the first node in path order.
+    expect(latent(shared("[$mul, gh, gw, gd]"))).toMatchObject({ outcome: "beyond_profile", at: "let.a" });
+    // An affine node may share no variable.
+    expect(latent(shared("[$add, gh, gd]"))).toMatchObject({ outcome: "beyond_profile", at: "let.a" });
+  });
+
+  it("splits first, and seals in each case after it", () => {
+    // conformance/l4/internal-split.yaml.
+    const text = `
+contract:
+  for_some: {w: {domain: int}, g: ${G}, k: ${G}}
+  accepts: {x: [[$abs, [$sub, w, 4]]], y: [[$mul, g, k]]}
+`;
+    expect(seals(latent(text))).toEqual([
+      ["2 {term: accepts.y[0]} accepts.y[0]"],
+      ["2 {term: accepts.y[0]} accepts.y[0]"],
+    ]);
+    expect(existence(latent(text))).toEqual(["accepts.y[0] call {domain: int, ge: 1}"]);
+  });
+
+  it("solves a contract the level solves without latent the same way with it", async () => {
+    await fc.assert(
+      fc.property(fc.oneof(arbL1CaseText, arbL2CaseText, arbL3CaseText, arbL4CaseText, arbL5CaseText), (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        const without = runResolved(r, L5);
+        const d = without.determination as { outcome: string };
+        fc.pre(d.outcome !== "beyond_profile");
+        const { profile: _p, ...a } = without;
+        const { profile: _q, ...b } = runResolved(r, LATENT);
+        expect(writeYaml(b)).toEqual(writeYaml(a));
+      }),
+      { numRuns: 500 },
+    );
+  }, 120000);
 });

@@ -6,7 +6,9 @@
  * Pruning applies exactly the cover rule (spec/stages.md, prune), so this implementation guarantees `pruning`. The
  * determinacy conditions are those of the reference determination's inversions, and its block conditions
  * (determine.ts): none at L0, which inverts nothing. From L4, each made after a split has its case's guards as its
- * `when`, which the cover rule reads as its guards. Pruning leaves out no block condition.
+ * `when`, which the cover rule reads as its guards. Pruning leaves out no block condition. With `latent`, each sealed
+ * node's existence condition joins the implied rules, where its value is known at instantiate, or else the call
+ * requirements, in the order of `at`, and is pruned with them.
  *
  * Compile takes a target config, and plans each strategy it selects (strategy.ts): the template keeps their
  * sections, beside its shared part. The default config is the reference strategy alone, whose plan is the reference
@@ -14,7 +16,7 @@
  *
  * @module
  */
-import { type Block, type Determination, determine, firstPath } from "./determine.js";
+import { type Block, type Determination, determine, type ExistenceCondition, firstPath } from "./determine.js";
 import type { Membership } from "./membership.js";
 import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
@@ -48,6 +50,11 @@ export interface TemplateItem {
   readonly requirement: Requirement;
   /** Whether the cover rule leaves it out. */
   readonly pruned: boolean;
+  /**
+   * With `latent`, the existence condition it is, an implied rule or a call requirement, whose value is its sealed
+   * node's (spec/levels.md, `latent`); `undefined` for any other requirement.
+   */
+  readonly existence: ExistenceCondition | undefined;
 }
 
 /** A block condition of the complete template (spec/levels.md, L2): a block over parameters, which must be nonsingular. */
@@ -148,7 +155,10 @@ function covers(a: Cover, b: Cover): boolean {
  * requirements, each list in the order of `at`. Each is left out when a parameter's or a variable's membership, a
  * declared requirement, or a requirement already kept covers it.
  */
-function prune(system: System, lists: readonly (readonly Requirement[])[]): TemplateItem[][] {
+function prune(
+  system: System,
+  lists: readonly (readonly { requirement: Requirement; existence: ExistenceCondition | undefined }[])[],
+): TemplateItem[][] {
   const kept: Cover[] = [
     ...system.params.map((p) => ({ operand: p.name, guards: [], membership: p.membership })),
     ...system.variables.map((v) => ({ operand: v.name, guards: [], membership: v.membership })),
@@ -159,17 +169,17 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
     })),
   ];
   return lists.map((list) =>
-    list.map((requirement) => {
+    list.map(({ requirement, existence }) => {
       const c = asCover(requirement);
       const pruned = kept.some((k) => covers(k, c));
       if (!pruned) kept.push(c);
-      return { kind: "requirement", requirement, pruned } as const;
+      return { kind: "requirement", requirement, pruned, existence } as const;
     }),
   );
 }
 
 /**
- * Compiles a resolved contract at a profile within L4, for a target config: its signature, determination and
+ * Compiles a resolved contract at a profile within L5 with `latent`, for a target config: its signature, determination and
  * complete template, and the sections of the strategies the target selects.
  *
  * @example
@@ -190,7 +200,22 @@ export function compile(
   const determination = determine(system, profile);
   const solvable = determination.outcome === "solvable";
   const determinacy = determination.outcome === "solvable" ? determination.reference.conditions : [];
-  const [implied = [], det = [], call = []] = prune(system, [system.implied, determinacy, system.call]);
+  // With `latent`, each existence condition joins the implied rules where its value is known at instantiate, and the
+  // call requirements otherwise; each list stays in the order of `at`, a stable sort.
+  const existence = determination.outcome === "solvable" ? determination.reference.existence : [];
+  const plain = (rs: readonly Requirement[]) => rs.map((requirement) => ({ requirement, existence: undefined }));
+  const withExistence = (rs: readonly Requirement[], call: boolean) =>
+    [
+      ...plain(rs),
+      ...existence
+        .filter((e) => (e.time === "call") === call)
+        .map((e) => ({ requirement: e.requirement, existence: e })),
+    ].sort((a, b) => compareText(a.requirement.at, b.requirement.at));
+  const [implied = [], det = [], call = []] = prune(system, [
+    withExistence(system.implied, false),
+    plain(determinacy),
+    withExistence(system.call, true),
+  ]);
   const blocks: BlockConditionItem[] =
     determination.outcome === "solvable"
       ? determination.reference.blockConditions.map((block) => ({ kind: "block", block }))
