@@ -285,6 +285,21 @@ describe("loadSystem", () => {
     expect(compareResults(runCase(EXAMPLE, L0), runResolved(loaded.resolved, L0), FULL)).toEqual([]);
   });
 
+  it("writes and loads an ne as a number for one value, a list for several, and refuses any other list", () => {
+    const text = `
+contract: {for_some: {h: {domain: int, ge: 1, ne: [2, 3]}, g: {domain: rat, ne: 0}}, accepts: {x: [h, g]}}
+invocations: {four: {shapes: {x: [4, 1]}}, three: {shapes: {x: [3, 1]}}}
+`;
+    const printed = printedSystem(text);
+    expect(printed).toContain("variables: {h: {domain: int, ge: 1, ne: [2, 3]}, g: {domain: rat, ne: 0}}");
+    const loaded = load(printed);
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) return;
+    expect(compareResults(runCase(text, L0), runResolved(loaded.resolved, L0), FULL)).toEqual([]);
+    expect(loadError(printed.replace("ne: [2, 3]", "ne: [3]"))).toBe("system.variables.h.ne");
+    expect(loadError(printed.replace("ne: [2, 3]", "ne: [3, 2]"))).toBe("system.variables.h.ne");
+  });
+
   it("loads an invalid stage's problems", () => {
     expect(load("outcome: invalid\nproblems: [{at: $case.instances, code: given_mismatch}]")).toEqual({
       ok: false,

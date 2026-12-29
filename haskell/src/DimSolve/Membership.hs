@@ -4,8 +4,8 @@ Description : Memberships: a class, and a range in that class
 
 A __membership__ says which values a parameter, a variable, a sym or a dim may
 take (@spec/format.md@, Membership): a class, its domain and possibly a
-residue class, and a range in that class, its limits, less an excluded value.
-Together they make a stride-interval (#6).
+residue class, and a range in that class, its limits, less the values it
+excludes ('Excluded'). Together they make a stride-interval (#6).
 
 A __named class__, such as @int_ge_1@, is short for a domain and some keys
 ('namedClasses'). 'fromWritten' expands it, so a 'Membership' never holds a
@@ -32,12 +32,17 @@ module DimSolve.Membership (
     residueModulus,
     residueRemainder,
     mkResidue,
+    Excluded,
+    excludedValues,
+    mkExcluded,
+    excludeOne,
     member,
     within,
     dimMembership,
 
     -- * As written
     Written (..),
+    WrittenNe (..),
     onlyDomain,
     Owner (..),
     fromWritten,
@@ -57,6 +62,8 @@ import Control.Applicative ((<|>))
 import Data.List (nub, sortOn)
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, listToMaybe)
 import Data.Ratio (denominator, numerator)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import Data.Text (Text)
 
 -- | A membership's domain.
@@ -100,6 +107,33 @@ mkResidue m r
     | m >= 1 && 0 <= r && r < m = Just (Residue m r)
     | otherwise = Nothing
 
+{- | The values a membership excludes, @ne@: one at least, each once, in
+increasing order.
+
+>>> fmap excludedValues (mkExcluded [3, 1, 3])
+Just [1 % 1,3 % 1]
+>>> fmap excludedValues (mkExcluded [])
+Nothing
+-}
+newtype Excluded = Excluded (Set Rational)
+    deriving stock (Eq, Show)
+
+-- | The values excluded, in increasing order.
+excludedValues :: Excluded -> [Rational]
+excludedValues (Excluded s) = Set.toAscList s
+
+-- | The values given, excluded, if there is one at least.
+mkExcluded :: [Rational] -> Maybe Excluded
+mkExcluded qs = if null qs then Nothing else Just (Excluded (Set.fromList qs))
+
+-- | One value, excluded.
+excludeOne :: Rational -> Excluded
+excludeOne = Excluded . Set.singleton
+
+-- | Whether a value is one excluded.
+isExcluded :: Excluded -> Rational -> Bool
+isExcluded (Excluded s) q = q `Set.member` s
+
 -- | A membership.
 data Membership = Membership
     { membershipDomain :: Domain
@@ -110,8 +144,8 @@ data Membership = Membership
     -- ^ The lower limit, if any.
     , membershipUpper :: Maybe Limit
     -- ^ The upper limit, if any.
-    , membershipExcluded :: Maybe Rational
-    -- ^ The excluded value, if any: @ne@.
+    , membershipExcluded :: Maybe Excluded
+    -- ^ The excluded values, if any: @ne@.
     }
     deriving stock (Eq, Show)
 
@@ -121,7 +155,7 @@ data Membership = Membership
 [False,True,False,True]
 -}
 member :: Membership -> Rational -> Bool
-member (Membership d res lo hi ex) q = inDomain && inResidue && above lo && below hi && ex /= Just q
+member (Membership d res lo hi ex) q = inDomain && inResidue && above lo && below hi && not (any (`isExcluded` q) ex)
   where
     integral = denominator q == 1
     inDomain = d == Rationals || integral
@@ -139,16 +173,18 @@ member (Membership d res lo hi ex) q = inDomain && inResidue && above lo && belo
 
 {- | Whether the first membership lies within the second, key by key
 (@spec/stages.md@, prune): the first is on the integers if the second is,
-its limits are as tight or tighter, it has no member that the second excludes,
-and its residue class refines the second's. Every member of the first is then a
+its limits are as tight or tighter, it has none of the values that the
+second excludes as a member, and its residue class refines the second's. Every member of the first is then a
 member of the second. The test is not complete: @{int, gt: 0}@ does not lie
 within @{int, ge: 1}@ key by key, though the two hold the same values.
 
 >>> let m d lo ex = Membership d Nothing lo Nothing ex
->>> within dimMembership (m Rationals Nothing (Just 0))
+>>> within dimMembership (m Rationals Nothing (Just (excludeOne 0)))
 True
 >>> within (m Integers (Just (Exclusive 0)) Nothing) dimMembership
 False
+>>> within (m Integers (Just (Inclusive 4)) Nothing) (m Integers Nothing (mkExcluded [2, 3]))
+True
 -}
 within :: Membership -> Membership -> Bool
 within a b = domain && lower && upper && excluded && residue
@@ -164,7 +200,7 @@ within a b = domain && lower && upper && excluded && residue
         (Just (Exclusive x), Just (Inclusive y)) -> x == y || beyond x y
         (Just (Exclusive x), Just (Exclusive y)) -> x == y || beyond x y
         (Just (Inclusive x), Just (Exclusive y)) -> beyond x y
-    excluded = maybe True (not . member a) (membershipExcluded b)
+    excluded = maybe True (not . any (member a) . excludedValues) (membershipExcluded b)
     residue = case (membershipResidue a, membershipResidue b) of
         (_, Nothing) -> True
         (Just (Residue m' r'), Just (Residue m r)) -> m' `mod` m == 0 && (r' - r) `mod` m == 0
@@ -186,7 +222,7 @@ data Written = Written
     -- ^ @le@.
     , writtenLt :: Maybe Rational
     -- ^ @lt@.
-    , writtenNe :: Maybe Rational
+    , writtenNe :: Maybe WrittenNe
     -- ^ @ne@.
     , writtenMod :: Maybe Rational
     -- ^ @mod@.
@@ -195,6 +231,16 @@ data Written = Written
     , writtenWitness :: Maybe Text
     -- ^ @witness@: the word as written, which 'fromWritten' checks.
     }
+    deriving stock (Eq, Show)
+
+{- | @ne@ as written: a number, or a list of numbers. A list must hold two at
+least, in increasing order ('fromWritten').
+-}
+data WrittenNe
+    = -- | One value excluded, written as a number.
+      NeNumber Rational
+    | -- | Values excluded, written as a list, in the order written.
+      NeList [Rational]
     deriving stock (Eq, Show)
 
 -- | A membership written with its domain alone.
@@ -221,6 +267,8 @@ that break it, each once, in the order of @spec/format.md@'s membership table:
 * a key that the named class sets, or that key's pair, if it is written beside
   the class;
 * @gt@, if @ge@ is also given; @lt@, if @le@ is also given;
+* @ne@, if it is a list of fewer than two numbers, or one not in increasing
+  order;
 * @mod@, if the domain is @rat@, or it is not an integer ≥ 1;
 * @rem@, if the domain is @rat@, or there is no @mod@, or it is not an integer,
   or, when @mod@ is well formed, it is not in [0, @mod@);
@@ -238,10 +286,14 @@ Left ["gt","mod","witness"]
 Left ["witness"]
 >>> fromWritten InParams ((onlyDomain "int_ge_1"){writtenGt = Just 3, writtenLe = Just 9})
 Left ["gt"]
+>>> [fromWritten InParams ((onlyDomain "int"){writtenNe = Just (NeList ne)}) | ne <- [[3], [3, 2]]]
+[Left ["ne"],Left ["ne"]]
+>>> fmap (fmap excludedValues . membershipExcluded) (fromWritten InParams ((onlyDomain "int"){writtenNe = Just (NeList [2, 3])}))
+Right (Just [2 % 1,3 % 1])
 -}
 fromWritten :: Owner -> Written -> Either [Text] Membership
 fromWritten owner w = case problems of
-    [] -> Right (Membership domain residue lower upper ne)
+    [] -> Right (Membership domain residue lower upper excluded)
     _ -> Left problems
   where
     (clashes, Written d ge gt le lt ne md rm wit) = expand w
@@ -257,11 +309,19 @@ fromWritten owner w = case problems of
                     [ "domain" `when'` isNothing domainOf
                     , "gt" `when'` (isJust ge && isJust gt)
                     , "lt" `when'` (isJust le && isJust lt)
+                    , "ne" `when'` neBroken
                     , "mod" `when'` (isJust domainOf && isJust md && modBroken)
                     , "rem" `when'` (isJust domainOf && isJust rm && remBroken)
                     , "witness" `when'` (isJust wit && (owner /= InForSome || isNothing (wit >>= parseWitness)))
                     ]
     when' k c = if c then Just k else Nothing
+    neBroken = case ne of
+        Just (NeList qs) -> length qs < 2 || or (zipWith (>=) qs (drop 1 qs))
+        _ -> False
+    excluded =
+        ne >>= \case
+            NeNumber q -> Just (excludeOne q)
+            NeList qs -> mkExcluded qs
     modBroken = domainOf == Just Rationals || isNothing modulus
     modulus = md >>= integer >>= \m -> if m >= 1 then Just m else Nothing
     remBroken = case (domainOf, md, rm >>= integer) of
@@ -294,20 +354,20 @@ namedClasses :: [(Text, Written)]
 namedClasses =
     [ ("int_ge_1", (onlyDomain "int"){writtenGe = Just 1})
     , ("int_ge_0", (onlyDomain "int"){writtenGe = Just 0})
-    , ("int_ne_0", (onlyDomain "int"){writtenNe = Just 0})
+    , ("int_ne_0", (onlyDomain "int"){writtenNe = Just (NeNumber 0)})
     , ("rat_gt_0", (onlyDomain "rat"){writtenGt = Just 0})
     , ("rat_ge_0", (onlyDomain "rat"){writtenGe = Just 0})
-    , ("rat_ne_0", (onlyDomain "rat"){writtenNe = Just 0})
+    , ("rat_ne_0", (onlyDomain "rat"){writtenNe = Just (NeNumber 0)})
     ]
 
 {- | Each group of keys that may not be written twice: a class that sets one key
 of a group may not have any key of that group written beside it.
 -}
-keyGroups :: [[(Text, Written -> Maybe Rational)]]
+keyGroups :: [[(Text, Written -> Bool)]]
 keyGroups =
-    [ [("ge", writtenGe), ("gt", writtenGt)]
-    , [("le", writtenLe), ("lt", writtenLt)]
-    , [("ne", writtenNe)]
+    [ [("ge", isJust . writtenGe), ("gt", isJust . writtenGt)]
+    , [("le", isJust . writtenLe), ("lt", isJust . writtenLt)]
+    , [("ne", isJust . writtenNe)]
     ]
 
 {- | Expands a named class: the keys written beside it that clash with it, and
@@ -319,9 +379,9 @@ expand w = case lookup (writtenDomain w) namedClasses of
     Just c ->
         ( [ k
           | grp <- keyGroups
-          , any (isJust . ($ c) . snd) grp
+          , any (($ c) . snd) grp
           , (k, f) <- grp
-          , isJust (f w)
+          , f w
           ]
         , w
             { writtenDomain = writtenDomain c
@@ -345,8 +405,11 @@ Written {writtenDomain = "int_ge_1", writtenGe = Nothing, writtenGt = Nothing, w
 resugar :: Written -> Written
 resugar w = fromMaybe w (listToMaybe [named n c | (n, c) <- namedClasses, fits c])
   where
-    numbers = [writtenGe, writtenGt, writtenLe, writtenLt, writtenNe]
-    fits c = writtenDomain c == writtenDomain w && and [maybe True ((== f w) . Just) (f c) | f <- numbers]
+    numbers = [writtenGe, writtenGt, writtenLe, writtenLt]
+    fits c =
+        writtenDomain c == writtenDomain w
+            && and [maybe True ((== f w) . Just) (f c) | f <- numbers]
+            && maybe True ((== writtenNe w) . Just) (writtenNe c)
     named n c =
         w
             { writtenDomain = n
@@ -357,10 +420,12 @@ resugar w = fromMaybe w (listToMaybe [named n c | (n, c) <- namedClasses, fits c
             , writtenNe = unlessSet writtenNe
             }
       where
+        unlessSet :: (Written -> Maybe a) -> Maybe a
         unlessSet f = if isJust (f c) then Nothing else f w
 
 {- | Writes a membership as a form 'fromWritten' reads back: a residue class
-with its @rem@ only when it is not 0.
+with its @rem@ only when it is not 0, and @ne@ as a number when it excludes
+one value, and as a list when it excludes more.
 -}
 toWritten :: Membership -> Written
 toWritten (Membership d res lo hi ex) =
@@ -372,7 +437,10 @@ toWritten (Membership d res lo hi ex) =
         , writtenGt = exclusive lo
         , writtenLe = inclusive hi
         , writtenLt = exclusive hi
-        , writtenNe = ex
+        , writtenNe =
+            ex >>= \x -> case excludedValues x of
+                [q] -> Just (NeNumber q)
+                qs -> Just (NeList qs)
         , writtenMod = fromInteger . residueModulus <$> res
         , writtenRem = fromInteger <$> (res >>= nonZero . residueRemainder)
         , writtenWitness = Nothing

@@ -5,9 +5,24 @@ profile:
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
 determination:
-  outcome: beyond_profile
-  needs:
-    level: L5
-    extensions: [latent]
-  at: let.s
-template: {implied: [], call: []}
+  outcome: solvable
+  cases:
+    - bindings: []
+      sealed:
+        - {node: s, at: "accepts.t[0]", round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: let.s, membership: {domain: int, ge: 2}}
+invocations:
+  two:
+    outcome: accepted
+    witness: {}
+    shapes:
+      t: [2]
+  one:
+    outcome: rejected
+    failures:
+      - {check: membership, at: let.s, value: 1}

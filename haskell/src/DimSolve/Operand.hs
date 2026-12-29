@@ -61,7 +61,7 @@ module DimSolve.Operand (
 ) where
 
 import DimSolve.Expr
-import DimSolve.Membership (Domain (..), Limit (..), Membership (..))
+import DimSolve.Membership (Domain (..), Limit (..), Membership (..), excludeOne)
 import DimSolve.Path (TermStep (..))
 
 {- $setup
@@ -72,7 +72,7 @@ import DimSolve.Path (TermStep (..))
 
 -- | The membership @rat_ne_0@: ℚ ∖ {0}.
 ratNe0 :: Membership
-ratNe0 = Membership Rationals Nothing Nothing Nothing (Just 0)
+ratNe0 = Membership Rationals Nothing Nothing Nothing (Just (excludeOne 0))
 
 -- | The membership @rat_gt_0@: ℚ ∩ (0, ∞).
 ratGt0 :: Membership

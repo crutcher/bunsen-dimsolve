@@ -1,0 +1,8 @@
+# Read's output for gaps.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, ge: 1, witness: internal}
+  let: {s: [$add, [$mul, 13, h], [$mul, 17, w]]}
+  accepts:
+    t: [s]

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
 import { type ResolvedCase, resolveCase } from "./resolve.js";
 import { printTerm } from "./system.js";
@@ -52,9 +53,13 @@ contract:
     t: {domain: int, mod: 4, rem: 4}
     u: {domain: int_ge_1, ge: 2}
     v: {domain: int, witness: internal}
+    w: {domain: int, ne: [3]}
+    x: {domain: int, ne: [3, 2]}
+    y: {domain: int, ne: [2, 2]}
+    z: {domain: int_ne_0, ne: [1, 2]}
   for_some: {h: {domain: int}, g: {domain: int, witness: hidden}}
   accepts: {a: [h, g]}
-instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}}
+instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1, w: 1, x: 1, y: 1, z: 3}}
 `;
     expect(problems(text)).toEqual([
       "for_some.g.witness membership_form",
@@ -65,7 +70,19 @@ instances: {i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1}}
       "params.t.rem membership_form",
       "params.u.ge membership_form",
       "params.v.witness membership_form",
+      "params.w.ne membership_form",
+      "params.x.ne membership_form",
+      "params.y.ne membership_form",
+      "params.z.ne membership_form",
     ]);
+  });
+
+  it("makes an ne list of two or more increasing numbers a membership that excludes each", () => {
+    const r = resolved(
+      "contract: {for_some: {h: {domain: int, ne: [-1, 3/2, 2]}, g: {domain: rat, ne: 5}}, accepts: {a: [h, g]}}",
+    );
+    const ms = r.system.variables.map((v) => v.membership.data());
+    expect(ms.map((m) => m.ne)).toEqual([[Rat.of(-1n), Rat.of(3n, 2n), Rat.of(2n)], Rat.of(5n)]);
   });
 
   it("makes a variable named in a dim public by default, and any other internal, unless its witness says", () => {

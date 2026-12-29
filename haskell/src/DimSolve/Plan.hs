@@ -39,8 +39,9 @@ determination__.
   every check, are checked.
 * With @latent@, what reads an internal variable left unbound other than
   through a sealed node leaves it free: the contract is 'Undetermined'. Each sealed
-  node must be a sealed product, or a sealed affine node whose bounds can't
-  bind ('affineExistence'), and its 'Existence' condition is a membership at
+  node must be a sealed product, sharing a variable only as the spec allows, or
+  a sealed affine node whose bounds can't bind or whose lower bounds bind
+  ('affineExistence'), and its 'Existence' condition is a membership at
   the node: one of the checks, and one of the complete template's
   requirements ('existenceRules').
 
@@ -142,11 +143,20 @@ import Data.Set qualified as Set
 import DimSolve.Algebra
 import DimSolve.Eval (holds, invertFold)
 import DimSolve.Expr
-import DimSolve.Membership (Domain (..), Limit (..), Membership (..), member, mkResidue)
+import DimSolve.Membership (
+    Domain (..),
+    Limit (..),
+    Membership (..),
+    excludeOne,
+    member,
+    mkExcluded,
+    mkResidue,
+ )
 import DimSolve.Number (bounded, exactLog, exactRoot, exponentLimit, isBounded)
 import DimSolve.Operand (ratNe0)
 import DimSolve.Path hiding (TermStep (..))
 import DimSolve.Profile
+import DimSolve.Semigroup (semigroupGaps)
 import DimSolve.Signature (
     ImpliedRule (..),
     Time (..),
@@ -166,7 +176,7 @@ import DimSolve.System
 >>> import DimSolve.System (Equation (..), purify)
 >>> import DimSolve.System (Defined (..), systemDefinitions)
 >>> import DimSolve.Expr (mkName)
->>> import DimSolve.Membership (Domain (..), Limit (..), Membership (..))
+>>> import DimSolve.Membership (Domain (..), Limit (..), Membership (..), excludedValues)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Syntax (readCase)
 >>> let systemOf text = purify (either (error . show) id (resolve =<< readCase text))
@@ -641,18 +651,34 @@ settle solver@(Solver l latent) phase s choices st = case [ v
         Const _ -> ConstantTime
         Of n -> nodeTime s n
     products = [(x, sealedProduct x <|> sealedAffine x) | x <- sortOn (renderPath . sealedAt) (roundSealed st)]
-    sealedProduct x = case sealedDefinition x of
+    -- A sealed product's condition, if it is one and its variables' memberships decide it: each variable shared
+    -- only as a sealed product's may be.
+    sealedProduct x = do
+        vs <- productVariables x
+        guard (all (mayShare x) vs)
+        ms <- traverse (membershipOf s) vs
+        if all (== positiveIntegers) ms
+            then Just positiveIntegers
+            else
+                if all (`elem` [positiveIntegers, positiveRationals]) ms then Just positiveRationals else Nothing
+    -- A sealed product's variables: its definition is their product, each a variable once, internal and left
+    -- unbound.
+    productVariables x = case sealedDefinition x of
         Applied Mul os
             | Just vs <- traverse asVariable os
             , length (nub vs) == length vs
-            , all (`Set.member` internalLeft) vs
-            , not (any (sharedBeyond x) vs)
-            , Just ms <- traverse (membershipOf s) vs ->
-                if all (== positiveIntegers) ms
-                    then Just positiveIntegers
-                    else
-                        if all (`elem` [positiveIntegers, positiveRationals]) ms then Just positiveRationals else Nothing
+            , all (`Set.member` internalLeft) vs ->
+                Just vs
         _ -> Nothing
+    -- Whether a sealed product's variable may be read by the other sealed nodes that read it: none does, or each
+    -- of the nodes that read it is a sealed product with a private variable, and its membership is
+    -- {domain: int, ge: 1}.
+    mayShare x v =
+        not (sharedBeyond x v)
+            || ( membershipOf s v == Just positiveIntegers
+                    && all hasPrivate [y | y <- roundSealed st, v `Set.member` sealedReads y]
+               )
+    hasPrivate y = maybe False (any (not . sharedBeyond y)) (productVariables y)
     -- Whether another sealed node read an internal variable when it was sealed.
     sharedBeyond x v = any (\y -> sealedNode y /= sealedNode x && v `Set.member` sealedReads y) (roundSealed st)
     -- A sealed affine node's condition, if it is one and the condition is decided: its variables internal, left
@@ -770,45 +796,80 @@ affineForm s d = do
 {- | A sealed affine node's existence condition (@spec/levels.md@, @latent@):
 given each internal variable's coefficient and membership, in the definition
 @a₁·h₁ + … + aₙ·hₙ + b@, and the constant @b@, the values the definition
-takes, where they are a congruence. Each coefficient must be nonzero, and each
-membership @{domain: int}@ with at most a @ge@ and a @le@.
+takes, where they are decided. Each coefficient must be nonzero, and each
+membership @{domain: int}@ with at most a lower limit, @ge@ or @gt@, and an
+upper one, @le@ or @lt@.
 
-The condition is decided only where __the bounds can't bind:__ some variables
-have neither bound, and the greatest common divisor @g@ of their coefficients
-divides every coefficient. Those variables alone reach every @b + g·k@: the
-condition is @{domain: int}@, with @mod: g, rem: b mod g@ when @g > 1@.
-Nothing for every other, whose bounds bind: its condition is beyond profile.
-A lone bounded variable is one; a lone unbounded one gives its congruence,
-by the same rule. Neither is ever sealed: inversion binds a lone variable.
+The condition is decided in two cases:
 
->>> let int lo hi = Membership Integers Nothing (Inclusive <$> lo) (Inclusive <$> hi) Nothing
->>> affineExistence [(2, int Nothing Nothing), (6, int (Just 1) (Just 3))] 1
+* __The bounds can't bind:__ some variables have neither limit, and the
+  greatest common divisor @g@ of their coefficients divides every coefficient.
+  Those variables alone reach every @b + g·k@: the condition is
+  @{domain: int}@, with @mod: g, rem: b mod g@ when @g > 1@.
+* __Lower bounds bind:__ every coefficient is positive, and every variable
+  has a lower limit and no upper one. With @lᵢ@ the least integer in @hᵢ@'s
+  membership, @m₀ = b + a₁·l₁ + … + aₙ·lₙ@, and @g@ the greatest common
+  divisor of the coefficients, the values are @m₀ + g·k@ for each @k@ that is a
+  sum of the numbers @aᵢ / g@: every @k@ but the gaps ('semigroupGaps'). The
+  condition is @{domain: int, ge: m₀}@, with @mod: g, rem: m₀ mod g@ when
+  @g > 1@, and with @ne@ the values @m₀ + g·k@ for each gap @k@, when there are
+  any. With more than 64 gaps, it is not decided.
+
+Nothing for every other: its condition is beyond profile. A lone variable
+falls under the same rules, but is never sealed: inversion binds it.
+
+>>> let int lo hi = Membership Integers Nothing lo hi Nothing
+>>> affineExistence [(2, int Nothing Nothing), (6, int (Just (Inclusive 1)) (Just (Exclusive 3)))] 1
 Just (Membership {membershipDomain = Integers, membershipResidue = Just (Residue 2 1), membershipLower = Nothing, membershipUpper = Nothing, membershipExcluded = Nothing})
->>> fmap membershipResidue (affineExistence [(4, int Nothing Nothing), (6, int (Just 1) (Just 3))] 1)
+>>> fmap membershipResidue (affineExistence [(4, int Nothing Nothing), (6, int (Just (Inclusive 1)) (Just (Inclusive 3)))] 1)
 Nothing
->>> affineExistence [(3, int (Just 1) Nothing), (5, int (Just 1) Nothing)] 0
+>>> let Just frobenius = affineExistence [(3, int (Just (Inclusive 1)) Nothing), (5, int (Just (Exclusive 0)) Nothing)] 0
+>>> (membershipLower frobenius, fmap excludedValues (membershipExcluded frobenius))
+(Just (Inclusive (8 % 1)),Just [9 % 1,10 % 1,12 % 1,15 % 1])
+>>> affineExistence [(13, int (Just (Inclusive 1)) Nothing), (17, int (Just (Inclusive 1)) Nothing)] 0
 Nothing
->>> affineExistence [(2, int (Just 1) Nothing)] 1
+>>> affineExistence [(3, int (Just (Inclusive 1)) Nothing), (-5, int (Just (Inclusive 1)) Nothing)] 0
 Nothing
 -}
 affineExistence :: [(Integer, Membership)] -> Integer -> Maybe Membership
 affineExistence terms b = do
     guard (not (null terms) && all ((/= 0) . fst) terms)
     ranges <- traverse (traverse rangeOf) terms
-    let unbounded = [a | (a, (Nothing, Nothing)) <- ranges]
-        g = foldr gcd 0 unbounded
-    guard (not (null unbounded) && all ((== 0) . (`mod` g) . fst) ranges)
-    Just (Membership Integers (stride g) Nothing Nothing Nothing)
+    cannotBind ranges <|> lowerBoundsBind ranges
   where
-    -- A variable's range, @[L, U]@, either limit absent; none for any other membership.
+    -- A variable's range: its least and its greatest integer, either absent; none for any other membership.
     rangeOf = \case
-        Membership Integers Nothing lo hi Nothing -> (,) <$> inclusive lo <*> inclusive hi
+        Membership Integers Nothing lo hi Nothing -> Just (least <$> lo, greatest <$> hi)
         _ -> Nothing
-    inclusive = \case
-        Nothing -> Just Nothing
-        Just (Inclusive q) -> Just (Just q)
-        Just (Exclusive _) -> Nothing
-    stride m = if m > 1 then mkResidue m (b `mod` m) else Nothing
+    least, greatest :: Limit -> Integer
+    least = \case
+        Inclusive q -> ceiling q
+        Exclusive q -> floor q + 1
+    greatest = \case
+        Inclusive q -> floor q
+        Exclusive q -> ceiling q - 1
+    cannotBind ranges = do
+        let unbounded = [a | (a, (Nothing, Nothing)) <- ranges]
+            g = foldr gcd 0 unbounded
+        guard (not (null unbounded) && all ((== 0) . (`mod` g) . fst) ranges)
+        Just (Membership Integers (stride g b) Nothing Nothing Nothing)
+    lowerBoundsBind ranges = do
+        lows <- traverse lowerOnly ranges
+        let m0 = b + sum [a * l | (a, l) <- lows]
+            g = foldr (gcd . fst) 0 lows
+        ks <- semigroupGaps [a `div` g | (a, _) <- lows]
+        Just
+            ( Membership
+                Integers
+                (stride g m0)
+                (Just (Inclusive (fromInteger m0)))
+                Nothing
+                (mkExcluded [fromInteger (m0 + g * k) | k <- ks])
+            )
+    lowerOnly = \case
+        (a, (Just l, Nothing)) | a > 0 -> Just (a, l)
+        _ -> Nothing
+    stride m r = if m > 1 then mkResidue m (r `mod` m) else Nothing
 
 -- | @{domain: int, ge: 1}@, an internal variable's membership in a sealed product of integers.
 positiveIntegers :: Membership
@@ -1629,7 +1690,7 @@ bindingNeeds b = concat (zipWith atStep [0 ..] (bindingSteps b))
 
 -- | A root's exponent where the base's sign is known: @{domain: int, ne: 0}@.
 nonzeroIntegers :: Membership
-nonzeroIntegers = Membership Integers Nothing Nothing Nothing (Just 0)
+nonzeroIntegers = Membership Integers Nothing Nothing Nothing (Just (excludeOne 0))
 
 -- | A root's exponent where the base's sign isn't known: @{domain: int, mod: 2, rem: 1}@.
 oddIntegers :: Membership
@@ -1637,7 +1698,7 @@ oddIntegers = Membership Integers (mkResidue 2 1) Nothing Nothing Nothing
 
 -- | A log's base: @{domain: rat, gt: 0, ne: 1}@.
 logBases :: Membership
-logBases = Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just 1)
+logBases = Membership Rationals Nothing (Just (Exclusive 0)) Nothing (Just (excludeOne 1))
 
 -- | What a need reads: its operand; or, for a quotient's value, what the steps above it read.
 needReads :: Binding -> Need -> [Operand]

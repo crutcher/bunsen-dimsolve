@@ -89,7 +89,7 @@ import Data.Text.Read (decimal)
 import DimSolve.Compare (compareStageFiles, renderDifference)
 import DimSolve.Diagnostic
 import DimSolve.Expr
-import DimSolve.Membership (Witness (..), Written (..), witnessWord)
+import DimSolve.Membership (Witness (..), Written (..), WrittenNe (..), witnessWord)
 import DimSolve.Number (isBounded, parseNumber)
 import DimSolve.Operand (Guard (..), Side (..))
 import DimSolve.Out
@@ -200,10 +200,9 @@ treeOut (Case c instances invocations) =
 writtenFields :: Written -> [(Text, Out)]
 writtenFields (Written d ge gt le lt ne md rm wit) =
     ("domain", OText d)
-        : [ (k, ONumber q)
-          | (k, Just q) <-
-                [("ge", ge), ("gt", gt), ("le", le), ("lt", lt), ("ne", ne), ("mod", md), ("rem", rm)]
-          ]
+        : [(k, ONumber q) | (k, Just q) <- [("ge", ge), ("gt", gt), ("le", le), ("lt", lt)]]
+            <> [("ne", neOut x) | Just x <- [ne]]
+            <> [(k, ONumber q) | (k, Just q) <- [("mod", md), ("rem", rm)]]
             <> [("witness", OText w) | Just w <- [wit]]
 
 {- | Read's output for a case's text: its tree, or read's problems.
@@ -565,6 +564,12 @@ numberOf what (Node _ v) = case v of
     Scalar (YStr t) | Just q <- parseNumber t -> withinBound what q
     _ -> loadFail (what <> " is not a number")
 
+-- | @ne@: a number, or a list of numbers.
+neOf :: Text -> Node -> Load WrittenNe
+neOf what n@(Node _ v) = case v of
+    Sequence _ -> NeList <$> (itemsOf what n >>= traverse (numberOf (what <> " item")))
+    _ -> NeNumber <$> numberOf what n
+
 -- | A number a stage file holds, which, as every value, is bounded.
 withinBound :: Text -> Rational -> Load Rational
 withinBound what q
@@ -591,7 +596,7 @@ writtenOf what n = do
         <*> number "gt"
         <*> number "le"
         <*> number "lt"
-        <*> number "ne"
+        <*> traverse (neOf (what <> ".ne")) (lookup "ne" es)
         <*> number "mod"
         <*> number "rem"
         <*> traverse (textOf (what <> ".witness")) (lookup "witness" es)

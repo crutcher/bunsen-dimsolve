@@ -25,6 +25,7 @@ module DimSolve.Out (
     -- * Writing
     renderOut,
     membershipOut,
+    neOut,
     exprOut,
     renderExpr,
 ) where
@@ -32,7 +33,7 @@ module DimSolve.Out (
 import Data.Text (Text)
 import Data.Text qualified as T
 import DimSolve.Expr (Expr (..), nameText, operatorWord, relationWord)
-import DimSolve.Membership (Membership, Written (..), toWritten)
+import DimSolve.Membership (Membership, Written (..), WrittenNe (..), toWritten)
 import DimSolve.Number (renderNumber)
 import DimSolve.Yaml (
     Entry (..),
@@ -113,24 +114,30 @@ and examples.
 renderExpr :: Expr -> Text
 renderExpr = flow . exprOut
 
--- | A membership, written expanded: its domain, then each key it has, in the format's order.
+{- | A membership, written expanded: its domain, then each key it has, in the
+format's order, with @ne@ as 'neOut' writes it.
+
+>>> import DimSolve.Membership (Domain (..), Limit (..), Membership (..), mkExcluded)
+>>> T.putStr (renderOut (OMap [("m", membershipOut (Membership Integers Nothing (Just (Inclusive 8)) Nothing (mkExcluded [9, 10])))]))
+m: {domain: int, ge: 8, ne: [9, 10]}
+-}
 membershipOut :: Membership -> Out
 membershipOut m =
     OMap $
         ("domain", OText (writtenDomain w))
             : [ (k, ONumber q)
-              | (k, Just q) <-
-                    [ ("ge", writtenGe w)
-                    , ("gt", writtenGt w)
-                    , ("le", writtenLe w)
-                    , ("lt", writtenLt w)
-                    , ("ne", writtenNe w)
-                    , ("mod", writtenMod w)
-                    , ("rem", writtenRem w)
-                    ]
+              | (k, Just q) <- [("ge", writtenGe w), ("gt", writtenGt w), ("le", writtenLe w), ("lt", writtenLt w)]
               ]
+                <> [("ne", neOut x) | Just x <- [writtenNe w]]
+                <> [(k, ONumber q) | (k, Just q) <- [("mod", writtenMod w), ("rem", writtenRem w)]]
   where
     w = toWritten m
+
+-- | @ne@: a number, or a flow list of numbers, as it is written.
+neOut :: WrittenNe -> Out
+neOut = \case
+    NeNumber q -> ONumber q
+    NeList qs -> OFlow (map ONumber qs)
 
 {- | Writes a value as a YAML document. A value that is a scalar, or holds only
 scalars, is written in flow style; so is each item of a list whose items hold

@@ -8,4 +8,6 @@ problems:
   - {at: for_some.d.domain, code: missing_key}
   - {at: for_some.h.colour, code: unknown_key}
   - {at: for_some.w, code: wrong_kind}
+  - {at: params.j.ne, code: not_a_number}
   - {at: params.k.ge, code: not_a_number}
+  - {at: "params.m.ne[1]", code: not_a_number}

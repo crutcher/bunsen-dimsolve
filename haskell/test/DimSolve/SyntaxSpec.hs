@@ -12,7 +12,7 @@ import Data.Text.Encoding (encodeUtf8)
 import DimSolve.Diagnostic
 import DimSolve.Expr
 import DimSolve.ExprSpec (genExpr, genName)
-import DimSolve.Membership (Written (..))
+import DimSolve.Membership (Written (..), WrittenNe (..))
 import DimSolve.Number (isBounded, renderNumber)
 import DimSolve.Out (renderExpr)
 import DimSolve.Path (
@@ -73,11 +73,13 @@ genMembership =
         <*> maybeOf genRational
         <*> maybeOf genRational
         <*> maybeOf genRational
-        <*> maybeOf genRational
+        <*> maybeOf genNe
         <*> maybeOf genRational
         <*> maybeOf genRational
         <*> maybeOf (elements ["public", "internal", "hidden"])
   where
+    -- Read takes any list, which resolve checks.
+    genNe = oneof [NeNumber <$> genRational, NeList <$> resize 4 (listOf genRational)]
     maybeOf g = oneof [pure Nothing, Just <$> g]
 
 genDefinition :: Gen Definition
@@ -146,13 +148,18 @@ docCase (Case c is ks) =
         | plainInteger q = DNumber (T.pack (show (numerator q)))
         | otherwise = DNumber ("\"" <> renderNumber q <> "\"")
     expr = DExpr . renderExpr
+    excluded = \case
+        NeNumber q -> number q
+        NeList qs -> DList (map number qs)
     membership m = DRecord (membershipFields m)
     membershipFields (Written d ge gt le lt ne md rm wit) =
         [("domain", DWord d)]
             <> concat
                 [ [(k, number q) | Just q <- [v]]
-                | (k, v) <- zip ["ge", "gt", "le", "lt", "ne", "mod", "rem"] [ge, gt, le, lt, ne, md, rm]
+                | (k, v) <- zip ["ge", "gt", "le", "lt"] [ge, gt, le, lt]
                 ]
+            <> [("ne", excluded x) | Just x <- [ne]]
+            <> concat [[(k, number q) | Just q <- [v]] | (k, v) <- zip ["mod", "rem"] [md, rm]]
             <> [("witness", DWord w) | Just w <- [wit]]
     definition (Definition e m) = case m of
         Nothing -> expr e
@@ -421,6 +428,14 @@ tests =
                         ]
                     )
                     ["$case.instances.i.t: not_a_number", "$case.invocations.k.shapes.a[0]: not_a_number"]
+            , testCase "ne: a number, or a list whose every item is a number" $
+                hasProblems
+                    ( contractOf
+                        [ "for_some: {h: {domain: int, ne: {a: 1}}, w: {domain: int, ne: [1, two, [3]]}, d: {domain: int, ne: [3, 2]}}"
+                        , "accepts: {a: [h, w, d]}"
+                        ]
+                    )
+                    ["for_some.h.ne: not_a_number", "for_some.w.ne[1]: not_a_number", "for_some.w.ne[2]: not_a_number"]
             , testCase "reserved_name" $
                 hasProblems
                     ( contractOf

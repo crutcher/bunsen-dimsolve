@@ -4,7 +4,8 @@
  *
  * A {@link Membership} is always well formed: its one constructor, {@link Membership.make}, refuses a residue on
  * `rat`, a `mod` below 1 and a `rem` outside `[0, mod)`. Resolve reports those as `membership_form` problems before
- * it makes one. The cover rule of spec/stages.md (prune) is {@link Membership.within}.
+ * it makes one. Its excluded values, `ne`, are an {@link Excluded}: a non-empty set of values, kept in increasing
+ * order. The cover rule of spec/stages.md (prune) is {@link Membership.within}.
  *
  * @module
  */
@@ -29,6 +30,46 @@ export interface Residue {
   readonly rem: bigint;
 }
 
+/**
+ * The values a membership excludes, its `ne`: at least one, distinct, in increasing order. Its one constructor,
+ * {@link Excluded.make}, refuses any other list.
+ *
+ * @example
+ * ```ts
+ * const e = Excluded.make([Rat.of(2n), Rat.of(3n)]);
+ * e.has(Rat.of(3n)); // true
+ * e.data(); // [2, 3]
+ * Excluded.make([Rat.ZERO]).data(); // 0
+ * ```
+ */
+export class Excluded {
+  /** The values, at least one, in strictly increasing order. */
+  readonly values: readonly Rat[];
+
+  private constructor(values: readonly Rat[]) {
+    if (values.length === 0) throw new RangeError("ne excludes at least one value");
+    for (let i = 1; i < values.length; i++) {
+      if ((values[i - 1] as Rat).compare(values[i] as Rat) >= 0) throw new RangeError("ne is in increasing order");
+    }
+    this.values = values;
+  }
+
+  /** The set of `values`. Throws a `RangeError` when they are none, or not in strictly increasing order. */
+  static make(values: readonly Rat[]): Excluded {
+    return new Excluded([...values]);
+  }
+
+  /** Whether `v` is excluded. */
+  has(v: Rat): boolean {
+    return this.values.some((x) => x.equals(v));
+  }
+
+  /** The set as a result writes it: a number when it holds one value, a list when several. */
+  data(): Rat | readonly Rat[] {
+    return this.values.length === 1 ? (this.values[0] as Rat) : this.values;
+  }
+}
+
 /** The parts of a membership, as {@link Membership.make} takes them. */
 export interface MembershipParts {
   /** The class. */
@@ -37,14 +78,19 @@ export interface MembershipParts {
   readonly lower?: Bound | undefined;
   /** The upper bound, if any. */
   readonly upper?: Bound | undefined;
-  /** The excluded value, if any. */
-  readonly ne?: Rat | undefined;
+  /** The excluded values, if any. */
+  readonly ne?: Excluded | undefined;
   /** The residue class, if any: only with `int`. */
   readonly residue?: Residue | undefined;
 }
 
-/** A membership written as data, in the result's form: keys in the format's order, numbers as rationals. */
-export type MembershipData = { readonly domain: Domain } & { readonly [key in MembershipKey]?: Rat };
+/**
+ * A membership written as data, in the result's form: keys in the format's order, numbers as rationals, and `ne` a
+ * number when it excludes one value, a list when several.
+ */
+export type MembershipData = { readonly domain: Domain } & { readonly [key in Exclude<MembershipKey, "ne">]?: Rat } & {
+  readonly ne?: Rat | readonly Rat[];
+};
 
 /** The keys a membership may hold, beside `domain`. */
 export type MembershipKey = "ge" | "gt" | "le" | "lt" | "ne" | "mod" | "rem";
@@ -72,8 +118,8 @@ export class Membership {
   readonly lower: Bound | undefined;
   /** The upper bound, if any. */
   readonly upper: Bound | undefined;
-  /** The excluded value, if any. */
-  readonly ne: Rat | undefined;
+  /** The excluded values, if any. */
+  readonly ne: Excluded | undefined;
   /** The residue class, if any. */
   readonly residue: Residue | undefined;
 
@@ -98,7 +144,7 @@ export class Membership {
   /** `{domain: int, ge: 1}`: ℤ ∩ [1, ∞), the implicit membership of dims. */
   static readonly INT_GE_1: Membership = new Membership({ domain: "int", lower: { strict: false, value: Rat.ONE } });
   /** `{domain: rat, ne: 0}`: the divisor of `$ratio`. */
-  static readonly RAT_NE_0: Membership = new Membership({ domain: "rat", ne: Rat.ZERO });
+  static readonly RAT_NE_0: Membership = new Membership({ domain: "rat", ne: Excluded.make([Rat.ZERO]) });
   /** `{domain: rat, gt: 0}`: the divisor of `$div` and `$mod`. */
   static readonly RAT_GT_0: Membership = new Membership({ domain: "rat", lower: { strict: true, value: Rat.ZERO } });
   /** `{domain: int}`: the exponent of `$pow`. */
@@ -115,7 +161,7 @@ export class Membership {
   static readonly NAMED: ReadonlyMap<string, Membership> = new Map([
     ["int_ge_1", Membership.INT_GE_1],
     ["int_ge_0", new Membership({ domain: "int", lower: { strict: false, value: Rat.ZERO } })],
-    ["int_ne_0", new Membership({ domain: "int", ne: Rat.ZERO })],
+    ["int_ne_0", new Membership({ domain: "int", ne: Excluded.make([Rat.ZERO]) })],
     ["rat_gt_0", Membership.RAT_GT_0],
     ["rat_ge_0", new Membership({ domain: "rat", lower: { strict: false, value: Rat.ZERO } })],
     ["rat_ne_0", Membership.RAT_NE_0],
@@ -132,7 +178,7 @@ export class Membership {
       const c = v.compare(this.upper.value);
       if (c > 0 || (c === 0 && this.upper.strict)) return false;
     }
-    if (this.ne?.equals(v)) return false;
+    if (this.ne?.has(v)) return false;
     if (this.residue !== undefined && floorMod(v.num - this.residue.rem, this.residue.mod) !== 0n) return false;
     return true;
   }
@@ -163,7 +209,8 @@ export class Membership {
       const c = a.value.compare(b.upper.value);
       if (!(c < 0 || (c === 0 && (a.strict || !b.upper.strict)))) return false;
     }
-    if (b.ne !== undefined && this.contains(b.ne)) return false;
+    // B `ne: q`, or q in its list: no member q.
+    if (b.ne?.values.some((q) => this.contains(q))) return false;
     if (b.residue !== undefined) {
       const a = this.residue;
       if (a === undefined) return false;
@@ -182,10 +229,10 @@ export class Membership {
    * ```
    */
   data(): MembershipData {
-    const out: { domain: Domain } & { [key in MembershipKey]?: Rat } = { domain: this.domain };
+    const out: { -readonly [K in keyof MembershipData]: MembershipData[K] } = { domain: this.domain };
     if (this.lower !== undefined) out[this.lower.strict ? "gt" : "ge"] = this.lower.value;
     if (this.upper !== undefined) out[this.upper.strict ? "lt" : "le"] = this.upper.value;
-    if (this.ne !== undefined) out.ne = this.ne;
+    if (this.ne !== undefined) out.ne = this.ne.data();
     if (this.residue !== undefined) {
       out.mod = Rat.of(this.residue.mod);
       if (this.residue.rem !== 0n) out.rem = Rat.of(this.residue.rem);

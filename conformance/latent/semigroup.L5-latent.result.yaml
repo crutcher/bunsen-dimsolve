@@ -1,0 +1,37 @@
+# The result of semigroup.yaml under L5 + latent.
+profile:
+  level: L5
+  extensions: [latent]
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      sealed:
+        - {node: s, at: "accepts.t[0]", round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: let.s, membership: {domain: int, ge: 11, ne: 13, mod: 2, rem: 1}}
+invocations:
+  eleven:
+    outcome: accepted
+    witness: {}
+    shapes:
+      t: [11]
+  twelve:
+    outcome: rejected
+    failures:
+      - {check: membership, at: let.s, value: 12}
+  thirteen:
+    outcome: rejected
+    failures:
+      - {check: membership, at: let.s, value: 13}
+  fifteen:
+    outcome: accepted
+    witness: {}
+    shapes:
+      t: [15]

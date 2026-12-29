@@ -17,7 +17,7 @@
 import { boundChecks, boundTime } from "./bound.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { Expr } from "./expr.js";
-import { Membership } from "./membership.js";
+import { Excluded, Membership } from "./membership.js";
 import { CASE, compareText, keyPath, type Path, termPath } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
@@ -201,6 +201,13 @@ class Resolver {
         }
       }
     }
+    const ne = m.ne?.value;
+    if (m.ne !== undefined && Array.isArray(ne)) {
+      if (ne.length < 2) this.problem(m.ne.at, "membership_form", "an ne list holds at least two numbers");
+      else if (ne.some((v, i) => i > 0 && (ne[i - 1] as Rat).compare(v) >= 0)) {
+        this.problem(m.ne.at, "membership_form", "an ne list is in increasing order");
+      }
+    }
     if (m.witness !== undefined && !inForSome) {
       this.problem(m.witness.at, "membership_form", "witness is for for_some");
     } else if (m.witness !== undefined && !isWitnessState(m.witness.value)) {
@@ -213,7 +220,7 @@ class Resolver {
       domain,
       lower: lowerKey === undefined ? named?.lower : { strict: m.gt !== undefined, value: lowerKey.value },
       upper: upperKey === undefined ? named?.upper : { strict: m.lt !== undefined, value: upperKey.value },
-      ne: m.ne?.value ?? named?.ne,
+      ne: ne === undefined ? named?.ne : Excluded.make(ne instanceof Rat ? [ne] : ne),
       residue: m.mod === undefined ? undefined : { mod: m.mod.value.num, rem: m.rem?.value.num ?? 0n },
     });
   }

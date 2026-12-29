@@ -1,6 +1,7 @@
-# A sealed affine node whose bounds bind: s, 3h + 5w with h, w ≥ 1, takes
-# 8, 11, 13, 14, and every integer from 16 on, which no stride-interval
-# describes. Beyond profile, at s.
+# A sealed affine node whose lower bounds bind: s, 3h + 5w with h, w ≥ 1,
+# takes 8, 11, 13, 14, and every integer from 16 on. Its gaps, 1, 2, 4 and 7
+# past m₀ = 8, are excluded: s requires {int, ge: 8, ne: [9, 10, 12, 15]}.
+# eight and sixteen are accepted; twelve fails at let.s.
 contract:
   for_some:
     h: {domain: int, ge: 1, witness: internal}
@@ -9,3 +10,7 @@ contract:
     s: [$add, [$mul, 3, h], [$mul, 5, w]]
   accepts:
     t: [s]
+invocations:
+  eight: {shapes: {t: [8]}}
+  twelve: {shapes: {t: [12]}}
+  sixteen: {shapes: {t: [16]}}

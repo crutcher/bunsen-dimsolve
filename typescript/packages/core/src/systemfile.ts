@@ -20,7 +20,7 @@
 import { compareStageData, yamlToData } from "./compare.js";
 import { openDivisions, systemTerms } from "./divisions.js";
 import { BindingTimes } from "./evaluate.js";
-import { Membership } from "./membership.js";
+import { Excluded, Membership } from "./membership.js";
 import { acceptPath, CASE, compareText, keyPath, type Path, termPath } from "./path.js";
 import { Rat } from "./rational.js";
 import type { At } from "./read.js";
@@ -239,6 +239,17 @@ function number(n: YNode | undefined, at: string): Rat {
 
 const MEMBERSHIP_KEYS = ["domain", "ge", "gt", "le", "lt", "ne", "mod", "rem"] as const;
 
+/** A membership's `ne`, as the system writes it: a number for one value, a list of two or more, increasing. */
+function excluded(n: YNode, at: string): Excluded {
+  if (n.kind !== "seq") return Excluded.make([number(n, at)]);
+  if (n.items.length < 2) fail(at, "an ne list holds at least two numbers");
+  try {
+    return Excluded.make(n.items.map((x, i) => number(x, `${at}[${i}]`)));
+  } catch (e) {
+    return fail(at, e instanceof Error ? e.message : String(e));
+  }
+}
+
 /** A membership, written expanded: `domain` is `int` or `rat`. */
 function membership(n: YNode | undefined, at: string, extra: readonly string[] = []): Membership {
   onlyKeys(n, at, [...MEMBERSHIP_KEYS, ...extra]);
@@ -248,7 +259,9 @@ function membership(n: YNode | undefined, at: string, extra: readonly string[] =
     const v = field(n, at, k);
     return v === undefined ? undefined : number(v, `${at}.${k}`);
   };
-  const [ge, gt, le, lt, ne, mod, rem] = ["ge", "gt", "le", "lt", "ne", "mod", "rem"].map(num);
+  const [ge, gt, le, lt, mod, rem] = ["ge", "gt", "le", "lt", "mod", "rem"].map(num);
+  const neNode = field(n, at, "ne");
+  const ne = neNode === undefined ? undefined : excluded(neNode, `${at}.ne`);
   if (ge !== undefined && gt !== undefined) fail(at, "ge with gt");
   if (le !== undefined && lt !== undefined) fail(at, "le with lt");
   const lower = ge ?? gt;
