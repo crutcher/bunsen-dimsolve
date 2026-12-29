@@ -1,8 +1,8 @@
-//! Stage 3, determine: the reference determination, at L0 to L4.
+//! Stage 3, determine: the reference determination, at L0 to L5.
 //!
 //! Determine decides, from structure alone, whether the contract is within the
 //! profile, and which equation defines each variable (`spec/stages.md`,
-//! determine; `spec/levels.md`, L0 to L4). At L0 a variable is bound only by a
+//! determine; `spec/levels.md`, L0 to L5). At L0 a variable is bound only by a
 //! direct read, in round 0, or by an equality rule with the variable alone on
 //! one side and only bound values on the other, in the rounds after. L1 adds
 //! rounds of inversion ([`crate::invert`]): when L0's rounds stall, one round
@@ -27,6 +27,10 @@
 //! ([`Case::guards`]), and the rounds go on in each. The cases form a tree,
 //! and a solvable determination ([`Solved`]) holds its leaves, in case order.
 //! A determination that splits nothing has one case, with no choices.
+//!
+//! L5 adds powers to L1's rounds of inversion: a step through `$pow` is an
+//! exact root, with the unknown in the base, or an exact log, with the
+//! unknown in the exponent ([`crate::invert::power_requirement`]).
 //!
 //! A level cuts only the determination (`spec/levels.md`, What a level cuts):
 //! every operator and relation, whatever its level, may appear wherever forward
@@ -127,10 +131,10 @@ use crate::{
 ///     profile::Level,
 /// };
 ///
-/// assert_eq!(implemented_profile().level(), Level::L4);
+/// assert_eq!(implemented_profile().level(), Level::L5);
 /// ```
 pub fn implemented_profile() -> Profile {
-    Profile::of_level(Level::L4)
+    Profile::of_level(Level::L5)
 }
 
 /// The determination's outcome.
@@ -393,7 +397,8 @@ pub struct Reference {
 pub struct Condition {
     /// The unknown whose defining equation needs it.
     pub unknown: Unknown,
-    /// The requirement: `rat_ne_0` on an operand, with no guards at L1.
+    /// The requirement on an operand, with no guards: `rat_ne_0`, or from L5
+    /// a power's requirement on its exponent or its base.
     pub requirement: Requirement,
 }
 
@@ -747,7 +752,7 @@ impl Node {
     }
 }
 
-/// The reference determination at a level (`spec/levels.md`, L0 to L4).
+/// The reference determination at a level (`spec/levels.md`, L0 to L5).
 ///
 /// Round 0 reads each variable from the first accepted dim, in path order,
 /// that is the variable alone; then the rounds run ([`run_rounds`]). When
@@ -1195,7 +1200,7 @@ fn run_rounds(
                 (Equation::Defining(d), Unknown::Part(e, part)) if d == e => {
                     Some(Def::Defining(d, part))
                 }
-                _ => try_define(sys, *eq, u, |x| node.before(x, k)).map(Def::Inverse),
+                _ => try_define(sys, *eq, u, level, |x| node.before(x, k)).map(Def::Inverse),
             };
             if let Some(def) = def {
                 node.bind(u, def, k);
@@ -1678,6 +1683,48 @@ contract:
         assert_eq!(beyond(inversion), (Level::L1, "for_some.h".to_string()));
     }
 
+    #[test]
+    fn l5_inverts_powers_in_l1_s_round() {
+        let l5 = Profile::of_level(Level::L5);
+        // levels.md's example: h by a root of a[0], n by a log of a[1], both
+        // in the round of inversion.
+        let text = "contract: {for_some: {h: {domain: int, ge: 1}, n: {domain: int}}, accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}}";
+        assert_eq!(rounds_at(text, &l5), [vec![], vec!["h", "n"]]);
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        assert!(matches!(
+            determine(&sys, &Profile::of_level(Level::L4)),
+            Determination::BeyondProfile { needs, .. } if needs.level() == Level::L5
+        ));
+        // h's sign isn't known: the exponent 2 fails the root's requirement,
+        // and nothing else binds h.
+        let unsigned = "contract: {for_some: {h: {domain: int}}, accepts: {a: [[$pow, h, 2]]}}";
+        let sys = resolve_case(&read_case(unsigned).unwrap()).unwrap().system;
+        assert_eq!(
+            determine(&sys, &l5),
+            Determination::BeyondProfile {
+                needs: Profile::new(Level::L5, [Extension::Monomial]),
+                at: Some(Path::contract().key("for_some").key("h")),
+            }
+        );
+        // A parameter exponent: a determinacy condition, with the root's
+        // requirement.
+        let param = "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}}, accepts: {a: [[$pow, h, k]]}}\ninstances: {}";
+        let sys = resolve_case(&read_case(param).unwrap()).unwrap().system;
+        let Determination::Solvable(r) = determine(&sys, &l5) else {
+            panic!()
+        };
+        let r = r.unsplit().expect("the determination splits nothing");
+        let conditions: Vec<String> = r
+            .conditions(&sys)
+            .iter()
+            .map(|c| format!("{} {}", c.requirement.at, c.requirement.membership))
+            .collect();
+        assert_eq!(
+            conditions,
+            ["accepts.a[0].$pow[1] {domain: int, mod: 2, rem: 1}"]
+        );
+    }
+
     fn l1() -> Profile {
         Profile::of_level(Level::L1)
     }
@@ -1869,7 +1916,7 @@ contract:
                 .collect();
             if let [Unknown::Var(v)] = unbound[..]
                 && !out.iter().any(|(w, _)| *w == v)
-                && try_define(sys, eq, Unknown::Var(v), bound).is_some()
+                && try_define(sys, eq, Unknown::Var(v), Level::L1, bound).is_some()
             {
                 out.push((v, eq));
             }
@@ -2422,7 +2469,8 @@ instances: {}";
         let sys = resolve_case(&read_case("contract: {for_some: {}, yields: {y: [1]}}").unwrap())
             .unwrap()
             .system;
-        assert!(try_determine(&sys, &Profile::of_level(Level::L5)).is_err());
-        assert!(try_determine(&sys, &Profile::of_level(Level::L4)).is_ok());
+        assert!(try_determine(&sys, &Profile::new(Level::L5, [Extension::Latent])).is_err());
+        assert!(try_determine(&sys, &Profile::new(Level::L2, [Extension::Monomial])).is_err());
+        assert!(try_determine(&sys, &Profile::of_level(Level::L5)).is_ok());
     }
 }

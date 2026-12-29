@@ -10,7 +10,7 @@ A case outside an implementation's profile is reported as skipped, with the reas
 | Implementation | Role | Levels | Extensions |
 |----|----|----|----|
 | [Haskell](https://github.com/crutcher/bunsen-dimsolve/tree/main/haskell) | The reference: its results are the corpus's | L0 to L5 | `latent` |
-| [Rust](https://github.com/crutcher/bunsen-dimsolve/tree/main/rust) | A trial, built from the spec's text alone; the core builds for wasm | L0 to L4 | none |
+| [Rust](https://github.com/crutcher/bunsen-dimsolve/tree/main/rust) | A trial, built from the spec's text alone; the core builds for wasm | L0 to L5 | none |
 | [TypeScript](https://github.com/crutcher/bunsen-dimsolve/tree/main/typescript) | A trial, built from the spec's text alone; the core has no Node APIs | L0 to L4 | none |
 
 Each tree's checks are listed in

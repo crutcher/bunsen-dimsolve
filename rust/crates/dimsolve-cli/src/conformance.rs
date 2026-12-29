@@ -423,8 +423,8 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            dir.join("c.L5.result.yaml"),
-            "profile: {level: L5, extensions: []}",
+            dir.join("c.L5-latent.result.yaml"),
+            "profile: {level: L5, extensions: [latent]}",
         )
         .unwrap();
         fs::write(

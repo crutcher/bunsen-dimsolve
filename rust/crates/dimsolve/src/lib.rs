@@ -21,14 +21,15 @@
 //! - [`system`]: the purified system: terms, binding times and requirements.
 //! - [`eval`]: forward evaluation, with taint.
 //! - [`resolve`]: stage 2, from the tree to the system.
-//! - [`invert`]: how an equation defines an unknown by inversion, at L1.
+//! - [`invert`]: how an equation defines an unknown by inversion, from L1, and
+//!   through powers by exact roots and logs, from L5.
 //! - [`poly`]: polynomials and rational functions over symbols, and exact rank,
 //!   for L2.
 //! - [`affine`]: affine equations, their coefficients, and blocks, from L2,
 //!   over the quotients and remainders of divisions from L3.
 //! - [`dm`]: the Dulmage–Mendelsohn decomposition of equations and unknowns.
 //! - [`piece`]: piecewise terms and their pieces, which L4 splits into cases.
-//! - [`determine`]: stage 3, the reference determination, at L0 to L4.
+//! - [`determine`]: stage 3, the reference determination, at L0 to L5.
 //! - [`template`]: the signature, the complete template, and prune's marks.
 //! - [`strategy`]: target configs, this implementation's strategies, and blocks
 //!   factored at instantiate.

@@ -353,6 +353,114 @@ impl Rat {
         Some(p.bounded())
     }
 
+    /// The rational `k`-th root of `self`, for an integer `k ≥ 1`
+    /// (`spec/levels.md`, L5, Inversion): where `k` is odd, the one root;
+    /// where `k` is even, the root at or above 0. `None` when `k < 1`, or
+    /// when there is no rational root: unless the absolute values of the
+    /// numerator and the denominator are `k`-th powers, or where `k` is even
+    /// and `self` is negative.
+    ///
+    /// Whether a root can exist is decided from sizes first, so the cost is
+    /// small whatever `k`: a numerator or a denominator of `n` bits has no
+    /// `k`-th root but 1 when `k ≥ n`.
+    ///
+    /// ```
+    /// use dimsolve::rational::Rat;
+    /// use num_bigint::BigInt;
+    ///
+    /// let r = |s: &str| s.parse::<Rat>().unwrap();
+    /// let k = |n: i64| BigInt::from(n);
+    /// assert_eq!(r("9/4").exact_root(&k(2)), Some(r("3/2")));
+    /// assert_eq!(r("-8").exact_root(&k(3)), Some(r("-2")));
+    /// assert_eq!(r("-4").exact_root(&k(2)), None);
+    /// assert_eq!(r("7").exact_root(&k(2)), None);
+    /// assert_eq!(r("1").exact_root(&k(9007199254740991)), Some(r("1")));
+    /// assert_eq!(r("0").exact_root(&k(4)), Some(r("0")));
+    /// assert_eq!(r("4").exact_root(&k(0)), None);
+    /// ```
+    pub fn exact_root(
+        &self,
+        k: &BigInt,
+    ) -> Option<Rat> {
+        if k < &BigInt::one() {
+            return None;
+        }
+        if self.is_negative() && k.is_even() {
+            return None;
+        }
+        let numer = self.numer().abs();
+        let denom = self.denom().clone();
+        let bits = numer.bits().max(denom.bits());
+        // A root with a numerator or a denominator of 2 or more has a k-th
+        // power of at least 2^k, of at least k + 1 bits.
+        let k = match k.to_u32() {
+            Some(k) if u64::from(k) < bits => k,
+            _ if numer <= BigInt::one() && denom == BigInt::one() => {
+                return Some(self.clone());
+            }
+            _ => return None,
+        };
+        let (n, d) = (numer.nth_root(k), denom.nth_root(k));
+        if n.pow(k) != numer || d.pow(k) != denom {
+            return None;
+        }
+        let n = if self.is_negative() { -n } else { n };
+        Some(Rat(BigRational::new(n, d)))
+    }
+
+    /// The integer `n` with `baseⁿ = self`, for a positive `base` other than 1
+    /// (`spec/levels.md`, L5, Inversion): there is at most one. `None` when
+    /// `base` is not positive, or is 1, or when `self` is no integer power of
+    /// it.
+    ///
+    /// ```
+    /// use dimsolve::rational::Rat;
+    /// use num_bigint::BigInt;
+    ///
+    /// let r = |s: &str| s.parse::<Rat>().unwrap();
+    /// assert_eq!(r("8").exact_log(&r("2")), Some(BigInt::from(3)));
+    /// assert_eq!(r("4").exact_log(&r("1/2")), Some(BigInt::from(-2)));
+    /// assert_eq!(r("1").exact_log(&r("3")), Some(BigInt::from(0)));
+    /// assert_eq!(r("6").exact_log(&r("3")), None);
+    /// assert_eq!(r("-8").exact_log(&r("2")), None);
+    /// assert_eq!(r("1").exact_log(&r("1")), None);
+    /// ```
+    pub fn exact_log(
+        &self,
+        base: &Rat,
+    ) -> Option<BigInt> {
+        if !base.0.is_positive() || base.0.is_one() || !self.0.is_positive() {
+            return None;
+        }
+        if self.0.is_one() {
+            return Some(BigInt::zero());
+        }
+        // With b > 1 and w > 1: b = p/q in lowest terms, so bᵐ = pᵐ/qᵐ in
+        // lowest terms, and w = bᵐ needs w's numerator to be pᵐ, with p ≥ 2.
+        let (b, flip_base) = if base.0 > BigRational::one() {
+            (base.clone(), false)
+        } else {
+            (Rat(base.0.recip()), true)
+        };
+        let (w, flip_value) = if self.0 > BigRational::one() {
+            (self.clone(), false)
+        } else {
+            (Rat(self.0.recip()), true)
+        };
+        let (p, q) = (b.numer(), b.denom());
+        let (mut pm, mut qm) = (p.clone(), q.clone());
+        let mut m = BigInt::one();
+        while &pm < w.numer() {
+            pm *= p;
+            qm *= q;
+            m += 1;
+        }
+        if &pm != w.numer() || &qm != w.denom() {
+            return None;
+        }
+        Some(if flip_base != flip_value { -m } else { m })
+    }
+
     /// Whether `self` is congruent to `rem` modulo `modulus`: an integer `rem +
     /// modulus·k`.
     pub fn congruent(
@@ -668,6 +776,51 @@ mod tests {
                     prop_assert_eq!(p, product);
                 }
                 Err(PastBound) => prop_assert!(!product.is_bounded()),
+            }
+        }
+
+        /// An exact root is a root, and every root is found: the `k`-th root
+        /// of a power `qᵏ` is `q`, or `|q|` where `k` is even; and a root
+        /// found of any value, raised to the `k`-th power, gives that value.
+        #[test]
+        fn an_exact_root_is_the_root_of_a_power(
+            q in prop_oneof![small_rat(), bounded_value()],
+            v in prop_oneof![rat(), small_rat()],
+            k in 1i64..60,
+        ) {
+            let kk = BigInt::from(k);
+            if let Some(Ok(p)) = q.bounded_pow(&Rat::from(k)) {
+                let expected = if k % 2 == 0 && q.is_negative() { -q.clone() } else { q.clone() };
+                prop_assert_eq!(p.exact_root(&kk), Some(expected));
+            }
+            if let Some(r) = v.exact_root(&kk) {
+                prop_assert!(k % 2 == 1 || !r.is_negative());
+                let product = (0..k).fold(Rat::one(), |acc, _| acc * r.clone());
+                prop_assert_eq!(product, v);
+            }
+        }
+
+        /// An exact log is the exponent of a power: the log of `cⁿ` by `c` is
+        /// `n`, for a positive `c` other than 1; and a log found of any value
+        /// gives that value back as a power.
+        #[test]
+        fn an_exact_log_is_the_exponent_of_a_power(
+            c in (1i64..20, 1i64..20).prop_map(|(p, q)| {
+                // A positive base other than 1.
+                let p = if p == q { p + 1 } else { p };
+                Rat::ratio(BigInt::from(p), BigInt::from(q)).expect("nonzero denominator")
+            }),
+            v in prop_oneof![rat(), small_rat()],
+            n in -60i64..60,
+        ) {
+            if let Some(Ok(p)) = c.bounded_pow(&Rat::from(n)) {
+                prop_assert_eq!(p.exact_log(&c), Some(BigInt::from(n)));
+            }
+            if let Some(m) = v.exact_log(&c) {
+                let m = m.to_i64().expect("a small log");
+                let p = (0..m.unsigned_abs()).fold(Rat::one(), |acc, _| acc * c.clone());
+                let p = if m < 0 { Rat::one().checked_div(&p).unwrap() } else { p };
+                prop_assert_eq!(p, v);
             }
         }
 

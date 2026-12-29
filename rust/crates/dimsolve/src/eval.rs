@@ -121,6 +121,8 @@ pub enum Check {
     Determinacy,
     /// No case holds, and no failure is shared by every case taken (L4).
     Cases,
+    /// A power must take a value that no value of its operand gives it (L5).
+    Inverse,
 }
 
 impl Check {
@@ -133,6 +135,7 @@ impl Check {
             Check::Bound => "bound",
             Check::Determinacy => "determinacy",
             Check::Cases => "cases",
+            Check::Inverse => "inverse",
         }
     }
 }
@@ -1225,11 +1228,15 @@ impl<'a> Evaluator<'a> {
     /// other factor of `$mul`, the divisor or the numerator of `$ratio`, and,
     /// with the unknown in a divisor, the value the quotient must take, each
     /// nonzero. A zero is a `membership` failure at the operand, or at the
-    /// quotient's term, with the value 0; the way stops at the first step where
-    /// some fail, and the unknown is tainted. Each term on the way down takes
-    /// the value the step gives it, which must be bounded: one past the bound
-    /// is a `bound` failure at the term. A step through a `$add` or a `$mul` of
-    /// more than two arguments goes through its partial results
+    /// quotient's term, with the value 0. Through a `$pow` (L5), the other
+    /// operand meets the step's requirement
+    /// ([`invert::power_requirement`]), or fails as `membership` at it, with
+    /// its value; then a value with no root or log is an `inverse` failure at
+    /// the power, with the value the power must take. The way stops at the
+    /// first step where some fail, and the unknown is tainted. Each term on the
+    /// way down takes the value the step gives it, which must be bounded: one
+    /// past the bound is a `bound` failure at the term. A step through a `$add`
+    /// or a `$mul` of more than two arguments goes through its partial results
     /// ([`invert::step_partials`]): those between the top and the unknown,
     /// and those to its left, taken forward; one past the bound is a `bound`
     /// failure at the step's term, and the unknown has no value. The unknown
@@ -1301,6 +1308,16 @@ impl<'a> Evaluator<'a> {
                 self.fail(Check::Membership, at, Some(Rat::zero()), !target.tainted);
                 failed = true;
             }
+            if let Some(need) = invert::power_requirement(sys, *step) {
+                let (o, v) = &others[0];
+                if let Some(q) = &v.value
+                    && !need.contains(q)
+                {
+                    let at = sys.term(*o).at.clone();
+                    self.fail(Check::Membership, at, Some(q.clone()), !v.tainted);
+                    failed = true;
+                }
+            }
             if failed {
                 return Val::none();
             }
@@ -1324,7 +1341,12 @@ impl<'a> Evaluator<'a> {
                 self.fail(Check::Bound, at, None, !tainted);
                 return Val::none();
             }
-            let Some(value) = invert::step_value(op, step.arg, t, &xs) else {
+            let Some(value) = invert::descend(sys, *step, t, &xs) else {
+                // A power must take a value with no root or log.
+                if op == Op::Pow {
+                    let at = sys.term(step.term).at.clone();
+                    self.fail(Check::Inverse, at, Some(t.clone()), !tainted);
+                }
                 return Val::none();
             };
             let TermKind::Op(_, args) = &sys.term(step.term).kind else {
@@ -1659,11 +1681,11 @@ impl<'a> Evaluator<'a> {
             if invert::in_divisor(self.sys, *step) {
                 out.push((step.term, target.clone()));
             }
-            let (op, others) = self.others(*step);
+            let (_, others) = self.others(*step);
             let tainted = target.tainted || others.iter().any(|(_, v)| v.tainted);
             let xs: Option<Vec<Rat>> = others.into_iter().map(|(_, v)| v.value).collect();
             let value = match (&target.value, xs) {
-                (Some(t), Some(xs)) => invert::step_value(op, step.arg, t, &xs),
+                (Some(t), Some(xs)) => invert::descend(self.sys, *step, t, &xs),
                 _ => None,
             };
             target = match value {
@@ -2060,11 +2082,19 @@ instances: {i: {t: 1}}",
         text: &str,
         givens: &[i64],
     ) -> Vec<String> {
+        failures_at(crate::profile::Level::L3, text, givens)
+    }
+
+    /// The failures of a call at a level, as `check at value`.
+    fn failures_at(
+        level: crate::profile::Level,
+        text: &str,
+        givens: &[i64],
+    ) -> Vec<String> {
         let sys = system(text);
-        let crate::determine::Determination::Solvable(r) = crate::determine::determine(
-            &sys,
-            &crate::profile::Profile::of_level(crate::profile::Level::L3),
-        ) else {
+        let crate::determine::Determination::Solvable(r) =
+            crate::determine::determine(&sys, &crate::profile::Profile::of_level(level))
+        else {
             panic!()
         };
         let r = r.unsplit().expect("the determination splits nothing");
@@ -2156,6 +2186,43 @@ instances: {i: {t: 1}}",
         // A `$ceil` writes the negation of its quotient.
         let text = "contract: {for_some: {h: {domain: rat}}, accepts: {a: [[$ceil, h], [$mod, [$neg, h], 1]]}}";
         assert_eq!(l3_failures(text, &[3, 1]), ["membership accepts.a[1] 1"]);
+    }
+
+    #[test]
+    fn a_power_is_inverted_at_the_call_by_an_exact_root_or_log() {
+        let l5 = |text: &str, givens: &[i64]| failures_at(crate::profile::Level::L5, text, givens);
+        let root = "contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [[$add, [$pow, h, 2], 1]]}}";
+        assert!(l5(root, &[10]).is_empty());
+        // No root of 6: `inverse` at the power, with the value it must take.
+        assert_eq!(l5(root, &[7]), ["inverse accepts.x[0].$add[0] 6"]);
+        // A root of 0 is 0, which fails h's own membership.
+        assert_eq!(l5(root, &[1]), ["membership for_some.h 0"]);
+        // A negative exponent has no root of 0.
+        let reciprocal = "contract: {for_some: {r: {domain: rat, gt: 0}}, accepts: {x: [[$add, [$pow, r, -2], 1]]}}";
+        assert_eq!(l5(reciprocal, &[1]), ["inverse accepts.x[0].$add[0] 0"]);
+        assert!(l5(reciprocal, &[5]).is_empty());
+        // No log of 6 by 2.
+        let log = "contract: {for_some: {n: {domain: int}}, accepts: {x: [[$pow, 2, n]]}}";
+        assert_eq!(l5(log, &[6]), ["inverse accepts.x[0] 6"]);
+        assert!(l5(log, &[8]).is_empty());
+    }
+
+    #[test]
+    fn a_power_s_requirement_at_the_call_fails_as_membership_at_its_operand() {
+        let l5 = |text: &str, givens: &[i64]| failures_at(crate::profile::Level::L5, text, givens);
+        // w's sign isn't known: its exponent must be odd. The way stops at
+        // the requirement: no `inverse`, and w has no value.
+        let root = "contract: {for_some: {k: {domain: int}, w: {domain: int}}, accepts: {x: [k, [$pow, w, k]]}}";
+        assert_eq!(l5(root, &[2, 4]), ["membership accepts.x[1].$pow[1] 2"]);
+        assert_eq!(l5(root, &[2, 5]), ["membership accepts.x[1].$pow[1] 2"]);
+        assert!(l5(root, &[3, 8]).is_empty());
+        assert_eq!(l5(root, &[3, 9]), ["inverse accepts.x[1] 9"]);
+        // A log's base must be positive and not 1.
+        let log = "contract: {for_some: {c: {domain: int}, n: {domain: int}}, accepts: {x: [c, [$pow, c, n]]}}";
+        assert_eq!(l5(log, &[1, 1]), ["membership accepts.x[1].$pow[0] 1"]);
+        assert!(l5(log, &[3, 9]).is_empty());
+        let log = "contract: {for_some: {c: {domain: int}, n: {domain: int}}, accepts: {x: [[$add, c, 3], [$pow, c, n]]}}";
+        assert_eq!(l5(log, &[1, 4]), ["membership accepts.x[1].$pow[0] -2"]);
     }
 
     fn l2() -> crate::profile::Profile {
