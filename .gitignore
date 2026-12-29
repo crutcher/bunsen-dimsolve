@@ -1,3 +1,6 @@
 haskell/dist-newstyle/
 .ghc.environment.*
 scratch/
+docs/node_modules/
+docs/.vitepress/cache/
+docs/.vitepress/dist/
