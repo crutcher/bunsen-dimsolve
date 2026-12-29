@@ -28,10 +28,18 @@ export {
   keyPath,
   type Path,
   termPath,
+  VALUES,
   valuesPath,
 } from "./path.js";
 export * from "./poly.js";
-export { type Problem, type ProblemCode, type ReadCode, type ResolveCode, sortProblems } from "./problems.js";
+export {
+  type Problem,
+  type ProblemCode,
+  type ReadCode,
+  type ResolveCode,
+  type StageProblem,
+  sortProblems,
+} from "./problems.js";
 export * from "./profile.js";
 export { BOUND, Rat } from "./rational.js";
 export * from "./read.js";

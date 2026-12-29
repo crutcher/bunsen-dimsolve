@@ -142,7 +142,7 @@ contract:
     ).toEqual(["$case.instances given_mismatch"]);
   });
 
-  it("reports given values that don't match the contract", () => {
+  it("reports an invocation's given values that don't match the contract as the case's", () => {
     const text = `
 contract:
   params: {k: {domain: int}}
@@ -158,13 +158,45 @@ invocations:
   bare: {shapes: {a: [1, 2]}}
 `;
     expect(problems(text)).toEqual([
-      "$case.instances.extra.j given_mismatch",
-      "$case.instances.short given_mismatch",
       "$case.invocations.bare given_mismatch",
       "$case.invocations.lost.instance unknown_name",
       "$case.invocations.narrow.shapes.a given_mismatch",
       "$case.invocations.stray.shapes.b unknown_name",
       "$case.invocations.yielded.shapes.y given_mismatch",
+    ]);
+  });
+
+  it("keeps an instance's own problems, read's and its own, as that instance's, and the case valid", () => {
+    const r = resolved(`
+contract:
+  params: {k: {domain: int}, tile: {domain: int, ge: 1}}
+  for_some: {h: {domain: int}}
+  accepts: {a: [[$mul, h, tile], [$add, h, k]]}
+instances:
+  ok: {k: 2, tile: 4}
+  short: {k: 2}
+  extra: {k: 2, tile: 4, j: 1}
+  both: {k: 2, tlie: 4}
+  word: {k: two, tlie: 4}
+  huge: {k: 2, tile: "9007199254740992"}
+  flat: 3
+invocations:
+  lost: {instance: short, shapes: {a: [1, 2]}}
+`);
+    const shown = r.instances?.map((i) =>
+      i.kind === "values"
+        ? `${i.name} ${[...i.values.keys()]}`
+        : `${i.name}: ${i.problems.map((p) => `${p.at} ${p.code}`).join(", ")}`,
+    );
+    expect(shown).toEqual([
+      "ok k,tile",
+      "short: $case.instances.short given_mismatch",
+      "extra: $case.instances.extra.j given_mismatch",
+      "both: $case.instances.both given_mismatch, $case.instances.both.tlie given_mismatch",
+      // Read's problems leave the instance unresolved: its unknown name is not reported too.
+      "word: $case.instances.word.k not_a_number",
+      "huge: $case.instances.huge.tile bound",
+      "flat: $case.instances.flat wrong_kind",
     ]);
   });
 

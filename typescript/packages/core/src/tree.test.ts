@@ -92,6 +92,19 @@ instances: {}
     ]);
   });
 
+  it("writes an instance with problems of its own as written, so that reading the tree finds them again", () => {
+    const text = `
+contract: {params: {k: {domain: int}}, for_some: {}, accepts: {a: [k]}}
+instances: {ok: {k: "6/4"}, word: {k: two, j: "6/4"}, huge: {k: "9007199254740992"}, flat: ~}
+`;
+    const t = tree(text);
+    expect(printed(t).split("\n").slice(-2)).toEqual([
+      'instances: {ok: {k: "3/2"}, word: {k: two, j: "6/4"}, huge: {k: "9007199254740992"}, flat: null}',
+      "",
+    ]);
+    expect(tree(printed(t))).toEqual(t);
+  });
+
   it("gives a stage file with read's problems for an invalid case", () => {
     expect(readStageData(readCase("contract: {for_some: {h: {domain: 5}}}"))).toEqual({
       outcome: "invalid",
@@ -110,6 +123,9 @@ instances: {}
         if (!first.ok) return;
         const again = readCase(printed(first.tree));
         expect(again.ok && again.tree).toEqual(first.tree);
+        // An instance written with problems is read with them.
+        const ok = (t: CaseTree) => t.instances?.map((i) => i.value.ok);
+        expect(ok(first.tree)).toEqual(ok(loose));
       }),
     );
   });

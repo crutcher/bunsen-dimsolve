@@ -37,6 +37,21 @@ describe("instantiate", () => {
     expect(outcome(t, { tile: 8n, pad: 1n, k: 0n })).toBe("membership accepts.a[1].$ratio[1] 0");
   });
 
+  it("finds caller values that break the format invalid: a parameter missing or unknown, a value past the bound", () => {
+    const at = (values: Record<string, Rat>) => instantiate(t, new Map(Object.entries(values)));
+    expect(at({ tile: Rat.of(8n), pad: Rat.ONE })).toEqual({
+      outcome: "invalid",
+      problems: [{ at: "$values", code: "given_mismatch", message: expect.any(String) }],
+    });
+    const wrong = at({ tile: Rat.of(1n, 2n ** 53n), pad: Rat.ONE, k: Rat.of(2n), kk: Rat.ONE });
+    expect(wrong.outcome === "invalid" && wrong.problems.map((p) => `${p.at} ${p.code}`)).toEqual([
+      "$values.kk given_mismatch",
+      "$values.tile bound",
+    ]);
+    // A value past the bound is invalid before the membership it breaks refuses it.
+    expect(outcome(t, { tile: 2n ** 53n, pad: -1n, k: 2n })).toBe("invalid");
+  });
+
   it("passes over a check whose terms have no value, and reports the implied rule inside it", () => {
     const text = `
 contract:
@@ -91,28 +106,29 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
     expect(t.template.determinacy?.map(show)).toEqual(["accepts.a[0].$mul[1]", "accepts.a[1].$mul[1] pruned"]);
   });
 
-  it("is undetermined when a condition fails, with the public variables defined from those it frees, directly or not", () => {
+  it("is unsolvable when a condition fails, with the public variables defined from those it frees, directly or not", () => {
     // m, defined from n, is freed too, but it is internal, so it isn't named.
     expect(instantiate(t, new Map(Object.entries({ ...values, tile: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
-      outcome: "undetermined",
+      outcome: "unsolvable",
       free: ["h", "n"],
     });
     expect(outcome(t, values)).toBe("instantiated");
   });
 
-  it("is vacuous when a quotient whose divisor is solved for must be 0, at the first in path order", () => {
+  it("refuses as vacuous when a quotient whose divisor is solved for must be 0, at the first in path order", () => {
     expect(instantiate(t, new Map(Object.entries({ ...values, k: 0n }).map(([k, v]) => [k, Rat.of(v)])))).toEqual({
-      outcome: "vacuous",
+      outcome: "refused",
+      check: "vacuous",
       at: "rules.ratio.$eq[0]",
     });
     // [$add, [$ratio, 1, p], 1] = 1: the quotient must be 0.
     const both = new Map(Object.entries({ ...values, k: 0n, j: 1n }).map(([k, v]) => [k, Rat.of(v)]));
-    expect(instantiate(t, both)).toEqual({ outcome: "vacuous", at: "rules.other.$eq[0].$add[0]" });
+    expect(instantiate(t, both)).toEqual({ outcome: "refused", check: "vacuous", at: "rules.other.$eq[0].$add[0]" });
   });
 
   it("settles the determinacy conditions before vacuity", () => {
     const both = new Map(Object.entries({ ...values, tile: 0n, k: 0n }).map(([k, v]) => [k, Rat.of(v)]));
-    expect(instantiate(t, both).outcome).toBe("undetermined");
+    expect(instantiate(t, both).outcome).toBe("unsolvable");
   });
 });
 
@@ -141,10 +157,10 @@ instances: {i: {k: 1, d: 1}}
     expect(t.template.determinacy?.map(show)).toEqual(["block accepts.a[0] accepts.a[1]"]);
   });
 
-  it("is undetermined where a block condition's block is singular, with the variables defined from it", () => {
+  it("is unsolvable where a block condition's block is singular, with the variables defined from it", () => {
     expect(at(1n)).toMatchObject({ outcome: "instantiated" });
     // k = −1: a₀ and a₁ are singular; n reads h and w, the block of p reads n, and q₀ is a check that reads them.
-    expect(at(-1n)).toEqual({ outcome: "undetermined", free: ["h", "n", "s", "t", "w"] });
+    expect(at(-1n)).toEqual({ outcome: "unsolvable", free: ["h", "n", "s", "t", "w"] });
   });
 
   it("settles a block condition whose equations read a bound variable outside their coefficients", () => {
@@ -159,7 +175,7 @@ instances: {i: {p: 0}}
 `),
       { level: "L2", extensions: [] },
     );
-    expect(instantiate(t2, new Map([["p", Rat.of(-1n)]]))).toEqual({ outcome: "undetermined", free: ["c", "w"] });
+    expect(instantiate(t2, new Map([["p", Rat.of(-1n)]]))).toEqual({ outcome: "unsolvable", free: ["c", "w"] });
     expect(instantiate(t2, new Map([["p", Rat.ZERO]])).outcome).toBe("instantiated");
   });
 
@@ -175,7 +191,7 @@ instances: {i: {k: 1}}
 `),
       { level: "L2", extensions: [] },
     );
-    expect(instantiate(t2, new Map([["k", Rat.of(-1n)]]))).toEqual({ outcome: "undetermined", free: ["h", "w"] });
+    expect(instantiate(t2, new Map([["k", Rat.of(-1n)]]))).toEqual({ outcome: "unsolvable", free: ["h", "w"] });
     expect(instantiate(t2, new Map([["k", Rat.ONE]])).outcome).toBe("instantiated");
   });
 

@@ -1,8 +1,13 @@
 /**
  * Stage 6, instantiate (spec/stages.md): a {@link ProcessTemplate} and parameter values to a
- * {@link ProcessInstance}, or the outcome that says why there is none.
+ * {@link ProcessInstance}, or the outcome that says why there is none. The outcome's class, `instantiated`,
+ * `invalid`, `refused` or `unsolvable`, is strict; what the others hold is the instance's report.
  *
- * The parameter values are checked against the parameter domain, in the spec's order: the parameters'
+ * Values that break the format are `invalid`: a parameter missing or unknown (`given_mismatch`, at `$values`, or at
+ * `$values.<name>`), or a value past the bound (`bound`, at `$values.<name>`). A case's instance with problems of its
+ * own is invalid before it gets here (read.ts, resolve.ts), with the problems at its paths in the case.
+ *
+ * Legal values are checked against the parameter domain, in the spec's order: the parameters'
  * memberships, by name; the written rules in the signature, by name; the declared requirements in the signature, by
  * name; then every implied rule, none left out by pruning, and the bound of every parameter-time node, by path, a
  * node's bound first. Name order is sorted by code point. A rule or a declared requirement over constants alone was
@@ -10,11 +15,11 @@
  * no value is passed over: an implied rule or a bound inside them fails, and is reported.
  *
  * Then the determination's inversions and blocks (determine.ts) are settled on the values: when a determinacy
- * condition fails, or a block condition's block is singular, the instance is undetermined, with the public variables
+ * condition fails, or a block condition's block is singular, the instance is unsolvable, with the public variables
  * whose defining equation or block needs it free, and those defined from them, directly or not, through a division's
  * quotient and remainder too, which are never named free; else, when a quotient whose divisor is solved for must take
- * the value 0 under these values, no input can be accepted, and the instance is vacuous, at the first such quotient in
- * path order. These are settled over the determination's opened system (divisions.ts).
+ * the value 0 under these values, no input can be accepted, and the instance is refused as vacuous, at the first such
+ * quotient in path order. These are settled over the determination's opened system (divisions.ts).
  *
  * These checks are shared by every strategy. An instantiated instance then gets a section for each of its template's
  * (strategy.ts): a factored strategy factors its blocks here.
@@ -26,7 +31,8 @@ import { equationReads } from "./determine.js";
 import { isVariableKey, openSystem } from "./divisions.js";
 import { BindingTimes, Evaluator } from "./evaluate.js";
 import { valuesDown } from "./invert.js";
-import { compareText, type Path, valuesPath } from "./path.js";
+import { compareText, type Path, VALUES, valuesPath } from "./path.js";
+import { type Problem, type StageProblem, sortProblems } from "./problems.js";
 import type { Rat } from "./rational.js";
 import { type InstanceSection, instantiateSections } from "./strategy.js";
 import { readsVariables } from "./system.js";
@@ -42,26 +48,65 @@ export interface ProcessInstance {
   readonly sections: readonly InstanceSection[];
 }
 
-/** An instance's outcome (spec/format.md, An instance's outcome). */
+/**
+ * An instance's outcome (spec/format.md, An instance's outcome): its class, `outcome`, and its report.
+ *
+ * - `invalid`: the values break the format; `problems`, ordered by path then code.
+ * - `refused`: legal values that the contract rules out; `check` says which check: a membership, with the value
+ *   that breaks it, a written rule, a term past the bound, or `vacuous`, when no input can be accepted, with `at`,
+ *   for information only, the quotient that must be nonzero, when there is one.
+ * - `unsolvable`: legal values, consistent with the contract, under which the accepted shapes don't determine every
+ *   variable; `free`, the public variables left free, sorted.
+ */
 export type InstanceOutcome =
   | { readonly outcome: "instantiated"; readonly instance: ProcessInstance }
+  | { readonly outcome: "invalid"; readonly problems: readonly StageProblem[] }
   | { readonly outcome: "refused"; readonly check: "membership"; readonly at: Path; readonly value: Rat }
   | { readonly outcome: "refused"; readonly check: "rule"; readonly at: Path }
   | { readonly outcome: "refused"; readonly check: "bound"; readonly at: Path }
-  | { readonly outcome: "undetermined"; readonly free: readonly string[] }
-  | { readonly outcome: "vacuous"; readonly at: Path | undefined };
+  | { readonly outcome: "refused"; readonly check: "vacuous"; readonly at: Path | undefined }
+  | { readonly outcome: "unsolvable"; readonly free: readonly string[] };
 
 /**
- * Instantiates a template with parameter values, one for each parameter.
+ * The problems of caller values that break the format, ordered by path then code: a parameter missing, at
+ * `$values`, or unknown, at `$values.<name>` (`given_mismatch`), and a value past the bound (`bound`).
+ *
+ * @example
+ * ```ts
+ * valueProblems(template.system, new Map([["tlie", Rat.of(4n)]]));
+ * // [{ at: "$values", code: "given_mismatch", … }, { at: "$values.tlie", code: "given_mismatch", … }]
+ * ```
+ */
+export function valueProblems(system: ProcessTemplate["system"], params: ReadonlyMap<string, Rat>): Problem[] {
+  const names = new Set(system.params.map((p) => p.name));
+  const out: Problem[] = [];
+  for (const [name, v] of params) {
+    if (!names.has(name))
+      out.push({ at: valuesPath(name), code: "given_mismatch", message: `'${name}' is not a parameter` });
+    else if (!v.isBounded()) out.push({ at: valuesPath(name), code: "bound", message: `${v} is past the bound` });
+  }
+  if ([...names].some((n) => !params.has(n))) {
+    out.push({ at: VALUES, code: "given_mismatch", message: "the values don't give every parameter" });
+  }
+  return sortProblems(out);
+}
+
+/**
+ * Instantiates a template with parameter values, one for each parameter: values that break the format, a parameter
+ * missing or unknown, or a value past the bound, are `invalid` ({@link valueProblems}).
  *
  * @example
  * ```ts
  * instantiate(template, new Map([["tile", Rat.of(0n)]]));
  * // { outcome: "refused", check: "membership", at: "$values.tile", value: 0 }
+ * instantiate(template, new Map());
+ * // { outcome: "invalid", problems: [{ at: "$values", code: "given_mismatch", … }] }
  * ```
  */
 export function instantiate(template: ProcessTemplate, params: ReadonlyMap<string, Rat>): InstanceOutcome {
   const system = template.system;
+  const problems = valueProblems(system, params);
+  if (problems.length > 0) return { outcome: "invalid", problems };
   const byName = <T extends { name: string }>(xs: readonly T[]) => [...xs].sort((a, b) => compareText(a.name, b.name));
 
   for (const p of byName(system.params)) {
@@ -137,7 +182,7 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
 
 /**
  * Settles the determination's inversions on the parameter values (spec/stages.md, instantiate, steps 3 and 4):
- * `undetermined` when a determinacy condition fails, `vacuous` when a quotient must take the value 0, or
+ * `unsolvable` when a determinacy condition fails, refused as `vacuous` when a quotient must take the value 0, or
  * `undefined` when neither.
  */
 function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | undefined {
@@ -193,7 +238,7 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
     // (spec/format.md, An instance's outcome).
     const internal = new Set(system.variables.filter((v) => v.witness === "internal").map((v) => v.name));
     return {
-      outcome: "undetermined",
+      outcome: "unsolvable",
       free: [...free].filter((k) => isVariableKey(k) && !internal.has(k)).sort(compareText),
     };
   }
@@ -211,5 +256,5 @@ function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | und
     });
   }
   const first = vacuous.sort(compareText)[0];
-  return first === undefined ? undefined : { outcome: "vacuous", at: first };
+  return first === undefined ? undefined : { outcome: "refused", check: "vacuous", at: first };
 }

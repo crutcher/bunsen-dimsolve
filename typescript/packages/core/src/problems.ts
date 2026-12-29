@@ -1,5 +1,5 @@
 /**
- * The problems of an invalid case (spec/format.md, Problem codes), and their order.
+ * The problems of an invalid case or an invalid instance (spec/format.md, Problem codes), and their order.
  *
  * Read reports the first eight codes, resolve the rest; both report `bound`, read for a number written past the
  * bound, resolve for a constant's value past it. A problem is compared by its path and its code only; its message
@@ -44,6 +44,17 @@ export interface Problem {
   readonly code: ProblemCode;
   /** A message for a reader: this implementation's own, never compared. */
   readonly message: string;
+}
+
+/**
+ * A problem as a stage file or a result writes it: its path and its code, no message. A {@link Problem} is one; so
+ * is a problem loaded from a stage file, which has no message.
+ */
+export interface StageProblem {
+  /** The path of the position at fault. */
+  readonly at: Path;
+  /** The rule it breaks. */
+  readonly code: string;
 }
 
 /**

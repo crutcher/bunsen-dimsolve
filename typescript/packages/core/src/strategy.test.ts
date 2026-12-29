@@ -144,10 +144,10 @@ describe("the factored strategy", () => {
     expect(traced(inst, REFERENCE_SECTION, [6n, 3n, 12n]).blocks.map((b) => b.factored)).toEqual([false]);
   });
 
-  it("finds a block singular at instantiate undetermined, as every strategy does", () => {
+  it("finds an instance whose block is singular at instantiate unsolvable, as every strategy does", () => {
     for (const target of TARGETS) {
       const o = instantiate(compile(resolvedCase(FACTORED), L2, target), new Map([["k", Rat.of(-1n)]]));
-      expect(o).toEqual({ outcome: "undetermined", free: ["h", "w"] });
+      expect(o).toEqual({ outcome: "unsolvable", free: ["h", "w"] });
     }
   });
 

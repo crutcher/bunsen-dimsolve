@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { compareResults, compareStageData, keyedByName, yamlToData } from "./compare.js";
 import { Rat } from "./rational.js";
-import { type ResultData, type ResultMap, runCase, writeYaml } from "./result.js";
+import { type ResultData, type ResultMap, runCase, Written, writeYaml } from "./result.js";
 import { arbCaseText, arbL1CaseText, arbRat } from "./testing/arbitraries.js";
 import { isYamlFailure, readYaml } from "./yaml.js";
 
@@ -33,6 +33,15 @@ describe("writeYaml", () => {
         expect(compareResults(roundTrip(d), d, FULL)).toEqual([]);
       }),
     );
+  });
+
+  it("writes a value kept as written with each scalar of its kind, a quoted number quoted", () => {
+    const y = readYaml('{k: two, "7": "4", 8: 0x10, t: "9007199254740992", f: 1.5, n: ~, b: true, s: [1, "1/2"]}');
+    if (isYamlFailure(y)) throw new Error(y.message);
+    expect(writeYaml({ i: new Written(y) })).toBe(
+      'i: {k: two, "7": "4", 8: 16, t: "9007199254740992", f: 1.5, "n": null, b: true, s: [1, "1/2"]}\n',
+    );
+    expect(compareResults(roundTrip({ i: new Written(y) }), { i: new Written(y) }, FULL)).toEqual([]);
   });
 
   it("quotes paths with brackets, non-integers, and integers beyond 2^53 - 1", () => {
@@ -93,6 +102,27 @@ describe("compareResults", () => {
     const actual = { problems: [], template: { call: [{ at: "y" }] } };
     expect(compareResults(expected, actual, FULL).map((d) => d.at)).toEqual(["problems", "template.call.[0].pruned"]);
     expect(compareResults(expected, actual, { diagnostics: false, pruning: false, stages: false })).toEqual([]);
+  });
+
+  it("compares an instance's class strictly, and its report only under diagnostics, a vacuous refusal's at never", () => {
+    const none = { diagnostics: false, pruning: false, stages: false };
+    const expected = {
+      instances: { i: { outcome: "invalid", problems: [{ at: "$case.instances.i", code: "bound" }] } },
+    };
+    const actual = { instances: { i: { outcome: "invalid", problems: [] } } };
+    expect(compareResults(expected, actual, FULL).map((d) => d.at)).toEqual(["instances.i.problems"]);
+    expect(compareResults(expected, actual, none)).toEqual([]);
+    expect(compareResults(expected, { instances: { i: { outcome: "refused" } } }, none).map((d) => d.at)).toEqual([
+      "instances.i.outcome",
+    ]);
+    const vacuous = { instances: { i: { outcome: "refused", check: "vacuous", at: "rules.r.$eq[0]" } } };
+    expect(compareResults(vacuous, { instances: { i: { outcome: "refused", check: "vacuous" } } }, FULL)).toEqual([]);
+    const membership = { instances: { i: { outcome: "refused", check: "membership", at: "$values.k", value: "0" } } };
+    expect(compareResults(vacuous, membership, FULL).map((d) => d.at)).toEqual([
+      "instances.i.check",
+      "instances.i.value",
+    ]);
+    expect(compareResults(vacuous, membership, none)).toEqual([]);
   });
 
   it("compares the determination's cases only under stages", () => {
@@ -164,6 +194,79 @@ describe("runCase", () => {
         "invocations: {i: {outcome: rejected, failures: [{check: membership, at: for_some.b, value: 1}]}}",
         "",
       ].join("\n"),
+    );
+  });
+});
+
+describe("an instance with problems of its own", () => {
+  const text = `
+contract:
+  params: {k: {domain: int}, tile: {domain: int, ge: 1}}
+  for_some: {h: {domain: int}}
+  accepts: {a: [[$mul, h, tile], [$add, h, k]]}
+instances:
+  ok: {k: 2, tile: 4}
+  word: {k: two, tile: 4}
+  zero: {k: 2, tile: 0}
+invocations:
+  fits: {instance: ok, shapes: {a: [12, 5]}}
+  lost: {instance: word, shapes: {a: [12, 5]}}
+  low: {instance: zero, shapes: {a: [12, 5]}}
+`;
+
+  it("is invalid, the case stays valid, and no invocation of an instance not instantiated runs", () => {
+    const r = runCase(text, { level: "L1", extensions: [] });
+    expect(r.outcome).toBe("valid");
+    expect(r.instances).toEqual({
+      ok: { outcome: "instantiated" },
+      word: { outcome: "invalid", problems: [{ at: "$case.instances.word.k", code: "not_a_number" }] },
+      zero: { outcome: "refused", check: "membership", at: "$values.tile", value: Rat.ZERO },
+    });
+    const invocations = r.invocations as ResultMap;
+    expect(Object.values(invocations).map((o) => (o as ResultMap).outcome)).toEqual(["accepted", "not_run", "not_run"]);
+  });
+
+  it("leaves the case's own problems the case's, with none of an instance's", () => {
+    const r = runCase(text.replace("for_some: {h: {domain: int}}", "for_some: {h: {domain: integer}}"), {
+      level: "L1",
+      extensions: [],
+    });
+    expect(r).toMatchObject({ outcome: "invalid", problems: [{ at: "for_some.h.domain", code: "membership_form" }] });
+  });
+
+  /** A case's text with its instance i's line, and the entries written in it. */
+  const withInstance = arbCaseText
+    .map((t) => ({ text: t, entries: /^instances: \{i: \{(.*)\}\}$/m.exec(t)?.[1] }))
+    .filter((c): c is { text: string; entries: string } => c.entries !== undefined);
+
+  it("is invalid with its own problems alone, and leaves the rest of the result as it was", async () => {
+    await fc.assert(
+      fc.property(withInstance, fc.nat({ max: 2 }), ({ text: t, entries }, kind) => {
+        const first = entries.split(":")[0] ?? "";
+        const [bad, problems] =
+          kind === 0 && entries !== ""
+            ? [`${first}: two`, [{ at: `$case.instances.bad.${first}`, code: "not_a_number" }]]
+            : kind === 1 && entries !== ""
+              ? ["", [{ at: "$case.instances.bad", code: "given_mismatch" }]]
+              : [
+                  [entries, "zz: 1"].filter((e) => e !== "").join(", "),
+                  [{ at: "$case.instances.bad.zz", code: "given_mismatch" }],
+                ];
+        const L0 = { level: "L0", extensions: [] } as const;
+        const before = runCase(t, L0);
+        const after = runCase(
+          t.replace(/^instances: \{i: \{.*\}\}$/m, `instances: {i: {${entries}}, bad: {${bad}}}`),
+          L0,
+        );
+        if (before.outcome !== "valid") {
+          expect(after).toEqual(before);
+          return;
+        }
+        expect((after.instances as ResultMap).bad).toEqual({ outcome: "invalid", problems });
+        const { bad: _, ...rest } = after.instances as ResultMap;
+        expect(compareResults(before, { ...after, instances: rest }, { ...FULL, stages: true })).toEqual([]);
+      }),
+      { numRuns: 300 },
     );
   });
 });

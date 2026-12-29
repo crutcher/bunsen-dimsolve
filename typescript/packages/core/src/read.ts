@@ -6,6 +6,10 @@
  * knows what a name refers to. The tree it gives, a {@link CaseTree}, keeps each entry's path, so that every
  * later stage reports at a path into the case.
  *
+ * An instance's values are its caller's, so a problem inside them is the instance's, not the case's (spec/format.md,
+ * `instances`): the tree keeps such an instance as an {@link InstanceTree} that holds its YAML value as written and
+ * its problems, and the case stays valid. A problem with an instance's name is the case's.
+ *
  * @module
  */
 
@@ -107,12 +111,20 @@ export interface InvocationTree {
   readonly shapes: readonly Entry<readonly At<Rat>[]>[];
 }
 
+/**
+ * An instance, as written: its parameter values, or, when they have problems, its YAML value as written, which the
+ * tree file writes back (tree.ts), and its problems, ordered by path then code.
+ */
+export type InstanceTree =
+  | { readonly ok: true; readonly values: readonly Entry<At<Rat>>[] }
+  | { readonly ok: false; readonly written: YNode; readonly problems: readonly Problem[] };
+
 /** A case, as written: the tree of the document. */
 export interface CaseTree {
   /** The contract. */
   readonly contract: ContractTree;
-  /** `instances`, or `undefined` when the key is absent: each instance's parameter values. */
-  readonly instances: readonly Entry<readonly Entry<At<Rat>>[]>[] | undefined;
+  /** `instances`, or `undefined` when the key is absent: each instance, as written. */
+  readonly instances: readonly Entry<InstanceTree>[] | undefined;
   /** `invocations`. */
   readonly invocations: readonly Entry<InvocationTree>[];
 }
@@ -320,6 +332,16 @@ class Reader {
     return instance === undefined ? { at, shapes } : { at, instance: { value: instance, at: instAt }, shapes };
   }
 
+  /** An instance's values, read on their own: their problems are the instance's, never this reader's. */
+  instance(node: YNode, at: Path): InstanceTree {
+    const own = new Reader();
+    const values = own.namedMap(node, at, (x, q) => own.number(x, q));
+    if (values === BAD || own.problems.length > 0) {
+      return { ok: false, written: node, problems: sortProblems(own.problems) };
+    }
+    return { ok: true, values };
+  }
+
   root(node: YNode): Read<CaseTree> {
     const m = this.fixedMap(node, CASE, ["contract", "instances", "invocations"], ["contract"]);
     if (m === BAD) return BAD;
@@ -328,9 +350,7 @@ class Reader {
     const contract = c === undefined ? BAD : this.contract(c, "");
     const i = m.get("instances");
     const instances =
-      i === undefined
-        ? undefined
-        : this.namedMap(i, keyPath(CASE, "instances"), (n, p) => this.namedMap(n, p, (x, q) => this.number(x, q)));
+      i === undefined ? undefined : this.namedMap(i, keyPath(CASE, "instances"), (n, p) => this.instance(n, p));
     const v = m.get("invocations");
     const invocations =
       v === undefined ? [] : this.namedMap(v, keyPath(CASE, "invocations"), (n, p) => this.invocation(n, p));
@@ -340,12 +360,15 @@ class Reader {
 }
 
 /**
- * Reads a case's text: the tree of the document, or read's problems, ordered by path then code.
+ * Reads a case's text: the tree of the document, or read's problems, ordered by path then code. An instance's own
+ * problems are kept in its {@link InstanceTree}, and are not the case's.
  *
  * @example
  * ```ts
  * const r = readCase("contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}");
  * r.ok && r.tree.contract.accepts[0]?.name; // "a"
+ * const i = readCase("contract: {params: {k: {domain: int}}, for_some: {}, accepts: {a: [k]}}\ninstances: {i: {k: two}}");
+ * i.ok && i.tree.instances?.[0]?.value; // { ok: false, written: …, problems: [{ at: "$case.instances.i.k", code: "not_a_number", … }] }
  * readCase("a: 1\na: 2"); // { ok: false, problems: [{ at: "$case", code: "yaml", … }] }
  * ```
  */

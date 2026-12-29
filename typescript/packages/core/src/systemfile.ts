@@ -7,7 +7,8 @@
  * accepted shapes and syms; each compound term by its path, with its binding time, and, for a term of an opened
  * division, the quotient or remainder it takes (spec/levels.md, L3); the yields; the equations; the opened
  * divisions; the checks that are not requirements; the requirements resolve doesn't decide, each guard a relation
- * over operands; and the given values.
+ * over operands; and the given values, an instance with problems of its own as the list of its problems in place of
+ * its values.
  *
  * {@link loadSystem} takes a file as written (spec/format.md, Running a case by stages): it builds the system from
  * the file's own nodes, guards included, and never reads or resolves text again. The file's form holds more than
@@ -22,6 +23,7 @@ import { openDivisions, systemTerms } from "./divisions.js";
 import { BindingTimes } from "./evaluate.js";
 import { Excluded, Membership } from "./membership.js";
 import { acceptPath, CASE, compareText, keyPath, type Path, termPath } from "./path.js";
+import type { StageProblem } from "./problems.js";
 import { Rat } from "./rational.js";
 import type { At } from "./read.js";
 import type { InstanceGiven, InvocationGiven, NameKind, ResolvedCase, ResolveOutcome } from "./resolve.js";
@@ -163,7 +165,9 @@ export function systemData(resolved: ResolvedCase): ResultMap {
   };
   if (resolved.instances !== undefined) {
     system.instances = named(resolved.instances, (i) =>
-      Object.fromEntries([...i.values].map(([k, v]) => [k, v.value])),
+      i.kind === "invalid"
+        ? i.problems.map((p) => ({ at: p.at, code: p.code }))
+        : Object.fromEntries([...i.values].map(([k, v]) => [k, v.value])),
     );
   }
   if (resolved.invocations.length > 0) {
@@ -370,10 +374,19 @@ class Loader {
   }
 }
 
+/** A list of problems, each `{at, code}`, at `where` in the file. */
+function problemList(n: YNode, where: string): StageProblem[] {
+  return items(n, where).map((p, i) => {
+    const at = `${where}[${i}]`;
+    onlyKeys(p, at, ["at", "code"]);
+    return { at: text(required(p, at, "at"), `${at}.at`), code: text(required(p, at, "code"), `${at}.code`) };
+  });
+}
+
 /** A loaded stage file: the resolved case it holds, or the problems of an invalid one. */
 export type LoadedStage =
   | { readonly ok: true; readonly resolved: ResolvedCase }
-  | { readonly ok: false; readonly problems: readonly { readonly at: Path; readonly code: string }[] };
+  | { readonly ok: false; readonly problems: readonly StageProblem[] };
 
 /**
  * Loads resolve's stage file, as read from YAML: the system it holds, taken as written, or the problems of an
@@ -390,12 +403,7 @@ export function loadSystem(file: YNode): LoadedStage {
   const outcome = text(required(file, "(root)", "outcome"), "outcome");
   if (outcome === "invalid") {
     onlyKeys(file, "(root)", ["outcome", "problems"]);
-    const problems = items(required(file, "(root)", "problems"), "problems").map((p, i) => {
-      const at = `problems[${i}]`;
-      onlyKeys(p, at, ["at", "code"]);
-      return { at: text(required(p, at, "at"), `${at}.at`), code: text(required(p, at, "code"), `${at}.code`) };
-    });
-    return { ok: false, problems };
+    return { ok: false, problems: problemList(required(file, "(root)", "problems"), "problems") };
   }
   if (outcome !== "valid") fail("outcome", "an outcome is valid or invalid");
   onlyKeys(file, "(root)", ["outcome", "system"]);
@@ -558,14 +566,17 @@ export function loadSystem(file: YNode): LoadedStage {
   const instances: InstanceGiven[] | undefined =
     instancesNode === undefined
       ? undefined
-      : mapEntries(instancesNode, "system.instances").map((e) => {
+      : mapEntries(instancesNode, "system.instances").map((e): InstanceGiven => {
           const key = `instances.${e.text}`;
           const at = keyPath(CASE, key);
+          // An instance with problems of its own holds the list of its problems in place of its values.
+          if (e.value.kind === "seq")
+            return { kind: "invalid", name: e.text, at, problems: problemList(e.value, `system.${key}`) };
           const values = new Map<string, At<Rat>>();
           for (const v of mapEntries(e.value, `system.${key}`)) {
             values.set(v.text, { value: number(v.value, `system.${key}.${v.text}`), at: `${at}.${v.text}` });
           }
-          return { name: e.text, at, values };
+          return { kind: "values", name: e.text, at, values };
         });
   const invocationsNode = field(s, "system", "invocations");
   const invocations: InvocationGiven[] = (

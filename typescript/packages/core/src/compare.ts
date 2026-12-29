@@ -1,7 +1,8 @@
 /**
  * Comparing results by structure (spec/format.md, Comparing results): numbers by value, maps by keys whatever
  * their order, lists in order, everything else exactly. Fields for information only are skipped, and so are the
- * parts an implementation doesn't guarantee: the reports without `diagnostics`, the `pruned` marks without
+ * parts an implementation doesn't guarantee: the reports without `diagnostics`, an instance's among them, whose
+ * class alone is strict, the `pruned` marks without
  * `pruning`, the determination's `cases` without `stages`. An `x_` key is an implementation's own, and skipped, only
  * in a map whose keys the format fixes: never in one keyed by names, where a name may start with `x_`
  * ({@link keyedByName}).
@@ -14,7 +15,7 @@
  */
 import { compareText } from "./path.js";
 import { Rat } from "./rational.js";
-import type { ResultData, ResultMap } from "./result.js";
+import { type ResultData, type ResultMap, Written } from "./result.js";
 import type { YNode } from "./yaml.js";
 
 /** The guarantees a runner compares under (spec/stages.md, Outcomes and reports). */
@@ -70,6 +71,7 @@ function asNumber(d: ResultData): Rat | undefined {
 
 function show(d: ResultData | undefined): string {
   if (d === undefined) return "(absent)";
+  if (d instanceof Written) return show(yamlToData(d.node));
   if (d instanceof Rat) return d.toString();
   if (typeof d === "string") return JSON.stringify(d);
   if (typeof d === "boolean") return String(d);
@@ -80,7 +82,14 @@ function show(d: ResultData | undefined): string {
 }
 
 function isMap(d: ResultData | undefined): d is ResultMap {
-  return d !== undefined && typeof d === "object" && !(d instanceof Rat) && !Array.isArray(d);
+  return (
+    d !== undefined && typeof d === "object" && !(d instanceof Rat) && !(d instanceof Written) && !Array.isArray(d)
+  );
+}
+
+/** Data as compared: a value kept as written is compared as the data a file that holds it reads as. */
+function asRead(d: ResultData | undefined): ResultData | undefined {
+  return d instanceof Written ? yamlToData(d.node) : d;
 }
 
 /** The keys of the map at `path` that are skipped, given the two maps and the guarantees. */
@@ -95,8 +104,9 @@ function skipped(path: readonly string[], e: ResultMap, a: ResultMap, g: Guarant
     if (!g.stages) out.add("cases");
   }
   if (path.length === 2 && top === "instances") {
-    if (outcome === "vacuous") out.add("at");
-    if (!g.diagnostics) for (const k of ["check", "at", "value", "free"]) out.add(k);
+    // Only an instance's class is strict; the rest is its report. A vacuous refusal's `at` is for information only.
+    if ((e.check ?? a.check) === "vacuous") out.add("at");
+    if (!g.diagnostics) for (const k of ["problems", "check", "at", "value", "free"]) out.add(k);
   }
   if (path.length === 2 && top === "invocations" && outcome === "rejected" && !g.diagnostics) {
     for (const k of ["failures", "forced", "inadmissible"]) out.add(k);
@@ -137,12 +147,14 @@ interface Mode {
 }
 
 function compareAt(
-  e: ResultData | undefined,
-  a: ResultData | undefined,
+  written: ResultData | undefined,
+  given: ResultData | undefined,
   path: string[],
   m: Mode,
   out: Difference[],
 ): void {
+  const e = asRead(written);
+  const a = asRead(given);
   const at = path.join(".") || "(root)";
   const differ = (): void => {
     out.push({ at, expected: show(e), actual: show(a) });
