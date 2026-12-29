@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { instantiate } from "./instantiate.js";
+import { invoke } from "./invoke.js";
 import { Rat } from "./rational.js";
 import { compile, type DeterminacyItem, type ProcessTemplate } from "./template.js";
 import { resolvedCase } from "./testing/cases.js";
@@ -265,5 +266,65 @@ instances: {i: {d: 2}}
     expect(at(t, { d: -1n })).toEqual({ outcome: "unsolvable", free: ["h", "w"] });
     expect(cases(t, { d: 0n })).toEqual(["0", "1"]);
     expect(cases(t, { d: 2n })).toEqual(["0", "1"]);
+  });
+});
+
+describe("instantiate at L5", () => {
+  const L5 = { level: "L5", extensions: [] } as const;
+  const at = (t: ProcessTemplate, values: Record<string, bigint>) =>
+    instantiate(t, new Map(Object.entries(values).map(([k, v]) => [k, Rat.of(v)])));
+
+  // conformance/l5/parameters.yaml: h's sign is known, so k must be nonzero; w's isn't, so k must be odd; c must be
+  // positive and not 1.
+  const POWERS = compile(
+    resolvedCase(`
+contract:
+  params: {k: {domain: int}, c: {domain: rat}}
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}
+  accepts: {x: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]}
+instances: {odd: {k: 3, c: 2}}
+`),
+    L5,
+  );
+
+  it("publishes each power's requirement over parameters as a determinacy condition, with its membership", () => {
+    const show = (d: DeterminacyItem) =>
+      d.kind === "requirement"
+        ? `${d.requirement.at} ${Object.values(d.requirement.membership.data()).join(" ")} ${d.pruned}`
+        : "block";
+    expect((POWERS.template.determinacy ?? []).map(show)).toEqual([
+      "accepts.x[0].$pow[1] int 0 false",
+      "accepts.x[1].$pow[1] int 2 1 false",
+      "accepts.x[2].$pow[0] rat 0 1 false",
+    ]);
+  });
+
+  it("is unsolvable where a power's condition fails, with what each failed inversion would bind free", () => {
+    expect(at(POWERS, { k: 3n, c: 2n }).outcome).toBe("instantiated");
+    expect(at(POWERS, { k: 2n, c: 2n })).toEqual({ outcome: "unsolvable", free: ["w"] });
+    expect(at(POWERS, { k: 0n, c: 2n })).toEqual({ outcome: "unsolvable", free: ["h", "w"] });
+    expect(at(POWERS, { k: 3n, c: 1n })).toEqual({ outcome: "unsolvable", free: ["n"] });
+    // A negative exponent is nonzero and odd: only c fails.
+    expect(at(POWERS, { k: -1n, c: 1n })).toEqual({ outcome: "unsolvable", free: ["n"] });
+  });
+
+  it("refuses no instance for a value with no root known at instantiate: the way down is checked at the call", () => {
+    const t = compile(
+      resolvedCase(`
+contract:
+  params: {k: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}}
+  rules: {sq: [$eq, [$pow, h, 2], k]}
+  accepts: {x: [[$add, k, 1]]}
+instances: {i: {k: 4}}
+`),
+      L5,
+    );
+    const o = at(t, { k: 7n });
+    if (o.outcome !== "instantiated") throw new Error(o.outcome);
+    expect(invoke(o.instance, new Map([["x", [Rat.of(8n)]]]))).toEqual({
+      outcome: "rejected",
+      failures: [{ check: "inverse", at: "rules.sq.$eq[0]", value: Rat.of(7n) }],
+    });
   });
 });

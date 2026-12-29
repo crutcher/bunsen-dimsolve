@@ -3,14 +3,20 @@ import { describe, expect, it } from "vitest";
 import { openSystem } from "./divisions.js";
 import { apply, applyOperator } from "./evaluate.js";
 import {
+  baseSign,
+  exactRoot,
   findWay,
+  INVERTIBLE_L5,
   invertBounded,
   invertStep,
   occurrences,
   requirementAt,
+  requirementMembership,
+  type Sign,
   stepRequirements,
   valuesDown,
 } from "./invert.js";
+import { Membership } from "./membership.js";
 import { BOUND, Rat } from "./rational.js";
 import { type ArithOperator, type BindingTime, type OpTerm, partKey, type System, type Term } from "./system.js";
 import { arbRat } from "./testing/arbitraries.js";
@@ -223,5 +229,166 @@ describe("a division's term in an opened system", () => {
     if (way === undefined) throw new Error("no way");
     const leaf = (t: Term) => (t.kind === "const" ? t.value : undefined);
     expect(valuesDown(way, Rat.of(4n), leaf).map(String)).toEqual(["4", "3", "-3"]);
+  });
+});
+
+describe("powers (spec/levels.md, L5)", () => {
+  /** A system whose one accepted dim is `dim`, over signed and unsigned variables, a parameter k, and a signed sym. */
+  function signed(dim: string): { system: System; dim: Term } {
+    const r = resolvedCase(
+      `contract: {params: {k: {domain: int}}, for_some: {h: {domain: int, ge: 1}, n: {domain: int, le: 0}, w: {domain: int}, z: {domain: rat, ge: -1}}, let: {s: {be: [$add, w, 1], domain: int, ge: 0}, u: [$add, w, 1]}, accepts: {a: [${dim}]}}\ninstances: {i: {k: 1}}`,
+    );
+    return { system: r.system, dim: r.system.accepts[0]?.dims[0] as Term };
+  }
+  const v = (name: string): Term => ({ kind: "var", name, at: "" });
+
+  it("knows a base's sign from a variable's or a sym's declared membership, as written", () => {
+    const { system: s } = signed("h");
+    expect(baseSign(s, v("h"))).toBe(1);
+    expect(baseSign(s, v("n"))).toBe(-1);
+    expect(baseSign(s, v("w"))).toBeUndefined();
+    // A lower limit below 0 excludes no sign.
+    expect(baseSign(s, v("z"))).toBeUndefined();
+    expect(baseSign(s, { kind: "sym", name: "s", at: "" })).toBe(1);
+    // A sym with no declared membership gives none, whatever its definition.
+    expect(baseSign(s, { kind: "sym", name: "u", at: "" })).toBeUndefined();
+    expect(baseSign(s, { kind: "const", value: Rat.of(2n), at: "" })).toBeUndefined();
+  });
+
+  it("goes down through $pow only at L5, to its base or its exponent, the base's sign on the step", () => {
+    const { system: s, dim } = signed("[$add, [$pow, h, k], 1]");
+    expect(findWay(s, dim, "h", time, "call")).toBeUndefined();
+    const way = findWay(s, dim, "h", time, "call", INVERTIBLE_L5);
+    expect(way?.steps.map((x) => [x.node.op, x.index, x.sign])).toEqual([
+      ["$add", 0, undefined],
+      ["$pow", 0, 1],
+    ]);
+    const { system: t, dim: log } = signed("[$pow, 2, [$add, w, 1]]");
+    expect(findWay(t, log, "w", time, "call", INVERTIBLE_L5)?.steps.map((x) => [x.node.op, x.index])).toEqual([
+      ["$pow", 1],
+      ["$add", 0],
+    ]);
+    // Through a sym, whose own membership gives the sign of the base it is.
+    const { system: u, dim: sq } = signed("[$pow, s, 2]");
+    expect(findWay(u, sq, "w", time, "call", INVERTIBLE_L5)?.steps.map((x) => [x.node.op, x.sign])).toEqual([
+      ["$pow", 1],
+      ["$add", undefined],
+    ]);
+  });
+
+  it("needs a root's exponent nonzero where the base's sign is known, and odd where it isn't; a log's base positive and not 1", () => {
+    const op = (text: string) => signed(text).dim as OpTerm;
+    const exponent = (sign: Sign | undefined) => {
+      const step = { node: op("[$pow, w, k]"), index: 0, sign };
+      return stepRequirements(step).map((r) => [requirementAt(step, r), requirementMembership(r).data()]);
+    };
+    expect(exponent(1)).toEqual([["accepts.a[0].$pow[1]", { domain: "int", ne: Rat.ZERO }]]);
+    expect(exponent(undefined)).toEqual([["accepts.a[0].$pow[1]", { domain: "int", mod: Rat.of(2n), rem: Rat.ONE }]]);
+    const step = { node: op("[$pow, k, w]"), index: 1 };
+    expect(stepRequirements(step).map((r) => [requirementAt(step, r), requirementMembership(r)])).toEqual([
+      ["accepts.a[0].$pow[0]", Membership.RAT_GT_0_NE_1],
+    ]);
+  });
+
+  it("inverts by exact roots and logs, and has none where there is no exact one", () => {
+    const r = (n: bigint, d = 1n) => Rat.of(n, d);
+    const root = (value: Rat, k: bigint, sign?: Sign) => invertBounded("$pow", 0, value, [Rat.ZERO, r(k)], sign);
+    const log = (value: Rat, c: Rat) => invertBounded("$pow", 1, value, [c, Rat.ZERO]);
+    expect(root(r(9n), 2n, 1)).toEqual({ kind: "value", value: r(3n) });
+    expect(root(r(9n), 2n, -1)).toEqual({ kind: "value", value: r(-3n) });
+    expect(root(r(-8n), 3n)).toEqual({ kind: "value", value: r(-2n) });
+    expect(root(r(4n, 9n), 2n, 1)).toEqual({ kind: "value", value: r(2n, 3n) });
+    // A negative exponent is a root of the reciprocal, and 0 has none.
+    expect(root(r(4n), -2n, 1)).toEqual({ kind: "value", value: r(1n, 2n) });
+    expect(root(Rat.ZERO, -1n)).toEqual({ kind: "inverse" });
+    expect(root(Rat.ZERO, 2n, 1)).toEqual({ kind: "value", value: Rat.ZERO });
+    // No rational root, or an even root of a negative value.
+    expect(root(r(7n), 2n, 1)).toEqual({ kind: "inverse" });
+    expect(root(r(2n, 9n), 2n, 1)).toEqual({ kind: "inverse" });
+    expect(root(r(-4n), 2n, 1)).toEqual({ kind: "inverse" });
+    // The requirement on the exponent fails: 0, not an integer, or even with no sign.
+    expect(root(r(1n), 0n, 1)).toEqual({ kind: "none" });
+    expect(invertBounded("$pow", 0, r(4n), [Rat.ZERO, r(1n, 2n)], 1)).toEqual({ kind: "none" });
+    expect(root(r(4n), 2n)).toEqual({ kind: "none" });
+    expect(log(r(8n), r(2n))).toEqual({ kind: "value", value: r(3n) });
+    expect(log(r(4n), r(1n, 2n))).toEqual({ kind: "value", value: r(-2n) });
+    expect(log(r(1n, 27n), r(3n))).toEqual({ kind: "value", value: r(-3n) });
+    expect(log(r(1n), r(3n))).toEqual({ kind: "value", value: Rat.ZERO });
+    expect(log(r(6n), r(3n))).toEqual({ kind: "inverse" });
+    expect(log(r(-8n), r(2n))).toEqual({ kind: "inverse" });
+    expect(log(r(8n), r(1n))).toEqual({ kind: "none" });
+    expect(log(r(8n), r(-2n))).toEqual({ kind: "none" });
+  });
+
+  it("takes exact integer roots, of any exponent", () => {
+    expect(exactRoot(0n, 5n)).toBe(0n);
+    expect(exactRoot(1n, 2n ** 52n)).toBe(1n);
+    expect(exactRoot(2n ** 52n, 52n)).toBe(2n);
+    expect(exactRoot(2n ** 52n + 1n, 52n)).toBeUndefined();
+    expect(exactRoot(3n ** 33n, 33n)).toBe(3n);
+    expect(exactRoot(BOUND, 2n)).toBeUndefined();
+    expect(exactRoot(94906265n ** 2n, 2n)).toBe(94906265n);
+  });
+
+  it("gives back a root's base, with its sign, and a log's exponent: an exact root or log round-trips", async () => {
+    const arbBase = arbRat.filter((b) => !b.isZero());
+    const arbK = fc.integer({ min: -7, max: 7 }).filter((k) => k !== 0);
+    await fc.assert(
+      fc.property(arbBase, arbK, (b, k) => {
+        const value = b.pow(BigInt(k)) as Rat;
+        const sign: Sign = b.sign() < 0 ? -1 : 1;
+        expect(invertStep("$pow", 0, value, [Rat.ZERO, Rat.of(BigInt(k))], sign)?.toString()).toBe(b.toString());
+      }),
+      { numRuns: 1000 },
+    );
+    const arbC = arbRat.filter((c) => c.sign() > 0 && !c.equals(Rat.ONE));
+    await fc.assert(
+      fc.property(arbC, fc.integer({ min: -9, max: 9 }), (c, n) => {
+        const value = c.pow(BigInt(n)) as Rat;
+        expect(invertStep("$pow", 1, value, [c, Rat.ZERO])?.toString()).toBe(String(n));
+      }),
+      { numRuns: 1000 },
+    );
+  });
+
+  it("gives only a value that forward evaluation takes back to the power's, of its sign, and inverse only where none does", async () => {
+    const arbK = fc.integer({ min: -6, max: 6 }).filter((k) => k !== 0);
+    // Values that are often powers, and often not.
+    const arbValue = fc.oneof(
+      arbRat,
+      fc.tuple(arbRat, fc.integer({ min: -4, max: 4 })).map(([b, k]) => b.pow(BigInt(k)) ?? Rat.ONE),
+    );
+    await fc.assert(
+      fc.property(arbValue, arbK, fc.constantFrom<Sign | undefined>(1, -1, undefined), (value, k, sign) => {
+        const r = invertBounded("$pow", 0, value, [Rat.ZERO, Rat.of(BigInt(k))], sign);
+        if (sign === undefined && k % 2 === 0) {
+          expect(r.kind).toBe("none");
+          return;
+        }
+        if (r.kind === "value") {
+          expect(applyOperator("$pow", [r.value, Rat.of(BigInt(k))])?.toString()).toBe(value.toString());
+          if (k % 2 === 0 && !r.value.isZero()) expect(r.value.sign()).toBe(sign);
+        } else {
+          expect(r.kind).toBe("inverse");
+          // No base of either sign within reach: the root of |value| is not rational.
+          for (const b of [Rat.of(2n), Rat.of(3n, 2n)]) {
+            expect(b.pow(BigInt(k))?.equals(value) ?? false).toBe(false);
+          }
+        }
+      }),
+      { numRuns: 1000 },
+    );
+    const arbC = arbRat.filter((c) => c.sign() > 0 && !c.equals(Rat.ONE));
+    await fc.assert(
+      fc.property(arbValue, arbC, (value, c) => {
+        const r = invertBounded("$pow", 1, value, [c, Rat.ZERO]);
+        if (r.kind === "value") expect(applyOperator("$pow", [c, r.value])?.toString()).toBe(value.toString());
+        else {
+          expect(r.kind).toBe("inverse");
+          for (let n = -12n; n <= 12n; n++) expect(c.pow(n)?.equals(value)).toBe(false);
+        }
+      }),
+      { numRuns: 1000 },
+    );
   });
 });

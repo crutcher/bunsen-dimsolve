@@ -1,5 +1,5 @@
 /**
- * Stage 3, determine (spec/stages.md): the reference determination at L0 to L4, or why there is none.
+ * Stage 3, determine (spec/stages.md): the reference determination at L0 to L5, or why there is none.
  *
  * **L0** binds a variable only by a direct read or by an equality rule (spec/levels.md, L0), in rounds: round 0
  * reads each variable from the first accepted dim, in path order, that is the variable alone; each later round binds
@@ -45,6 +45,12 @@
  * determination publishes each once for each `when`. A case left with an under-determined part is beyond profile,
  * needing `propagate`; one left with unknowns unbound, no under-determined part and nothing to split, as at L3.
  *
+ * **L5** inverts `$pow` too, in L1's round (spec/levels.md, L5; invert.ts): by an exact root, with the unknown in the
+ * base, and by an exact log, with the unknown in the exponent. Each requirement of the step is decided as L1's are:
+ * of a constant, one that fails means the equation never defines the unknown; of a parameter, it is a determinacy
+ * condition, with its membership; at a call, invoke checks it. So an even root whose base's sign isn't known never
+ * comes from a constant exponent.
+ *
  * Every accepted dim, equality rule and defining equation that binds nothing is a check.
  *
  * A level cuts only the determination (spec/levels.md, What a level cuts): every operator and relation is evaluated
@@ -77,15 +83,25 @@ import {
 } from "./divisions.js";
 import { basis, determinant } from "./elimination.js";
 import { BindingTimes, CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
-import { findWay, occurrences, requirementAt, stepRequirements, valuesDown, type Way } from "./invert.js";
+import {
+  findWay,
+  INVERTIBLE,
+  INVERTIBLE_L5,
+  occurrences,
+  requirementAt,
+  requirementMembership,
+  stepRequirements,
+  valuesDown,
+  type Way,
+} from "./invert.js";
 import { decompose, underDetermined } from "./matching.js";
-import { Membership } from "./membership.js";
 import { compareText, itemPath, type Path } from "./path.js";
 import { type Poly, RatFunc } from "./poly.js";
 import { LEVELS, type Level, levelRank, type Profile } from "./profile.js";
 import { Rat } from "./rational.js";
 import { negateRelation, operatorLevel, type Relation } from "./syntax.js";
 import {
+  type ArithOperator,
   type BindingTime,
   printRel,
   printTerm,
@@ -542,11 +558,14 @@ class Inverter {
   readonly times: BindingTimes;
   private readonly constants: Evaluator;
   private readonly system: System;
+  private readonly invertible: ReadonlySet<ArithOperator>;
 
-  constructor(system: System) {
+  /** An inverter over `system`, through the operators of `invertible`: the level's (invert.ts). */
+  constructor(system: System, invertible: ReadonlySet<ArithOperator>) {
     this.system = system;
     this.times = new BindingTimes(system);
     this.constants = new Evaluator(system, CONSTANTS_ONLY);
+    this.invertible = invertible;
   }
 
   /**
@@ -562,11 +581,12 @@ class Inverter {
     if (held === undefined) return undefined;
     if (alone && !(held.side.kind === "var" && held.side.name === x)) return undefined;
     const top = held.source.kind === "given" ? "call" : this.times.term(held.source.term);
-    const way = findWay(this.system, held.side, x, (t) => this.times.term(t), top);
+    const way = findWay(this.system, held.side, x, (t) => this.times.term(t), top, this.invertible);
     if (way === undefined) return undefined;
 
-    // Each "nonzero" at its binding time: a constant zero means the equation never defines x; a parameter's is a
-    // determinacy condition; a call's is checked at invoke. The divisor's own requirement is the operator's.
+    // Each requirement at its binding time: a constant outside its membership means the equation never defines x; a
+    // parameter's is a determinacy condition; a call's is checked at invoke. The divisor's own requirement is the
+    // operator's.
     const conditions: Requirement[] = [];
     for (const [k, step] of way.steps.entries()) {
       for (const r of stepRequirements(step)) {
@@ -580,9 +600,12 @@ class Inverter {
         }
         const operand = step.node.args[r.index] as Term;
         const time = this.times.term(operand);
-        if (time === "constant" && this.constants.term(operand)?.isZero()) return undefined;
+        if (time === "constant") {
+          const c = this.constants.term(operand);
+          if (c !== undefined && !requirementMembership(r).contains(c)) return undefined;
+        }
         if (time === "parameter" && r.kind === "operand") {
-          conditions.push({ at: requirementAt(step, r), operand, membership: Membership.RAT_NE_0, guards: [] });
+          conditions.push({ at: requirementAt(step, r), operand, membership: r.membership, guards: [] });
         }
       }
     }
@@ -649,10 +672,13 @@ interface Node {
   readonly replacements: readonly { readonly at: Path; readonly by: Term }[];
 }
 
-function nodeOver(system: OpenedSystem): Pick<Node, "system" | "inverter" | "symbolic" | "eqs" | "defining"> {
+function nodeOver(
+  system: OpenedSystem,
+  invertible: ReadonlySet<ArithOperator>,
+): Pick<Node, "system" | "inverter" | "symbolic" | "eqs" | "defining"> {
   return {
     system,
-    inverter: new Inverter(system),
+    inverter: new Inverter(system, invertible),
     symbolic: new Symbolic(system),
     eqs: equations(system),
     defining: definingEquations(system),
@@ -695,7 +721,7 @@ function piecewiseReading(
 }
 
 /**
- * Determines a contract at a profile within L4: the reference determination, `undetermined` with the variables
+ * Determines a contract at a profile within L5: the reference determination, `undetermined` with the variables
  * the accepted shapes never determine, or `beyond_profile` with what the contract needs, for information.
  *
  * From L4, when the rounds bind nothing more and the unknowns left have no under-determined part, the first
@@ -715,6 +741,7 @@ export function determine(system: System, profile: Profile): Determination {
   const solvesBlocks = levelRank(profile.level) >= levelRank("L2");
   const opens = levelRank(profile.level) >= levelRank("L3");
   const splits = levelRank(profile.level) >= levelRank("L4");
+  const invertible = levelRank(profile.level) >= levelRank("L5") ? INVERTIBLE_L5 : INVERTIBLE;
   const opened = openSystem(system);
   const variables = system.variables.map((v) => v.name);
   const parts = opened.divisions.flatMap((d) => [d.quotient, d.remainder]);
@@ -876,7 +903,7 @@ export function determine(system: System, profile: Profile): Determination {
       // decide; one left in a case leaves a family that its guards and the memberships may pin, which L4 doesn't.
       if (free.some((k) => !isVariableKey(k)) || (free.length > 0 && n.choices.length > 0)) return propagate;
       if (free.length > 0) return { outcome: "undetermined", free: [...free].sort(compareText) };
-      return { outcome: "beyond_profile", needs: { level: "L2", extensions: ["monomial"] }, at: first };
+      return { outcome: "beyond_profile", needs: { level: profile.level, extensions: ["monomial"] }, at: first };
     }
     if (inverts) {
       const free = underPart(n, open, names);
@@ -895,7 +922,7 @@ export function determine(system: System, profile: Profile): Determination {
       if (v === undefined) kept.push({ rel: g, term: t.at });
     }
     return {
-      ...nodeOver(replaceInSystem(n.system, t.at, piece.term)),
+      ...nodeOver(replaceInSystem(n.system, t.at, piece.term), invertible),
       bound: new Map(n.bound),
       blocks: [...n.blocks],
       boundNames: new Set(n.boundNames),
@@ -968,7 +995,7 @@ export function determine(system: System, profile: Profile): Determination {
   };
 
   const root: Node = {
-    ...nodeOver(opened),
+    ...nodeOver(opened, invertible),
     bound: new Map(),
     blocks: [],
     boundNames: new Set(),

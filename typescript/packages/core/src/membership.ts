@@ -149,6 +149,16 @@ export class Membership {
   static readonly RAT_GT_0: Membership = new Membership({ domain: "rat", lower: { strict: true, value: Rat.ZERO } });
   /** `{domain: int}`: the exponent of `$pow`. */
   static readonly INT: Membership = new Membership({ domain: "int" });
+  /** `{domain: int, ne: 0}`: the exponent of a root whose base's sign is known (spec/levels.md, L5). */
+  static readonly INT_NE_0: Membership = new Membership({ domain: "int", ne: Excluded.make([Rat.ZERO]) });
+  /** `{domain: int, mod: 2, rem: 1}`: the exponent of a root whose base's sign isn't known (spec/levels.md, L5). */
+  static readonly INT_ODD: Membership = new Membership({ domain: "int", residue: { mod: 2n, rem: 1n } });
+  /** `{domain: rat, gt: 0, ne: 1}`: the base of a log (spec/levels.md, L5). */
+  static readonly RAT_GT_0_NE_1: Membership = new Membership({
+    domain: "rat",
+    lower: { strict: true, value: Rat.ZERO },
+    ne: Excluded.make([Rat.ONE]),
+  });
 
   /**
    * The named classes of spec/format.md, each with what it is short for.
@@ -161,7 +171,7 @@ export class Membership {
   static readonly NAMED: ReadonlyMap<string, Membership> = new Map([
     ["int_ge_1", Membership.INT_GE_1],
     ["int_ge_0", new Membership({ domain: "int", lower: { strict: false, value: Rat.ZERO } })],
-    ["int_ne_0", new Membership({ domain: "int", ne: Excluded.make([Rat.ZERO]) })],
+    ["int_ne_0", Membership.INT_NE_0],
     ["rat_gt_0", Membership.RAT_GT_0],
     ["rat_ge_0", new Membership({ domain: "rat", lower: { strict: false, value: Rat.ZERO } })],
     ["rat_ne_0", Membership.RAT_NE_0],

@@ -23,6 +23,7 @@ import {
   arbL2CaseText,
   arbL3CaseText,
   arbL4CaseText,
+  arbL5CaseText,
   withEdgeDims,
   withSingularBlocks,
 } from "./testing/arbitraries.js";
@@ -30,7 +31,7 @@ import { onlyCase, resolvedCase } from "./testing/cases.js";
 import { noCounts, strategiesAgree, TARGETS } from "./testing/strategies.js";
 
 const L2: Profile = { level: "L2", extensions: [] };
-const L4: Profile = { level: "L4", extensions: [] };
+const L5: Profile = { level: "L5", extensions: [] };
 const ALL: TargetConfig = {
   strategies: [strategy("reference"), strategy("factored"), strategy("fast-reject")],
   select: "all",
@@ -221,11 +222,12 @@ describe("every strategy agrees", () => {
           { arbitrary: withEdgeDims(arbL3CaseText), weight: 2 },
           { arbitrary: withSingularBlocks(withEdgeDims(arbL3CaseText)), weight: 2 },
           { arbitrary: withEdgeDims(arbL4CaseText), weight: 3 },
+          { arbitrary: withEdgeDims(arbL5CaseText), weight: 3 },
         ),
         (text) => {
           const r = tryResolve(text);
           fc.pre(r !== undefined);
-          expect(strategiesAgree(r, L4, counts)).toEqual([]);
+          expect(strategiesAgree(r, L5, counts)).toEqual([]);
         },
       ),
       { numRuns: 1500 },
@@ -233,7 +235,8 @@ describe("every strategy agrees", () => {
     // The interesting cases occur: factored blocks, tainted, past the bound, and with no value; blocks eliminated
     // under a factored plan; blocks singular at instantiate; acceptances and rejections, bare ones among them; and at
     // L3, blocks that hold a quotient, and divisions bound with their dividends; at L4, calls split into cases,
-    // accepted by one, rejected where several hold, and with a cases failure.
+    // accepted by one, rejected where several hold, and with a cases failure; at L5, powers inverted, and values with
+    // no exact root or log.
     const { factoredNoValue: _rare, ...required } = counts;
     for (const [k, v] of Object.entries(required)) expect(v, `${k}: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
   }, 600000);

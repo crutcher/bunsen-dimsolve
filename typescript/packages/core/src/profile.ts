@@ -67,5 +67,5 @@ export function withinProfile(inner: Profile, outer: Profile): boolean {
   );
 }
 
-/** The profile this implementation implements: L4, with no extensions. */
-export const IMPLEMENTED: Profile = { level: "L4", extensions: [] };
+/** The profile this implementation implements: L5, with no extensions. */
+export const IMPLEMENTED: Profile = { level: "L5", extensions: [] };
