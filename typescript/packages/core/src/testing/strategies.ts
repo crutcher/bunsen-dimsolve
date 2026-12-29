@@ -64,6 +64,14 @@ export interface StrategyCounts {
   partBlocks: number;
   /** Calls whose determination binds a division with its dividend. */
   forwardDivisions: number;
+  /** Calls whose determination is split into cases (L4). */
+  split: number;
+  /** Calls accepted by one case of several. */
+  splitAccepted: number;
+  /** Calls rejected because several cases hold: `determinacy` at a piecewise term. */
+  ambiguous: number;
+  /** Calls rejected with a `cases` failure: no case holds, and none of their failures is shared. */
+  noCase: number;
 }
 
 /** Counts, all zero. */
@@ -82,10 +90,14 @@ export function noCounts(): StrategyCounts {
     bare: 0,
     partBlocks: 0,
     forwardDivisions: 0,
+    split: 0,
+    splitAccepted: 0,
+    ambiguous: 0,
+    noCase: 0,
   };
 }
 
-/** An outcome as text, for comparison: the outcome, and the witness and shapes, or the failures. */
+/** An outcome as text, for comparison: the outcome, and the witness and shapes, or the failures and what they fix. */
 function show(o: SectionOutcome): string {
   if (o.outcome === "accepted") {
     const w = [...o.solution.witness].map(([k, v]) => `${k}=${v}`).join(" ");
@@ -93,7 +105,12 @@ function show(o: SectionOutcome): string {
     return `accepted ${w} | ${s}`;
   }
   if (o.failures === undefined) return "rejected (bare)";
-  return `rejected ${o.failures.map((f) => `${f.check} ${f.at}${f.value === undefined ? "" : ` ${f.value}`}`).join("; ")}`;
+  const failures = o.failures.map((f) => `${f.check} ${f.at}${f.value === undefined ? "" : ` ${f.value}`}`).join("; ");
+  const fixed =
+    o.cases === undefined
+      ? ""
+      : ` | forced ${[...o.cases.forced].map(([k, v]) => `${k}=${v}`).join(" ")}; inadmissible ${o.cases.inadmissible.join(" ")}`;
+  return `rejected ${failures}${fixed}`;
 }
 
 /** The outcome alone: `accepted` with its witness and shapes, or `rejected`. */
@@ -153,13 +170,21 @@ export function strategiesAgree(r: ResolvedCase, profile: Profile, counts: Strat
     const inst = instances.get(inv.instance);
     if (inst === undefined) continue;
     counts.calls++;
-    const reference = all.determination.reference;
-    if (reference.blocks.some((k) => k.unknowns.some((u) => !isVariableKey(u)))) counts.partBlocks++;
-    if (reference.forward.length > 0) counts.forwardDivisions++;
+    const cases = all.determination.reference.cases;
+    if (cases.some((c) => c.blocks.some((k) => k.unknowns.some((u) => !isVariableKey(u))))) counts.partBlocks++;
+    if (cases.some((c) => c.forward.length > 0)) counts.forwardDivisions++;
+    const split = cases.length > 1;
+    if (split) counts.split++;
     const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
     const ref = invokeSection(inst.all, REFERENCE_SECTION, shapes);
     if (ref.outcome === "accepted") counts.accepted++;
     else counts.rejected++;
+    if (split && ref.outcome === "accepted") counts.splitAccepted++;
+    if (split && ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "cases")) counts.noCase++;
+    const parted = new Set(cases.flatMap((c) => c.choices.map((x) => x.term)));
+    if (ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "determinacy" && parted.has(f.at))) {
+      counts.ambiguous++;
+    }
     for (const s of inst.all.sections) {
       const o = invokeSection(inst.all, s, shapes, (t) => {
         if (s.strategy === "reference") return;

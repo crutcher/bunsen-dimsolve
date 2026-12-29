@@ -346,3 +346,69 @@ invocations:
     expect(r.invocations).toMatchObject({ c: { outcome: "accepted", witness: { h: Rat.of(5n) } } });
   });
 });
+
+describe("runCase at L4", () => {
+  it("writes each case's guards as its when, and a block condition's when, once for each when", () => {
+    const text = `
+contract:
+  params: {d: {domain: int}}
+  for_some: {n: {domain: int, le: 4}, h: {domain: rat}, w: {domain: rat}}
+  accepts: {m: [[$abs, [$sub, n, 4]]], a: [[$if, [$gt, n, 1], [$add, h, [$mul, d, w]], [$add, h, w]], [$sub, h, w]]}
+instances: {i: {d: 2}}
+invocations:
+  fits: {instance: i, shapes: {m: [2], a: [4, 2]}}
+  low: {instance: i, shapes: {m: [9], a: [4, 2]}}
+`;
+    const r = runCase(text, { level: "L4", extensions: [] });
+    // The if at a[0] comes first in path order: its block binds h and w, and then the abs binds n.
+    const gt = ["$gt", "n", Rat.ONE];
+    const sub = ["$sub", "n", Rat.of(4n)];
+    const when = (r.determination as { cases: { when: unknown }[] }).cases.map((c) => c.when);
+    expect(when).toEqual([
+      [gt, ["$ge", sub, Rat.ZERO]],
+      [gt, ["$lt", sub, Rat.ZERO]],
+      [
+        ["$le", "n", Rat.ONE],
+        ["$ge", sub, Rat.ZERO],
+      ],
+      [
+        ["$le", "n", Rat.ONE],
+        ["$lt", sub, Rat.ZERO],
+      ],
+    ]);
+    // The block condition where n > 1, once, though both cases below that split hold it.
+    expect(r.template).toEqual({
+      implied: [],
+      determinacy: [{ block: ["accepts.a[0]", "accepts.a[1]"], variables: ["h", "w"], when: [gt] }],
+      call: [],
+    });
+    // n = 6 fails le 4, and n = 2 holds, where h + 2w = 4.
+    expect(r.invocations).toMatchObject({ fits: { outcome: "accepted", witness: { n: Rat.of(2n) } } });
+    // n = 13 fails le 4, and n = -5 holds, where h + w = 4.
+    expect(r.invocations).toMatchObject({
+      low: { outcome: "accepted", witness: { h: Rat.of(3n), n: Rat.of(-5n), w: Rat.ONE } },
+    });
+  });
+
+  it("writes forced and inadmissible with a cases failure, and only then", () => {
+    const text = `
+contract:
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 10}}
+  accepts: {x: [h, [$abs, [$sub, w, 4]]]}
+invocations:
+  none: {shapes: {x: [2, 3]}}
+  one: {shapes: {x: [2, 7]}}
+`;
+    const r = runCase(text, { level: "L4", extensions: [] });
+    expect(r.invocations).toEqual({
+      none: {
+        outcome: "rejected",
+        failures: [{ check: "cases", at: "accepts.x[1]" }],
+        forced: { h: Rat.of(2n) },
+        inadmissible: ["w"],
+      },
+      one: { outcome: "accepted", witness: { h: Rat.of(2n), w: Rat.of(11n) }, shapes: { x: [Rat.of(2n), Rat.of(7n)] } },
+    });
+    expect(writeYaml({ i: r.invocations as ResultMap })).toContain("forced: {h: 2}");
+  });
+});

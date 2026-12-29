@@ -24,22 +24,31 @@
  * its division's path. That set doesn't depend on the order of evaluation, so this implementation guarantees
  * `diagnostics`: its reports are the reference's.
  *
- * A `fast-reject` section stops at the first check that fails, whatever the taint of what it reads, and gives a
- * {@link BareRejection}. {@link invokeSection} gives a section's own outcome; {@link invoke} runs an instance's first
+ * From L4, every case the instance keeps runs, each over its own opened system, in which each piecewise term it split
+ * is its piece (spec/levels.md, L4). Its guards are checks: a false one, tainted or not, leaves the case not taken,
+ * and is a `rule` failure at its piecewise term. A case **holds** when it is taken and none of its checks fails. When
+ * one case holds, the call is accepted with its witness; when several do, it is rejected with `determinacy` at the
+ * piecewise term where the first two part; when none does, with the failures that every taken case reports, or, when
+ * none is taken, that every case reports; and, when none is shared, with one `cases` failure where those cases part,
+ * and a {@link CasesReport} of the public variables the call fixes. A determination that splits nothing has one case,
+ * with no guards, and its outcome is that case's.
+ *
+ * A `fast-reject` section stops each case at the first check that fails, whatever the taint of what it reads, and
+ * gives a {@link BareRejection} unless exactly one case holds. {@link invokeSection} gives a section's own outcome; {@link invoke} runs an instance's first
  * section, and runs a bare rejection again through the reference strategy, so that what it gives always has the
  * reference report.
  *
  * @module
  */
 import { blockLinear, equationRest, type LinearOps } from "./affine.js";
-import { type Binding, type Block, type Equation, firstPath } from "./determine.js";
-import { type OpenedDivision, type OpenedSystem, openSystem, syntheticOwner } from "./divisions.js";
+import { type Binding, type Block, type DeterminedCase, type Equation, firstPath } from "./determine.js";
+import { type OpenedDivision, type OpenedSystem, syntheticOwner } from "./divisions.js";
 import { multiply, solve } from "./elimination.js";
 import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
 import { invertBounded, requirementAt, stepRequirements } from "./invert.js";
 import { Membership } from "./membership.js";
-import { compareText, type Path } from "./path.js";
+import { compareText, itemPath, type Path } from "./path.js";
 import { Rat } from "./rational.js";
 import { type Factor, type InstanceSection, REFERENCE_SECTION } from "./strategy.js";
 import { partKey, partSign, type Rel, type Term } from "./system.js";
@@ -50,9 +59,10 @@ export interface Failure {
    * What failed. L0 and L1 give `membership`, an inversion's requirement among them, `equality`, and `bound`, a value
    * past the bound, with no value; L2 gives `determinacy`, a block singular at the call, with no value; L3's are
    * `membership`, a quotient or a remainder out of its range, and `equality`, a defining equation; `rule` is a
-   * comparison rule's, from L4.
+   * comparison rule's, from L4, or a false guard's; and from L4, `determinacy` when several cases hold, and `cases`
+   * when none holds and no failure is shared.
    */
-  readonly check: "membership" | "equality" | "rule" | "determinacy" | "bound";
+  readonly check: "membership" | "equality" | "rule" | "determinacy" | "cases" | "bound";
   /** The path of the constraint that failed. */
   readonly at: Path;
   /** The value that failed it, if the check has one. */
@@ -67,10 +77,21 @@ export interface ProcessSolution {
   readonly shapes: ReadonlyMap<string, readonly Rat[]>;
 }
 
-/** An invocation's outcome, a rejection with its report. */
+/**
+ * What a rejection with a `cases` failure gives beside it (spec/levels.md, L4): the public variables the call fixes,
+ * over the cases taken.
+ */
+export interface CasesReport {
+  /** Each public variable whose clean values in the taken cases are one value, with that value, by name. */
+  readonly forced: ReadonlyMap<string, Rat>;
+  /** The public variables with a clean value in no taken case, sorted. */
+  readonly inadmissible: readonly string[];
+}
+
+/** An invocation's outcome, a rejection with its report: with a `cases` failure, and only then, its `cases`. */
 export type InvocationOutcome =
   | { readonly outcome: "accepted"; readonly solution: ProcessSolution }
-  | { readonly outcome: "rejected"; readonly failures: readonly Failure[] };
+  | { readonly outcome: "rejected"; readonly failures: readonly Failure[]; readonly cases?: CasesReport };
 
 /** A rejection with no report: what a fast strategy gives (spec/format.md, An invocation's outcome). */
 export interface BareRejection {
@@ -154,20 +175,24 @@ class Run {
   private readonly forwardDivisions: ReadonlySet<Path>;
   private readonly mode: RunMode;
   private readonly system: OpenedSystem;
+  private readonly case: DeterminedCase;
+  /** Whether the case is taken: none of its guards is false of the values it computes. */
+  taken = true;
 
-  constructor(instance: ProcessInstance, shapes: ReadonlyMap<string, readonly Rat[]>, mode: RunMode) {
+  constructor(
+    instance: ProcessInstance,
+    c: DeterminedCase,
+    shapes: ReadonlyMap<string, readonly Rat[]>,
+    mode: RunMode,
+  ) {
     this.instance = instance;
+    this.case = c;
     this.shapes = shapes;
     this.mode = mode;
-    const d = instance.template.determination;
-    this.system = d.outcome === "solvable" ? d.reference.opened : openSystem(instance.template.system);
-    this.forwardDivisions = new Set(
-      d.outcome === "solvable" ? d.reference.forward : this.system.divisions.map((k) => k.at),
-    );
-    if (d.outcome === "solvable") {
-      for (const b of d.reference.bindings) this.bindingOf.set(b.unknown, b);
-      for (const k of d.reference.blocks) for (const v of k.unknowns) this.blockOf.set(v, k);
-    }
+    this.system = c.opened;
+    this.forwardDivisions = new Set(c.forward);
+    for (const b of c.bindings) this.bindingOf.set(b.unknown, b);
+    for (const k of c.blocks) for (const v of k.unknowns) this.blockOf.set(v, k);
     for (const k of this.system.divisions) {
       this.divisionOf.set(k.quotient, k);
       this.divisionOf.set(k.remainder, k);
@@ -518,14 +543,21 @@ class Run {
     return { holds: holds(r.rel, a.value, b.value), tainted, rhs: b };
   }
 
-  /** Runs every assignment and check of the reference determination. */
+  /** Runs every assignment and check of the case: its guards among them. */
   all(): void {
     const s = this.system;
-    const d = this.instance.template.determination;
-    if (d.outcome !== "solvable") return;
+    const c = this.case;
+    // A false guard leaves the case not taken, tainted or not, and is a `rule` failure at its piecewise term. A guard
+    // with a side that has no value doesn't decide.
+    for (const g of c.guards) {
+      const r = this.rel(g.check);
+      if (r.holds !== false) continue;
+      this.taken = false;
+      this.fail(!r.tainted, "rule", g.term, undefined);
+    }
     const defining = new Set([
-      ...d.reference.bindings.map((b) => b.at),
-      ...d.reference.blocks.flatMap((k) => k.equations.map((e) => e.at)),
+      ...c.bindings.map((b) => b.at),
+      ...c.blocks.flatMap((k) => k.equations.map((e) => e.at)),
     ]);
     for (const v of s.variables) this.unknown(v.name);
     // A quotient or a remainder an equation or a block binds is checked against its range, whatever reads it.
@@ -535,7 +567,7 @@ class Run {
       this.unknown(k.remainder);
     }
     // A block's equations hold, and are no checks; every node in them takes its value forward, and meets the bound.
-    for (const k of d.reference.blocks) {
+    for (const k of c.blocks) {
       for (const e of k.equations) for (const side of e.kind === "dim" ? [e.expr] : [e.lhs, e.rhs]) this.term(side);
     }
     // A defining equation that defines nothing is checked, with the value of its dividend; one of a division bound
@@ -550,17 +582,21 @@ class Run {
     }
     for (const sym of s.syms) this.sym(sym.name);
     for (const shape of s.accepts) {
+      // A dim's path is its own, though a split may have made its expression a piece, at the piece's path.
       shape.dims.forEach((dim, i) => {
-        const g = this.given(shape.name, i, dim.at);
-        if (defining.has(dim.at)) return;
+        const at = itemPath(shape.at, i);
+        const g = this.given(shape.name, i, at);
+        if (defining.has(at)) return;
         const e = this.term(dim);
         if (e.value !== undefined && g.value !== undefined && !e.value.equals(g.value)) {
-          this.fail(!e.tainted && !g.tainted, "equality", dim.at, e.value);
+          this.fail(!e.tainted && !g.tainted, "equality", at, e.value);
         }
       });
     }
-    for (const shape of s.yields)
-      for (const dim of shape.dims) this.member(this.term(dim), Membership.INT_GE_1, dim.at);
+    for (const shape of s.yields) {
+      for (const [i, dim] of shape.dims.entries())
+        this.member(this.term(dim), Membership.INT_GE_1, itemPath(shape.at, i));
+    }
     const signatureRules = new Set(this.instance.template.signature.rules);
     for (const rule of s.rules) {
       if (defining.has(rule.at) || signatureRules.has(rule.name)) continue;
@@ -590,6 +626,12 @@ class Run {
     }
   }
 
+  /** A public variable's value, when it is clean. */
+  clean(name: string): Rat | undefined {
+    const v = this.unknown(name);
+    return v.tainted ? undefined : v.value;
+  }
+
   solution(): ProcessSolution {
     const s = this.system;
     const witness = new Map<string, Rat>();
@@ -609,10 +651,90 @@ class Run {
   }
 }
 
+/** What one case's run gave: whether it was taken, whether it stopped, and its failures on the boundary. */
+interface CaseRun {
+  readonly case: DeterminedCase;
+  readonly run: Run;
+  /** Whether a run that stops at its first failure stopped. */
+  readonly stopped: boolean;
+  /** Its failures on the boundary, ordered as a result orders them, each once. */
+  readonly failures: readonly Failure[];
+}
+
+/** Whether a case holds: it is taken, and none of its checks fails. */
+function holdsIn(r: CaseRun): boolean {
+  return !r.stopped && r.run.taken && r.failures.length === 0;
+}
+
+/** A failure's key, for comparing failures across cases: its check, `at` and value. */
+function failureKey(f: Failure): string {
+  return `${f.check} ${f.at} ${f.value?.toString() ?? ""}`;
+}
+
+/**
+ * The piecewise term at which a set of cases part: that of the first split, in split order, whose pieces differ among
+ * them. The cases form a tree, so they agree on every split before it, and that split is one term.
+ */
+function partingTerm(cases: readonly DeterminedCase[]): Path {
+  const [first, ...rest] = cases;
+  if (first === undefined) return "";
+  for (const [i, choice] of first.choices.entries()) {
+    if (rest.some((c) => c.choices[i]?.piece !== choice.piece)) return choice.term;
+  }
+  return first.choices[0]?.term ?? "";
+}
+
+/**
+ * Combines the runs of every case of an instance, in case order, into the invocation's outcome (spec/levels.md,
+ * L4): accepted when one case holds, with its witness; rejected with `determinacy` at the term where the first two
+ * that hold part, when several do; otherwise with the failures that every taken case reports, or, when no case is
+ * taken, that every case reports; or, when none is shared, with one `cases` failure at the term where those cases
+ * part, and what the call fixes.
+ */
+function combine(runs: readonly CaseRun[]): InvocationOutcome {
+  const held = runs.filter(holdsIn);
+  const [one, two] = held;
+  if (one !== undefined && two === undefined) return { outcome: "accepted", solution: one.run.solution() };
+  if (one !== undefined && two !== undefined) {
+    return {
+      outcome: "rejected",
+      failures: [{ check: "determinacy", at: partingTerm([one.case, two.case]), value: undefined }],
+    };
+  }
+  const taken = runs.filter((r) => r.run.taken);
+  const among = taken.length > 0 ? taken : runs;
+  const [head, ...others] = among;
+  const shared = (head?.failures ?? []).filter((f) =>
+    others.every((r) => r.failures.some((g) => failureKey(g) === failureKey(f))),
+  );
+  if (shared.length > 0) return { outcome: "rejected", failures: shared };
+  // A variable's value in any solution is among its clean values in the taken cases.
+  const forced = new Map<string, Rat>();
+  const inadmissible: string[] = [];
+  const publics = (runs[0]?.case.opened.variables ?? []).filter((v) => v.witness === "public");
+  for (const v of [...publics].sort((a, b) => compareText(a.name, b.name))) {
+    if (taken.length === 0) break;
+    const values: Rat[] = [];
+    for (const r of taken) {
+      const x = r.run.clean(v.name);
+      if (x !== undefined && !values.some((y) => y.equals(x))) values.push(x);
+    }
+    const [only, second] = values;
+    if (only === undefined) inadmissible.push(v.name);
+    else if (second === undefined) forced.set(v.name, only);
+  }
+  return {
+    outcome: "rejected",
+    failures: [{ check: "cases", at: partingTerm(among.map((r) => r.case)), value: undefined }],
+    cases: { forced, inadmissible },
+  };
+}
+
 /**
  * Runs one strategy section of an instance on the accepted shapes' values, and gives the section's own outcome:
- * a `fast-reject` section gives a {@link BareRejection} for a call it rejects. `trace`, when given, hears what
- * became of each block. The instance's template must be `solvable`.
+ * every case of the instance runs, and a `fast-reject` section, which stops each case at its first failure, gives a
+ * {@link BareRejection} for a call unless exactly one case holds. `trace`, when given, hears what became of each
+ * block. The instance's template must be `solvable`.
  *
  * @example
  * ```ts
@@ -630,17 +752,27 @@ export function invokeSection(
   trace?: (t: BlockTrace) => void,
 ): SectionOutcome {
   const factors = section.strategy === "reference" ? new Map<Block, Factor>() : section.plan.factors;
-  const run = new Run(instance, shapes, { factors, stop: section.strategy === "fast-reject", trace });
-  try {
-    run.all();
-  } catch (e) {
-    if (e instanceof Stop) return { outcome: "rejected", failures: undefined };
-    throw e;
+  const stop = section.strategy === "fast-reject";
+  const runs: CaseRun[] = instance.cases.map((c) => {
+    const run = new Run(instance, c, shapes, { factors, stop, trace });
+    try {
+      run.all();
+    } catch (e) {
+      if (e instanceof Stop) return { case: c, run, stopped: true, failures: [] };
+      throw e;
+    }
+    const sorted = [...run.failures].sort(compareFailures);
+    const failures = sorted.filter((f, i) => i === 0 || compareFailures(f, sorted[i - 1] as Failure) !== 0);
+    return { case: c, run, stopped: false, failures };
+  });
+  if (stop) {
+    const held = runs.filter(holdsIn);
+    const [one, two] = held;
+    return one !== undefined && two === undefined
+      ? { outcome: "accepted", solution: one.run.solution() }
+      : { outcome: "rejected", failures: undefined };
   }
-  if (run.failures.length === 0) return { outcome: "accepted", solution: run.solution() };
-  const sorted = [...run.failures].sort(compareFailures);
-  const failures = sorted.filter((f, i) => i === 0 || compareFailures(f, sorted[i - 1] as Failure) !== 0);
-  return { outcome: "rejected", failures };
+  return combine(runs);
 }
 
 /**

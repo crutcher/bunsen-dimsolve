@@ -204,3 +204,66 @@ instances: {i: {k: 1}}
     });
   });
 });
+
+describe("instantiate at L4", () => {
+  const L4 = { level: "L4", extensions: [] } as const;
+  const compile4 = (text: string) => compile(resolvedCase(text), L4);
+  const at = (t: ProcessTemplate, values: Record<string, bigint>) =>
+    instantiate(t, new Map(Object.entries(values).map(([k, v]) => [k, Rat.of(v)])));
+  const cases = (t: ProcessTemplate, values: Record<string, bigint>) => {
+    const o = at(t, values);
+    return o.outcome === "instantiated" ? o.instance.cases.map((c) => c.choices.map((x) => x.piece).join("")) : o;
+  };
+
+  // conformance/examples/piecewise.yaml: an if over pad, then an abs; s != 0 to solve h where [$le, pad, 0].
+  const PIECEWISE = compile4(`
+contract:
+  params: {pad: {domain: int, ge: 0}, s: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
+  accepts: {x: [[$if, [$gt, pad, 0], [$add, h, [$mul, 2, pad]], [$mul, s, h]], [$abs, [$sub, w, 4]]]}
+instances: {i: {pad: 1, s: 0}}
+`);
+
+  it("drops each case with a guard over parameters that is false, and keeps the rest in case order", () => {
+    expect(cases(PIECEWISE, { pad: 1n, s: 0n })).toEqual(["00", "01"]);
+    expect(cases(PIECEWISE, { pad: 0n, s: 1n })).toEqual(["10", "11"]);
+  });
+
+  it("checks a determinacy condition only in the cases left, and is unsolvable with the variables of each case where one fails", () => {
+    // Where [$gt, pad, 0], nothing needs s: s = 0 is no condition's failure.
+    expect(at(PIECEWISE, { pad: 1n, s: 0n }).outcome).toBe("instantiated");
+    expect(at(PIECEWISE, { pad: 0n, s: 0n })).toEqual({ outcome: "unsolvable", free: ["h"] });
+  });
+
+  it("drops a case that holds for no input, and refuses the instance as vacuous when every case is dropped", () => {
+    // The quotient [$ratio, 6, h] must be p where n > 0, and -p where the abs is negated: 0 when p is.
+    const text = `
+contract:
+  params: {p: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat}}
+  rules: {r: [$eq, [$if, [$gt, n, 0], [$ratio, 6, h], [$add, h, 1]], p]}
+  accepts: {m: [n]}
+instances: {i: {p: 1}}
+`;
+    expect(cases(compile4(text), { p: 1n })).toEqual(["0", "1"]);
+    expect(cases(compile4(text), { p: 0n })).toEqual(["1"]);
+    const both = compile4(text.replace("[$if, [$gt, n, 0], [$ratio, 6, h], [$add, h, 1]]", "[$abs, [$ratio, 6, h]]"));
+    expect(cases(both, { p: 2n })).toEqual(["0", "1"]);
+    expect(at(both, { p: 0n })).toEqual({ outcome: "refused", check: "vacuous", at: "rules.r.$eq[0].$abs[0]" });
+  });
+
+  it("settles a block condition in its case, and passes over one with no value here", () => {
+    // conformance/l4/guarded-block.yaml: the block where n > 1 is singular when d = -1; under d = 0 its determinant
+    // has no value, and the divisor's requirement waits for the call.
+    const t = compile4(`
+contract:
+  params: {d: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}
+  accepts: {m: [n], a: [[$if, [$gt, n, 1], [$add, h, [$mul, [$ratio, 1, d], w]], [$add, h, w]], [$sub, h, w]]}
+instances: {i: {d: 2}}
+`);
+    expect(at(t, { d: -1n })).toEqual({ outcome: "unsolvable", free: ["h", "w"] });
+    expect(cases(t, { d: 0n })).toEqual(["0", "1"]);
+    expect(cases(t, { d: 2n })).toEqual(["0", "1"]);
+  });
+});

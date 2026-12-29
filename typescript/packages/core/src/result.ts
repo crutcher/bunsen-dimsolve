@@ -13,7 +13,7 @@
  *
  * @module
  */
-import type { Determination } from "./determine.js";
+import type { Determination, DeterminedCase } from "./determine.js";
 import { isVariableKey, unknownOf } from "./divisions.js";
 import { type InstanceOutcome, instantiate } from "./instantiate.js";
 import { type InvocationOutcome, invoke } from "./invoke.js";
@@ -82,7 +82,11 @@ function itemData(i: TemplateItem): ResultMap {
 function determinacyData(i: DeterminacyItem): ResultMap {
   if (i.kind === "requirement") return itemData(i);
   // A block condition's variables hold no quotient or remainder (spec/levels.md, L3: Results).
-  return { block: i.block.equations.map((e) => e.at), variables: i.block.unknowns.filter(isVariableKey) };
+  return {
+    block: i.block.equations.map((e) => e.at),
+    variables: i.block.unknowns.filter(isVariableKey),
+    ...(i.block.when.length > 0 ? { when: i.block.when.map(relData) } : {}),
+  };
 }
 
 /** An unknown as a result names it: a variable by its name, a quotient or a remainder as `{quotient: P}`. */
@@ -91,31 +95,32 @@ function unknownData(key: string): ResultData {
   return u.kind === "variable" ? u.name : { [u.part]: u.division };
 }
 
+function caseData(c: DeterminedCase): ResultMap {
+  return {
+    // A case's guards are written only when the determination is split (L4).
+    ...(c.choices.length > 0 ? { when: c.guards.map((g) => relData(g.rel)) } : {}),
+    bindings: c.bindings.map((b) => ({
+      unknown: unknownData(b.unknown),
+      at: b.at,
+      round: Rat.of(BigInt(b.round)),
+    })),
+    ...(c.blocks.length > 0
+      ? {
+          blocks: c.blocks.map((b) => ({
+            block: b.equations.map((e) => e.at),
+            unknowns: b.unknowns.map(unknownData),
+            round: Rat.of(BigInt(b.round)),
+          })),
+        }
+      : {}),
+    checks: [...c.checks],
+  };
+}
+
 function determinationData(d: Determination): ResultMap {
   switch (d.outcome) {
     case "solvable":
-      return {
-        outcome: "solvable",
-        cases: [
-          {
-            bindings: d.reference.bindings.map((b) => ({
-              unknown: unknownData(b.unknown),
-              at: b.at,
-              round: Rat.of(BigInt(b.round)),
-            })),
-            ...(d.reference.blocks.length > 0
-              ? {
-                  blocks: d.reference.blocks.map((b) => ({
-                    block: b.equations.map((e) => e.at),
-                    unknowns: b.unknowns.map(unknownData),
-                    round: Rat.of(BigInt(b.round)),
-                  })),
-                }
-              : {}),
-            checks: [...d.reference.checks],
-          },
-        ],
-      };
+      return { outcome: "solvable", cases: d.reference.cases.map(caseData) };
     case "undetermined":
       return { outcome: "undetermined", free: [...d.free] };
     case "beyond_profile":
@@ -159,6 +164,10 @@ function invocationData(o: InvocationOutcome | undefined): ResultMap {
         at: f.at,
         ...(f.value === undefined ? {} : { value: f.value }),
       })),
+      // With a `cases` failure, and only then: what the call fixes (spec/levels.md, L4).
+      ...(o.cases === undefined
+        ? {}
+        : { forced: Object.fromEntries(o.cases.forced), inadmissible: [...o.cases.inadmissible] }),
     };
   }
   const shapes: Record<string, ResultData> = {};

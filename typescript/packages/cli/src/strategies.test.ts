@@ -18,7 +18,7 @@ import { GUARANTEES, main, parseTarget } from "./main.js";
 const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance");
 
 describe("every strategy agrees over the conformance corpus", () => {
-  it("on each instance's and each call's outcome, witness and shapes, and on reports, for every case within L3", () => {
+  it("on each instance's and each call's outcome, witness and shapes, and on reports, for every case within L4", () => {
     const files = loadCorpus(CORPUS);
     const counts = noCounts();
     let cases = 0;
@@ -33,8 +33,10 @@ describe("every strategy agrees over the conformance corpus", () => {
     }
     expect(cases).toBeGreaterThan(50);
     // The corpus has factored blocks, eliminated ones, and acceptances and rejections, bare ones among them; blocks
-    // that hold a quotient, and divisions bound with their dividends.
-    for (const k of ["calls", "accepted", "rejected", "factored", "bare", "partBlocks", "forwardDivisions"] as const) {
+    // that hold a quotient, and divisions bound with their dividends; and calls split into cases, accepted by one,
+    // rejected where several hold, and with a cases failure.
+    const kinds = ["calls", "accepted", "rejected", "factored", "bare", "partBlocks", "forwardDivisions"] as const;
+    for (const k of [...kinds, "split", "splitAccepted", "ambiguous", "noCase"] as const) {
       expect(counts[k], `${k}: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
     }
   });

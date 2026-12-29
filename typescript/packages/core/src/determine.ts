@@ -1,5 +1,5 @@
 /**
- * Stage 3, determine (spec/stages.md): the reference determination at L0 to L3, or why there is none.
+ * Stage 3, determine (spec/stages.md): the reference determination at L0 to L4, or why there is none.
  *
  * **L0** binds a variable only by a direct read or by an equality rule (spec/levels.md, L0), in rounds: round 0
  * reads each variable from the first accepted dim, in path order, that is the variable alone; each later round binds
@@ -33,6 +33,17 @@
  * binds nothing, they join the unknowns, and the defining equations, `e = c·k + m`, join the equations; the rounds go
  * on, L0's, inversion and blocks, until a round of blocks binds nothing again. L0's rounds bind only a variable alone
  * on one side, so a quotient or a remainder is bound by inversion or in a block.
+ *
+ * **L4** splits piecewise terms into cases (spec/levels.md, L4). Nothing is inverted through a `$min`, a `$max`, an
+ * `$abs` or an `$if` over an unknown not yet bound. When L3's rounds bind nothing more, and the unknowns left have no
+ * under-determined part, the first piecewise term in path order that reads an unknown not yet bound, and that an
+ * equation defining nothing reads, is **split**: there is a {@link DeterminedCase} for each of its {@link pieces}, in
+ * which the term is that piece ({@link replaceInSystem}), and the piece's guards are checks. A case with a guard false
+ * of constants is dropped. In each case the rounds go on from the bindings made so far, and split again when they are
+ * stuck, so the cases form a tree, in **case order**: by their {@link Choice}s, each split's pieces in order. A
+ * determinacy condition or a block condition made after a split has its case's guards so far as its `when`, and the
+ * determination publishes each once for each `when`. A case left with an under-determined part is beyond profile,
+ * needing `propagate`; one left with unknowns unbound, no under-determined part and nothing to split, as at L3.
  *
  * Every accepted dim, equality rule and defining equation that binds nothing is a check.
  *
@@ -69,18 +80,22 @@ import { BindingTimes, CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
 import { findWay, occurrences, requirementAt, stepRequirements, valuesDown, type Way } from "./invert.js";
 import { decompose, underDetermined } from "./matching.js";
 import { Membership } from "./membership.js";
-import { compareText, type Path } from "./path.js";
+import { compareText, itemPath, type Path } from "./path.js";
 import { type Poly, RatFunc } from "./poly.js";
 import { LEVELS, type Level, levelRank, type Profile } from "./profile.js";
-import { operatorLevel } from "./syntax.js";
+import { Rat } from "./rational.js";
+import { negateRelation, operatorLevel, type Relation } from "./syntax.js";
 import {
   type BindingTime,
+  printRel,
   printTerm,
+  type Rel,
   type Requirement,
   readsRelVariables,
   readsVariables,
   type System,
   type Term,
+  type VarDecl,
 } from "./system.js";
 
 /**
@@ -190,16 +205,49 @@ export interface Block {
   readonly numerator: Poly;
   /** The term each symbol of {@link Block.numerator} stands for. */
   readonly symbols: ReadonlyMap<string, Term>;
+  /**
+   * The guards of the splits made before it, in split order (spec/levels.md, L4): its block condition's `when`.
+   * Empty for a block bound before any split.
+   */
+  readonly when: readonly Rel[];
+}
+
+/** One split's choice (spec/levels.md, L4): the piecewise term split, by its path, and the piece taken. */
+export interface Choice {
+  /** The piecewise term's path. */
+  readonly term: Path;
+  /** The piece's index, in the order of {@link pieces}. */
+  readonly piece: number;
 }
 
 /**
- * The reference determination of a solvable contract (spec/format.md, The determination's outcome): at L0 to L3,
- * one case, with each unknown's binding and each block in round order, the divisions bound with their dividends, and
- * the equations that define nothing. Its equations and ways are over its opened system (divisions.ts).
+ * A guard of a case (spec/levels.md, L4): a relation of a piece chosen, which holds wherever the piecewise term is
+ * that piece. It is a check of its case, and a false one is reported as `rule` at its piecewise term, with no value.
  */
-export interface ReferenceDetermination {
-  /** The opened system its equations, bindings and blocks are over. */
+export interface Guard {
+  /** The relation, as the split wrote it: what the case's `when` gives. */
+  readonly rel: Rel;
+  /** The relation over its case's system, each split term its piece: what instantiate and invoke evaluate. */
+  readonly check: Rel;
+  /** The path of the piecewise term whose split gave it. */
+  readonly term: Path;
+  /** Its binding time over its case's system: a guard over parameters is decided at instantiate. */
+  readonly time: BindingTime;
+}
+
+/**
+ * One case of the reference determination (spec/format.md, The reference determination): each unknown's binding and
+ * each block in round order, the divisions bound with their dividends, and the equations that define nothing, over
+ * the case's opened system, in which each piecewise term it split is the piece it chose. Below L4, and at L4 when
+ * nothing is split, the one case has no choices and no guards.
+ */
+export interface DeterminedCase {
+  /** The opened system its equations, bindings and blocks are over: each split term is its chosen piece. */
   readonly opened: OpenedSystem;
+  /** The pieces chosen on the way to it, in split order. */
+  readonly choices: readonly Choice[];
+  /** Its guards, in split order: those true of constants are left out. */
+  readonly guards: readonly Guard[];
   /** Each unknown's binding, by round, then by path. */
   readonly bindings: readonly Binding[];
   /** Each block, by round, then by its first equation's path. */
@@ -214,8 +262,154 @@ export interface ReferenceDetermination {
    * of opened divisions.
    */
   readonly checks: readonly Path[];
-  /** The determinacy conditions of every binding, ordered by `at`, each once: requirements, not block conditions. */
+}
+
+/**
+ * The reference determination of a solvable contract (spec/format.md, The determination's outcome): its cases, in
+ * case order, and the determinacy conditions it publishes. Its equations and ways are over each case's opened system
+ * (divisions.ts).
+ */
+export interface ReferenceDetermination {
+  /** Its cases, in case order: one, unless a piecewise term is split (L4). */
+  readonly cases: readonly [DeterminedCase, ...DeterminedCase[]];
+  /**
+   * The determinacy conditions of every binding, requirements, not block conditions: each once for each `when`, its
+   * guards, ordered by `at`, and then in case order.
+   */
   readonly conditions: readonly Requirement[];
+  /** The block conditions of every case, each once for each `when`, in case order. */
+  readonly blockConditions: readonly Block[];
+}
+
+/**
+ * Whether a term is a piecewise term (spec/levels.md, L4): a `$min`, a `$max`, an `$abs` or an `$if`.
+ *
+ * @example
+ * ```ts
+ * isPiecewise(dim); // true, for [$abs, [$sub, w, 4]]; false for [$add, w, 4]
+ * ```
+ */
+export function isPiecewise(t: Term): boolean {
+  return t.kind === "if" || (t.kind === "op" && (t.op === "$min" || t.op === "$max" || t.op === "$abs"));
+}
+
+/** A piece of a piecewise term: the term it is, and the guards under which it is. */
+export interface Piece {
+  /** The term the piecewise term is, in this piece. */
+  readonly term: Term;
+  /** The relations under which it is this piece, at the piecewise term's path. */
+  readonly guards: readonly Rel[];
+}
+
+/**
+ * A piecewise term's pieces, in case order (spec/levels.md, L4): an `$if`'s then branch under its condition, and its
+ * else branch under the condition negated; a `$min`'s argument `eᵢ` where it is less than each argument before it and
+ * no greater than each after it, and a `$max`'s likewise, with greater for less; an `$abs`'s argument where it is at
+ * least 0, and its negation, at the `$abs`'s path, where it is less. Any other term has none.
+ *
+ * @example
+ * ```ts
+ * pieces(absTerm).map((p) => p.guards.map(printRel)); // [["[$ge, [$sub, w, 4], 0]"], ["[$lt, [$sub, w, 4], 0]"]]
+ * ```
+ */
+export function pieces(t: Term): Piece[] {
+  if (t.kind === "if") {
+    return [
+      { term: t.then, guards: [t.cond] },
+      { term: t.else, guards: [{ ...t.cond, rel: negateRelation(t.cond.rel) }] },
+    ];
+  }
+  if (t.kind !== "op") return [];
+  const rel = (r: Relation, lhs: Term, rhs: Term): Rel => ({ rel: r, lhs, rhs, at: t.at });
+  switch (t.op) {
+    case "$abs": {
+      const e = t.args[0] as Term;
+      const zero: Term = { kind: "const", value: Rat.ZERO, at: `${t.at}#zero` };
+      return [
+        { term: e, guards: [rel("$ge", e, zero)] },
+        { term: { kind: "op", op: "$neg", args: [e], at: t.at }, guards: [rel("$lt", e, zero)] },
+      ];
+    }
+    case "$min":
+    case "$max": {
+      const [strict, loose]: [Relation, Relation] = t.op === "$min" ? ["$lt", "$le"] : ["$gt", "$ge"];
+      return t.args.map((e, i) => ({
+        term: e,
+        guards: t.args.flatMap((f, j) => (j === i ? [] : [rel(j < i ? strict : loose, e, f)])),
+      }));
+    }
+    default:
+      return [];
+  }
+}
+
+/**
+ * A term with the piecewise term at `at` replaced by `by`, one of its pieces: the term a case reads (spec/levels.md,
+ * L4). Every other node keeps its path.
+ *
+ * @example
+ * ```ts
+ * printTerm(replaceTerm(dim, "accepts.x[0]", pieces(dim)[1].term)); // "[$neg, [$sub, w, 4]]", for [$abs, [$sub, w, 4]]
+ * ```
+ */
+export function replaceTerm(t: Term, at: Path, by: Term): Term {
+  if (t.at === at && isPiecewise(t)) return by;
+  switch (t.kind) {
+    case "op":
+      return { ...t, args: t.args.map((a) => replaceTerm(a, at, by)) };
+    case "if": {
+      const then = replaceTerm(t.then, at, by);
+      return { kind: "if", cond: replaceRel(t.cond, at, by), then, else: replaceTerm(t.else, at, by), at: t.at };
+    }
+    case "part":
+      return t.written === undefined
+        ? t
+        : { ...t, written: { ...t.written, args: t.written.args.map((a) => replaceTerm(a, at, by)) } };
+    default:
+      return t;
+  }
+}
+
+/**
+ * A relation with the piecewise term at `at` replaced by `by` ({@link replaceTerm}).
+ *
+ * @example
+ * ```ts
+ * printRel(replaceRel(guard, "accepts.x[0].$abs[0]", h)); // "[$ge, h, 1]", for [$ge, [$abs, h], 1] and the piece h
+ * ```
+ */
+export function replaceRel(r: Rel, at: Path, by: Term): Rel {
+  return { ...r, lhs: replaceTerm(r.lhs, at, by), rhs: replaceTerm(r.rhs, at, by) };
+}
+
+/**
+ * An opened system with the piecewise term at `at` replaced by `by` wherever it is written ({@link replaceTerm}): in
+ * the syms' definitions, the rules, the declared requirements, the dims and the divisions' defining equations. The
+ * requirements are kept as resolve gives them.
+ *
+ * @example
+ * ```ts
+ * const c = replaceInSystem(opened, "accepts.x[0]", pieces(abs)[1].term); // x: [[$abs, [$sub, w, 4]]]
+ * printTerm(c.accepts[0].dims[0]); // "[$neg, [$sub, w, 4]]"
+ * ```
+ */
+export function replaceInSystem(s: OpenedSystem, at: Path, by: Term): OpenedSystem {
+  const term = (t: Term) => replaceTerm(t, at, by);
+  const rel = (r: Rel) => replaceRel(r, at, by);
+  return {
+    ...s,
+    syms: s.syms.map((x) => ({ ...x, def: term(x.def) })),
+    rules: s.rules.map((r) => ({ ...r, rel: rel(r.rel) })),
+    requires: s.requires.map((q) => ({ ...q, term: term(q.term), when: q.when.map(rel) })),
+    accepts: s.accepts.map((a) => ({ ...a, dims: a.dims.map(term) })),
+    yields: s.yields.map((y) => ({ ...y, dims: y.dims.map(term) })),
+    divisions: s.divisions.map((d) => ({
+      ...d,
+      dividend: term(d.dividend),
+      divisor: term(d.divisor),
+      rest: term(d.rest),
+    })),
+  };
 }
 
 /** Determine's outcome (spec/format.md, The determination's outcome). */
@@ -295,7 +489,7 @@ function stuckTerms(
  */
 export function equations(system: System): Equation[] {
   const dims: Equation[] = system.accepts.flatMap((s) =>
-    s.dims.map((expr, index) => ({ kind: "dim", at: expr.at, shape: s.name, index, expr }) as const),
+    s.dims.map((expr, index) => ({ kind: "dim", at: itemPath(s.at, index), shape: s.name, index, expr }) as const),
   );
   const rules: Equation[] = system.rules
     .filter((r) => r.rel.rel === "$eq")
@@ -427,96 +621,171 @@ function affineBasis(
 }
 
 /**
- * Determines a contract at a profile within L3: the reference determination, `undetermined` with the variables
+ * The state of the determination on the way to one case: the case's system, what its rounds have bound, and the
+ * splits made to reach it (spec/levels.md, L4). A split copies it, one copy for each piece.
+ */
+interface Node {
+  /** The case's opened system: each piecewise term split on the way is its piece. */
+  readonly system: OpenedSystem;
+  readonly inverter: Inverter;
+  readonly symbolic: Symbolic;
+  /** The accepted dims and the equality rules of {@link Node.system}, in path order. */
+  readonly eqs: readonly Equation[];
+  /** The defining equations of {@link Node.system}, in path order. */
+  readonly defining: readonly Equation[];
+  readonly bound: Map<string, Binding>;
+  readonly blocks: Block[];
+  readonly boundNames: Set<string>;
+  readonly definers: Set<Path>;
+  readonly forward: Set<Path>;
+  /** Whether the quotients and remainders have joined the unknowns, with the defining equations (L3). */
+  joined: boolean;
+  /** The number the next round that binds something takes. */
+  next: number;
+  readonly choices: readonly Choice[];
+  /** The guards so far, as each split wrote them, with their piecewise terms. */
+  readonly guards: readonly { readonly rel: Rel; readonly term: Path }[];
+  /** Each split's replacement, in split order: a piecewise term's path, and its piece. */
+  readonly replacements: readonly { readonly at: Path; readonly by: Term }[];
+}
+
+function nodeOver(system: OpenedSystem): Pick<Node, "system" | "inverter" | "symbolic" | "eqs" | "defining"> {
+  return {
+    system,
+    inverter: new Inverter(system),
+    symbolic: new Symbolic(system),
+    eqs: equations(system),
+    defining: definingEquations(system),
+  };
+}
+
+/**
+ * The piecewise terms under `t`, through syms, that read an unknown of `unbound`, by path. A term of an opened
+ * division reads its quotient or remainder, not its dividend, so none under it is read.
+ */
+function piecewiseReading(
+  system: Pick<System, "syms">,
+  t: Term,
+  unbound: ReadonlySet<string>,
+  out: Map<Path, Term>,
+): void {
+  const note = () => {
+    if ([...readsVariables(system, t)].some((k) => unbound.has(k))) out.set(t.at, t);
+  };
+  switch (t.kind) {
+    case "sym": {
+      const decl = system.syms.find((s) => s.name === t.name);
+      if (decl !== undefined) piecewiseReading(system, decl.def, unbound, out);
+      break;
+    }
+    case "op":
+      if (isPiecewise(t)) note();
+      for (const a of t.args) piecewiseReading(system, a, unbound, out);
+      break;
+    case "if":
+      note();
+      for (const u of [t.cond.lhs, t.cond.rhs, t.then, t.else]) piecewiseReading(system, u, unbound, out);
+      break;
+    case "const":
+    case "param":
+    case "var":
+    case "part":
+      break;
+  }
+}
+
+/**
+ * Determines a contract at a profile within L4: the reference determination, `undetermined` with the variables
  * the accepted shapes never determine, or `beyond_profile` with what the contract needs, for information.
+ *
+ * From L4, when the rounds bind nothing more and the unknowns left have no under-determined part, the first
+ * piecewise term in path order that reads an unknown not yet bound, and that an equation defining nothing reads, is
+ * split: a case for each piece, in which the term is that piece and the piece's guards are checks, and in which the
+ * rounds go on from the bindings made so far. A case with a guard false of constants is dropped. A case left with an
+ * under-determined part is beyond profile, needing `propagate`.
  *
  * @example
  * ```ts
  * determine(system, { level: "L1", extensions: [] });
- * // { outcome: "solvable", reference: { bindings: [{ unknown: "b", round: 0, … }, …], blocks: [], checks: […], … } }
+ * // { outcome: "solvable", reference: { cases: [{ bindings: [{ unknown: "b", round: 0, … }, …], … }], … } }
  * ```
  */
 export function determine(system: System, profile: Profile): Determination {
   const inverts = levelRank(profile.level) >= levelRank("L1");
   const solvesBlocks = levelRank(profile.level) >= levelRank("L2");
   const opens = levelRank(profile.level) >= levelRank("L3");
+  const splits = levelRank(profile.level) >= levelRank("L4");
   const opened = openSystem(system);
-  const inverter = new Inverter(opened);
-  const symbolic = new Symbolic(opened);
-  const eqs = equations(opened);
-  const defining = definingEquations(opened);
-  const bound = new Map<string, Binding>();
-  const blocks: Block[] = [];
-  const boundNames = new Set<string>();
-  const definers = new Set<Path>();
-  const forward = new Set<Path>();
   const variables = system.variables.map((v) => v.name);
   const parts = opened.divisions.flatMap((d) => [d.quotient, d.remainder]);
+
   // The unknowns the rounds bind, and the equations they bind from: the variables and the accepted dims and the
   // equality rules, until the quotients and remainders join, with the defining equations (spec/levels.md, L3).
-  let unknowns = variables;
-  let active = eqs;
-  const bind = (b: Binding) => {
-    bound.set(b.unknown, b);
-    boundNames.add(b.unknown);
-    definers.add(b.at);
+  const unknownsOf = (n: Node) => (n.joined ? [...variables, ...parts] : variables);
+  const activeOf = (n: Node): Equation[] =>
+    n.joined ? [...n.eqs, ...n.defining].sort((a, b) => compareText(a.at, b.at)) : [...n.eqs];
+  const whenOf = (n: Node) => n.guards.map((g) => g.rel);
+
+  const bind = (n: Node, b: Binding) => {
+    // A determinacy condition of an inversion made after a split holds in its case: its guards are the case's so far.
+    const when = whenOf(n);
+    const held = when.length === 0 ? b : { ...b, conditions: b.conditions.map((c) => ({ ...c, guards: when })) };
+    n.bound.set(held.unknown, held);
+    n.boundNames.add(held.unknown);
+    n.definers.add(held.at);
   };
   // An opened division whose dividend is bound, and whose quotient and remainder are not, is bound with it.
-  const withDividends = () => {
+  const withDividends = (n: Node) => {
     for (let grew = true; grew; ) {
       grew = false;
-      for (const d of opened.divisions) {
-        if (forward.has(d.at) || boundNames.has(d.quotient) || boundNames.has(d.remainder)) continue;
-        if (![...readsVariables(opened, d.dividend)].every((k) => boundNames.has(k))) continue;
-        forward.add(d.at);
-        boundNames.add(d.quotient);
-        boundNames.add(d.remainder);
+      for (const d of n.system.divisions) {
+        if (n.forward.has(d.at) || n.boundNames.has(d.quotient) || n.boundNames.has(d.remainder)) continue;
+        if (![...readsVariables(n.system, d.dividend)].every((k) => n.boundNames.has(k))) continue;
+        n.forward.add(d.at);
+        n.boundNames.add(d.quotient);
+        n.boundNames.add(d.remainder);
         grew = true;
       }
     }
   };
 
-  // Round 0: direct reads, from the first accepted dim in path order.
-  for (const e of eqs) {
-    if (e.kind !== "dim" || e.expr.kind !== "var" || boundNames.has(e.expr.name)) continue;
-    const b = inverter.defines(e, e.expr.name, new Set(), 0, true);
-    if (b !== undefined) bind(b);
-  }
-  withDividends();
-
   // A round binds each unknown still unbound from the first equation in path order that defines it from the
   // unknowns bound before the round; L0's rounds take only equality rules and defining equations with the unknown, a
   // variable, alone on one side.
-  const round = (n: number, alone: boolean): boolean => {
-    const before = new Set(boundNames);
+  const round = (n: Node, k: number, alone: boolean): boolean => {
+    const before = new Set(n.boundNames);
+    const active = activeOf(n);
     let any = false;
-    for (const x of unknowns) {
-      if (boundNames.has(x)) continue;
+    for (const x of unknownsOf(n)) {
+      if (n.boundNames.has(x)) continue;
       for (const e of active) {
-        if (definers.has(e.at) || (alone && e.kind === "dim")) continue;
-        const b = inverter.defines(e, x, before, n, alone);
+        if (n.definers.has(e.at) || (alone && e.kind === "dim")) continue;
+        const b = n.inverter.defines(e, x, before, k, alone);
         if (b === undefined) continue;
-        bind(b);
+        bind(n, b);
         any = true;
         break;
       }
     }
-    withDividends();
+    withDividends(n);
     return any;
   };
 
   // A round of blocks: the first basis of the affine equations that define nothing and read, among the unknowns
   // not bound, only those of the round, its decomposition, and each block of the well-determined part that reads,
   // among them, only its own.
-  const blockRound = (n: number): boolean => {
-    const scope = unknowns.filter((v) => !boundNames.has(v)).sort(compareUnknowns);
+  const blockRound = (n: Node, k: number): boolean => {
+    const scope = unknownsOf(n)
+      .filter((v) => !n.boundNames.has(v))
+      .sort(compareUnknowns);
     const inScope = new Set(scope);
-    const open = active.filter(
-      (e) => !definers.has(e.at) && [...equationReads(opened, e)].every((k) => boundNames.has(k) || inScope.has(k)),
+    const open = activeOf(n).filter(
+      (e) =>
+        !n.definers.has(e.at) && [...equationReads(n.system, e)].every((x) => n.boundNames.has(x) || inScope.has(x)),
     );
-    const { basis: rows } = affineBasis(symbolic, opened, open, inScope);
+    const { basis: rows } = affineBasis(n.symbolic, n.system, open, inScope);
     const edges = rows.map((r) => [...r.coefs.keys()]);
-    const reads = rows.map((r) => [...equationReads(opened, r.equation)].filter((v) => inScope.has(v)));
+    const reads = rows.map((r) => [...equationReads(n.system, r.equation)].filter((v) => inScope.has(v)));
     const found: Block[] = [];
     for (const blk of decompose(edges, scope).blocks) {
       const own = new Set(blk.columns);
@@ -526,55 +795,65 @@ export function determine(system: System, profile: Profile): Determination {
         .sort((a, b) => compareText(a.equation.at, b.equation.at));
       const columns = [...blk.columns].sort(compareUnknowns);
       const det = determinant(members.map((m) => columns.map((v) => m.coefs.get(v) ?? RatFunc.ZERO)));
-      const time = symbolic.stage(det);
+      const time = n.symbolic.stage(det);
       const numerator = det.reduced().num;
       found.push({
         equations: members.map((m) => m.equation),
         unknowns: columns,
-        round: n,
+        round: k,
         scope,
         time,
         condition: time === "parameter",
         numerator,
-        symbols: new Map(numerator.symbols().map((x) => [x, symbolic.symbolTerm(x) as Term])),
+        symbols: new Map(numerator.symbols().map((x) => [x, n.symbolic.symbolTerm(x) as Term])),
+        when: whenOf(n),
       });
     }
     for (const b of found) {
-      blocks.push(b);
-      for (const v of b.unknowns) boundNames.add(v);
-      for (const e of b.equations) definers.add(e.at);
+      n.blocks.push(b);
+      for (const v of b.unknowns) n.boundNames.add(v);
+      for (const e of b.equations) n.definers.add(e.at);
     }
-    withDividends();
+    withDividends(n);
     return found.length > 0;
   };
 
-  let next = 1;
-  const rounds = () => {
+  // Lowest level first: L0's rounds until one binds nothing, then a round of inversion, or else of blocks, and L0's
+  // again, until neither binds anything.
+  const rounds = (n: Node) => {
     for (;;) {
-      while (round(next, true)) next++;
+      while (round(n, n.next, true)) n.next++;
       if (!inverts) break;
-      if (round(next, false) || (solvesBlocks && blockRound(next))) {
-        next++;
+      if (round(n, n.next, false) || (solvesBlocks && blockRound(n, n.next))) {
+        n.next++;
         continue;
       }
       break;
     }
   };
-  rounds();
-  // When a round of blocks binds nothing, the quotients and remainders join the unknowns, with the defining equations.
-  if (opens && parts.some((k) => !boundNames.has(k))) {
-    unknowns = [...variables, ...parts];
-    active = [...eqs, ...defining].sort((a, b) => compareText(a.at, b.at));
-    rounds();
-  }
 
-  const unboundVars = system.variables.filter((v) => !boundNames.has(v.name)).sort((a, b) => compareText(a.at, b.at));
-  const unboundParts = parts.filter((k) => !boundNames.has(k));
-  if (unboundVars.length > 0 || unboundParts.length > 0) {
-    const open = active.filter((e) => !definers.has(e.at));
+  // The under-determined part of the unknowns `names` left unbound: below L2, over the equations that define none,
+  // with an edge wherever one reads an unknown; from L2, over the first basis of the affine ones, with an edge
+  // wherever a coefficient is not zero, and the rest, with an edge wherever one reads an unknown.
+  const underPart = (n: Node, open: readonly Equation[], names: ReadonlySet<string>): string[] => {
+    if (solvesBlocks) {
+      const { basis: rows, nonAffine } = affineBasis(n.symbolic, n.system, open, names);
+      const edges = [
+        ...rows.map((r) => [...r.coefs.keys()]),
+        ...nonAffine.map((e) => [...equationReads(n.system, e)].filter((v) => names.has(v))),
+      ];
+      return underDetermined(edges, [...names]);
+    }
+    const rows = open.map((e) => [...equationReads(n.system, e)].filter((v) => names.has(v)));
+    return underDetermined(rows, [...names]);
+  };
+
+  // A node whose rounds are done, with unknowns left unbound and nothing to split: why it is not solved.
+  const unsolved = (n: Node, unboundVars: readonly VarDecl[], unboundParts: readonly string[]): Determination => {
+    const open = activeOf(n).filter((e) => !n.definers.has(e.at));
     // Below L3, a quotient or a remainder is never an unknown: one not bound is read only through a term above the
     // level, which leaves the rounds stuck on it.
-    const stuck = stuckOn(opened, profile, new Set([...unboundVars.map((v) => v.name), ...unboundParts]), open);
+    const stuck = stuckOn(n.system, profile, new Set([...unboundVars.map((v) => v.name), ...unboundParts]), open);
     if (stuck !== undefined) return stuck;
     // An internal variable the rounds leave unbound needs `latent`, which this determination doesn't implement: that
     // is decided before the under-determined part, since sealing may bind more.
@@ -586,41 +865,153 @@ export function determine(system: System, profile: Profile): Determination {
     const names = new Set([...unboundVars.map((v) => v.name), ...(opens ? unboundParts : [])]);
     const part = unboundParts[0] === undefined ? undefined : unknownOf(unboundParts[0]);
     const first = unboundVars[0]?.at ?? (part?.kind === "part" ? part.division : undefined);
+    const propagate: Determination = {
+      outcome: "beyond_profile",
+      needs: { level: profile.level, extensions: ["propagate"] },
+      at: first,
+    };
     if (solvesBlocks) {
-      const { basis: rows, nonAffine } = affineBasis(symbolic, opened, open, names);
-      const edges = [
-        ...rows.map((r) => [...r.coefs.keys()]),
-        ...nonAffine.map((e) => [...equationReads(opened, e)].filter((v) => names.has(v))),
-      ];
-      const free = underDetermined(edges, [...names]);
-      // An under-determined part that holds a quotient or a remainder leaves a stride family, which L3 doesn't decide.
-      if (free.some((k) => !isVariableKey(k))) {
-        return { outcome: "beyond_profile", needs: { level: profile.level, extensions: ["propagate"] }, at: first };
-      }
+      const free = underPart(n, open, names);
+      // An under-determined part that holds a quotient or a remainder leaves a stride family, which L3 doesn't
+      // decide; one left in a case leaves a family that its guards and the memberships may pin, which L4 doesn't.
+      if (free.some((k) => !isVariableKey(k)) || (free.length > 0 && n.choices.length > 0)) return propagate;
       if (free.length > 0) return { outcome: "undetermined", free: [...free].sort(compareText) };
       return { outcome: "beyond_profile", needs: { level: "L2", extensions: ["monomial"] }, at: first };
     }
     if (inverts) {
-      const rows = open.map((e) => [...equationReads(opened, e)].filter((v) => names.has(v)));
-      const free = underDetermined(rows, [...names]);
+      const free = underPart(n, open, names);
       if (free.length > 0) return { outcome: "undetermined", free };
     }
     return { outcome: "beyond_profile", needs: { level: nextLevel(profile.level), extensions: [] }, at: first };
-  }
+  };
 
-  const bindings = [...bound.values()].sort((a, b) => a.round - b.round || compareText(a.at, b.at));
-  const checks = [...eqs, ...defining].map((e) => e.at).filter((at) => !definers.has(at));
+  // A case for one piece of the piecewise term `t`, or `undefined` when a guard of the piece is false of constants.
+  const splitInto = (n: Node, t: Term, index: number, piece: Piece): Node | undefined => {
+    const constants = new Evaluator(n.system, CONSTANTS_ONLY);
+    const kept: { rel: Rel; term: Path }[] = [];
+    for (const g of piece.guards) {
+      const v = constants.rel(g);
+      if (v === false) return undefined;
+      if (v === undefined) kept.push({ rel: g, term: t.at });
+    }
+    return {
+      ...nodeOver(replaceInSystem(n.system, t.at, piece.term)),
+      bound: new Map(n.bound),
+      blocks: [...n.blocks],
+      boundNames: new Set(n.boundNames),
+      definers: new Set(n.definers),
+      forward: new Set(n.forward),
+      joined: n.joined,
+      next: n.next,
+      choices: [...n.choices, { term: t.at, piece: index }],
+      guards: [...n.guards, ...kept],
+      replacements: [...n.replacements, { at: t.at, by: piece.term }],
+    };
+  };
+
+  const caseOf = (n: Node): DeterminedCase => {
+    const times = new BindingTimes(n.system);
+    const guards = n.guards.map((g) => {
+      const check = n.replacements.reduce((r, x) => replaceRel(r, x.at, x.by), g.rel);
+      return { rel: g.rel, check, term: g.term, time: times.rel(check) };
+    });
+    const checks = [...n.eqs, ...n.defining].map((e) => e.at).filter((at) => !n.definers.has(at));
+    return {
+      opened: n.system,
+      choices: n.choices,
+      guards,
+      bindings: [...n.bound.values()].sort((a, b) => a.round - b.round || compareText(a.at, b.at)),
+      blocks: [...n.blocks].sort((a, b) => a.round - b.round || compareText(firstPath(a), firstPath(b))),
+      forward: [...n.forward].sort(compareText),
+      checks: checks.sort(compareText),
+    };
+  };
+
+  // Runs a node's rounds to the end, and gives its cases, splitting where the level does, or why it is not solved.
+  const cases: DeterminedCase[] = [];
+  const solve = (n: Node): Determination | undefined => {
+    rounds(n);
+    // When a round of blocks binds nothing, the quotients and remainders join the unknowns, with the defining
+    // equations.
+    if (opens && !n.joined && parts.some((k) => !n.boundNames.has(k))) {
+      n.joined = true;
+      rounds(n);
+    }
+    const unboundVars = system.variables
+      .filter((v) => !n.boundNames.has(v.name))
+      .sort((a, b) => compareText(a.at, b.at));
+    const unboundParts = parts.filter((k) => !n.boundNames.has(k));
+    if (unboundVars.length === 0 && unboundParts.length === 0) {
+      cases.push(caseOf(n));
+      return undefined;
+    }
+    if (splits) {
+      const names = new Set([...unboundVars.map((v) => v.name), ...unboundParts]);
+      const open = activeOf(n).filter((e) => !n.definers.has(e.at));
+      if (underPart(n, open, names).length === 0) {
+        const found = new Map<Path, Term>();
+        for (const e of open) for (const s of sides(e)) piecewiseReading(n.system, s.side, names, found);
+        const first = [...found.keys()].sort(compareText)[0];
+        const t = first === undefined ? undefined : found.get(first);
+        if (t !== undefined) {
+          for (const [i, piece] of pieces(t).entries()) {
+            const child = splitInto(n, t, i, piece);
+            if (child === undefined) continue;
+            const failed = solve(child);
+            if (failed !== undefined) return failed;
+          }
+          return undefined;
+        }
+      }
+    }
+    return unsolved(n, unboundVars, unboundParts);
+  };
+
+  const root: Node = {
+    ...nodeOver(opened),
+    bound: new Map(),
+    blocks: [],
+    boundNames: new Set(),
+    definers: new Set(),
+    forward: new Set(),
+    joined: false,
+    next: 1,
+    choices: [],
+    guards: [],
+    replacements: [],
+  };
+  // Round 0: direct reads, from the first accepted dim in path order.
+  for (const e of root.eqs) {
+    if (e.kind !== "dim" || e.expr.kind !== "var" || root.boundNames.has(e.expr.name)) continue;
+    const b = root.inverter.defines(e, e.expr.name, new Set(), 0, true);
+    if (b !== undefined) bind(root, b);
+  }
+  withDividends(root);
+  const failed = solve(root);
+  if (failed !== undefined) return failed;
+
+  // Each condition once for each `when`, in case order, then ordered by `at`, a stable sort.
   const conditions = new Map<string, Requirement>();
-  for (const b of bindings) for (const c of b.conditions) conditions.set(`${c.at} ${printTerm(c.operand)}`, c);
+  const blockConditions = new Map<string, Block>();
+  for (const c of cases) {
+    for (const b of c.bindings) {
+      for (const r of b.conditions) {
+        const key = `${r.at} ${printTerm(r.operand)} ${r.guards.map(printRel).join(" ")}`;
+        if (!conditions.has(key)) conditions.set(key, r);
+      }
+    }
+    for (const k of c.blocks) {
+      if (!k.condition) continue;
+      const key = `${k.equations.map((e) => e.at).join(" ")} ${k.when.map(printRel).join(" ")}`;
+      if (!blockConditions.has(key)) blockConditions.set(key, k);
+    }
+  }
   return {
     outcome: "solvable",
     reference: {
-      opened,
-      bindings,
-      blocks: blocks.sort((a, b) => a.round - b.round || compareText(firstPath(a), firstPath(b))),
-      forward: [...forward].sort(compareText),
-      checks: checks.sort(compareText),
+      cases: cases as [DeterminedCase, ...DeterminedCase[]],
       conditions: [...conditions.values()].sort((a, b) => compareText(a.at, b.at)),
+      blockConditions: [...blockConditions.values()],
     },
   };
 }

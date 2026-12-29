@@ -12,8 +12,8 @@ import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
 import { runResolved } from "./result.js";
 import { compile } from "./template.js";
-import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText } from "./testing/arbitraries.js";
-import { allPublic, firstValues, resolvedCase } from "./testing/cases.js";
+import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText, arbL4CaseText } from "./testing/arbitraries.js";
+import { allPublic, firstValues, onlyCase, resolvedCase } from "./testing/cases.js";
 
 function instance(text: string, params: Record<string, bigint> = {}): ProcessInstance {
   const t = compile(resolvedCase(text), { level: "L0", extensions: [] });
@@ -409,8 +409,10 @@ contract:
           // The rightful rejections: a block singular of the chosen witness, at the call, or an inversion's requirement
           // checked at the call failing of it, at its operand or its quotient.
           const rightful = new Set([
-            ...d.reference.blocks.filter((k) => k.time === "call").map((k) => `determinacy ${firstPath(k)}`),
-            ...d.reference.bindings.flatMap((b) =>
+            ...onlyCase(d.reference)
+              .blocks.filter((k) => k.time === "call")
+              .map((k) => `determinacy ${firstPath(k)}`),
+            ...onlyCase(d.reference).bindings.flatMap((b) =>
               b.way.steps.flatMap((step) => stepRequirements(step).map((q) => `membership ${requirementAt(step, q)}`)),
             ),
           ]);
@@ -623,5 +625,184 @@ contract:
       }),
       { numRuns: 300 },
     );
+  });
+});
+
+const L4: Profile = { level: "L4", extensions: [] };
+
+function instance4(text: string, params: Record<string, bigint> = {}): ProcessInstance {
+  const t = compile(resolvedCase(text), L4);
+  const o = instantiate(t, new Map(Object.entries(params).map(([k, v]) => [k, Rat.of(v)])));
+  if (o.outcome !== "instantiated") throw new Error(JSON.stringify(o));
+  return o.instance;
+}
+
+/** A call's outcome as text, as {@link run} gives it, with what a `cases` failure fixes. */
+function run4(inst: ProcessInstance, shapes: Record<string, bigint[]>): string[] {
+  const o = invoke(inst, new Map(Object.entries(shapes).map(([k, v]) => [k, v.map((x) => Rat.of(x))])));
+  if (o.outcome === "accepted" || o.cases === undefined) return run(inst, shapes);
+  const forced = [...o.cases.forced].map(([k, v]) => `${k}=${v}`).join(" ");
+  return [...run(inst, shapes), `forced ${forced}`, `inadmissible ${o.cases.inadmissible.join(" ")}`];
+}
+
+const ABS = (w: string) => `contract: {for_some: {w: ${w}}, accepts: {x: [[$abs, [$sub, w, 4]]]}, yields: {y: [w]}}`;
+
+describe("invoke at L4", () => {
+  it("runs every case: accepts the one that holds, and rejects where several hold or none does (spec/levels.md, L4)", () => {
+    const inst = instance4(ABS("{domain: int, ge: 1}"));
+    // w = 9 holds, and w = -1 fails w's membership.
+    expect(run4(inst, { x: [5n] })).toEqual(["w=9"]);
+    // w = 7 and w = 1 both hold: determinacy where the two cases part.
+    expect(run4(inst, { x: [3n] })).toEqual(["determinacy accepts.x[0]"]);
+    // w = 7 and w = 1 fail w's membership with different values: no failure is shared.
+    expect(run4(instance4(ABS("{domain: int, ge: 10}")), { x: [3n] })).toEqual([
+      "cases accepts.x[0]",
+      "forced ",
+      "inadmissible w",
+    ]);
+  });
+
+  it("reports what every taken case reports, and leaves a case whose guard is false untaken, tainted or not", () => {
+    // conformance/l4/split.yaml: x₀ = 0 fails the dims' membership; the second case's guard, [$lt, 0, 0], is false.
+    const inst = instance4(ABS("{domain: int, ge: 1, le: 6}"));
+    expect(run4(inst, { x: [0n] })).toEqual(["membership accepts.x[0] 0"]);
+    // w = 9 and w = -1 both fail: nothing is forced, and w has a clean value in no case.
+    expect(run4(inst, { x: [5n] })).toEqual(["cases accepts.x[0]", "forced ", "inadmissible w"]);
+  });
+
+  it("reports a false guard as rule at its piecewise term, once, when no case is taken", () => {
+    // conformance/l4/guards.yaml: k = -2, so n = -2 where [$ge, n, 0], and n = 2 where [$lt, n, 0].
+    const text = `contract: {for_some: {k: {domain: int}, n: {domain: int}}, rules: {r: [$eq, k, [$abs, n]]}, accepts: {x: [[$add, k, 5]]}}`;
+    const inst = instance4(text);
+    expect(run4(inst, { x: [3n] })).toEqual(["rule rules.r.$eq[1]"]);
+    expect(run4(inst, { x: [7n] })).toEqual(["determinacy rules.r.$eq[1]"]);
+    // n = 0 in the first case alone: the second's guard, [$lt, 0, 0], is false.
+    expect(run4(inst, { x: [5n] })).toEqual(["k=0"]);
+  });
+
+  it("forces each public variable with one clean value in the taken cases, and taints nothing by a rule", () => {
+    // conformance/examples/piecewise.yaml's long: w = 21 fails narrow, a rule, and w = -13 its membership.
+    const text = `
+contract:
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
+  rules: {narrow: [$lt, w, [$mul, 4, h]]}
+  accepts: {x: [[$add, h, 2], [$abs, [$sub, w, 4]]]}
+`;
+    expect(run4(instance4(text), { x: [7n, 17n] })).toEqual(["cases accepts.x[1]", "forced h=5 w=21", "inadmissible "]);
+    expect(run4(instance4(text), { x: [7n, 5n] })).toEqual(["h=5", "w=9"]);
+  });
+
+  it("parts the cases at the first split where their pieces differ", () => {
+    const text = `contract: {for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}, accepts: {a: [[$abs, [$sub, h, 4]], [$abs, [$sub, w, 4]]]}}`;
+    const inst = instance4(text);
+    // h = 8 alone; w = 6 or 2: the cases that hold part at a[1].
+    expect(run4(inst, { a: [4n, 2n] })).toEqual(["determinacy accepts.a[1]"]);
+    // h = 6 or 2, and w = 9 alone: they part at a[0].
+    expect(run4(inst, { a: [2n, 5n] })).toEqual(["determinacy accepts.a[0]"]);
+    // conformance/docs/two-abs.yaml.
+    expect(run4(inst, { a: [4n, 5n] })).toEqual(["h=8", "w=9"]);
+  });
+
+  it("drops each case whose guard over parameters is false, and runs only the cases left", () => {
+    // conformance/l4/parameters.yaml.
+    const text = `
+contract:
+  params: {pad: {domain: int, ge: 0}, s: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}}
+  accepts: {x: [[$if, [$gt, pad, 0], [$add, h, pad], [$mul, s, h]]]}
+instances: {i: {pad: 0, s: 1}}
+`;
+    const padded = instance4(text, { pad: 2n, s: 0n });
+    expect(padded.cases.map((c) => c.guards.map((g) => g.term))).toEqual([["accepts.x[0]"]]);
+    expect(run4(padded, { x: [5n] })).toEqual(["h=3"]);
+    expect(run4(instance4(text, { pad: 0n, s: 3n }), { x: [7n] })).toEqual(["membership for_some.h 7/3"]);
+  });
+
+  it("agrees with forward evaluation of the witness it gives, for any contract L4 solves", async () => {
+    let split = 0;
+    await fc.assert(
+      fc.property(fc.oneof(arbL4CaseText, arbL3CaseText), (text) => {
+        const r = tryResolvePublic(text);
+        fc.pre(r !== undefined);
+        const t = compile(r, L4);
+        fc.pre(t.determination.outcome === "solvable");
+        const params = firstValues(r);
+        const o = instantiate(t, params);
+        fc.pre(o.outcome === "instantiated");
+        for (const inv of r.invocations) {
+          const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
+          const out = invoke(o.instance, shapes);
+          if (out.outcome !== "accepted") continue;
+          if (o.instance.cases.length > 1) split++;
+          const w = out.solution.witness;
+          expect([...w.keys()]).toEqual(r.system.variables.map((v) => v.name));
+          const ev = new Evaluator(r.system, { param: (n) => params.get(n), variable: (n) => w.get(n) });
+          for (const v of r.system.variables) expect(v.membership.contains(w.get(v.name) as Rat)).toBe(true);
+          for (const shape of r.system.accepts) {
+            shape.dims.forEach((d, i) => {
+              expect(ev.term(d)?.toString()).toBe(shapes.get(shape.name)?.[i]?.toString());
+            });
+          }
+          expect(r.system.rules.every((rule) => ev.rel(rule.rel) === true)).toBe(true);
+          for (const shape of r.system.yields) {
+            expect(out.solution.shapes.get(shape.name)?.map(String)).toEqual(shape.dims.map((d) => String(ev.term(d))));
+          }
+        }
+      }),
+      { numRuns: 300 },
+    );
+    // Calls accepted by one case of several occur.
+    expect(split).toBeGreaterThan(0);
+  });
+
+  it("accepts the shapes a witness chosen first gives, with that witness, or finds another case that holds too", async () => {
+    const seen = { accepted: 0, ambiguous: 0 };
+    await fc.assert(
+      fc.property(
+        arbL4CaseText,
+        fc.array(fc.integer({ min: -3, max: 12 }), { minLength: 5, maxLength: 5 }),
+        (text, xs) => {
+          const r = tryResolvePublic(text);
+          fc.pre(r !== undefined);
+          const t = compile(r, L4);
+          fc.pre(t.determination.outcome === "solvable");
+          const params = firstValues(r);
+          const o = instantiate(t, params);
+          fc.pre(o.outcome === "instantiated");
+          const s = r.system;
+          const chosen = new Map(s.variables.map((v, i) => [v.name, Rat.of(BigInt(xs[i] as number))]));
+          const ev = new Evaluator(s, { param: (n) => params.get(n), variable: (n) => chosen.get(n) });
+          fc.pre(s.variables.every((v) => v.membership.contains(chosen.get(v.name) as Rat)));
+          const dimOk = (x: Rat | undefined) => x !== undefined && Membership.INT_GE_1.contains(x);
+          const shapes = new Map(s.accepts.map((a) => [a.name, a.dims.map((dim) => ev.term(dim))]));
+          fc.pre([...shapes.values()].every((dims) => dims.every(dimOk)));
+          fc.pre(s.yields.every((y) => y.dims.every((dim) => dimOk(ev.term(dim)))));
+          fc.pre(s.rules.every((rule) => ev.rel(rule.rel) === true));
+          fc.pre(
+            [...s.implied, ...s.call].every((q) => {
+              if (!q.guards.every((g) => ev.rel(g) === true)) return true;
+              const v = ev.term(q.operand);
+              return v !== undefined && q.membership.contains(v);
+            }),
+          );
+          const out = invoke(o.instance, shapes as Map<string, Rat[]>);
+          const split = new Set(o.instance.cases.flatMap((c) => c.choices.map((x) => x.term)));
+          if (out.outcome === "rejected") {
+            // The chosen witness's case holds: so does another, and they part at a split term.
+            expect(out.failures.map((f) => f.check)).toEqual(["determinacy"]);
+            expect(split.has(out.failures[0]?.at ?? "")).toBe(true);
+            seen.ambiguous++;
+            return;
+          }
+          for (const v of s.variables) {
+            expect(out.solution.witness.get(v.name)?.toString()).toBe(chosen.get(v.name)?.toString());
+          }
+          seen.accepted++;
+        },
+      ),
+      { numRuns: 300 },
+    );
+    expect(seen.accepted, JSON.stringify(seen)).toBeGreaterThan(0);
+    expect(seen.ambiguous, JSON.stringify(seen)).toBeGreaterThan(0);
   });
 });

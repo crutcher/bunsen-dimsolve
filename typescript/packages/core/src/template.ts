@@ -5,7 +5,8 @@
  *
  * Pruning applies exactly the cover rule (spec/stages.md, prune), so this implementation guarantees `pruning`. The
  * determinacy conditions are those of the reference determination's inversions, and its block conditions
- * (determine.ts): none at L0, which inverts nothing. Pruning leaves out no block condition.
+ * (determine.ts): none at L0, which inverts nothing. From L4, each made after a split has its case's guards as its
+ * `when`, which the cover rule reads as its guards. Pruning leaves out no block condition.
  *
  * Compile takes a target config, and plans each strategy it selects (strategy.ts): the template keeps their
  * sections, beside its shared part. The default config is the reference strategy alone, whose plan is the reference
@@ -168,7 +169,7 @@ function prune(system: System, lists: readonly (readonly Requirement[])[]): Temp
 }
 
 /**
- * Compiles a resolved contract at a profile within L3, for a target config: its signature, determination and
+ * Compiles a resolved contract at a profile within L4, for a target config: its signature, determination and
  * complete template, and the sections of the strategies the target selects.
  *
  * @example
@@ -192,7 +193,7 @@ export function compile(
   const [implied = [], det = [], call = []] = prune(system, [system.implied, determinacy, system.call]);
   const blocks: BlockConditionItem[] =
     determination.outcome === "solvable"
-      ? determination.reference.blocks.filter((b) => b.condition).map((block) => ({ kind: "block", block }))
+      ? determination.reference.blockConditions.map((block) => ({ kind: "block", block }))
       : [];
   const conditions = [...det, ...blocks].sort((a, b) => compareText(determinacyAt(a), determinacyAt(b)));
   return {

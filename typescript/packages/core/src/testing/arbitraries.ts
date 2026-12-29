@@ -717,3 +717,131 @@ export const arbL3CaseText: fc.Arbitrary<string> = fc
         return `${lines.join("\n")}\n`;
       });
   });
+
+/**
+ * The text of a case that L4 is likely to split, solve, or find beyond it: each variable, in a random order, read
+ * directly, inverted from a dim, or under a piecewise term over it: an `$abs` of its offset; a `$max` or a `$min` of two
+ * multiples of it, each one-to-one; an `$if` whose condition reads a parameter, a variable before it, or the variable
+ * itself; an `$abs` in an equality rule, from a variable before it; an `$abs` of a division's quotient, with its
+ * remainder; or a `$max` with a constant, which leaves a case under-determined. Sometimes two more variables, `a` and
+ * `b`, in a block under an `$if` over the first variable, with a coefficient that may be a parameter; sometimes a
+ * surplus dim, a piecewise term over every variable, which is a check; sometimes a yielded dim. Its memberships
+ * sometimes bound a variable above, so that one piece fails where another holds. An instance, and invocations with
+ * dims from 1 to 9. Its rules are written one to a line, under `  rules:`.
+ */
+export const arbL4CaseText: fc.Arbitrary<string> = fc
+  .record({
+    params: fc.subarray(["p"]),
+    vars: fc.shuffledSubarray(["h", "w", "c"], { minLength: 1 }),
+    block: rarely(fc.constantFrom("2", "p")),
+  })
+  .chain(({ params, vars, block }) => {
+    const style = fc.constantFrom(
+      "direct",
+      "inverted",
+      "abs",
+      "abs",
+      "max",
+      "min",
+      "if",
+      "if",
+      "rule",
+      "division",
+      "drop",
+    );
+    const def = (i: number) =>
+      fc.record({
+        style,
+        offset: fc.constantFrom("2", "3", "4", ...params),
+        other: fc.constantFrom("3", ...vars.slice(0, i), ...params),
+        cond: fc.constantFrom(...params, ...vars.slice(0, i + 1)),
+      });
+    return fc
+      .record({
+        params: fc.tuple(...params.map(() => fc.constantFrom("{domain: int, ge: 1}", "{domain: int}"))),
+        vars: fc.tuple(
+          ...vars.map(() =>
+            fc.oneof(
+              { arbitrary: fc.constant("{domain: int}"), weight: 2 },
+              { arbitrary: fc.constant("{domain: int, ge: 1}"), weight: 2 },
+              fc.constant("{domain: int, ge: 1, le: 6}"),
+              fc.constant("{domain: rat}"),
+            ),
+          ),
+        ),
+        defs: fc.tuple(...vars.map((_, i) => def(i))),
+        surplus: rarely(fc.constantFrom("$max", "$abs")),
+        yields: rarely(fc.constantFrom("$min", "$if")),
+        instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -1, max: 3 }))),
+        invocations: fc.array(fc.array(fc.integer({ min: 1, max: 9 }), { minLength: 10, maxLength: 10 }), {
+          minLength: 1,
+          maxLength: 3,
+        }),
+      })
+      .map((g) => {
+        const dims: string[] = [];
+        const rules: string[] = [];
+        g.defs.forEach((d, i) => {
+          const v = vars[i] as string;
+          switch (d.style) {
+            case "direct":
+              dims.push(v);
+              break;
+            case "inverted":
+              dims.push(`[$add, ${v}, ${d.offset}]`);
+              break;
+            case "abs":
+              dims.push(`[$abs, [$sub, ${v}, ${d.offset}]]`);
+              break;
+            case "max":
+              dims.push(`[$max, [$mul, 2, ${v}], [$add, ${v}, ${d.offset}]]`);
+              break;
+            case "min":
+              dims.push(`[$min, [$mul, 3, ${v}], [$add, ${v}, ${d.offset}]]`);
+              break;
+            case "if":
+              dims.push(`[$if, [$gt, ${d.cond}, 2], [$add, ${v}, ${d.offset}], [$mul, 2, ${v}]]`);
+              break;
+            case "rule":
+              rules.push(`    r${i}: [$eq, [$add, ${d.other}, 1], [$abs, [$sub, ${v}, 2]]]`);
+              break;
+            case "division":
+              dims.push(`[$abs, [$sub, [$div, ${v}, 2], 1]]`, `[$add, [$mod, ${v}, 2], 1]`);
+              break;
+            case "drop":
+              dims.push(`[$max, ${v}, 1]`);
+              break;
+          }
+        });
+        const all = block === null ? vars : [...vars, "a", "b"];
+        if (block !== null) {
+          const k = block === "p" && params.length === 0 ? "2" : block;
+          dims.push(`[$if, [$gt, ${vars[0]}, 1], [$add, a, [$mul, ${k}, b]], [$add, a, b]]`, "[$sub, a, b]");
+        }
+        const sum = all.length > 1 ? `[$add, ${all.join(", ")}]` : (all[0] as string);
+        if (g.surplus === "$max") dims.push(`[$max, ${sum}, 1]`);
+        if (g.surplus === "$abs") dims.push(`[$add, [$abs, [$sub, ${all[0]}, ${all[all.length - 1]}]], 1]`);
+        if (dims.length === 0) dims.push("1");
+        const lines = ["contract:"];
+        if (params.length > 0) {
+          lines.push("  params:");
+          for (const [i, p] of params.entries()) lines.push(`    ${p}: ${g.params[i]}`);
+        }
+        lines.push("  for_some:");
+        for (const [i, v] of vars.entries()) lines.push(`    ${v}: ${g.vars[i]}`);
+        if (block !== null) lines.push("    a: {domain: rat}", "    b: {domain: rat}");
+        if (rules.length > 0) lines.push("  rules:", ...rules);
+        lines.push(`  accepts: {x: [${dims.join(", ")}]}`);
+        if (g.yields === "$min") lines.push(`  yields: {y: [[$min, ${sum}, 5]]}`);
+        if (g.yields === "$if") lines.push(`  yields: {y: [[$if, [$gt, ${vars[0]}, 3], [$sub, ${vars[0]}, 3], 1]]}`);
+        if (params.length > 0) {
+          lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
+        }
+        lines.push("invocations:");
+        g.invocations.forEach((given, i) => {
+          const instance = params.length > 0 ? "instance: i, " : "";
+          lines.push(`  c${i}: {${instance}shapes: {x: [${given.slice(0, dims.length).join(", ")}]}}`);
+        });
+        return `${lines.join("\n")}\n`;
+      });
+  });
