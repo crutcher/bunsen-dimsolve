@@ -9,3 +9,5 @@ problems:
   - {at: params.t.rem, code: membership_form}
   - {at: params.u.ge, code: membership_form}
   - {at: params.v.witness, code: membership_form}
+  - {at: params.w.ne, code: membership_form}
+  - {at: params.x.ne, code: membership_form}
