@@ -3,6 +3,7 @@ import { Rat } from "./rational.js";
 import { readCase } from "./read.js";
 import { type ResolvedCase, resolveCase } from "./resolve.js";
 import { printTerm } from "./system.js";
+import { resolveStageData } from "./systemfile.js";
 
 function resolve(text: string): ReturnType<typeof resolveCase> {
   const r = readCase(text);
@@ -22,6 +23,12 @@ function resolved(text: string): ResolvedCase {
 }
 
 describe("resolveCase", () => {
+  it("leaves a contract's name, label and description out of the system, a name shared with a variable too", () => {
+    const body = "for_some: {pad: {domain: int}}, accepts: {t: [pad]}, yields: {u: [[$add, pad, 1]]}";
+    const described = `contract: {name: pad, label: "Padding", description: "One past.\\n\\nAt least 1.", ${body}}`;
+    expect(resolveStageData(resolve(described))).toStrictEqual(resolveStageData(resolve(`contract: {${body}}`)));
+  });
+
   it("reports names: duplicates, unknown, let order, relation positions", () => {
     const text = `
 contract:

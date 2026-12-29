@@ -2,11 +2,13 @@
  * The tree file (spec/format.md, Stage files: The tree): read's output, written as its case in normal form.
  *
  * {@link treeData} writes a {@link CaseTree} as the case document that reading gives it back from: keys in the
- * format's order, named maps' entries in the order written, each term a flow list, numbers reduced, memberships as
- * written (a named class stays named, a written `rem: 0` stays), `$if`'s short forms kept. A section with no entries
- * is left out, apart from `params` and `instances`, which are written whenever the case writes them, and
- * `for_some`, which is required. An instance with problems of its own is written as its YAML value, as written
- * ({@link Written}), so that reading the tree finds the same problems: a quoted number stays quoted.
+ * format's order, a contract's `name`, `label` and `description` first, each as read; named maps' entries in the
+ * order written, each term a flow list, numbers reduced, memberships as written (a named class stays named, a
+ * written `rem: 0` stays), `$if`'s short forms kept. A section with no entries is left out, apart from `params` and
+ * `instances`, which are written whenever the case writes them, and `for_some`, which is required. An instance with
+ * problems of its own is written as its YAML value, as written ({@link Written}), so that reading the tree finds the
+ * same problems: a quoted number stays quoted. A description over several lines is written as a literal block
+ * scalar where it reads back the same (result.ts, `writeYaml`).
  * {@link readStageData} is the whole file's data: the tree, or read's problems.
  *
  * @module
@@ -81,6 +83,9 @@ function invocationData(i: InvocationTree): ResultData {
 export function treeData(t: CaseTree): ResultMap {
   const c = t.contract;
   const contract: Record<string, ResultData> = {};
+  if (c.name !== undefined) contract.name = c.name.value;
+  if (c.label !== undefined) contract.label = c.label.value.text;
+  if (c.description !== undefined) contract.description = c.description.value.text;
   if (c.params !== undefined) contract.params = named(c.params, membershipKeys);
   contract.for_some = named(c.forSome, membershipKeys);
   if (c.let.length > 0) contract.let = named(c.let, letData);

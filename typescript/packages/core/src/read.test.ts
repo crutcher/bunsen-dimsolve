@@ -217,4 +217,61 @@ instances:
     ]);
     expect(problems("contract: {for_some: {h: {domain: int, le: 9007199254740991}}, accepts: {a: [h]}}")).toEqual([]);
   });
+
+  it("keeps a contract's name, label and description, at their paths, and a name in no namespace", () => {
+    const r = readCase(`
+contract:
+  name: pad
+  label: "Padding: one past the given dim"
+  description: |
+    The yielded dim, ≥ 1.
+
+    One past the accepted one.
+  for_some: {pad: {domain: int}}
+  accepts: {t: [pad]}
+`);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const c = r.tree.contract;
+    expect(c.name).toEqual({ value: "pad", at: "name" });
+    expect([c.label?.value.text, c.label?.at]).toEqual(["Padding: one past the given dim", "label"]);
+    expect([c.description?.value.text, c.description?.at]).toEqual([
+      "The yielded dim, ≥ 1.\n\nOne past the accepted one.\n",
+      "description",
+    ]);
+    const bare = readCase("contract: {for_some: {h: {domain: int}}, accepts: {t: [h]}}");
+    expect(bare.ok && ["name", "label", "description"].filter((k) => k in bare.tree.contract)).toEqual([]);
+  });
+
+  it("reads the name as a name position: syntax, or reserved_name for a reserved word, a bool or a null", () => {
+    const at = (name: string) => problems(`contract: {name: ${name}, for_some: {}, accepts: {t: [1]}}`);
+    expect(at("Pad")).toEqual(["name syntax"]);
+    expect(at("3")).toEqual(["name syntax"]);
+    expect(at("[pad]")).toEqual(["name syntax"]);
+    expect(at("off")).toEqual(["name reserved_name"]);
+    expect(at("class")).toEqual(["name reserved_name"]);
+    expect(at("true")).toEqual(["name reserved_name"]);
+    expect(at("~")).toEqual(["name reserved_name"]);
+  });
+
+  it("reads a label and a description as text positions: a string, else wrong_kind, and text_form for one that breaks the rules", () => {
+    const at = (key: string, value: string) =>
+      problems(`contract: {${key}: ${value}, for_some: {}, accepts: {t: [1]}}`);
+    for (const key of ["label", "description"]) {
+      expect(at(key, '"3"')).toEqual([]);
+      for (const v of ["3", "1.5", "true", "~", "[a]", "{a: b}"]) expect(at(key, v)).toEqual([`${key} wrong_kind`]);
+      expect(at(key, '"a\\tb"')).toEqual([`${key} text_form`]);
+      expect(at(key, '"a\\u0085b"')).toEqual([`${key} text_form`]);
+    }
+    expect(at("label", '"two\\nlines"')).toEqual(["label text_form"]);
+    expect(at("description", '"two\\nlines"')).toEqual([]);
+    expect(at("label", JSON.stringify("é".repeat(80)))).toEqual([]);
+    expect(at("label", JSON.stringify("é".repeat(81)))).toEqual(["label text_form"]);
+  });
+
+  it("orders the three keys' problems with the rest, by path", () => {
+    expect(
+      problems('contract: {name: Pad, label: 7, description: "a\\tb", for_some: {h: {domain: 5}}, accepts: {t: [h]}}'),
+    ).toEqual(["description text_form", "for_some.h.domain wrong_kind", "label wrong_kind", "name syntax"]);
+  });
 });

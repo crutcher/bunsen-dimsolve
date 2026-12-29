@@ -1,7 +1,7 @@
 /**
  * The problems of an invalid case or an invalid instance (spec/format.md, Problem codes), and their order.
  *
- * Read reports the first eight codes, resolve the rest; both report `bound`, read for a number written past the
+ * Read reports the first nine codes, resolve the rest; both report `bound`, read for a number written past the
  * bound, resolve for a constant's value past it. A problem is compared by its path and its code only; its message
  * is this implementation's own.
  *
@@ -18,6 +18,7 @@ export type ReadCode =
   | "syntax"
   | "not_a_number"
   | "reserved_name"
+  | "text_form"
   | "arity"
   | "bound";
 

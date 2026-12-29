@@ -1,10 +1,10 @@
 /**
  * Stage 1, read (spec/stages.md): a case's text to the tree of the document, or read's problems.
  *
- * Read checks every position of spec/format.md's Reading a case: keys, kinds, number atoms, names, and every
- * term of each expression (expr.ts). It looks no further into a position that has a problem, and nothing here
- * knows what a name refers to. The tree it gives, a {@link CaseTree}, keeps each entry's path, so that every
- * later stage reports at a path into the case.
+ * Read checks every position of spec/format.md's Reading a case: keys, kinds, number atoms, names, a contract's
+ * `label` and `description` by the text rules (text.ts), and every term of each expression (expr.ts). It looks no
+ * further into a position that has a problem, and nothing here knows what a name refers to. The tree it gives, a
+ * {@link CaseTree}, keeps each entry's path, so that every later stage reports at a path into the case.
  *
  * An instance's values are its caller's, so a problem inside them is the instance's, not the case's (spec/format.md,
  * `instances`): the tree keeps such an instance as an {@link InstanceTree} that holds its YAML value as written and
@@ -18,6 +18,7 @@ import { CASE, CONTRACT, itemPath, keyPath, type Path } from "./path.js";
 import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import { isNameToken, isReserved } from "./syntax.js";
+import { Description, Label, type TextFault } from "./text.js";
 import { isYamlFailure, readYaml, type YNode } from "./yaml.js";
 
 /** A value with the path it was written at. */
@@ -85,6 +86,12 @@ export interface RequiresTree {
 
 /** A contract, as written. */
 export interface ContractTree {
+  /** `name`, if written: a name in no namespace, which no expression refers to. */
+  readonly name?: At<string>;
+  /** `label`, if written. */
+  readonly label?: At<Label>;
+  /** `description`, if written. */
+  readonly description?: At<Description>;
   /** `params`, or `undefined` when the key is absent. */
   readonly params: readonly Entry<MembershipTree>[] | undefined;
   /** `for_some`. */
@@ -210,6 +217,14 @@ class Reader {
     return readExpr(node, at, this.problems) ?? BAD;
   }
 
+  /** A text position: a YAML string, by the text rules that `parse` keeps. */
+  text<T extends Label | Description>(node: YNode, at: Path, parse: (text: string) => T | TextFault): Read<At<T>> {
+    if (node.kind !== "str") return this.problem(at, "wrong_kind", `a string is needed here, not a ${node.kind}`);
+    const t = parse(node.value);
+    if ("fault" in t) return this.problem(at, "text_form", t.fault);
+    return { value: t, at };
+  }
+
   word(node: YNode, at: Path): Read<At<string>> {
     if (node.kind !== "str") return this.problem(at, "wrong_kind", "a word is needed here");
     return { value: node.value, at };
@@ -286,9 +301,28 @@ class Reader {
   }
 
   contract(node: YNode, at: Path): Read<ContractTree> {
-    const keys = ["params", "for_some", "let", "rules", "requires", "accepts", "yields"];
+    const keys = [
+      "name",
+      "label",
+      "description",
+      "params",
+      "for_some",
+      "let",
+      "rules",
+      "requires",
+      "accepts",
+      "yields",
+    ];
     const m = this.fixedMap(node, at, keys, ["for_some"]);
     if (m === BAD) return BAD;
+    const n = m.get("name");
+    const nameAt = keyPath(at, "name");
+    const name = n === undefined ? undefined : this.name(n, n.kind === "str" ? n.value : "", nameAt);
+    const l = m.get("label");
+    const label = l === undefined ? undefined : this.text(l, keyPath(at, "label"), (t) => Label.parse(t));
+    const d = m.get("description");
+    const description =
+      d === undefined ? undefined : this.text(d, keyPath(at, "description"), (t) => Description.parse(t));
     const opt = <T>(k: string, f: (n: YNode, p: Path) => Read<T[]>): Read<T[] | undefined> => {
       const n = m.get(k);
       return n === undefined ? undefined : f(n, keyPath(at, k));
@@ -305,8 +339,11 @@ class Reader {
     if (shapeCount(accepts) + shapeCount(yields) === 0) {
       this.problem(keyPath(at, "accepts"), "missing_key", "a contract has at least one shape");
     }
-    if ([params, forSome, lets, rules, requires, accepts, yields].includes(BAD)) return BAD;
+    if ([name, label, description, params, forSome, lets, rules, requires, accepts, yields].includes(BAD)) return BAD;
     return {
+      ...(name === undefined ? {} : { name: { value: name as string, at: nameAt } }),
+      ...(label === undefined ? {} : { label: label as At<Label> }),
+      ...(description === undefined ? {} : { description: description as At<Description> }),
       params: params as Entry<MembershipTree>[] | undefined,
       forSome: (forSome ?? []) as Entry<MembershipTree>[],
       let: (lets ?? []) as Entry<LetTree>[],

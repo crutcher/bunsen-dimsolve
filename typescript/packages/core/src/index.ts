@@ -51,5 +51,6 @@ export * from "./syntax.js";
 export * from "./system.js";
 export * from "./systemfile.js";
 export * from "./template.js";
+export * from "./text.js";
 export * from "./tree.js";
 export { isYamlFailure, MAX_INTEGER, readYaml, type YamlFailure, type YEntry, type YNode } from "./yaml.js";

@@ -292,7 +292,46 @@ function scalar(v: string | boolean | Rat): string {
     return plain ? v.toString() : `"${v.toString()}"`;
   }
   if (/^[A-Za-z_$][A-Za-z0-9_.$/]*$/.test(v) && !SPECIAL.test(v)) return v;
-  return JSON.stringify(v);
+  return quoted(v);
+}
+
+/**
+ * Characters a double-quoted YAML string escapes beyond JSON's own escapes: those a YAML 1.1 reader takes for a line
+ * break (U+0085, U+2028, U+2029), the byte order mark, and the noncharacters U+FFFE and U+FFFF, which YAML does not
+ * print. JSON escapes every control character, and a lone surrogate.
+ */
+const UNSAFE_IN_QUOTES = /[\u0085\u2028\u2029\ufeff\ufffe\uffff]/g;
+
+/** A string as a double-quoted YAML scalar: JSON's escapes, each a YAML escape too, and {@link UNSAFE_IN_QUOTES}. */
+function quoted(v: string): string {
+  return JSON.stringify(v).replace(
+    UNSAFE_IN_QUOTES,
+    (c) => `\\u${(c.codePointAt(0) as number).toString(16).padStart(4, "0")}`,
+  );
+}
+
+/**
+ * The characters a literal block scalar may hold here: the line feed and the printable characters, apart from those
+ * {@link UNSAFE_IN_QUOTES} names; no other control character, and no lone surrogate.
+ */
+const LITERAL_TEXT =
+  /^(?:[\n\u0020-\u007e\u00a0-\u2027\u202a-\ud7ff\ue000-\ufefe\uff00-\ufffd]|[\ud800-\udbff][\udc00-\udfff])*$/;
+
+/**
+ * A string over several lines as a literal block scalar, its indicator then its lines, or `undefined` where a literal
+ * block would not read back as the same string: a character it can't hold, no line with text, or a first line with
+ * text that starts with a space, which would set the block's indentation. Its chomping indicator keeps exactly the
+ * trailing line feeds: `|-` none, `|` one, `|+` more. An empty line is written empty, with no indentation.
+ */
+function literal(v: string, indent: string): string[] | undefined {
+  if (!v.includes("\n") || !LITERAL_TEXT.test(v)) return undefined;
+  const lines = v.split("\n");
+  const first = lines.find((l) => l !== "");
+  if (first === undefined || first.startsWith(" ")) return undefined;
+  const trailing = v.length - v.replace(/\n+$/, "").length;
+  if (trailing > 0) lines.pop();
+  const chomp = trailing === 0 ? "-" : trailing === 1 ? "" : "+";
+  return [`|${chomp}`, ...lines.map((l) => (l === "" ? "" : `${indent}${l}`))];
 }
 
 function isScalar(d: ResultData): d is string | boolean | Rat {
@@ -337,6 +376,13 @@ function flow(d: ResultData): string {
     .join(", ")}}`;
 }
 
+/** Whether data holds a string that block style writes as a literal block scalar: such data is never in flow style. */
+function holdsLiteral(d: ResultData): boolean {
+  if (typeof d === "string") return literal(d, "") !== undefined;
+  if (isScalar(d) || d instanceof Written || isTerm(d)) return false;
+  return Object.values(d).some(holdsLiteral);
+}
+
 function block(d: ResultData, indent: string, out: string[]): void {
   if (isScalar(d)) return;
   const entries: [string | undefined, ResultData][] = Array.isArray(d)
@@ -344,10 +390,16 @@ function block(d: ResultData, indent: string, out: string[]): void {
     : Object.entries(d as ResultMap);
   for (const [k, v] of entries) {
     const lead = k === undefined ? `${indent}- ` : `${indent}${scalar(k)}: `;
+    const lines = typeof v === "string" ? literal(v, `${indent}  `) : undefined;
+    if (lines !== undefined) {
+      const [head, ...body] = lines;
+      out.push(lead + head, ...body);
+      continue;
+    }
     const f = flow(v);
     const nested =
       !isScalar(v) && !(v instanceof Written) && (Array.isArray(v) ? v.length > 0 : Object.keys(v).length > 0);
-    if (!nested || isTerm(v) || lead.length + f.length <= 100) out.push(lead + f);
+    if (!nested || isTerm(v) || (lead.length + f.length <= 100 && !holdsLiteral(v))) out.push(lead + f);
     else {
       out.push(k === undefined ? `${indent}-` : `${indent}${scalar(k)}:`);
       block(v, `${indent}  `, out);
@@ -360,7 +412,8 @@ function block(d: ResultData, indent: string, out: string[]): void {
  * style, and each expression's term and each value kept as written ({@link Written}) in flow style wherever it is
  * (spec/format.md, Writing an expression). Strings
  * that YAML would read as something else are quoted, and a number that is not an integer, or is beyond ±(2⁵³ − 1),
- * is a quoted number atom.
+ * is a quoted number atom. A string over several lines, as a value in block style, is a literal block scalar where
+ * that reads back as the same string, and is quoted elsewhere, its line feeds escaped.
  *
  * @example
  * ```ts
