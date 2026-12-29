@@ -1,4 +1,4 @@
-//! Triangular inversion: how an equation defines an unknown at L1.
+//! Triangular inversion: how an equation defines an unknown, from L1.
 //!
 //! An equation **defines** an unknown when the unknown occurs in it once,
 //! counting through syms; every other variable it reads is bound; and each
@@ -26,11 +26,28 @@
 //! an implied rule, at a call a call requirement, both from resolve. It is
 //! never a determinacy condition.
 //!
+//! From L5 a step goes through `$pow` too (`spec/levels.md`, L5): with the
+//! unknown in the base, by an exact root ([`Rat::exact_root`]), the base's
+//! [`Sign`] picking an even root; with the unknown in the exponent, by an
+//! exact log ([`Rat::exact_log`]). The other operand meets the step's
+//! requirement ([`power_requirement`]): the exponent `{domain: int, ne: 0}`
+//! where the base's sign is known, and `{domain: int, mod: 2, rem: 1}` where
+//! it isn't; the base `{domain: rat, gt: 0, ne: 1}`. It is decided at the
+//! binding time of what it reads, as the nonzero requirements are. A value
+//! with no root or log fails as `inverse` at the power, at the call
+//! ([`Evaluator::invert`](crate::eval::Evaluator::invert)).
+//!
 //! From L3 the unknown may be an opened division's quotient or remainder
 //! ([`Unknown::Part`]): the way down then ends at a term of the division that
 //! gives it, and a `$ceil`'s quotient is the negation of that term's value. A
 //! defining equation `e = c·k + m` defines a variable of its dividend `e`,
 //! with `c·k + m` as its [`Target`].
+
+use num_bigint::BigInt;
+use num_traits::{
+    One,
+    Signed,
+};
 
 use crate::{
     eval::Evaluator,
@@ -38,7 +55,12 @@ use crate::{
         Op,
         Rel,
     },
-    membership::Membership,
+    membership::{
+        Domain,
+        Membership,
+        Residue,
+    },
+    profile::Level,
     rational::Rat,
     system::{
         BindingTime,
@@ -74,7 +96,8 @@ pub enum Target {
 /// its arguments holds the unknown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Descent {
-    /// The operator's term: `$add`, `$sub`, `$neg`, `$mul` or `$ratio`.
+    /// The operator's term: `$add`, `$sub`, `$neg`, `$mul` or `$ratio`, and
+    /// from L5 `$pow`.
     pub term: TermId,
     /// The index of the argument the unknown is in.
     pub arg: usize,
@@ -211,9 +234,204 @@ pub fn step_partials(
     Some((down, forward))
 }
 
-/// Whether an operator can be inverted at L1: those L0 introduces.
-fn invertible(op: Op) -> bool {
-    matches!(op, Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Ratio)
+/// Whether an operator can be inverted at a level: from L1 those L0
+/// introduces, and from L5 `$pow`.
+fn invertible(
+    op: Op,
+    level: Level,
+) -> bool {
+    match op {
+        Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Ratio => level >= Level::L1,
+        Op::Pow => level >= Level::L5,
+        _ => false,
+    }
+}
+
+/// The sign a power's base is known to have (`spec/levels.md`, L5): its even
+/// root is the one at or above 0, or the one at or below 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sign {
+    /// The base's membership excludes the negative numbers: `ge` or `gt` at 0
+    /// or above.
+    NonNegative,
+    /// The base's membership excludes the positive numbers: `le` or `lt` at 0
+    /// or below.
+    NonPositive,
+}
+
+impl Sign {
+    /// The sign a membership gives its members, when it gives one: a lower
+    /// bound at 0 or above, or else an upper bound at 0 or below.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     invert::Sign,
+    ///     membership::{
+    ///         Domain,
+    ///         Membership,
+    ///     },
+    ///     rational::Rat,
+    /// };
+    ///
+    /// assert_eq!(Sign::of(&Membership::int_ge_1()), Some(Sign::NonNegative));
+    /// let neg = Membership::of(Domain::Int).with_upper(Rat::zero(), true);
+    /// assert_eq!(Sign::of(&neg), Some(Sign::NonPositive));
+    /// assert_eq!(Sign::of(&Membership::rat_ne_0()), None);
+    /// ```
+    pub fn of(membership: &Membership) -> Option<Sign> {
+        if membership.lower().is_some_and(|b| !b.value.is_negative()) {
+            Some(Sign::NonNegative)
+        } else if membership
+            .upper()
+            .is_some_and(|b| b.value.is_negative() || b.value.is_zero())
+        {
+            Some(Sign::NonPositive)
+        } else {
+            None
+        }
+    }
+}
+
+/// The sign of a power's base, written as a term: known when the base is a
+/// variable, or a sym, whose declared membership gives one ([`Sign::of`]).
+/// Any other base's sign is not known, whatever it reads.
+pub fn base_sign(
+    sys: &System,
+    base: TermId,
+) -> Option<Sign> {
+    match sys.term(base).kind {
+        TermKind::Ref(NameRef::Var(v)) => Sign::of(&sys.vars[v.0].membership),
+        TermKind::Ref(NameRef::Sym(s)) => sys.syms[s.0].membership.as_ref().and_then(Sign::of),
+        _ => None,
+    }
+}
+
+/// The requirement a step through a `$pow` puts on its other operand
+/// (`spec/levels.md`, L5, Inversion). With the unknown in the base, a root:
+/// the exponent must be `{domain: int, ne: 0}` where the base's sign is known
+/// ([`base_sign`]), and `{domain: int, mod: 2, rem: 1}` where it isn't. With
+/// the unknown in the exponent, a log: the base must be `{domain: rat, gt: 0,
+/// ne: 1}`. `None` for a step through any other operator.
+///
+/// ```
+/// use dimsolve::{
+///     invert::{
+///         Descent,
+///         power_requirement,
+///     },
+///     read::read_case,
+///     resolve::resolve_case,
+/// };
+///
+/// let case = read_case(
+///     "contract: {for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}},
+///                 accepts: {a: [[$pow, h, 2], [$pow, w, 3], [$pow, 2, n]]}}",
+/// )
+/// .unwrap();
+/// let sys = resolve_case(&case).unwrap().system;
+/// let power = |dim: usize| sys.accepts[0].dims[dim].term;
+/// let need = |dim, arg| power_requirement(&sys, Descent { term: power(dim), arg }).unwrap().to_string();
+/// assert_eq!(need(0, 0), "{domain: int, ne: 0}");
+/// assert_eq!(need(1, 0), "{domain: int, mod: 2, rem: 1}");
+/// assert_eq!(need(2, 1), "{domain: rat, gt: 0, ne: 1}");
+/// ```
+pub fn power_requirement(
+    sys: &System,
+    step: Descent,
+) -> Option<Membership> {
+    let TermKind::Op(Op::Pow, args) = &sys.term(step.term).kind else {
+        return None;
+    };
+    Some(if step.arg == 0 {
+        match base_sign(sys, args[0]) {
+            Some(_) => Membership::of(Domain::Int).with_ne(Rat::zero()),
+            None => Membership::of(Domain::Int).with_residue(
+                Residue::new(BigInt::from(2), BigInt::one()).expect("1 is a residue modulo 2"),
+            ),
+        }
+    } else {
+        Membership::rat_gt_0().with_ne(Rat::one())
+    })
+}
+
+/// The value a step through a power gives the argument holding the unknown,
+/// from the value `target` the power must take and its other operand's value
+/// `other` (`spec/levels.md`, L5, Inversion). With the unknown in the base
+/// (`arg` 0), a root: the exponent `k`'s root of `target`, or, where `k` is
+/// negative, `−k`'s root of its reciprocal; an even root is picked by the
+/// base's `sign`, and needs one. With the unknown in the exponent (`arg` 1),
+/// the exact log of `target` by the base `other`. `None` when the root or the
+/// log does not exist, or when the step's requirement fails of `other`.
+///
+/// ```
+/// use dimsolve::{
+///     invert::{
+///         Sign,
+///         power_value,
+///     },
+///     rational::Rat,
+/// };
+///
+/// let r = |s: &str| s.parse::<Rat>().unwrap();
+/// let neg = Some(Sign::NonPositive);
+/// // [$pow, h, 2] = 9, with h at or below 0, gives h = −3.
+/// assert_eq!(power_value(0, &r("9"), &r("2"), neg), Some(r("-3")));
+/// // [$pow, r, -2] = 4 gives r = 1/2 at or above 0.
+/// assert_eq!(
+///     power_value(0, &r("4"), &r("-2"), Some(Sign::NonNegative)),
+///     Some(r("1/2"))
+/// );
+/// // An odd root needs no sign; an even one does.
+/// assert_eq!(power_value(0, &r("-8"), &r("3"), None), Some(r("-2")));
+/// assert_eq!(power_value(0, &r("4"), &r("2"), None), None);
+/// // A negative exponent has no root of 0.
+/// assert_eq!(power_value(0, &r("0"), &r("-1"), None), None);
+/// // [$pow, 2, n] = 1/8 gives n = −3; 6 is no power of 2.
+/// assert_eq!(power_value(1, &r("1/8"), &r("2"), None), Some(r("-3")));
+/// assert_eq!(power_value(1, &r("6"), &r("2"), None), None);
+/// ```
+pub fn power_value(
+    arg: usize,
+    target: &Rat,
+    other: &Rat,
+    sign: Option<Sign>,
+) -> Option<Rat> {
+    if arg == 1 {
+        return target.exact_log(other).map(Rat::from_bigint);
+    }
+    let k = other.to_integer()?;
+    let (k, v) = if k.is_negative() {
+        (-k, Rat::one().checked_div(target)?)
+    } else {
+        (k, target.clone())
+    };
+    let root = v.exact_root(&k)?;
+    if num_integer::Integer::is_odd(&k) {
+        return Some(root);
+    }
+    match sign? {
+        Sign::NonNegative => Some(root),
+        Sign::NonPositive => Some(-root),
+    }
+}
+
+/// The value one step gives the argument holding the unknown, from the value
+/// the step's term must take and the other arguments' values, in order: by
+/// [`step_value`], or through a `$pow` by [`power_value`], with its base's
+/// sign. `None` where the step leaves it none.
+pub fn descend(
+    sys: &System,
+    step: Descent,
+    target: &Rat,
+    others: &[Rat],
+) -> Option<Rat> {
+    match &sys.term(step.term).kind {
+        TermKind::Op(Op::Pow, args) => {
+            power_value(step.arg, target, &others[0], base_sign(sys, args[0]))
+        }
+        TermKind::Op(op, _) => step_value(*op, step.arg, target, others),
+        _ => None,
+    }
 }
 
 /// The operands one step requires nonzero, apart from the quotient: the other
@@ -237,6 +455,30 @@ pub(crate) fn nonzero_operands(
     }
 }
 
+/// The requirements of an inversion one step puts on its other operands,
+/// each with its membership, apart from the operator's own: `rat_ne_0` on the
+/// other factors of `$mul` and, with the unknown in the divisor, on the
+/// numerator of `$ratio`; and a power's requirement ([`power_requirement`]).
+pub(crate) fn step_requirements(
+    sys: &System,
+    step: Descent,
+) -> Vec<(TermId, Membership)> {
+    let TermKind::Op(op, args) = &sys.term(step.term).kind else {
+        return vec![];
+    };
+    match op {
+        Op::Mul => nonzero_operands(sys, step)
+            .into_iter()
+            .map(|o| (o, Membership::rat_ne_0()))
+            .collect(),
+        Op::Ratio if step.arg == 1 => vec![(args[0], Membership::rat_ne_0())],
+        Op::Pow => power_requirement(sys, step)
+            .map(|m| vec![(args[1 - step.arg], m)])
+            .unwrap_or_default(),
+        _ => vec![],
+    }
+}
+
 /// Whether a step has the unknown in a divisor, so the value its quotient must
 /// take must be nonzero.
 pub(crate) fn in_divisor(
@@ -255,6 +497,7 @@ pub(crate) fn in_divisor(
 /// ```
 /// use dimsolve::{
 ///     invert::try_define,
+///     profile::Level,
 ///     read::read_case,
 ///     resolve::resolve_case,
 ///     system::{
@@ -272,15 +515,15 @@ pub(crate) fn in_divisor(
 /// let sys = resolve_case(&case).unwrap().system;
 /// let eqs = sys.equations();
 /// let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
-/// let inv = try_define(&sys, eqs[0], h, |_| true).unwrap();
+/// let inv = try_define(&sys, eqs[0], h, Level::L5, |_| true).unwrap();
 /// assert_eq!(inv.steps.len(), 2);
 /// assert_eq!(inv.conditions(&sys)[0].at.to_string(), "accepts.a[0].$add[0].$mul[1]");
 /// // A constant other factor of 0: never defines w.
-/// assert!(try_define(&sys, eqs[1], w, |_| true).is_none());
+/// assert!(try_define(&sys, eqs[1], w, Level::L5, |_| true).is_none());
 /// // h occurs twice.
-/// assert!(try_define(&sys, eqs[2], h, |_| true).is_none());
+/// assert!(try_define(&sys, eqs[2], h, Level::L5, |_| true).is_none());
 /// // w is not bound.
-/// assert!(try_define(&sys, eqs[0], h, |v| v != w).is_some());
+/// assert!(try_define(&sys, eqs[0], h, Level::L5, |v| v != w).is_some());
 /// ```
 ///
 /// From L3, a term of an opened division gives its quotient or remainder:
@@ -288,6 +531,7 @@ pub(crate) fn in_divisor(
 /// ```
 /// use dimsolve::{
 ///     invert::try_define,
+///     profile::Level,
 ///     read::read_case,
 ///     resolve::resolve_case,
 ///     system::{
@@ -305,16 +549,17 @@ pub(crate) fn in_divisor(
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let k = Unknown::Part(DivId(0), Part::Quotient);
-/// let inv = try_define(&sys, sys.equations()[0], k, |_| true).unwrap();
+/// let inv = try_define(&sys, sys.equations()[0], k, Level::L5, |_| true).unwrap();
 /// assert!(inv.negated);
 /// // The defining equation, [$neg, [$ratio, h, 2]] = k + m, defines h.
-/// let inv = try_define(&sys, Equation::Defining(DivId(0)), Unknown::Var(VarId(0)), |_| true).unwrap();
+/// let inv = try_define(&sys, Equation::Defining(DivId(0)), Unknown::Var(VarId(0)), Level::L5, |_| true).unwrap();
 /// assert_eq!(inv.steps.len(), 1);
 /// ```
 pub fn try_define(
     sys: &System,
     equation: Equation,
     unknown: Unknown,
+    level: Level,
     bound: impl Fn(Unknown) -> bool,
 ) -> Option<Inversion> {
     let (side, target) = match equation {
@@ -370,7 +615,7 @@ pub fn try_define(
         }
         match &sys.term(node).kind {
             TermKind::Ref(NameRef::Var(v)) if unknown == Unknown::Var(*v) => break false,
-            TermKind::Op(op, args) if invertible(*op) => {
+            TermKind::Op(op, args) if invertible(*op, level) => {
                 let arg = args.iter().position(|a| sys.occurrences(*a, unknown) > 0)?;
                 let step = Descent { term: node, arg };
                 let constant_zero = |consts: &mut Evaluator<'_>, t: TermId| {
@@ -386,6 +631,15 @@ pub fn try_define(
                 if in_divisor(sys, step) && target_const.as_ref().is_some_and(Rat::is_zero) {
                     return None;
                 }
+                // A power's requirement on its other operand, of a constant.
+                if let Some(need) = power_requirement(sys, step) {
+                    let other = args[1 - arg];
+                    if sys.term(other).bt == BindingTime::Constant
+                        && consts.term(other).value.is_some_and(|q| !need.contains(&q))
+                    {
+                        return None;
+                    }
+                }
                 let others: Option<Vec<Rat>> = args
                     .iter()
                     .enumerate()
@@ -397,7 +651,7 @@ pub fn try_define(
                     })
                     .collect();
                 target_const = match (target_const, others) {
-                    (Some(t), Some(xs)) => step_value(*op, arg, &t, &xs),
+                    (Some(t), Some(xs)) => descend(sys, step, &t, &xs),
                     _ => None,
                 };
                 steps.push(step);
@@ -417,13 +671,16 @@ pub fn try_define(
 
 impl Inversion {
     /// The inversion's determinacy conditions: `rat_ne_0` on each other factor
-    /// and each numerator on the way down whose binding time is parameter, in
-    /// the order of the steps. A constant one holds, or the equation would not
-    /// define the unknown; a call-time one is checked at invoke.
+    /// and each numerator on the way down whose binding time is parameter,
+    /// and a power's requirement on its exponent or its base
+    /// ([`power_requirement`]), in the order of the steps. A constant one
+    /// holds, or the equation would not define the unknown; a call-time one is
+    /// checked at invoke.
     ///
     /// ```
     /// use dimsolve::{
     ///     invert::try_define,
+    ///     profile::Level,
     ///     read::read_case,
     ///     resolve::resolve_case,
     ///     system::{
@@ -439,7 +696,7 @@ impl Inversion {
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
-    /// let inv = try_define(&sys, sys.equations()[0], Unknown::Var(VarId(0)), |_| true).unwrap();
+    /// let inv = try_define(&sys, sys.equations()[0], Unknown::Var(VarId(0)), Level::L5, |_| true).unwrap();
     /// let at: Vec<String> = inv.conditions(&sys).iter().map(|r| r.at.to_string()).collect();
     /// // m, the other parameter factor, then k, the numerator above q.
     /// assert_eq!(at, ["accepts.a[0].$mul[2]", "accepts.a[0].$mul[1].$ratio[0]"]);
@@ -450,15 +707,12 @@ impl Inversion {
     ) -> Vec<Requirement> {
         self.steps
             .iter()
-            .filter(|s| {
-                matches!(sys.term(s.term).kind, TermKind::Op(Op::Mul, _)) || in_divisor(sys, **s)
-            })
-            .flat_map(|s| nonzero_operands(sys, *s))
-            .filter(|o| sys.term(*o).bt == BindingTime::Parameter)
-            .map(|o| Requirement {
+            .flat_map(|s| step_requirements(sys, *s))
+            .filter(|(o, _)| sys.term(*o).bt == BindingTime::Parameter)
+            .map(|(o, membership)| Requirement {
                 at: sys.term(o).at.clone(),
                 operand: Operand::Term(o),
-                membership: Membership::rat_ne_0(),
+                membership,
                 guards: vec![],
                 bt: BindingTime::Parameter,
             })
@@ -471,6 +725,7 @@ impl Inversion {
     /// ```
     /// use dimsolve::{
     ///     invert::try_define,
+    ///     profile::Level,
     ///     read::read_case,
     ///     resolve::resolve_case,
     ///     system::{
@@ -484,7 +739,7 @@ impl Inversion {
     /// )
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
-    /// let inv = try_define(&sys, sys.equations()[1], Unknown::Var(VarId(1)), |_| true).unwrap();
+    /// let inv = try_define(&sys, sys.equations()[1], Unknown::Var(VarId(1)), Level::L5, |_| true).unwrap();
     /// assert_eq!(inv.reads(&sys), [Unknown::Var(VarId(0))]);
     /// // d, bound at the call, is checked there: no determinacy condition.
     /// assert!(inv.conditions(&sys).is_empty());
@@ -561,12 +816,21 @@ mod tests {
         }
     }
 
-    /// Whether the first equation defines the first variable, with every
-    /// other variable bound; and its conditions' paths.
+    /// Whether the first equation defines the first variable at L4, with
+    /// every other variable bound; and its conditions' paths.
     fn defines(text: &str) -> Option<Vec<String>> {
+        defines_at(Level::L4, text)
+    }
+
+    /// Whether the first equation defines the first variable at a level, with
+    /// every other variable bound; and its conditions' paths.
+    fn defines_at(
+        level: Level,
+        text: &str,
+    ) -> Option<Vec<String>> {
         let sys = system(text);
         let eq = sys.equations()[0];
-        try_define(&sys, eq, Unknown::Var(VarId(0)), |_| true).map(|inv| {
+        try_define(&sys, eq, Unknown::Var(VarId(0)), level, |_| true).map(|inv| {
             inv.conditions(&sys)
                 .iter()
                 .map(|r| r.at.to_string())
@@ -658,6 +922,163 @@ mod tests {
         assert_eq!(defines(text), None);
     }
 
+    /// A contract whose one dim is `dim`, over a variable `u` with the
+    /// membership `m`, and the variable `w`.
+    fn power(
+        params: &str,
+        m: &str,
+        dim: &str,
+    ) -> String {
+        format!(
+            "contract: {{params: {{{params}}}, for_some: {{u: {m}, w: {{domain: int}}}}, accepts: {{a: [{dim}]}}}}\ninstances: {{}}"
+        )
+    }
+
+    #[test]
+    fn a_power_inverts_from_l5_by_a_root_or_a_log() {
+        let signed = "{domain: int, ge: 0}";
+        let unsigned = "{domain: int}";
+        let l5 = |text: &str| defines_at(Level::L5, text);
+        // Below L5, never.
+        assert_eq!(defines(&power("", signed, "[$pow, u, 2]")), None);
+        assert_eq!(defines(&power("", unsigned, "[$pow, 2, u]")), None);
+        // A root: an even exponent needs the base's sign.
+        assert_eq!(l5(&power("", signed, "[$pow, u, 2]")), Some(vec![]));
+        assert_eq!(l5(&power("", signed, "[$pow, u, -2]")), Some(vec![]));
+        assert_eq!(l5(&power("", unsigned, "[$pow, u, 2]")), None);
+        assert_eq!(l5(&power("", unsigned, "[$pow, u, -3]")), Some(vec![]));
+        // An exponent of 0, never.
+        assert_eq!(l5(&power("", signed, "[$pow, u, 0]")), None);
+        assert_eq!(l5(&power("", signed, "[$pow, u, [$sub, 1, 1]]")), None);
+        // A log: the base must be positive and not 1.
+        assert_eq!(l5(&power("", unsigned, "[$pow, 1/2, u]")), Some(vec![]));
+        assert_eq!(l5(&power("", unsigned, "[$pow, 1, u]")), None);
+        assert_eq!(l5(&power("", unsigned, "[$pow, -2, u]")), None);
+        assert_eq!(l5(&power("", unsigned, "[$pow, 0, u]")), None);
+        // Over a parameter, a determinacy condition at the operand.
+        let at = |s: &str| Some(vec![s.to_string()]);
+        assert_eq!(
+            l5(&power("k: {domain: int}", signed, "[$pow, u, k]")),
+            at("accepts.a[0].$pow[1]")
+        );
+        assert_eq!(
+            l5(&power("c: {domain: rat}", unsigned, "[$pow, c, u]")),
+            at("accepts.a[0].$pow[0]")
+        );
+        // At the call, nothing: invoke checks it.
+        assert_eq!(l5(&power("", unsigned, "[$pow, u, w]")), Some(vec![]));
+        assert_eq!(l5(&power("", unsigned, "[$pow, w, u]")), Some(vec![]));
+        // Through the steps above it.
+        assert_eq!(
+            l5(&power("", signed, "[$add, [$mul, 3, [$pow, u, 2]], 1]")),
+            Some(vec![])
+        );
+        // In both the base and the exponent: twice, never.
+        assert_eq!(l5(&power("", signed, "[$pow, u, u]")), None);
+    }
+
+    #[test]
+    fn a_power_s_conditions_carry_its_requirement() {
+        let sys = system(&power(
+            "k: {domain: int}, c: {domain: rat}",
+            "{domain: rat}",
+            "[$add, [$pow, u, k], [$pow, c, w]]",
+        ));
+        let inv = try_define(
+            &sys,
+            sys.equations()[0],
+            Unknown::Var(VarId(0)),
+            Level::L5,
+            |_| true,
+        )
+        .unwrap();
+        let conditions: Vec<String> = inv
+            .conditions(&sys)
+            .iter()
+            .map(|r| format!("{} {}", r.at, r.membership))
+            .collect();
+        assert_eq!(
+            conditions,
+            ["accepts.a[0].$add[0].$pow[1] {domain: int, mod: 2, rem: 1}"]
+        );
+    }
+
+    #[test]
+    fn a_base_s_sign_is_its_variable_s_or_its_sym_s_declared_membership() {
+        let sys = system(
+            "contract: {for_some: {p: {domain: int, gt: 0}, n: {domain: rat, le: 0}, u: {domain: int, ge: -1}},
+             let: {s: {be: [$add, u, 1], domain: int, ge: 0}, t: [$add, p, 1]},
+             accepts: {a: [p, n, u, s, t, [$add, p, 1]]}}",
+        );
+        let signs: Vec<Option<Sign>> = sys.accepts[0]
+            .dims
+            .iter()
+            .map(|d| base_sign(&sys, d.term))
+            .collect();
+        assert_eq!(
+            signs,
+            [
+                Some(Sign::NonNegative),
+                Some(Sign::NonPositive),
+                None,
+                Some(Sign::NonNegative),
+                None,
+                None,
+            ]
+        );
+    }
+
+    proptest::proptest! {
+        /// An exact root or log round-trips: from the value a power takes
+        /// forward, a step through it gives back its base, where the base's
+        /// sign picks it or the exponent is odd, and its exponent, where the
+        /// base is positive and not 1.
+        #[test]
+        fn an_exact_root_or_log_round_trips(
+            n in -40i64..40,
+            d in 1i64..12,
+            k in -9i64..10,
+        ) {
+            let base = Rat::from(n).checked_div(&Rat::from(d)).unwrap();
+            let k_rat = Rat::from(k);
+            let Some(Ok(v)) = base.bounded_pow(&k_rat) else {
+                return Ok(());
+            };
+            let sign = if base.is_negative() { Sign::NonPositive } else { Sign::NonNegative };
+            if k != 0 {
+                proptest::prop_assert_eq!(power_value(0, &v, &k_rat, Some(sign)), Some(base.clone()));
+                if k % 2 != 0 {
+                    proptest::prop_assert_eq!(power_value(0, &v, &k_rat, None), Some(base.clone()));
+                }
+            }
+            if base.is_negative() || base.is_zero() || base == Rat::one() {
+                proptest::prop_assert_eq!(power_value(1, &v, &base, None), None);
+            } else {
+                proptest::prop_assert_eq!(power_value(1, &v, &base, None), Some(k_rat));
+            }
+        }
+
+        /// A root or a log, where there is one, is exact: forward evaluation
+        /// of the power at the value it gives is the value it was given.
+        #[test]
+        fn a_root_or_a_log_is_exact(
+            n in -300i64..300,
+            d in 1i64..50,
+            other in -6i64..7,
+            od in 1i64..4,
+            arg in 0usize..2,
+            nonneg in proptest::bool::ANY,
+        ) {
+            let v = Rat::from(n).checked_div(&Rat::from(d)).unwrap();
+            let other = Rat::from(other).checked_div(&Rat::from(od)).unwrap();
+            let sign = Some(if nonneg { Sign::NonNegative } else { Sign::NonPositive });
+            if let Some(x) = power_value(arg, &v, &other, sign) {
+                let forward = if arg == 0 { x.bounded_pow(&other) } else { other.bounded_pow(&x) };
+                proptest::prop_assert_eq!(forward, Some(Ok(v)));
+            }
+        }
+    }
+
     #[test]
     fn the_way_down_goes_through_syms() {
         let text = "contract: {params: {k: {domain: int}}, for_some: {u: {domain: rat}}, let: {s: [$mul, u, k]}, accepts: {a: [[$add, s, 1]]}}\ninstances: {}";
@@ -669,8 +1090,8 @@ mod tests {
         let sys = system(&contract("", "[$add, u, w]"));
         let eq = sys.equations()[0];
         let (u, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
-        assert!(try_define(&sys, eq, u, |v| v == w).is_some());
-        assert!(try_define(&sys, eq, u, |_| false).is_none());
+        assert!(try_define(&sys, eq, u, Level::L5, |v| v == w).is_some());
+        assert!(try_define(&sys, eq, u, Level::L5, |_| false).is_none());
     }
 
     #[test]
@@ -684,14 +1105,14 @@ mod tests {
         let k = Unknown::Part(DivId(0), Part::Quotient);
         let m = Unknown::Part(DivId(0), Part::Remainder);
         // The remainder, with w bound; never h, which the term doesn't read.
-        let inv = try_define(&sys, eqs[0], m, |u| u == w).unwrap();
+        let inv = try_define(&sys, eqs[0], m, Level::L5, |u| u == w).unwrap();
         assert!(inv.steps.len() == 1 && !inv.negated);
-        assert!(try_define(&sys, eqs[0], h, |_| true).is_none());
-        assert!(try_define(&sys, eqs[1], k, |_| true).is_some());
-        assert!(try_define(&sys, eqs[1], m, |_| true).is_none());
+        assert!(try_define(&sys, eqs[0], h, Level::L5, |_| true).is_none());
+        assert!(try_define(&sys, eqs[1], k, Level::L5, |_| true).is_some());
+        assert!(try_define(&sys, eqs[1], m, Level::L5, |_| true).is_none());
         // h occurs once: the term of the division reads its quotient.
-        assert!(try_define(&sys, eqs[2], h, |u| u == k).is_some());
-        assert!(try_define(&sys, eqs[2], h, |_| false).is_none());
+        assert!(try_define(&sys, eqs[2], h, Level::L5, |u| u == k).is_some());
+        assert!(try_define(&sys, eqs[2], h, Level::L5, |_| false).is_none());
     }
 
     #[test]
@@ -703,7 +1124,7 @@ mod tests {
         let eq = Equation::Defining(DivId(0));
         let h = Unknown::Var(VarId(0));
         let k = Unknown::Part(DivId(0), Part::Quotient);
-        let inv = try_define(&sys, eq, h, |_| true).unwrap();
+        let inv = try_define(&sys, eq, h, Level::L5, |_| true).unwrap();
         assert_eq!(inv.target, Target::Division(DivId(0)));
         let at: Vec<String> = inv
             .conditions(&sys)
@@ -712,7 +1133,7 @@ mod tests {
             .collect();
         assert_eq!(at, ["accepts.a[0].$div[0].$mul[1]"]);
         // Its quotient and remainder must be bound; and it never defines them.
-        assert!(try_define(&sys, eq, h, |u| u != k).is_none());
-        assert!(try_define(&sys, eq, k, |_| true).is_none());
+        assert!(try_define(&sys, eq, h, Level::L5, |u| u != k).is_none());
+        assert!(try_define(&sys, eq, k, Level::L5, |_| true).is_none());
     }
 }

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 3ece73400ad29378a2ac293594f93d6f76c0889ab5fafda12461e828f19d173e # shrinks to q = Rat(Ratio { numer: 0, denom: 1 }), v = Rat(Ratio { numer: -1, denom: 9007199254740992 }), k = 1

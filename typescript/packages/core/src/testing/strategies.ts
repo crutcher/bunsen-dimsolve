@@ -72,6 +72,10 @@ export interface StrategyCounts {
   ambiguous: number;
   /** Calls rejected with a `cases` failure: no case holds, and none of their failures is shared. */
   noCase: number;
+  /** Calls whose determination inverts a power, by a root or a log (L5). */
+  powers: number;
+  /** Calls rejected with an `inverse` failure: a power that must take a value with no exact root or log. */
+  inverse: number;
 }
 
 /** Counts, all zero. */
@@ -94,6 +98,8 @@ export function noCounts(): StrategyCounts {
     splitAccepted: 0,
     ambiguous: 0,
     noCase: 0,
+    powers: 0,
+    inverse: 0,
   };
 }
 
@@ -175,12 +181,14 @@ export function strategiesAgree(r: ResolvedCase, profile: Profile, counts: Strat
     if (cases.some((c) => c.forward.length > 0)) counts.forwardDivisions++;
     const split = cases.length > 1;
     if (split) counts.split++;
+    if (cases.some((c) => c.bindings.some((b) => b.way.steps.some((x) => x.node.op === "$pow")))) counts.powers++;
     const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
     const ref = invokeSection(inst.all, REFERENCE_SECTION, shapes);
     if (ref.outcome === "accepted") counts.accepted++;
     else counts.rejected++;
     if (split && ref.outcome === "accepted") counts.splitAccepted++;
     if (split && ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "cases")) counts.noCase++;
+    if (ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "inverse")) counts.inverse++;
     const parted = new Set(cases.flatMap((c) => c.choices.map((x) => x.term)));
     if (ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "determinacy" && parted.has(f.at))) {
       counts.ambiguous++;

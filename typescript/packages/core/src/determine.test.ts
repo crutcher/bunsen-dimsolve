@@ -12,12 +12,21 @@ import {
   replaceTerm,
 } from "./determine.js";
 import { compareUnknowns } from "./divisions.js";
+import { CONSTANTS_ONLY, Evaluator } from "./evaluate.js";
+import { requirementAt, requirementMembership, stepRequirements } from "./invert.js";
 import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
 import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
 import { printRel, printTerm, readsVariables, type Term } from "./system.js";
-import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText, arbL4CaseText } from "./testing/arbitraries.js";
+import {
+  arbCaseText,
+  arbL1CaseText,
+  arbL2CaseText,
+  arbL3CaseText,
+  arbL4CaseText,
+  arbL5CaseText,
+} from "./testing/arbitraries.js";
 import { onlyCase, resolvedCase } from "./testing/cases.js";
 
 const L0: Profile = { level: "L0", extensions: [] };
@@ -1009,6 +1018,127 @@ instances: {i: {d: 2}}
           expect(c.choices[k]?.term).toBe(prev.choices[k]?.term);
           expect((prev.choices[k]?.piece ?? 0) < (c.choices[k]?.piece ?? 0)).toBe(true);
         });
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+const L5: Profile = { level: "L5", extensions: [] };
+
+function cases5(text: string): string[] {
+  const d = determine(resolvedCase(text).system, L5);
+  if (d.outcome !== "solvable") throw new Error(JSON.stringify(d));
+  return d.reference.cases.map(caseText);
+}
+
+/** The determinacy conditions of a solvable determination at L5, as `at membership`. */
+function conditions5(text: string): string[] {
+  const d = determine(resolvedCase(text).system, L5);
+  if (d.outcome !== "solvable") throw new Error(JSON.stringify(d));
+  const show = (m: object) => Object.entries(m).map(([k, v]) => `${k}: ${String(v)}`);
+  return d.reference.conditions.map((c) => `${c.at} {${show(c.membership.data()).join(", ")}}`);
+}
+
+describe("determine at L5", () => {
+  const POWERS = (h: string) =>
+    `contract: {for_some: {h: ${h}, n: {domain: int}}, accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}}`;
+
+  it("inverts powers in L1's round, by a root and a log (spec/levels.md, L5)", () => {
+    expect(cases5(POWERS("{domain: int, ge: 1}"))).toEqual([" | 1 h accepts.a[0] | 1 n accepts.a[1]"]);
+    // Below L5, the rounds are stuck on the powers.
+    expect(determine(resolvedCase(POWERS("{domain: int, ge: 1}")).system, L4)).toMatchObject({
+      outcome: "beyond_profile",
+      needs: { level: "L5" },
+      at: "accepts.a[0]",
+    });
+  });
+
+  it("never defines an unknown by a requirement that fails of a constant: an even root of no sign, a log of base 1", () => {
+    // conformance/l5/unsigned.yaml: the exponent 2 fails {domain: int, mod: 2, rem: 1}.
+    expect(determine(resolvedCase(POWERS("{domain: int}")).system, L5)).toMatchObject({
+      outcome: "beyond_profile",
+      needs: { level: "L5", extensions: ["monomial"] },
+      at: "for_some.h",
+    });
+    const never = ["[$pow, 1, n]", "[$pow, -2, n]", "[$pow, 0, n]", "[$pow, n, 0]", "[$pow, n, n]"];
+    for (const dim of never) {
+      const text = `contract: {for_some: {n: {domain: int, ge: 1}}, accepts: {a: [${dim}]}}`;
+      expect(determine(resolvedCase(text).system, L5).outcome, dim).toBe("beyond_profile");
+    }
+    // An odd root needs no sign; a constant base of 1/2 is positive and not 1.
+    expect(cases5("contract: {for_some: {n: {domain: int}}, accepts: {a: [[$pow, n, 3]]}}")).toEqual([
+      " | 1 n accepts.a[0]",
+    ]);
+    expect(cases5("contract: {for_some: {n: {domain: int}}, accepts: {a: [[$pow, [$ratio, 1, 2], n]]}}")).toEqual([
+      " | 1 n accepts.a[0]",
+    ]);
+  });
+
+  it("publishes a requirement over parameters as a determinacy condition, with its membership", () => {
+    // conformance/l5/parameters.yaml.
+    const text = `
+contract:
+  params: {k: {domain: int}, c: {domain: rat}}
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int}, n: {domain: int}}
+  accepts: {x: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]}
+instances: {odd: {k: 3, c: 2}}
+`;
+    expect(conditions5(text)).toEqual([
+      "accepts.x[0].$pow[1] {domain: int, ne: 0}",
+      "accepts.x[1].$pow[1] {domain: int, mod: 2, rem: 1}",
+      "accepts.x[2].$pow[0] {domain: rat, gt: 0, ne: 1}",
+    ]);
+    // A requirement read at the call is no condition: invoke checks it.
+    expect(
+      conditions5("contract: {for_some: {k: {domain: int}, w: {domain: int}}, accepts: {x: [k, [$pow, w, k]]}}"),
+    ).toEqual([]);
+  });
+
+  it("takes a base's sign from a sym's declared membership, and inverts through the sym", () => {
+    // conformance/l5/roots.yaml.
+    const text = `contract: {for_some: {w: {domain: int}}, let: {s: {be: [$add, w, 1], domain: int, ge: 0}}, accepts: {x: [[$pow, s, 2]]}}`;
+    expect(cases5(text)).toEqual([" | 1 w accepts.x[0]"]);
+    const unsigned = `contract: {for_some: {w: {domain: int}}, let: {s: [$add, w, 1]}, accepts: {x: [[$pow, s, 2]]}}`;
+    expect(determine(resolvedCase(unsigned).system, L5).outcome).toBe("beyond_profile");
+  });
+
+  it("splits a piecewise term and inverts a power in each case", () => {
+    const text = "contract: {for_some: {h: {domain: int}}, accepts: {x: [[$abs, [$sub, [$pow, h, 3], 4]]]}}";
+    expect(cases5(text)).toEqual([
+      "[$ge, [$sub, [$pow, h, 3], 4], 0] | 1 h accepts.x[0]",
+      "[$lt, [$sub, [$pow, h, 3], 4], 0] | 1 h accepts.x[0]",
+    ]);
+  });
+
+  it("admits no inversion whose requirement fails of a constant, and binds every unknown from earlier rounds", async () => {
+    await fc.assert(
+      fc.property(arbL5CaseText, (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        const d = determine(r.system, L5);
+        fc.pre(d.outcome === "solvable");
+        const operands = new Set<string>();
+        for (const c of d.reference.cases) {
+          const constants = new Evaluator(c.opened, CONSTANTS_ONLY);
+          const roundOf = new Map<string, number>(c.bindings.map((b) => [b.unknown, b.round]));
+          for (const k of c.blocks) for (const v of k.unknowns) roundOf.set(v, k.round);
+          for (const b of c.bindings) {
+            for (const v of equationReads(c.opened, b.equation)) {
+              if (v !== b.unknown && !v.includes(" ")) expect(roundOf.get(v) ?? Infinity).toBeLessThan(b.round);
+            }
+            for (const step of b.way.steps) {
+              for (const q of stepRequirements(step)) {
+                operands.add(requirementAt(step, q));
+                if (q.kind === "quotient") continue;
+                const value = constants.term(step.node.args[q.index] as Term);
+                if (value !== undefined) expect(requirementMembership(q).contains(value)).toBe(true);
+              }
+            }
+          }
+        }
+        // Each condition is at the operand of a step of some case's binding.
+        for (const q of d.reference.conditions) expect(operands.has(q.at)).toBe(true);
       }),
       { numRuns: 300 },
     );

@@ -845,3 +845,132 @@ export const arbL4CaseText: fc.Arbitrary<string> = fc
         return `${lines.join("\n")}\n`;
       });
   });
+
+/**
+ * The text of a case that L5 is likely to solve by roots and logs, or find beyond it: each variable, in a random
+ * order, read directly; the base of a power, alone or under a sum, whose exponent is a constant (even, odd or
+ * negative), the parameter `p` or a variable before it; the base of a square through a sym whose declared
+ * membership gives its sign; the exponent of a power whose base is a constant (positive, negative, 1, or a fraction),
+ * `p` or a variable before it; under a sum in an exponent; the base and the exponent at once, which is never
+ * inverted; a cube under an `$abs`, which L4 splits; or a square in an equality rule, from a variable before it.
+ * Its memberships give the bases a sign, of either kind, or none. Sometimes two more variables, `a` and `b`, in a
+ * block whose coefficient is a power, constant or of `p`; sometimes a yielded power. An instance, and invocations
+ * whose dims are often powers. Its rules are written one to a line, under `  rules:`, and its syms under `  let:`.
+ */
+export const arbL5CaseText: fc.Arbitrary<string> = fc
+  .record({
+    params: fc.subarray(["p"]),
+    vars: fc.shuffledSubarray(["h", "w", "c"], { minLength: 1 }),
+    block: rarely(fc.constantFrom("2", "p")),
+  })
+  .chain(({ params, vars, block }) => {
+    const style = fc.constantFrom(
+      "direct",
+      "root",
+      "root",
+      "rootSum",
+      "symRoot",
+      "log",
+      "log",
+      "logSum",
+      "twice",
+      "abs",
+      "rule",
+    );
+    const def = (i: number) =>
+      fc.record({
+        style,
+        exponent: fc.constantFrom("2", "3", "-2", "-1", "0", ...params, ...vars.slice(0, i)),
+        base: fc.constantFrom("2", "3", "-2", "1", "[$ratio, 1, 2]", ...params, ...vars.slice(0, i)),
+        other: fc.constantFrom("6", ...vars.slice(0, i), ...params),
+        symSign: fc.constantFrom("ge: 0", "le: 0"),
+      });
+    return fc
+      .record({
+        params: fc.tuple(...params.map(() => fc.constantFrom("{domain: int, ge: 1}", "{domain: int}"))),
+        vars: fc.tuple(
+          ...vars.map(() =>
+            fc.oneof(
+              { arbitrary: fc.constant("{domain: int}"), weight: 2 },
+              { arbitrary: fc.constant("{domain: int, ge: 1}"), weight: 2 },
+              fc.constant("{domain: int, le: -1}"),
+              fc.constant("{domain: int, ge: 0}"),
+              fc.constant("{domain: rat, gt: 0}"),
+            ),
+          ),
+        ),
+        defs: fc.tuple(...vars.map((_, i) => def(i))),
+        yields: rarely(fc.constantFrom("square", "log")),
+        instanceValues: fc.tuple(...params.map(() => fc.integer({ min: -2, max: 3 }))),
+        invocations: fc.array(
+          fc.array(fc.constantFrom(1, 2, 3, 4, 5, 8, 9, 16, 27, 32, 64, 81), { minLength: 10, maxLength: 10 }),
+          { minLength: 1, maxLength: 3 },
+        ),
+      })
+      .map((g) => {
+        const dims: string[] = [];
+        const rules: string[] = [];
+        const lets: string[] = [];
+        g.defs.forEach((d, i) => {
+          const v = vars[i] as string;
+          switch (d.style) {
+            case "direct":
+              dims.push(v);
+              break;
+            case "root":
+              dims.push(`[$pow, ${v}, ${d.exponent}]`);
+              break;
+            case "rootSum":
+              dims.push(`[$add, [$pow, ${v}, ${d.exponent}], 1]`);
+              break;
+            case "symRoot":
+              lets.push(`    s${i}: {be: [$add, ${v}, 1], domain: int, ${d.symSign}}`);
+              dims.push(`[$pow, s${i}, 2]`);
+              break;
+            case "log":
+              dims.push(`[$pow, ${d.base}, ${v}]`);
+              break;
+            case "logSum":
+              dims.push(`[$pow, 2, [$add, ${v}, 1]]`);
+              break;
+            case "twice":
+              dims.push(`[$pow, ${v}, ${v}]`);
+              break;
+            case "abs":
+              dims.push(`[$abs, [$sub, [$pow, ${v}, 3], 4]]`);
+              break;
+            case "rule":
+              rules.push(`    r${i}: [$eq, [$pow, ${v}, 2], [$add, ${d.other}, 3]]`);
+              break;
+          }
+        });
+        const all = block === null ? vars : [...vars, "a", "b"];
+        if (block !== null) {
+          const k = block === "p" && params.length === 0 ? "2" : block;
+          dims.push(`[$add, [$mul, [$pow, ${k}, 2], a], b]`, "[$sub, a, b]");
+        }
+        if (dims.length === 0) dims.push("1");
+        const lines = ["contract:"];
+        if (params.length > 0) {
+          lines.push("  params:");
+          for (const [i, p] of params.entries()) lines.push(`    ${p}: ${g.params[i]}`);
+        }
+        lines.push("  for_some:");
+        for (const [i, v] of vars.entries()) lines.push(`    ${v}: ${g.vars[i]}`);
+        if (block !== null) lines.push("    a: {domain: rat}", "    b: {domain: rat}");
+        if (lets.length > 0) lines.push("  let:", ...lets);
+        if (rules.length > 0) lines.push("  rules:", ...rules);
+        lines.push(`  accepts: {x: [${dims.join(", ")}]}`);
+        if (g.yields === "square") lines.push(`  yields: {y: [[$pow, ${all[0]}, 2]]}`);
+        if (g.yields === "log") lines.push(`  yields: {y: [[$pow, 2, [$abs, ${all[0]}]]]}`);
+        if (params.length > 0) {
+          lines.push(`instances: {i: {${params.map((p, i) => `${p}: ${g.instanceValues[i]}`).join(", ")}}}`);
+        }
+        lines.push("invocations:");
+        g.invocations.forEach((given, i) => {
+          const instance = params.length > 0 ? "instance: i, " : "";
+          lines.push(`  c${i}: {${instance}shapes: {x: [${given.slice(0, dims.length).join(", ")}]}}`);
+        });
+        return `${lines.join("\n")}\n`;
+      });
+  });

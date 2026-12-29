@@ -1065,6 +1065,10 @@ contract:
         Profile::of_level(crate::profile::Level::L4)
     }
 
+    fn l5() -> Profile {
+        Profile::of_level(crate::profile::Level::L5)
+    }
+
     /// The cases of the conformance corpus, by path.
     fn corpus_cases() -> Vec<PathBuf> {
         fn walk(
@@ -1180,6 +1184,21 @@ contract:
             text in crate::testing::piecewise(),
         ) {
             every_strategy_agrees(&text, &l4(), &mut Coverage::default())?;
+        }
+
+        /// Every strategy gives the same outcomes over powers, inverted by
+        /// exact roots and logs at L5, and over the contracts of the other
+        /// levels' laws at L5.
+        #[test]
+        fn every_strategy_gives_the_same_outcomes_at_l5(
+            text in prop_oneof![
+                3 => crate::testing::powers(),
+                1 => crate::testing::piecewise(),
+                1 => crate::testing::wide_quasi(),
+                1 => crate::testing::wide_blocks(),
+            ],
+        ) {
+            every_strategy_agrees(&text, &l5(), &mut Coverage::default())?;
         }
 
         /// A `fast-reject` rejection has no failures, and run again through

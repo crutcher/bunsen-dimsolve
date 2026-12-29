@@ -11,7 +11,8 @@
  * the divisor, and when the block is singular, a `determinacy` failure at its first equation, with no value. Each value is **clean** or **tainted**: tainted
  * when it fails its own membership, when an operand of its operator fails a requirement, when it is past the bound, or
  * when it reads a tainted value; a variable is tainted too when its inversion fails a requirement checked at the call,
- * a `membership` failure at the operand, or at the quotient. A rejection reports every failure on the boundary, the failures that read only clean
+ * a `membership` failure at the operand, or at the quotient, or when a power on the way down must take a value with no
+ * exact root or log, an `inverse` failure at the power, with that value (spec/levels.md, L5). A rejection reports every failure on the boundary, the failures that read only clean
  * values, and no other.
  *
  * It runs on the determination's opened system (divisions.ts): a term of an opened division takes its value from
@@ -46,7 +47,7 @@ import { type OpenedDivision, type OpenedSystem, syntheticOwner } from "./divisi
 import { multiply, solve } from "./elimination.js";
 import { apply, failedOperand, holds, OPERAND_REQUIREMENTS } from "./evaluate.js";
 import type { ProcessInstance } from "./instantiate.js";
-import { invertBounded, requirementAt, stepRequirements } from "./invert.js";
+import { invertBounded, requirementAt, requirementMembership, stepRequirements } from "./invert.js";
 import { Membership } from "./membership.js";
 import { compareText, itemPath, type Path } from "./path.js";
 import { Rat } from "./rational.js";
@@ -60,9 +61,10 @@ export interface Failure {
    * past the bound, with no value; L2 gives `determinacy`, a block singular at the call, with no value; L3's are
    * `membership`, a quotient or a remainder out of its range, and `equality`, a defining equation; `rule` is a
    * comparison rule's, from L4, or a false guard's; and from L4, `determinacy` when several cases hold, and `cases`
-   * when none holds and no failure is shared.
+   * when none holds and no failure is shared; L5 gives `inverse`, a power that must take a value with no exact root
+   * or log, with that value.
    */
-  readonly check: "membership" | "equality" | "rule" | "determinacy" | "cases" | "bound";
+  readonly check: "membership" | "equality" | "rule" | "determinacy" | "cases" | "inverse" | "bound";
   /** The path of the constraint that failed. */
   readonly at: Path;
   /** The value that failed it, if the check has one. */
@@ -315,7 +317,8 @@ class Run {
   /**
    * A variable's value from its defining equation: the value its side must take, then each step of the way down
    * to it (invert.ts). It reads the other side and every other operand on the way. A step whose requirements fail
-   * reports each that reads only clean values, and the variable has no value; so does a value past the bound, at
+   * reports each that reads only clean values, and the variable has no value; so does a power that must take a value
+   * with no exact root or log, after its step's requirements, as `inverse` at the power; so does a value past the bound, at
    * its node: the step's child, or the variable's `for_some` entry; and so does a partial result of a `$add` or a `$mul`
    * past the bound on the way, at the operator's node.
    */
@@ -329,22 +332,27 @@ class Run {
       let failed = false;
       for (const r of stepRequirements(step)) {
         const operand = r.kind === "quotient" ? cur : others[r.index];
-        if (operand?.value === undefined || !operand.value.isZero()) continue;
+        if (operand?.value === undefined || requirementMembership(r).contains(operand.value)) continue;
         failed = true;
         this.fail(!operand.tainted, "membership", requirementAt(step, r), operand.value);
       }
       if (failed) return TAINTED;
       const values = others.map((o) => o.value);
       if (values.some((x) => x === undefined)) return TAINTED;
-      const inverted = invertBounded(step.node.op, step.index, cur.value, values as Rat[]);
+      const inverted = invertBounded(step.node.op, step.index, cur.value, values as Rat[], step.sign);
       if (inverted.kind === "bound") {
         // A partial result past the bound, at its operator's node.
         this.fail(!inverted.reads.some((j) => others[j]?.tainted), "bound", this.boundAt(step.node.at), undefined);
         return TAINTED;
       }
       if (inverted.kind === "none") return TAINTED;
-      const value = inverted.value;
       const tainted = others.some((o) => o.tainted);
+      if (inverted.kind === "inverse") {
+        // No exact root or log: the power fails, with the value it had to take.
+        this.fail(!tainted, "inverse", step.node.at, cur.value);
+        return TAINTED;
+      }
+      const value = inverted.value;
       if (!value.isBounded()) {
         const next = steps[k + 1]?.node.at;
         const child = next === undefined ? this.unknownAt(b.unknown) : this.boundAt(next);

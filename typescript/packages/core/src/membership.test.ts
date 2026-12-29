@@ -75,4 +75,27 @@ describe("Membership", () => {
       }),
     );
   });
+
+  it("has the requirements of L5's roots and logs, and the log's base requirement covers the base's own", () => {
+    const r = (n: bigint, d = 1n) => Rat.of(n, d);
+    expect([r(-2n), r(0n), r(3n)].map((v) => Membership.INT_NE_0.contains(v))).toEqual([true, false, true]);
+    expect([r(-3n), r(0n), r(2n), r(5n)].map((v) => Membership.INT_ODD.contains(v))).toEqual([
+      true,
+      false,
+      false,
+      true,
+    ]);
+    expect([r(1n, 2n), r(1n), r(0n), r(-2n), r(3n)].map((v) => Membership.RAT_GT_0_NE_1.contains(v))).toEqual([
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(Membership.INT_ODD.data()).toEqual({ domain: "int", mod: r(2n), rem: r(1n) });
+    expect(Membership.RAT_GT_0_NE_1.within(Membership.RAT_NE_0)).toBe(true);
+    expect(Membership.INT_NE_0.within(Membership.INT)).toBe(true);
+    expect(Membership.INT_ODD.within(Membership.INT_NE_0)).toBe(true);
+    expect(Membership.INT_NE_0.within(Membership.INT_ODD)).toBe(false);
+  });
 });

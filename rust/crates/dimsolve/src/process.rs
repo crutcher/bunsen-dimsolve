@@ -2785,6 +2785,17 @@ contract:
         if !holds || !ev.failures().is_empty() {
             return Ok(());
         }
+        // From L5 a variable's membership picks its even root, so a witness
+        // outside it may not be the one given back.
+        if profile.level() >= Level::L5
+            && !sys
+                .vars
+                .iter()
+                .zip(&w)
+                .all(|(v, x)| v.membership.contains(x))
+        {
+            return Ok(());
+        }
         let Determination::Solvable(reference) = t.determination() else {
             unreachable!()
         };
@@ -3324,6 +3335,19 @@ contract:
             chosen in prop::collection::vec(prop_oneof![3 => 1i64..40, 1 => -2i64..1], 4),
         ) {
             agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L3))?;
+        }
+
+        /// A solve at L5 agrees with forward evaluation of the witness it
+        /// gives: an exact root or log round-trips, so that forward evaluation
+        /// of the value it solves gives the value observed; and from the given
+        /// values that a chosen witness of the variables' memberships gives,
+        /// the solve gives that witness back.
+        #[test]
+        fn an_l5_solve_agrees_with_forward_evaluation_of_its_witness(
+            text in crate::testing::powers(),
+            chosen in prop::collection::vec(prop_oneof![3 => 1i64..5, 1 => -3i64..1], 3),
+        ) {
+            agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L5))?;
         }
 
         /// A solve at L4 agrees with forward evaluation of the witness it

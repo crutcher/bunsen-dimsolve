@@ -31,8 +31,16 @@
 //! split into several cases, some cases are dropped at instantiate, some
 //! calls have one case that holds, several, or none, and some contracts are
 //! left a case's family of values, beyond L4.
+//!
+//! [`powers`] generates a case over L5's powers: each variable read alone, or
+//! in the base or the exponent of a `$pow`, by a constant or the parameter
+//! `k`, with memberships that give the base's sign or not, so that some
+//! contracts are solved by roots and logs, some are beyond L5, some
+//! instances leave a variable free, and some calls have no root or log.
 
 use proptest::prelude::*;
+
+use crate::rational::Rat;
 
 /// The variables a generated contract may read.
 const VARS: [&str; 4] = ["a", "b", "c", "d"];
@@ -541,6 +549,138 @@ pub(crate) fn piecewise() -> impl Strategy<Value = String> {
         )
 }
 
+/// The number of power patterns [`power_dim`] writes.
+const POWER_PATTERNS: usize = 12;
+
+/// The dim that reads a variable, in one of the power patterns: alone, in a
+/// root's base, by a constant or the parameter `k`, or through a sym whose
+/// declared membership gives its sign; or in a log's exponent; or in both a
+/// base and an exponent.
+fn power_dim(
+    v: &str,
+    pattern: usize,
+) -> String {
+    match pattern {
+        0 => v.to_string(),
+        1 => format!("[$pow, {v}, 2]"),
+        2 => format!("[$pow, {v}, 3]"),
+        3 => format!("[$pow, {v}, -2]"),
+        4 => format!("[$pow, {v}, k]"),
+        5 => format!("[$pow, 2, {v}]"),
+        6 => format!("[$pow, 1/3, {v}]"),
+        7 => format!("[$pow, k, {v}]"),
+        8 => format!("[$add, [$mul, 2, [$pow, {v}, 2]], 1]"),
+        9 => format!("[$pow, [$add, {v}, 1], 3]"),
+        10 => format!("[$pow, s_{v}, 2]"),
+        _ => format!("[$add, [$pow, 3, [$sub, {v}, 1]], {v}]"),
+    }
+}
+
+/// The value a power pattern's dim takes forward, with the variable `w` and
+/// the parameter `k`; `None` where it has none.
+fn power_dim_value(
+    pattern: usize,
+    w: &Rat,
+    k: i64,
+) -> Option<Rat> {
+    let r = |n: i64| Rat::from(n);
+    let pow = |b: &Rat, e: &Rat| b.bounded_pow(e).and_then(Result::ok);
+    match pattern {
+        0 => Some(w.clone()),
+        1 => pow(w, &r(2)),
+        2 => pow(w, &r(3)),
+        3 => pow(w, &r(-2)),
+        4 => pow(w, &r(k)),
+        5 => pow(&r(2), w),
+        6 => pow(&r(1).checked_div(&r(3))?, w),
+        7 => pow(&r(k), w),
+        8 => Some(r(2) * pow(w, &r(2))? + r(1)),
+        9 => pow(&(w.clone() + r(1)), &r(3)),
+        10 => pow(&(w.clone() - r(1)), &r(2)),
+        _ => Some(pow(&r(3), &(w.clone() - r(1)))? + w.clone()),
+    }
+}
+
+/// A case over L5's powers: each of three variables read by one dim, in a
+/// power pattern; a yield over powers; the parameter `k`, which may fail an
+/// inversion's requirement; and two invocations: the first of the given values
+/// that a chosen witness gives forward, the second of values that are often
+/// powers.
+pub(crate) fn powers() -> impl Strategy<Value = String> {
+    (
+        prop::collection::vec(
+            prop::sample::select(vec![
+                "{domain: int}",
+                "{domain: int, ge: 1}",
+                "{domain: int, ge: 0}",
+                "{domain: int, le: -1}",
+                "{domain: rat, gt: 0}",
+            ]),
+            3,
+        ),
+        prop::collection::vec(0..POWER_PATTERNS, 3),
+        prop_oneof![3 => Just(2i64), 2 => Just(3i64), 1 => Just(-1i64), 1 => Just(0i64), 1 => Just(1i64)],
+        prop::collection::vec(0usize..4, 3),
+        prop::collection::vec(
+            prop::sample::select(vec![
+                "1", "2", "3", "4", "8", "9", "16", "27", "6", "7", "0", "-8", "1/4", "1/9", "5",
+            ]),
+            3,
+        ),
+    )
+        .prop_map(|(memberships, patterns, k, witness, pool)| {
+            let dims: Vec<String> = VARS[..3]
+                .iter()
+                .zip(&patterns)
+                .map(|(v, p)| power_dim(v, *p))
+                .collect();
+            // A witness of each variable's membership, now and then not.
+            let chosen: Vec<String> = patterns
+                .iter()
+                .zip(&memberships)
+                .zip(&witness)
+                .zip(&pool)
+                .map(|(((p, m), w), fallback)| {
+                    let members: [&str; 4] = match *m {
+                        "{domain: int, le: -1}" => ["-1", "-2", "-3", "2"],
+                        "{domain: rat, gt: 0}" => ["1/2", "2", "3", "-1"],
+                        "{domain: int}" => ["-2", "1", "2", "3"],
+                        _ => ["1", "2", "3", "-1"],
+                    };
+                    let w: Rat = members[*w].parse().expect("a number atom");
+                    power_dim_value(*p, &w, k).map_or(fallback.to_string(), |x| x.to_string())
+                })
+                .collect();
+            let for_some: Vec<String> = VARS[..3]
+                .iter()
+                .zip(&memberships)
+                .map(|(v, m)| format!("{v}: {m}"))
+                .collect();
+            let lets: Vec<String> = VARS[..3]
+                .iter()
+                .filter(|v| dims.iter().any(|d| names(d, &format!("s_{v}"))))
+                .map(|v| format!("s_{v}: {{be: [$sub, {v}, 1], domain: int, ge: 0}}"))
+                .collect();
+            let mut text = String::from("contract:\n  params: {k: {domain: int}}\n");
+            text.push_str(&format!("  for_some: {{{}}}\n", for_some.join(", ")));
+            if !lets.is_empty() {
+                text.push_str(&format!("  let: {{{}}}\n", lets.join(", ")));
+            }
+            text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
+            text.push_str("  yields: {y: [[$add, [$pow, [$abs, a], 0], [$pow, 2, 3]]]}\n");
+            text.push_str(&format!("instances: {{i: {{k: {k}}}}}\ninvocations:\n"));
+            text.push_str(&format!(
+                "  g0: {{instance: i, shapes: {{x: [{}]}}}}\n",
+                chosen.join(", ")
+            ));
+            text.push_str(&format!(
+                "  g1: {{instance: i, shapes: {{x: [{}]}}}}\n",
+                pool.join(", ")
+            ));
+            text
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::{
@@ -640,6 +780,78 @@ mod tests {
         assert!(ambiguous >= 20, "{counts:?}");
         assert!(cases >= 20, "{counts:?}");
         eprintln!("piecewise coverage: {counts:?}");
+    }
+
+    /// The power generator's coverage: of a fixed sample, enough contracts
+    /// are solved at L5 that L4 is not, some are beyond L5, enough instances
+    /// leave a variable free, and enough calls are accepted, and rejected
+    /// with `inverse`, for the laws over it to say something.
+    #[test]
+    fn the_power_generator_covers_each_outcome() {
+        use crate::process::Rejection;
+        let mut runner = TestRunner::deterministic();
+        let (mut l5_only, mut beyond, mut unsolvable, mut accepted, mut inverse) = (0, 0, 0, 0, 0);
+        for _ in 0..1000 {
+            let text = powers().new_tree(&mut runner).unwrap().current();
+            let c = read_case(&text).unwrap();
+            let resolved = resolve_case(&c).unwrap();
+            let compile = |level| {
+                ProcessTemplate::compile(
+                    c.contract.clone(),
+                    resolved.system.clone(),
+                    &Profile::of_level(level),
+                    TargetConfig::default(),
+                )
+            };
+            let t = compile(Level::L5);
+            match t.determination() {
+                Determination::Solvable(_) => {
+                    if !matches!(
+                        compile(Level::L4).determination(),
+                        Determination::Solvable(_)
+                    ) {
+                        l5_only += 1;
+                    }
+                }
+                Determination::BeyondProfile { .. } => {
+                    beyond += 1;
+                    continue;
+                }
+                _ => continue,
+            }
+            let params = resolved.instances.as_ref().unwrap()[0]
+                .values
+                .clone()
+                .unwrap();
+            let i = match t.instantiate(params) {
+                InstanceOutcome::Instantiated(i) => i,
+                InstanceOutcome::Unsolvable { .. } => {
+                    unsolvable += 1;
+                    continue;
+                }
+                _ => continue,
+            };
+            for inv in &resolved.invocations {
+                match i.invoke(&ProcessInvocation {
+                    shapes: inv.shapes.clone(),
+                }) {
+                    Some(InvocationOutcome::Accepted(_)) => accepted += 1,
+                    Some(InvocationOutcome::Rejected(Rejection::Reported(fs)))
+                        if fs.iter().any(|f| f.check == crate::eval::Check::Inverse) =>
+                    {
+                        inverse += 1
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let counts = (l5_only, beyond, unsolvable, accepted, inverse);
+        assert!(l5_only >= 500, "{counts:?}");
+        assert!(beyond >= 50, "{counts:?}");
+        assert!(unsolvable >= 50, "{counts:?}");
+        assert!(accepted >= 100, "{counts:?}");
+        assert!(inverse >= 200, "{counts:?}");
+        eprintln!("power coverage: {counts:?}");
     }
 
     /// The generator's coverage: of a fixed sample, enough cases are valid,

@@ -12,7 +12,14 @@ import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
 import { runResolved } from "./result.js";
 import { compile } from "./template.js";
-import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText, arbL4CaseText } from "./testing/arbitraries.js";
+import {
+  arbCaseText,
+  arbL1CaseText,
+  arbL2CaseText,
+  arbL3CaseText,
+  arbL4CaseText,
+  arbL5CaseText,
+} from "./testing/arbitraries.js";
 import { allPublic, firstValues, onlyCase, resolvedCase } from "./testing/cases.js";
 
 function instance(text: string, params: Record<string, bigint> = {}): ProcessInstance {
@@ -805,4 +812,189 @@ instances: {i: {pad: 0, s: 1}}
     expect(seen.accepted, JSON.stringify(seen)).toBeGreaterThan(0);
     expect(seen.ambiguous, JSON.stringify(seen)).toBeGreaterThan(0);
   });
+});
+
+const L5: Profile = { level: "L5", extensions: [] };
+
+function instance5(text: string, params: Record<string, bigint> = {}): ProcessInstance {
+  const t = compile(resolvedCase(text), L5);
+  const o = instantiate(t, new Map(Object.entries(params).map(([k, v]) => [k, Rat.of(v)])));
+  if (o.outcome !== "instantiated") throw new Error(JSON.stringify(o));
+  return o.instance;
+}
+
+describe("invoke at L5", () => {
+  it("solves by a root and a log, and fails as inverse at the power where there is no exact one (spec/levels.md, L5)", () => {
+    // conformance/examples/powers.yaml.
+    const inst = instance5(
+      "contract: {for_some: {h: {domain: int, ge: 1}, n: {domain: int}}, accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}}",
+    );
+    expect(run(inst, { a: [9n, 8n] })).toEqual(["h=3", "n=3"]);
+    expect(run(inst, { a: [7n, 8n] })).toEqual(["inverse accepts.a[0] 7"]);
+    expect(run(inst, { a: [9n, 6n] })).toEqual(["inverse accepts.a[1] 6"]);
+    expect(run(inst, { a: [7n, 6n] })).toEqual(["inverse accepts.a[0] 7", "inverse accepts.a[1] 6"]);
+  });
+
+  it("takes an even root's sign from the base's membership, and a reciprocal's root for a negative exponent", () => {
+    // conformance/l5/roots.yaml.
+    const text = `
+contract:
+  for_some:
+    h: {domain: int, le: -1}
+    w: {domain: int}
+    c: {domain: int}
+    r: {domain: rat, gt: 0}
+    f: {domain: rat, ge: 0}
+  let:
+    s: {be: [$add, w, 1], domain: int, ge: 0}
+  accepts:
+    x: [[$add, [$pow, h, 2], 1], [$pow, s, 2], [$add, [$pow, c, 3], 10], [$add, [$pow, r, -2], 1], [$mul, 9, [$pow, f, 2]]]
+`;
+    const inst = instance5(text);
+    expect(run(inst, { x: [10n, 16n, 2n, 5n, 4n] })).toEqual(["h=-3", "c=-2", "r=1/2", "f=2/3"]);
+    // 15 is no square, and the reciprocal of 0 has no value.
+    expect(run(inst, { x: [10n, 15n, 2n, 1n, 4n] })).toEqual([
+      "inverse accepts.x[1] 15",
+      "inverse accepts.x[3].$add[0] 0",
+    ]);
+  });
+
+  it("checks a requirement read at the call, as membership at its operand, and stops the way there", () => {
+    // conformance/l5/call.yaml.
+    const text = `contract: {for_some: {k: {domain: int}, c: {domain: int}, w: {domain: int}, n: {domain: int}}, accepts: {x: [k, c, [$pow, w, k], [$pow, c, n]]}}`;
+    const inst = instance5(text);
+    expect(run(inst, { x: [3n, 2n, 8n, 16n] })).toEqual(["k=3", "c=2", "w=2", "n=4"]);
+    expect(run(inst, { x: [2n, 2n, 4n, 16n] })).toEqual(["membership accepts.x[2].$pow[1] 2"]);
+    expect(run(inst, { x: [3n, 1n, 8n, 1n] })).toEqual(["membership accepts.x[3].$pow[0] 1"]);
+    // A value with no root, under a requirement that fails, is not reported: the way stops at the requirement.
+    expect(run(inst, { x: [2n, 1n, 5n, 3n] })).toEqual([
+      "membership accepts.x[2].$pow[1] 2",
+      "membership accepts.x[3].$pow[0] 1",
+    ]);
+  });
+
+  it("reports no inverse that reads a tainted value", () => {
+    // k = 5/2 fails its membership, and taints the root that reads it.
+    const text = `contract: {for_some: {k: {domain: int}, w: {domain: int, ge: 1}}, accepts: {x: [[$mul, 2, k], [$pow, w, k]]}}`;
+    expect(run(instance5(text), { x: [5n, 7n] })).toEqual(["membership for_some.k 5/2"]);
+    expect(run(instance5(text), { x: [4n, 7n] })).toEqual(["inverse accepts.x[1] 7"]);
+  });
+
+  it("agrees with forward evaluation of the witness it gives, for any contract L5 solves", async () => {
+    let powers = 0;
+    await fc.assert(
+      fc.property(fc.oneof(arbL5CaseText, arbL4CaseText), (text) => {
+        const r = tryResolvePublic(text);
+        fc.pre(r !== undefined);
+        const t = compile(r, L5);
+        fc.pre(t.determination.outcome === "solvable");
+        const params = firstValues(r);
+        const o = instantiate(t, params);
+        fc.pre(o.outcome === "instantiated");
+        const inverts = o.instance.cases.some((c) =>
+          c.bindings.some((b) => b.way.steps.some((x) => x.node.op === "$pow")),
+        );
+        for (const inv of r.invocations) {
+          const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
+          const out = invoke(o.instance, shapes);
+          if (out.outcome !== "accepted") continue;
+          if (inverts) powers++;
+          const w = out.solution.witness;
+          const ev = new Evaluator(r.system, { param: (n) => params.get(n), variable: (n) => w.get(n) });
+          for (const v of r.system.variables) expect(v.membership.contains(w.get(v.name) as Rat)).toBe(true);
+          for (const shape of r.system.accepts) {
+            shape.dims.forEach((d, i) => {
+              expect(ev.term(d)?.toString()).toBe(shapes.get(shape.name)?.[i]?.toString());
+            });
+          }
+          expect(r.system.rules.every((rule) => ev.rel(rule.rel) === true)).toBe(true);
+          for (const shape of r.system.yields) {
+            expect(out.solution.shapes.get(shape.name)?.map(String)).toEqual(shape.dims.map((d) => String(ev.term(d))));
+          }
+        }
+      }),
+      { numRuns: 400 },
+    );
+    // Calls accepted through a root or a log occur.
+    expect(powers).toBeGreaterThan(0);
+  });
+
+  it("gives back a witness chosen first, unless several cases hold, or an inversion's need fails at the call", async () => {
+    const seen = { accepted: 0, powers: 0, ambiguous: 0, needs: 0, otherCase: 0 };
+    await fc.assert(
+      fc.property(
+        arbL5CaseText,
+        fc.array(fc.integer({ min: -4, max: 6 }), { minLength: 5, maxLength: 5 }),
+        (text, xs) => {
+          const r = tryResolvePublic(text);
+          fc.pre(r !== undefined);
+          const t = compile(r, L5);
+          fc.pre(t.determination.outcome === "solvable");
+          const params = firstValues(r);
+          const o = instantiate(t, params);
+          fc.pre(o.outcome === "instantiated");
+          const s = r.system;
+          const chosen = new Map(s.variables.map((v, i) => [v.name, Rat.of(BigInt(xs[i] as number))]));
+          const ev = new Evaluator(s, { param: (n) => params.get(n), variable: (n) => chosen.get(n) });
+          fc.pre(s.variables.every((v) => v.membership.contains(chosen.get(v.name) as Rat)));
+          fc.pre(
+            s.syms.every((x) => {
+              const v = ev.sym(x.name);
+              return v !== undefined && (x.membership?.contains(v) ?? true);
+            }),
+          );
+          const dimOk = (x: Rat | undefined) => x !== undefined && Membership.INT_GE_1.contains(x);
+          const shapes = new Map(s.accepts.map((a) => [a.name, a.dims.map((dim) => ev.term(dim))]));
+          fc.pre([...shapes.values()].every((dims) => dims.every(dimOk)));
+          fc.pre(s.yields.every((y) => y.dims.every((dim) => dimOk(ev.term(dim)))));
+          fc.pre(s.rules.every((rule) => ev.rel(rule.rel) === true));
+          fc.pre(
+            [...s.implied, ...s.call].every((q) => {
+              if (!q.guards.every((g) => ev.rel(g) === true)) return true;
+              const v = ev.term(q.operand);
+              return v !== undefined && q.membership.contains(v);
+            }),
+          );
+          const out = invoke(o.instance, shapes as Map<string, Rat[]>);
+          const split = new Set(o.instance.cases.flatMap((c) => c.choices.map((x) => x.term)));
+          const needs = new Set(
+            o.instance.cases.flatMap((c) =>
+              c.bindings.flatMap((b) =>
+                b.way.steps.flatMap((x) => stepRequirements(x).map((q) => requirementAt(x, q))),
+              ),
+            ),
+          );
+          if (out.outcome === "rejected") {
+            if (out.failures.length === 1 && out.failures[0]?.check === "determinacy") {
+              // The chosen witness's case holds: so does another, and they part at a split term.
+              expect(split.has(out.failures[0]?.at ?? "")).toBe(true);
+              seen.ambiguous++;
+              return;
+            }
+            // Or an inversion's requirement, read at the call, fails: the contract can't be solved that way, in every
+            // case, or in the chosen witness's case, while every other fails, whatever it reports.
+            if (out.failures[0]?.check === "cases") expect(split.has(out.failures[0].at)).toBe(true);
+            else for (const f of out.failures) expect(`${f.check} ${needs.has(f.at)}`).toBe("membership true");
+            seen.needs++;
+            return;
+          }
+          const same = s.variables.every((v) => out.solution.witness.get(v.name)?.equals(chosen.get(v.name) as Rat));
+          if (!same) {
+            // Another case holds, and the chosen witness's fails an inversion's requirement at the call: a power
+            // whose exponent is 0 is 1 whatever its base, and the root's requirement fails.
+            expect(split.size).toBeGreaterThan(0);
+            seen.otherCase++;
+            return;
+          }
+          seen.accepted++;
+          if (o.instance.cases.some((c) => c.bindings.some((b) => b.way.steps.some((x) => x.node.op === "$pow")))) {
+            seen.powers++;
+          }
+        },
+      ),
+      { numRuns: 400 },
+    );
+    expect(seen.powers, JSON.stringify(seen)).toBeGreaterThan(0);
+    expect(seen.needs, JSON.stringify(seen)).toBeGreaterThan(0);
+  }, 60000);
 });
