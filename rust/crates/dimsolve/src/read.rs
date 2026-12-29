@@ -604,6 +604,9 @@ impl Reader {
         out
     }
 
+    /// The instances. A named instance's values are read on their own, and
+    /// their problems are the instance's, not the case's; an entry whose key
+    /// is not a name is no instance, and every problem in it is the case's.
     fn instances(
         &mut self,
         node: &Node,
@@ -612,30 +615,50 @@ impl Reader {
         let entries = self.named(node, at)?;
         let mut out = Some(Vec::new());
         for (name, path, value) in entries {
-            let values = self.named(value, &path).and_then(|vals| {
-                let vals: Vec<_> = vals
-                    .into_iter()
-                    .map(|(n, p, v)| {
-                        let num = self.number(v, &p);
-                        Some(Entry {
-                            name: n?,
-                            at: p,
-                            value: num?,
-                        })
-                    })
-                    .collect();
-                vals.into_iter().collect::<Option<Vec<_>>>()
-            });
-            match (name, values, out.as_mut()) {
-                (Some(name), Some(values), Some(out)) => out.push(Entry {
-                    name,
-                    at: path,
-                    value: Instance { values },
-                }),
-                _ => out = None,
+            match name {
+                Some(name) => {
+                    let mut own = Reader::default();
+                    let values = own.instance_values(value, &path);
+                    let values = match values {
+                        Some(values) if own.problems.is_empty() => Ok(values),
+                        _ => Err(own.problems),
+                    };
+                    if let Some(out) = out.as_mut() {
+                        out.push(Entry {
+                            name,
+                            at: path,
+                            value: Instance { values },
+                        });
+                    }
+                }
+                None => {
+                    self.instance_values(value, &path);
+                    out = None;
+                }
             }
         }
         out
+    }
+
+    /// An instance's values: a map from names to numbers.
+    fn instance_values(
+        &mut self,
+        node: &Node,
+        at: &Path,
+    ) -> Option<Vec<Entry<Rat>>> {
+        let vals: Vec<_> = self
+            .named(node, at)?
+            .into_iter()
+            .map(|(n, p, v)| {
+                let num = self.number(v, &p);
+                Some(Entry {
+                    name: n?,
+                    at: p,
+                    value: num?,
+                })
+            })
+            .collect();
+        vals.into_iter().collect()
     }
 
     fn invocations(
@@ -777,7 +800,6 @@ invocations:
         assert_eq!(
             problems(text),
             [
-                "$case.instances.i.k not_a_number",
                 "$case.invocations.v.instance syntax",
                 "$case.invocations.v.shapes.a[1] not_a_number",
                 "accepts.a[1] reserved_name",
@@ -927,11 +949,74 @@ invocations: {v: {instance: i, shapes: {x: [1, \"9007199254740993\", 90071992547
 "
             ),
             [
-                "$case.instances.i.k bound",
                 "$case.invocations.v.shapes.x[1] bound",
                 "accepts.x[1].$mul[1] bound",
                 "for_some.h.le bound",
                 "params.k.ne bound",
+            ]
+        );
+    }
+
+    fn instance_problems(
+        case: &Case,
+        name: &str,
+    ) -> Vec<String> {
+        let entry = case
+            .instances
+            .as_ref()
+            .unwrap()
+            .iter()
+            .find(|e| e.name == name)
+            .unwrap();
+        match &entry.value.values {
+            Ok(_) => vec![],
+            Err(ps) => ps.iter().map(|p| format!("{} {}", p.at, p.code)).collect(),
+        }
+    }
+
+    #[test]
+    fn an_instance_keeps_its_own_problems() {
+        let case = read_case(
+            "
+contract: {params: {k: {domain: int}}, for_some: {}, yields: {y: [k]}}
+instances:
+  ok: {k: 2}
+  word: {k: two}
+  huge: {k: \"9007199254740992\"}
+  list: [1]
+  inner: {k: [1], 1x: 2}
+",
+        )
+        .unwrap();
+        assert!(instance_problems(&case, "ok").is_empty());
+        assert_eq!(
+            instance_problems(&case, "word"),
+            ["$case.instances.word.k not_a_number"]
+        );
+        assert_eq!(
+            instance_problems(&case, "huge"),
+            ["$case.instances.huge.k bound"]
+        );
+        assert_eq!(
+            instance_problems(&case, "list"),
+            ["$case.instances.list wrong_kind"]
+        );
+        assert_eq!(
+            instance_problems(&case, "inner"),
+            [
+                "$case.instances.inner.1x syntax",
+                "$case.instances.inner.k not_a_number"
+            ]
+        );
+        // An entry whose key is not a name is no instance: its problems are
+        // the case's.
+        assert_eq!(
+            problems(
+                "contract: {params: {}, for_some: {}, yields: {y: [1]}}\ninstances: {1x: {k: two}}"
+            ),
+            [
+                "$case.instances.1x syntax",
+                "$case.instances.1x.k not_a_number"
             ]
         );
     }
@@ -968,7 +1053,7 @@ invocations: {v: {instance: i, shapes: {x: [1, \"3/2\"]}}}
         );
         assert_eq!(c.lets[1].value.be.value.to_string(), "[$mul, tile, 2]");
         let inst = &case.instances.as_ref().unwrap()[0].value;
-        assert_eq!(inst.values[0].value, Rat::from(16));
+        assert_eq!(inst.values.as_ref().unwrap()[0].value, Rat::from(16));
         assert_eq!(
             case.invocations[0].value.shapes[0].value[1],
             "3/2".parse().unwrap()

@@ -6,7 +6,10 @@
 //! [`TargetConfig`]) and its strategy sections. A [`ProcessInstance`] is a
 //! template with parameter values, checked against the parameter domain, with
 //! the determinacy conditions holding and no quotient made 0 by them
-//! ([`InstanceOutcome`]), and a section for each of the template's. Invoking an
+//! ([`InstanceOutcome`]), and a section for each of the template's. A caller's
+//! values that are not yet checked, as names and numbers or text, are
+//! [`GivenParams`]: instantiating them checks them first, and values that
+//! break the format make the instance `invalid`. Invoking an
 //! instance with a [`ProcessInvocation`], the values of the accepted shapes,
 //! gives a [`ProcessSolution`] or a [`Rejection`].
 //!
@@ -60,8 +63,13 @@ use crate::{
     expr::Rel,
     membership::Witness,
     path::Path,
+    problem::{
+        ProblemCode,
+        Problems,
+    },
     profile::Profile,
     rational::Rat,
+    resolve::param_values,
     strategy::{
         Factorization,
         factor,
@@ -372,7 +380,9 @@ impl ProcessTemplate {
     /// Instantiates the template with parameter values, by parameter
     /// (`spec/stages.md`, instantiate).
     ///
-    /// The values are checked against the parameter domain, in order: the
+    /// A value past the bound breaks the format: the instance is invalid,
+    /// with `bound` at `$values.<name>` for each such value. Otherwise the
+    /// values are checked against the parameter domain, in order: the
     /// memberships, by name; the rules over parameters alone, by name; the
     /// declared requirements over parameters alone, by name; then every implied
     /// rule and the bound of every parameter-time term, by path, a term's bound
@@ -383,12 +393,12 @@ impl ProcessTemplate {
     /// When the determination is solvable, every determinacy condition is
     /// checked next, none left out by pruning: the requirements of inversions,
     /// and the block conditions, each of which must be nonsingular. When some
-    /// fail, the instance is undetermined, and the variables left free are
+    /// fail, the instance is unsolvable, and the variables left free are
     /// those whose defining equation or block needs one that fails, and those
     /// defined from them, directly or not. Last, the value each quotient must
     /// take where its divisor is solved for, where the parameters give it: when
-    /// one is 0, the instance is vacuous, at the first such quotient in path
-    /// order.
+    /// one is 0, the instance is refused as vacuous, at the first such
+    /// quotient in path order.
     ///
     /// An instantiated instance has a section for each of the template's: a
     /// strategy that factors blocks factors them here ([`InstanceSection`]).
@@ -399,6 +409,7 @@ impl ProcessTemplate {
     ///     process::{
     ///         InstanceOutcome,
     ///         ProcessTemplate,
+    ///         Refusal,
     ///         TargetConfig,
     ///     },
     ///     rational::Rat,
@@ -415,8 +426,16 @@ impl ProcessTemplate {
     /// let t = ProcessTemplate::compile(case.contract, system, &implemented_profile(), TargetConfig::default());
     /// let outcome = |tile: i64, k: i64| t.instantiate(vec![Rat::from(tile), Rat::from(k)]);
     /// assert!(matches!(outcome(4, 3), InstanceOutcome::Instantiated(_)));
-    /// assert_eq!(outcome(0, 3), InstanceOutcome::Undetermined { free: vec!["h".into()] });
-    /// assert!(matches!(outcome(4, 0), InstanceOutcome::Vacuous { at } if at.to_string() == "rules.ratio.$eq[0]"));
+    /// assert_eq!(outcome(0, 3), InstanceOutcome::Unsolvable { free: vec!["h".into()] });
+    /// assert!(matches!(
+    ///     outcome(4, 0),
+    ///     InstanceOutcome::Refused(Refusal::Vacuous { at }) if at.to_string() == "rules.ratio.$eq[0]"
+    /// ));
+    /// let huge: Rat = "9007199254740992".parse().unwrap();
+    /// let InstanceOutcome::Invalid { problems } = t.instantiate(vec![huge, Rat::from(3)]) else {
+    ///     panic!()
+    /// };
+    /// assert_eq!(problems.iter().next().unwrap().at.to_string(), "$values.tile");
     /// ```
     ///
     /// # Panics
@@ -432,15 +451,24 @@ impl ProcessTemplate {
             sys.params.len(),
             "one value for each parameter"
         );
+        let mut problems = Problems::default();
+        for (p, v) in sys.params.iter().zip(&values) {
+            if !v.is_bounded() {
+                problems.add(Path::value(&p.name), ProblemCode::Bound);
+            }
+        }
+        if !problems.is_empty() {
+            return InstanceOutcome::Invalid { problems };
+        }
         if let Some(refusal) = self.refusal(&values) {
             return InstanceOutcome::Refused(refusal);
         }
         if let Determination::Solvable(reference) = &self.determination {
             if let Some(free) = undetermined_under(sys, reference, &values) {
-                return InstanceOutcome::Undetermined { free };
+                return InstanceOutcome::Unsolvable { free };
             }
             if let Some(at) = vacuous_under(sys, reference, &values) {
-                return InstanceOutcome::Vacuous { at };
+                return InstanceOutcome::Refused(Refusal::Vacuous { at });
             }
         }
         let sections = self
@@ -453,6 +481,65 @@ impl ProcessTemplate {
             params: values,
             sections,
         })
+    }
+
+    /// Instantiates the template with a caller's values, not yet checked
+    /// (`spec/format.md`, `instances`). They are checked as a case's
+    /// instance is: first each value, which must be a number, within the
+    /// bound (`not_a_number`, `bound`, at the value); then, when every value
+    /// is one, their names, which must be the parameters, each once
+    /// (`given_mismatch`, at an unknown name's value, or at the values as a
+    /// whole for a parameter missing). Values with problems make the instance
+    /// invalid, with them as its report; values without are instantiated, as
+    /// [`instantiate`](ProcessTemplate::instantiate) does.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::implemented_profile,
+    ///     process::{
+    ///         GivenParams,
+    ///         GivenValue,
+    ///         InstanceOutcome,
+    ///         ProcessTemplate,
+    ///         TargetConfig,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {tile: {domain: int_ge_1}}, for_some: {h: {domain: int}}, accepts: {a: [[$mul, h, tile]]}}
+    /// instances: {}",
+    /// )
+    /// .unwrap();
+    /// let system = resolve_case(&case).unwrap().system;
+    /// let t = ProcessTemplate::compile(case.contract, system, &implemented_profile(), TargetConfig::default());
+    /// let problems = |given: &GivenParams| match t.instantiate_given(given) {
+    ///     InstanceOutcome::Invalid { problems } => problems
+    ///         .iter()
+    ///         .map(|p| format!("{} {}", p.at, p.code))
+    ///         .collect(),
+    ///     _ => vec![],
+    /// };
+    /// let ok = GivenParams::of([("tile", GivenValue::Text("4".into()))]);
+    /// assert!(matches!(t.instantiate_given(&ok), InstanceOutcome::Instantiated(_)));
+    /// let word = GivenParams::of([("tile", GivenValue::Text("four".into()))]);
+    /// assert_eq!(problems(&word), ["$values.tile not_a_number"]);
+    /// let typo = GivenParams::of([("tlie", GivenValue::Number(Rat::from(4)))]);
+    /// assert_eq!(
+    ///     problems(&typo),
+    ///     ["$values given_mismatch", "$values.tlie given_mismatch"]
+    /// );
+    /// ```
+    pub fn instantiate_given(
+        &self,
+        given: &GivenParams,
+    ) -> InstanceOutcome<'_> {
+        match given.checked(&self.system) {
+            Ok(values) => self.instantiate(values),
+            Err(problems) => InstanceOutcome::Invalid { problems },
+        }
     }
 
     /// The reference strategy's plan: the template's section when it keeps
@@ -593,6 +680,12 @@ pub enum Refusal {
         /// Where.
         at: Path,
     },
+    /// No input can be accepted under the values: a quotient whose divisor
+    /// is solved for must take the value 0.
+    Vacuous {
+        /// The quotient's term path; for information only.
+        at: Path,
+    },
 }
 
 impl fmt::Display for Refusal {
@@ -604,30 +697,116 @@ impl fmt::Display for Refusal {
             Refusal::Membership { at, value } => write!(f, "{value} breaks the membership at {at}"),
             Refusal::Rule { at } => write!(f, "the rule {at} is false"),
             Refusal::Bound { at } => write!(f, "the value of {at} is past the bound"),
+            Refusal::Vacuous { at } => {
+                write!(f, "no input can be accepted: the quotient {at} must be 0")
+            }
         }
     }
 }
 
-/// An instance's outcome.
+/// An instance's outcome (`spec/format.md`, An instance's outcome). Its class,
+/// the variant, is the strict outcome; what a variant holds is its report.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InstanceOutcome<'t> {
-    /// The values are in the parameter domain.
+    /// The values are in the parameter domain, and the accepted shapes
+    /// determine every variable under them.
     Instantiated(ProcessInstance<'t>),
-    /// They are not.
+    /// The values break the format: a parameter missing or unknown, a value
+    /// that isn't a number, or one past the bound.
+    Invalid {
+        /// The problems, each at a path inside the values: ordered by `at`,
+        /// then by code. Never empty.
+        problems: Problems,
+    },
+    /// Legal values that the contract rules out: outside the parameter
+    /// domain, or vacuous.
     Refused(Refusal),
-    /// They are, but a determinacy condition fails under them: the accepted
-    /// shapes don't determine some variables.
-    Undetermined {
+    /// Legal values, consistent with the contract, for which the profile
+    /// gives no solver: a determinacy condition fails under them, so the
+    /// accepted shapes don't determine some variables.
+    Unsolvable {
         /// The public variables left free, by name, sorted: empty when every
         /// variable left free is internal.
         free: Vec<String>,
     },
-    /// No input can be accepted under them: a quotient whose divisor is
-    /// solved for must take the value 0.
-    Vacuous {
-        /// The quotient's term path; for information only.
-        at: Path,
-    },
+}
+
+/// What a caller gives for a parameter, not yet checked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GivenValue {
+    /// A number. It must be within the bound.
+    Number(Rat),
+    /// Text, read as a number atom (`spec/format.md`, Numbers): an integer,
+    /// or `p/q`. Anything else is `not_a_number`.
+    Text(String),
+}
+
+/// A caller's parameter values, not yet checked: each named, at a path, with
+/// the path of the values as a whole, at which a missing parameter is
+/// reported. [`ProcessTemplate::instantiate_given`] checks them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GivenParams {
+    /// The values as a whole.
+    pub at: Path,
+    /// Each value: its name, its path and what is given, in the caller's
+    /// order.
+    pub values: Vec<(String, Path, GivenValue)>,
+}
+
+impl GivenParams {
+    /// Named values, at `$values`, each at `$values.<name>`.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     process::{
+    ///         GivenParams,
+    ///         GivenValue,
+    ///     },
+    ///     rational::Rat,
+    /// };
+    ///
+    /// let given = GivenParams::of([("k", GivenValue::Number(Rat::from(2)))]);
+    /// assert_eq!(given.at.to_string(), "$values");
+    /// assert_eq!(given.values[0].1.to_string(), "$values.k");
+    /// ```
+    pub fn of<N: Into<String>>(values: impl IntoIterator<Item = (N, GivenValue)>) -> GivenParams {
+        GivenParams {
+            at: Path::values(),
+            values: values
+                .into_iter()
+                .map(|(n, v)| {
+                    let name = n.into();
+                    let at = Path::value(&name);
+                    (name, at, v)
+                })
+                .collect(),
+        }
+    }
+
+    /// The values, by parameter: each value checked, then, when every one is
+    /// a number within the bound, the names.
+    fn checked(
+        &self,
+        sys: &System,
+    ) -> Result<Vec<Rat>, Problems> {
+        let mut problems = Problems::default();
+        let mut numbers = Vec::new();
+        for (name, at, value) in &self.values {
+            let n = match value {
+                GivenValue::Number(n) => Some(n.clone()),
+                GivenValue::Text(t) => t.parse::<Rat>().ok(),
+            };
+            match n {
+                None => problems.add(at.clone(), ProblemCode::NotANumber),
+                Some(n) if !n.is_bounded() => problems.add(at.clone(), ProblemCode::Bound),
+                Some(n) => numbers.push((name.as_str(), at, n)),
+            }
+        }
+        if !problems.is_empty() {
+            return Err(problems);
+        }
+        param_values(sys, &self.at, numbers.iter().map(|(n, p, v)| (*n, *p, v)))
+    }
 }
 
 /// The variables a reference leaves free under parameter values: those whose
@@ -742,7 +921,7 @@ impl<'t> InstanceSection<'t> {
     /// coefficients fail a check or are singular under them, is left to
     /// elimination at the call, which meets the same failure there. An
     /// instantiated instance has none: a parameter-time check that fails
-    /// refuses it, and a singular block condition leaves it undetermined.
+    /// refuses it, and a singular block condition leaves it unsolvable.
     fn instantiate(
         sys: &System,
         params: &[Rat],
@@ -1474,14 +1653,15 @@ contract:
     ) -> String {
         match t.instantiate(values.iter().map(|v| Rat::from(*v)).collect()) {
             InstanceOutcome::Instantiated(_) => "instantiated".to_string(),
+            InstanceOutcome::Refused(Refusal::Vacuous { at }) => format!("vacuous {at}"),
             InstanceOutcome::Refused(r) => format!("refused: {r}"),
-            InstanceOutcome::Undetermined { free } => format!("undetermined {}", free.join(" ")),
-            InstanceOutcome::Vacuous { at } => format!("vacuous {at}"),
+            InstanceOutcome::Unsolvable { free } => format!("unsolvable {}", free.join(" ")),
+            InstanceOutcome::Invalid { problems } => format!("invalid {problems:?}"),
         }
     }
 
     #[test]
-    fn an_instance_that_frees_only_internal_variables_is_undetermined() {
+    fn an_instance_that_frees_only_internal_variables_is_unsolvable() {
         // u is named in no dim, so it is internal: k = 0 frees it alone.
         let (t, _) = template(
             "
@@ -1496,7 +1676,7 @@ instances: {}
         assert_eq!(instance_outcome(&t, &[2]), "instantiated");
         assert!(matches!(
             t.instantiate(vec![Rat::from(0)]),
-            InstanceOutcome::Undetermined { free } if free.is_empty()
+            InstanceOutcome::Unsolvable { free } if free.is_empty()
         ));
     }
 
@@ -1515,7 +1695,7 @@ instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[2]), "instantiated");
-        assert_eq!(instance_outcome(&t, &[0]), "undetermined h");
+        assert_eq!(instance_outcome(&t, &[0]), "unsolvable h");
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
             panic!()
         };
@@ -1645,7 +1825,7 @@ contract:
     }
 
     #[test]
-    fn undetermined_instances_free_what_is_defined_from_them() {
+    fn unsolvable_instances_free_what_is_defined_from_them() {
         // h needs tile; n is defined from h by a rule, and m from n by
         // inversion; b needs nothing. n and m are marked public, so that
         // `free` lists them.
@@ -1660,11 +1840,11 @@ instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
-        assert_eq!(instance_outcome(&t, &[0, 1]), "undetermined h m n");
+        assert_eq!(instance_outcome(&t, &[0, 1]), "unsolvable h m n");
         // k = 0: the quotient must be 0, so no input is accepted.
         assert_eq!(instance_outcome(&t, &[1, 0]), "vacuous rules.ratio.$eq[0]");
         // The determinacy condition is checked first.
-        assert_eq!(instance_outcome(&t, &[0, 0]), "undetermined h m n");
+        assert_eq!(instance_outcome(&t, &[0, 0]), "unsolvable h m n");
     }
 
     #[test]
@@ -1697,12 +1877,12 @@ instances: {}
 ";
 
     #[test]
-    fn a_block_condition_makes_an_instance_undetermined() {
+    fn a_block_condition_makes_an_instance_unsolvable() {
         // blocks.yaml: where k is -1, a[0] and a[1] are singular; n is
         // defined from h and w, and s and t from n.
         let (t, _) = template(BLOCKS);
         assert_eq!(instance_outcome(&t, &[2]), "instantiated");
-        assert_eq!(instance_outcome(&t, &[-1]), "undetermined h n s t w");
+        assert_eq!(instance_outcome(&t, &[-1]), "unsolvable h n s t w");
         // A block whose determinant is a nonzero constant is no condition,
         // whatever k is; one over constants alone never is.
         let (t, _) = template(
@@ -1730,9 +1910,9 @@ instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
-        assert_eq!(instance_outcome(&t, &[-1, 1]), "undetermined h w");
-        assert_eq!(instance_outcome(&t, &[1, 0]), "undetermined u z");
-        assert_eq!(instance_outcome(&t, &[-1, 0]), "undetermined h u w z");
+        assert_eq!(instance_outcome(&t, &[-1, 1]), "unsolvable h w");
+        assert_eq!(instance_outcome(&t, &[1, 0]), "unsolvable u z");
+        assert_eq!(instance_outcome(&t, &[-1, 0]), "unsolvable h u w z");
     }
 
     #[test]
@@ -1776,7 +1956,7 @@ instances: {}
 ",
         );
         assert_eq!(t.template().determinacy.as_ref().map(Vec::len), Some(1));
-        assert_eq!(instance_outcome(&t, &[-1]), "undetermined h w");
+        assert_eq!(instance_outcome(&t, &[-1]), "unsolvable h w");
         assert_eq!(instance_outcome(&t, &[1]), "instantiated");
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(1)]) else {
             panic!()
@@ -2016,7 +2196,7 @@ contract:
         let params: Vec<Rat> = resolved
             .instances
             .as_ref()
-            .map(|list| list[0].values.clone())
+            .map(|list| list[0].values.clone().unwrap())
             .unwrap_or_default();
         let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
             return Ok(());
@@ -2191,7 +2371,10 @@ contract:
         let Determination::Solvable(reference) = t.determination() else {
             return Ok(());
         };
-        let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+        let params = resolved.instances.as_ref().unwrap()[0]
+            .values
+            .clone()
+            .unwrap();
         let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
             return Ok(());
         };
@@ -2255,7 +2438,188 @@ contract:
         Ok(())
     }
 
+    /// A contract with three parameters, for the laws over given values.
+    const GIVEN: &str = "
+contract:
+  params: {k: {domain: int}, s: {domain: rat}, tile: {domain: int_ge_1}}
+  for_some: {h: {domain: int}}
+  accepts: {a: [[$mul, h, tile], [$add, h, k]]}
+  yields: {y: [[$mul, s, h]]}
+";
+
+    /// Given values, as a case writes them and as a caller gives them. The
+    /// generators are in a module of their own, where proptest's `Strategy`
+    /// is the one in scope.
+    mod given {
+        use proptest::prelude::*;
+
+        use crate::{
+            process::GivenValue,
+            rational::Rat,
+        };
+
+        /// One given value, as a case writes it and as a caller gives it.
+        #[derive(Clone, Debug)]
+        pub(super) enum Written {
+            Int(i64),
+            Ratio(i64, i64),
+            Word,
+            Huge,
+        }
+
+        impl Written {
+            pub(super) fn yaml(&self) -> String {
+                match self {
+                    Written::Int(i) => i.to_string(),
+                    Written::Ratio(n, d) => format!("\"{n}/{d}\""),
+                    Written::Word => "two".into(),
+                    Written::Huge => "\"9007199254740992\"".into(),
+                }
+            }
+
+            pub(super) fn given(&self) -> GivenValue {
+                match self {
+                    Written::Int(i) => GivenValue::Number(Rat::from(*i)),
+                    Written::Ratio(n, d) => GivenValue::Text(format!("{n}/{d}")),
+                    Written::Word => GivenValue::Text("two".into()),
+                    Written::Huge => GivenValue::Number("9007199254740992".parse().unwrap()),
+                }
+            }
+        }
+
+        pub(super) fn written() -> impl Strategy<Value = Written> {
+            prop_oneof![
+                6 => (-3i64..6).prop_map(Written::Int),
+                2 => (-5i64..6, 1i64..4).prop_map(|(n, d)| Written::Ratio(n, d)),
+                1 => Just(Written::Word),
+                1 => Just(Written::Huge),
+            ]
+        }
+
+        /// Named given values: each of the parameters, or a name that is not
+        /// one, present or not, in any order.
+        pub(super) fn given_values() -> impl Strategy<Value = Vec<(&'static str, Written)>> {
+            let names = ["k", "s", "tile", "tlie"];
+            (
+                proptest::collection::vec((any::<bool>(), written()), 4),
+                Just(names.to_vec()).prop_shuffle(),
+                0usize..4,
+            )
+                .prop_map(move |(each, order, extra)| {
+                    order
+                        .into_iter()
+                        .zip(each)
+                        .filter(|(n, (keep, _))| *keep && (*n != "tlie" || extra == 0))
+                        .map(|(n, (_, w))| (n, w))
+                        .collect()
+                })
+        }
+    }
+
+    use given::given_values;
+
+    fn outcome_printed(o: &InstanceOutcome<'_>) -> String {
+        match o {
+            InstanceOutcome::Instantiated(i) => format!("instantiated {:?}", i.params()),
+            InstanceOutcome::Invalid { problems } => {
+                let ps: Vec<String> = problems
+                    .iter()
+                    .map(|p| format!("{} {}", p.at, p.code))
+                    .collect();
+                format!("invalid {ps:?}")
+            }
+            InstanceOutcome::Refused(r) => format!("refused {r:?}"),
+            InstanceOutcome::Unsolvable { free } => format!("unsolvable {free:?}"),
+        }
+    }
+
+    #[test]
+    fn given_values_are_checked_before_the_parameter_domain() {
+        let (t, _) = template(&format!("{GIVEN}instances: {{}}"));
+        let r = |given: Vec<(&str, GivenValue)>| {
+            outcome_printed(&t.instantiate_given(&GivenParams::of(given)))
+        };
+        let n = |i: i64| GivenValue::Number(Rat::from(i));
+        assert_eq!(
+            r(vec![
+                ("tile", n(4)),
+                ("s", GivenValue::Text("1/2".into())),
+                ("k", n(2))
+            ]),
+            format!(
+                "instantiated {:?}",
+                [Rat::from(2), "1/2".parse::<Rat>().unwrap(), Rat::from(4)]
+            )
+        );
+        assert_eq!(
+            r(vec![("k", n(2)), ("s", n(1)), ("tile", n(0))]),
+            format!(
+                "refused {:?}",
+                Refusal::Membership {
+                    at: Path::value("tile"),
+                    value: Rat::from(0)
+                }
+            )
+        );
+        assert_eq!(
+            r(vec![("k", GivenValue::Text("2.5".into())), ("s", n(1))]),
+            "invalid [\"$values.k not_a_number\"]"
+        );
+        assert_eq!(
+            r(vec![("k", n(2)), ("tile", n(4))]),
+            "invalid [\"$values given_mismatch\"]"
+        );
+        assert_eq!(
+            r(vec![("k", n(2)), ("s", n(1)), ("tile", n(4)), ("j", n(1))]),
+            "invalid [\"$values.j given_mismatch\"]"
+        );
+        // A value past the bound is invalid through either door.
+        let huge: Rat = "-9007199254740992".parse().unwrap();
+        assert_eq!(
+            outcome_printed(&t.instantiate(vec![Rat::from(2), huge.clone(), Rat::from(4)])),
+            "invalid [\"$values.s bound\"]"
+        );
+        assert_eq!(
+            r(vec![
+                ("k", n(2)),
+                ("s", GivenValue::Number(huge)),
+                ("tile", n(4))
+            ]),
+            "invalid [\"$values.s bound\"]"
+        );
+    }
+
     proptest! {
+        /// An instance's values give the same outcome, problems and all, as a
+        /// case's instance, read and resolved, and as a caller's
+        /// [`GivenParams`] at the instance's path; and a caller's values in
+        /// the parameter domain, by name in any order, give the outcome of
+        /// the same values by parameter.
+        #[test]
+        fn a_case_s_instance_and_a_caller_s_values_agree(given in given_values()) {
+            let entries: Vec<String> = given.iter().map(|(n, w)| format!("{n}: {}", w.yaml())).collect();
+            let text = format!("{GIVEN}instances: {{i: {{{}}}}}\n", entries.join(", "));
+            let (t, resolved) = template(&text);
+            let instance = &resolved.instances.as_ref().unwrap()[0];
+            let from_case = match &instance.values {
+                Ok(values) => t.instantiate(values.clone()),
+                Err(problems) => InstanceOutcome::Invalid { problems: problems.clone() },
+            };
+            let at = Path::case().key("instances").key("i");
+            let caller = GivenParams {
+                values: given.iter().map(|(n, w)| (n.to_string(), at.key(n), w.given())).collect(),
+                at,
+            };
+            prop_assert_eq!(outcome_printed(&from_case), outcome_printed(&t.instantiate_given(&caller)), "{}", text);
+            if let Ok(values) = &instance.values {
+                let at_values = GivenParams::of(given.iter().map(|(n, w)| (*n, w.given())));
+                prop_assert_eq!(
+                    outcome_printed(&t.instantiate_given(&at_values)),
+                    outcome_printed(&t.instantiate(values.clone()))
+                );
+            }
+        }
+
         /// A solve agrees with forward evaluation of its witness: every accepted dim gives back its given value,
         /// every rule holds, every membership holds, and the yields are the solution's.
         #[test]
@@ -2358,7 +2722,7 @@ contract:
             let Determination::Solvable(reference) = t.determination() else {
                 return Err(TestCaseError::fail(format!("not solvable: {text}")));
             };
-            let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+            let params = resolved.instances.as_ref().unwrap()[0].values.clone().unwrap();
             let InstanceOutcome::Instantiated(_) = t.instantiate(params.clone()) else {
                 prop_assert!(params[0].is_zero(), "{}", text);
                 return Ok(());

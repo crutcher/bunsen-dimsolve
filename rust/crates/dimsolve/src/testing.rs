@@ -593,7 +593,10 @@ mod tests {
                         .filter(|b| b.unknowns.iter().any(|u| matches!(u, Unknown::Part(..))))
                         .count();
                     // The given values of a witness, invoked.
-                    let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+                    let params = resolved.instances.as_ref().unwrap()[0]
+                        .values
+                        .clone()
+                        .unwrap();
                     let witness: Vec<Rat> = [7, 13, 29].into_iter().map(Rat::from).collect();
                     let mut ev = Evaluator::with_witness(&sys, &params, &witness);
                     let dims = sys.accepts[0]
@@ -663,7 +666,10 @@ mod tests {
                 }
             }
             // The given values of a witness, invoked.
-            let params = resolved.instances.as_ref().unwrap()[0].values.clone();
+            let params = resolved.instances.as_ref().unwrap()[0]
+                .values
+                .clone()
+                .unwrap();
             let witness: Vec<Rat> = (1..=4).map(Rat::from).collect();
             let mut ev = Evaluator::with_witness(&sys, &params, &witness);
             let Some(dims) = sys.accepts[0]

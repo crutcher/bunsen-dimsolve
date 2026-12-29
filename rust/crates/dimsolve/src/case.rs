@@ -5,10 +5,15 @@
 //! number, and every name is a name. Nothing here knows what a name refers to:
 //! that is resolve's. Every item keeps its [`Path`], so a later stage reports
 //! at a path into the case (`spec/stages.md`, rule 4).
+//!
+//! An [`Instance`]'s values are its caller's, so read keeps the problems in
+//! them with the instance, not the case (`spec/format.md`, `instances`): an
+//! instance read with problems holds them in place of its values.
 
 use crate::{
     expr::Expr,
     path::Path,
+    problem::Problems,
     rational::Rat,
 };
 
@@ -116,11 +121,13 @@ pub struct RequireDecl {
     pub membership: MembershipDecl,
 }
 
-/// An instance: a value for each parameter.
+/// An instance: a value for each parameter, or the problems read found in
+/// them, each at a path inside the instance.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Instance {
-    /// The values, in document order.
-    pub values: Vec<Entry<Rat>>,
+    /// The values, in document order; or the instance's own problems, when
+    /// read found some.
+    pub values: Result<Vec<Entry<Rat>>, Problems>,
 }
 
 /// An invocation: its instance, and the values of the accepted shapes.

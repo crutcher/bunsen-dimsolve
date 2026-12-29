@@ -140,9 +140,10 @@ impl Doc {
 
     /// The document with the parts that are never compared left out: keys
     /// starting with `x_`, the parts that are for information only (a
-    /// `beyond_profile` determination's `needs` and `at`, a `vacuous`
-    /// instance's `at`), and the parts a missing guarantee doesn't cover,
-    /// among them the determination's `cases`, which only `stages` covers.
+    /// `beyond_profile` determination's `needs` and `at`, a vacuous refusal's
+    /// `at`), and the parts a missing guarantee doesn't cover: without
+    /// `diagnostics`, every report, an instance's whatever its class; without
+    /// `stages`, the determination's `cases`.
     ///
     /// ```
     /// use std::collections::BTreeSet;
@@ -204,11 +205,17 @@ impl Doc {
                     other => other,
                 },
                 "instances" => each_entry(&value, |inst| {
+                    // The class is strict; the rest is the report, and a
+                    // vacuous refusal's `at` is for information only.
                     let outcome = inst.get("outcome").and_then(Doc::as_str).unwrap_or("");
+                    let vacuous = inst.get("check").and_then(Doc::as_str) == Some("vacuous");
                     drop_keys(inst, |k| match outcome {
-                        "vacuous" => k == "at",
-                        "refused" => !diagnostics && matches!(k, "check" | "at" | "value"),
-                        "undetermined" => !diagnostics && k == "free",
+                        "invalid" => !diagnostics && k == "problems",
+                        "refused" => {
+                            (vacuous && k == "at")
+                                || (!diagnostics && matches!(k, "check" | "at" | "value"))
+                        }
+                        "unsolvable" => !diagnostics && k == "free",
                         _ => false,
                     })
                 }),
@@ -597,8 +604,10 @@ determination: {outcome: beyond_profile, needs: {level: L1, extensions: []}, at:
 template:
   implied: [{at: a, membership: {domain: int}, pruned: true}]
 instances:
-  v: {outcome: vacuous, at: \"rules.r.$eq[0]\"}
+  v: {outcome: refused, check: vacuous, at: \"rules.r.$eq[0]\"}
   r: {outcome: refused, check: rule, at: rules.r}
+  i: {outcome: invalid, problems: [{at: $case.instances.i, code: given_mismatch}]}
+  u: {outcome: unsolvable, free: [h]}
 invocations:
   j: {outcome: rejected, failures: [{check: rule, at: x}]}
 ",
@@ -613,8 +622,10 @@ determination: {outcome: beyond_profile}
 template:
   implied: [{at: a, membership: {domain: int}}]
 instances:
-  v: {outcome: vacuous}
+  v: {outcome: refused}
   r: {outcome: refused}
+  i: {outcome: invalid}
+  u: {outcome: unsolvable}
 invocations:
   j: {outcome: rejected}
 ",
@@ -633,5 +644,10 @@ invocations:
                 .is_some()
         );
         assert!(full.get("determination").unwrap().get("at").is_none());
+        let instances = full.get("instances").unwrap();
+        let v = instances.get("v").unwrap();
+        assert!(v.get("check").is_some() && v.get("at").is_none());
+        assert!(instances.get("i").unwrap().get("problems").is_some());
+        assert!(instances.get("u").unwrap().get("free").is_some());
     }
 }

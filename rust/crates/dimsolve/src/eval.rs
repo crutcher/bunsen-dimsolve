@@ -2378,7 +2378,7 @@ instances: {i: {t: 1}}",
             let params: Vec<Rat> = resolved
                 .instances
                 .as_ref()
-                .map(|list| list[0].values.clone())
+                .map(|list| list[0].values.clone().unwrap())
                 .unwrap_or_default();
             for inv in &resolved.invocations {
                 let mut ev = Evaluator::with_call(&sys, &params, CallInputs { givens: &inv.shapes, defs: &r.defs });
