@@ -1,0 +1,114 @@
+:root {
+  --ds-ok: #1f9aa0;
+  --ds-up: #b38f00;
+  --ds-no: #d23f28;
+}
+.dark {
+  --ds-ok: #4fc1c6;
+  --ds-up: #f7e463;
+  --ds-no: #ff7b66;
+}
+/* Rules on the left, the corpus's examples on the right. */
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 28px;
+  align-items: start;
+  margin: 24px 0;
+}
+.split > * {
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.VPDoc:has(.split) .container,
+.VPDoc:has(.split) .content-container {
+  max-width: 1180px !important;
+}
+.snippet {
+  margin: 0 0 16px;
+  border: 1px solid var(--vp-c-divider);
+  border-inline-start: 5px solid var(--v);
+  border-radius: 8px;
+  background: var(--vp-code-block-bg);
+  overflow: hidden;
+}
+.snippet.ok { --v: var(--ds-ok); }
+.snippet.up { --v: var(--ds-up); }
+.snippet.no { --v: var(--ds-no); }
+.snippet pre {
+  margin: 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.snippet pre code {
+  font-family: var(--vp-font-family-mono);
+}
+.snippet .k { color: var(--vp-c-brand-1); }
+.snippet .s { color: var(--ds-up); }
+.snippet .o { color: var(--ds-no); }
+.snippet .c { color: var(--vp-c-text-3); font-style: italic; }
+.snippet figcaption {
+  padding: 8px 16px 10px;
+  border-top: 1px solid var(--vp-c-divider);
+  font-size: 14.5px;
+}
+.snippet .verdict {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+}
+.snippet .verdict b {
+  color: var(--v);
+  font-family: var(--vp-font-family-mono);
+}
+.snippet .file {
+  color: var(--vp-c-text-3);
+  font-size: 13px;
+  font-family: var(--vp-font-family-mono);
+}
+.snippet .calls {
+  margin: 6px 0 0;
+  padding-inline-start: 18px;
+  font-size: 13.5px;
+}
+.snippet .calls li {
+  margin: 0;
+}
+.snippet .calls span {
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-mono);
+}
+.snippet .say > :first-child {
+  margin-top: 6px;
+}
+.snippet .say > :last-child {
+  margin-bottom: 0;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 14px;
+  color: var(--vp-c-text-2);
+}
+.legend span::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--v);
+  margin-inline-end: 6px;
+  vertical-align: -1px;
+}
+.legend .ok { --v: var(--ds-ok); }
+.legend .up { --v: var(--ds-up); }
+.legend .no { --v: var(--ds-no); }
