@@ -415,15 +415,16 @@ Class F of #3, and constant powers: `$pow`, inverted by exact roots and exact di
 | Extension | Requires | Adds | Issue |
 |----|----|----|----|
 | `monomial` | L2 | Simultaneous systems of pure products, quotients and constant powers of unknowns (class D), solved as linear systems over prime valuations. Never mixed with `$add` in one block. | #3 |
-| `latent` | L2 | Internal `for_some` variables the rounds leave unbound, below: nodes over them sealed by known values, the non-escape rule, and the existence of their values, decided at compile time for sealed products. A public variable still needs L1 or L2 determinacy. | #5 |
+| `latent` | L2 | Internal `for_some` variables the rounds leave unbound, below: nodes over them sealed by known values, the non-escape rule, and the existence of their values, decided at compile time for sealed products, shared or not, and for sealed affine nodes whose bounds can't bind or whose lower bounds bind. A public variable still needs L1 or L2 determinacy. | #5 |
 | `propagate` | L1 | Interval × congruence (stride-interval) propagation over the parts the accepted shapes do not determine: a sound, incomplete forward and backward sweep. | #6 |
 | `symbolic` | L2 | Observed shapes that are themselves expressions: affine unification over ℚ, and Hermite normal form with integrality. | #6 |
 
 **Open:**
 
 - whether `monomial` is worth committing to at all (#3);
-- which existence projections `latent` admits beyond products and sealed affine nodes: affine systems over shared
-  internal variables, by Hermite normal form, and sealed affine nodes whose bounds bind (#5);
+- which existence projections `latent` admits beyond these: affine systems over shared internal variables, by
+  Hermite normal form; products that share variables with no private one; and sealed affine nodes with an upper
+  bound that binds, or coefficients of both signs (#5);
 - whether `propagate` needs a relational domain alongside stride-intervals (#6).
 
 ### `latent`
@@ -455,33 +456,50 @@ bind needs no extension.
   its value: the determination is `undetermined`, and its `free` lists these internal variables, with any public
   variables left free.
 - **Existence.** Each internal variable left unbound must have a value, given the sealed values. That is decided at
-  compile time, as a requirement on each sealed node: a membership at its path, which its value must be in. A
-  **sealed product** is a sealed node whose definition is the product of internal variables, each occurring once,
-  each left unbound by the rounds, and each read, when a node is sealed, by no other sealed node. Its values are the
-  products of its variables' values:
+  compile time, as a requirement on each sealed node: a membership at its path, which its value must be in.
+
+  A **sealed product** is a sealed node whose definition is the product of internal variables, each occurring once,
+  and each left unbound by the rounds. Its own values are the products of its variables' values:
   - when each variable's membership is `{domain: int, ge: 1}`, every integer at or above 1: the requirement is
     `{domain: int, ge: 1}`;
   - when each is `{domain: int, ge: 1}` or `{domain: rat, gt: 0}`, and one at least is the second, every positive
     rational: the requirement is `{domain: rat, gt: 0}`.
 
-  A membership that sets more, such as an upper limit or a residue, isn't one of these.
+  A membership that sets more, such as an upper limit or a residue, isn't one of these. A variable of a sealed
+  product may be read by other sealed nodes, when they are sealed products too, when its membership is
+  `{domain: int, ge: 1}`, and when each of those products has a **private** variable, one that no other sealed node
+  reads. Each node's requirement is then its own, as above, and holds of all of them at once: with every shared
+  variable 1, each node's value is the product of its private variables. So with `a: [$mul, gh, gw]` and
+  `c: [$mul, gh, gd]`, all `{domain: int, ge: 1}`, `a` and `c` each require `{domain: int, ge: 1}`. Where a product
+  has no private variable, as `c: [$mul, gh, gw, gd]` beside `a: [$mul, gh, gw]` (`c` must be a multiple of `a`), or
+  a shared variable is rational, the nodes' values are tied, and no requirement at one path describes them.
 
   A **sealed affine node** is a sealed node whose definition, through syms, is `a₁·h₁ + … + aₙ·hₙ + b`: internal
   variables `hᵢ`, each occurring once, each left unbound by the rounds, and each read, when a node is sealed, by no
   other sealed node; and constant integers `aᵢ ≠ 0` and `b`. Each variable's membership is `{domain: int}` with at
-  most a `ge` and a `le`, and nothing else. A single variable is never sealed this way: the equation that would seal
-  `a·h + b` defines `h` (L1), so inversion binds `h`, and `h`'s own membership decides its existence. Its
-  existence condition is decided only where its values are a congruence, because **the bounds can't bind:** some
-  variables have neither bound, and the greatest common divisor `g` of their coefficients divides every coefficient.
-  Those variables alone reach every value `b + g·k`, whatever values the others take, so no bound limits the values:
-  the requirement is `{domain: int}`, with `mod: g, rem: b mod g` when `g > 1`. So `[$add, [$mul, 2, p], [$mul, 6, q], 1]`, with `p`
-  unbounded, requires `{domain: int, mod: 2, rem: 1}`, whatever `q`'s bounds.
+  most a lower bound, `ge` or `gt`, and an upper bound, `le` or `lt`, and nothing else. A single variable is never
+  sealed this way: the equation that would seal `a·h + b` defines `h` (L1), so inversion binds `h`, and `h`'s own
+  membership decides its existence. Its existence condition is decided in two cases:
+  - **The bounds can't bind:** some variables have neither bound, and the greatest common divisor `g` of their
+    coefficients divides every coefficient. Those variables alone reach every value `b + g·k`, whatever values the
+    others take, so no bound limits the values: the requirement is `{domain: int}`, with `mod: g, rem: b mod g` when
+    `g > 1`. So `[$add, [$mul, 2, p], [$mul, 6, q], 1]`, with `p` unbounded, requires
+    `{domain: int, mod: 2, rem: 1}`, whatever `q`'s bounds.
+  - **Lower bounds bind:** every coefficient is positive, and every variable has a lower bound and no upper bound.
+    With `lᵢ` the least integer that `hᵢ`'s membership holds, `m₀ = b + a₁·l₁ + … + aₙ·lₙ`, and `g` the greatest
+    common divisor of the coefficients, the values are `m₀ + g·k`, for each `k` that is a sum of the numbers
+    `aᵢ / g`, each taken any number of times, none at all included. Those sums hold every integer from some point
+    on, and miss a finite set, the **gaps**. The requirement is `{domain: int, ge: m₀}`, with
+    `mod: g, rem: m₀ mod g` when `g > 1`, and with `ne` holding the values `m₀ + g·k` for each gap `k`, in
+    increasing order, when there are any. So `[$add, [$mul, 3, h], [$mul, 5, w]]` with `h, w ≥ 1` takes 8, 11, 13,
+    14, and every integer from 16 on, and requires `{domain: int, ge: 8, ne: [9, 10, 12, 15]}`. A node with more
+    than **64** gaps, as `[$add, [$mul, 13, h], [$mul, 17, w]]`, with 96, isn't decided.
 
-  Every other sealed affine node is beyond profile, where the bounds bind: `[$add, [$mul, 3, h], [$mul, 5, w]]` with `h, w ≥ 1`
-  takes 8, 11, 13, 14, and every integer from 16 on, which no stride-interval describes. Every sealed node must
-  be a sealed product or a sealed affine node whose condition is decided: otherwise the determination is beyond
-  profile, needing the level and `latent`, at the first sealed node in path order that isn't one. An internal variable left unbound that no sealed node reads is read by
-  nothing, by non-escape, apart from its own membership, and needs no requirement. Non-escape is decided first.
+  Every other sealed affine node is beyond profile, such as one with an upper bound that binds, or with
+  coefficients of both signs. Every sealed node must be a sealed product or a sealed affine node whose condition is
+  decided: otherwise the determination is beyond profile, needing the level and `latent`, at the first sealed node
+  in path order that isn't one. An internal variable left unbound that no sealed node reads is read by nothing, by
+  non-escape, apart from its own membership, and needs no requirement. Non-escape is decided first.
 
   The requirement is the sealed node's existence condition. Where its value reads only parameters, it is an implied
   rule, checked at instantiate, and a failure refuses the instance; otherwise it is a call requirement, checked at
