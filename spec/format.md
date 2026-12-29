@@ -223,7 +223,7 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 | Key | Holds |
 |----|----|
 | `params` | Optional. A map from each parameter's name to its membership. A parameter is bound by instantiation, never by a call. |
-| `for_some` | A map from each variable's name to its membership. Required. A variable is never given: the solve determines it from the parameters and the accepted shapes ([`stages.md`](stages.md), rule 3). |
+| `for_some` | A map from each variable's name to its membership. Required. A variable is never given: the solve determines it from the parameters and the accepted shapes ([`stages.md`](stages.md), rule 3). A variable is **public** or **internal** (the membership's `witness`, below): only a public variable's value is given back to the caller. |
 | `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
 | `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
 | `requires` | Optional. A map from a declared requirement's name to a membership that a term must be in, under guards, below. |
@@ -282,7 +282,7 @@ requires:
 |----|----|
 | `term` | Required. An expression: the value that must be in the membership. |
 | `when` | Optional. A list of relations, its guards. With none, it always applies. |
-| `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`, `rem` | The membership, as below. `latent` is not allowed. |
+| `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`, `rem` | The membership, as below. `witness` is not allowed. |
 
 - **Guards.** The guards are evaluated in order, each only where those before it hold, and the term only where all
   of them hold. So the operators' requirements inside a guard or the term are guarded too
@@ -304,7 +304,7 @@ requires:
 | `le`, `lt` | Optional, at most one of the two: an upper bound, inclusive or exclusive. A number. |
 | `ne` | Optional: a value excluded from the membership. A number. |
 | `mod`, `rem` | Optional, only with `domain: int`: a residue class. The value is `rem` modulo `mod`. `mod` is an integer ≥ 1, and `rem` is an integer with 0 ≤ `rem` < `mod`, default 0. Together with the bounds, it gives a stride-interval ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). |
-| `latent` | Optional, `for_some` only, default `false`. With `true`, the variable is latent ([#5](https://github.com/crutcher/bunsen-dimsolve/issues/5)), which needs the `latent` extension. |
+| `witness` | Optional, `for_some` only: `public` or `internal`. The default is `public` for a variable named anywhere in a dim of `accepts` or `yields`, and `internal` for any other. A public variable's value is in every accepted invocation's witness; an internal variable's never is, below. |
 
 A membership holds a class (its `domain`, and its residue class if it has one) and a range in that class (its
 bounds). Parameters, variables and syms all take one. For example, `{domain: int, ge: 1, mod: 32, rem: 2}` is
@@ -390,7 +390,7 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | an atom, or a term: a YAML list (Expressions, Syntax) | a bool or a null: `reserved_name`; a float: `syntax`; a map: `wrong_kind`; within a list, at each item, as below |
 | **number** | a membership's bounds, `ne`, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number`; a number atom past the bound: `bound` |
 | **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
-| **word** | `domain`; `latent` | for `domain`, a YAML string: `int`, `rat` or a named class; for `latent`, a YAML bool | the wrong YAML kind, a string for `latent` among them: `wrong_kind`; another word for `domain`: `membership_form` |
+| **word** | `domain`; `witness` | for `domain`, a YAML string: `int`, `rat` or a named class; for `witness`, a YAML string: `public` or `internal` | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
 Every name, not only the names that expressions refer to, follows the `name` grammar and the reserved-word rule
@@ -444,7 +444,7 @@ order; the **shape namespace** is the names of `accepts` and then `yields`.
 | | a key that the named class in `domain` sets, or that key's pair | the key |
 | | `gt` with `ge`; `lt` with `le` | the `gt` or `lt` key |
 | | `mod` or `rem` with `domain: rat`; `mod` other than an integer ≥ 1; `rem` without `mod`, or other than an integer in [0, `mod`), where `mod` is an integer ≥ 1, or other than an integer, where it isn't | the `mod` or `rem` key |
-| | `latent` outside `for_some` | the `latent` key |
+| | `witness` outside `for_some`, or a word other than `public` or `internal` | the `witness` key |
 | `given_mismatch` | `instances` without `params`, or `params` without `instances` | `$case.instances` |
 | | an instance that lacks a parameter | the instance |
 | | an instance's value for a name that is not a parameter | the value |
@@ -617,7 +617,7 @@ Pruning leaves out no block condition.
 | `arity` | An operator with the wrong number of arguments. |
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
-| `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `latent` outside `for_some`. |
+| `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `witness` outside `for_some`, or other than `public` or `internal`. |
 | `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
 | `never_holds` | A written rule or a declared requirement over constants alone that doesn't hold ([`stages.md`](stages.md), rule 1). |
@@ -628,7 +628,7 @@ Pruning leaves out no block condition.
 | Outcome | Holds |
 |----|----|
 | `solvable` | `cases`: the reference determination ([`levels.md`](levels.md)), one entry for each case, in case order, below. Its determinacy conditions are in `template`. |
-| `undetermined` | `free`: the determined variables that the parameters and the accepted shapes never determine, sorted. |
+| `undetermined` | `free`: the public variables that the parameters and the accepted shapes never determine, with the internal variables an observable reads unbound ([`levels.md`](levels.md), `latent`), sorted. |
 | `beyond_profile` | `needs?` (`{level, extensions}`) and `at?` (a path). Both are for information only, and are not compared. |
 
 An L0 implementation can't tell an undetermined contract from one that needs inversion, so it reports both as
@@ -661,7 +661,7 @@ determination:
       checks: ["accepts.x[2]", rules.wide]
 ```
 
-Its unknowns are those determine binds; a latent variable left unbound is in none of the lists. The `cases` are
+Its unknowns are those determine binds; an internal variable left unbound is in none of the lists. The `cases` are
 compared only under `stages` ([Comparing results](#comparing-results)).
 
 ### An instance's outcome
@@ -670,14 +670,14 @@ compared only under `stages` ([Comparing results](#comparing-results)).
 |----|----|
 | `instantiated` | Nothing more. |
 | `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `rules.<name>`, with no `value`; or `bound`, a term past the bound that instantiate checks: one whose latest binding time, with its guards', is parameter ([`stages.md`](stages.md), Values past the bound), at its term path, with no `value`. |
-| `undetermined` | `free`, sorted: the determined variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. |
+| `undetermined` | `free`, sorted: the public variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. The instance is undetermined too when the variables it leaves free are all internal, and `free` is then empty: what it leaves free is a matter for a report ([`stages.md`](stages.md), Outcomes and reports). |
 | `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only: at L1, the quotient whose value must be nonzero. |
 
 ### An invocation's outcome
 
 | Outcome | Holds |
 |----|----|
-| `accepted` | The process solution. `witness`: every determined variable's value, and no latent variable's value. `shapes`: every shape, evaluated. |
+| `accepted` | The process solution. `witness`: every public variable's value, keyed by its name, and nothing else: no internal variable appears in it, even by name. `shapes`: every shape, evaluated. |
 | `rejected` | `failures`: the failures on the boundary ([`stages.md`](stages.md), invoke), each as below, ordered by `at`, then by `check`, then by `value`, with no value first. Never empty, except from an implementation that doesn't guarantee `diagnostics`: a fast strategy may give the rejection alone ([`stages.md`](stages.md), Outcomes and reports), and then `failures` is absent. With a `cases` failure, and only then, `forced`: a map from each forced variable to its value, and `inadmissible`: the inadmissible variables, sorted ([`levels.md`](levels.md), L4). Either may be empty. |
 | `not_run` | Nothing more. The invocation's instance was not `instantiated`. |
 
@@ -734,7 +734,7 @@ text. In normal form:
 
 - the keys are in this page's order: `contract`, `instances`, `invocations`; in `contract`, `params`, `for_some`,
   `let`, `rules`, `requires`, `accepts`, `yields`; in a membership, `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`,
-  `rem`, `latent`; in a declared requirement, `term`, the membership's keys, `when`; in a `let` map, `be`, then the
+  `rem`, `witness`; in a declared requirement, `term`, the membership's keys, `when`; in a `let` map, `be`, then the
   membership's keys; in an invocation, `instance`, `shapes`. A section with no entries is left out, apart from
   `params` and `instances`, which are written whenever the case writes them, since `params: {}` is a case with
   parameters, and `for_some`, which is required;
@@ -773,7 +773,7 @@ at `.rel[0]` and `.rel[1]`.
 | Key | Holds |
 |----|----|
 | `params` | A map from each parameter to its membership, expanded. |
-| `variables` | A map from each variable to its membership, expanded, with `latent: true` when it is latent. |
+| `variables` | A map from each variable to its membership, expanded, with `witness: internal` when it is internal, by its own key or by the default. |
 | `accepts` | A map from each accepted shape to its number of dims, in the order written. |
 | `syms` | Each sym, in `let` order, as `{name, be, membership, time}`: its definition, an operand; its declared membership, expanded, present only when it has one; and its binding time. A declared membership is among the `requirements` too, unless resolve decides it. |
 | `terms` | A map from the path of each compound term, an operator applied, a declared requirement's guards' among them, to the term: `{apply, args, time}`, with `apply` the operator as written and `args` its operands in order. An `$if` is `{apply: $if, relation, args, time}`, with its branches written out ([Operators](#operators)). A term of an opened division takes the value of its quotient or remainder ([`levels.md`](levels.md), L3), given as `value`, after `args`. Written in path order. |
