@@ -43,14 +43,23 @@
 //!
 //! An internal variable ([`Witness::Internal`]) is an unknown as a public one
 //! is, and the rounds bind it where they can; only its value is never given
-//! back. This implementation has no `latent` extension, so a contract whose
-//! rounds and splits leave an internal variable unbound is beyond profile,
-//! needing the level and `latent` (`spec/levels.md`, `latent`).
+//! back. Without the `latent` extension, a contract whose rounds and splits
+//! leave an internal variable unbound is beyond profile, needing the level and
+//! `latent` (`spec/levels.md`, `latent`). With it, after every split the level
+//! performs, the first equation in path order that has a node over internal
+//! variables alone on one side seals it ([`crate::latent`]), and the rounds go
+//! on: a seal takes a round of its own. The internal variables left unbound
+//! are then left out of what follows; one that an observable reads other than
+//! through a sealed node makes the determination `undetermined`, and each
+//! sealed node needs an existence condition that `latent` decides, or the
+//! determination is beyond profile. Each internal variable left unbound is
+//! [`Def::Latent`] in its case.
 //!
 //! When the rounds and splits leave an unknown unbound, the determination is
 //! beyond profile when an equation that defines no variable reads an unbound
 //! one through a term above the level: it needs that term's level. Otherwise,
-//! it is beyond profile when an internal variable is unbound. Otherwise, at
+//! without `latent`, it is beyond profile when an internal variable is
+//! unbound. Otherwise, at
 //! L0, which can't tell an undetermined contract from one that needs
 //! inversion, it needs L1 (`spec/format.md`, The determination's outcome).
 //! From L1 it is `undetermined` when the Dulmage–Mendelsohn decomposition of
@@ -127,7 +136,7 @@ use crate::{
     },
 };
 
-/// The profile this implementation determines at: L4, with no extensions.
+/// The profile this implementation determines at: L5, with `latent`.
 ///
 /// ```
 /// use dimsolve::{
@@ -138,7 +147,7 @@ use crate::{
 /// assert_eq!(implemented_profile().level(), Level::L5);
 /// ```
 pub fn implemented_profile() -> Profile {
-    Profile::of_level(Level::L5)
+    Profile::new(Level::L5, [Extension::Latent])
 }
 
 /// The determination's outcome.
@@ -588,7 +597,7 @@ pub fn try_determine(
     if !profile.within(&implemented_profile()) {
         return Err(Unsupported(profile.clone()));
     }
-    Ok(rounds(sys, profile.level()))
+    Ok(rounds(sys, profile.level(), profile.has(Extension::Latent)))
 }
 
 /// Determines a system at a profile; the panicking half of [`try_determine`].
@@ -648,7 +657,7 @@ fn stuck_level(
     let mut stack: Vec<TermId> = sides.to_vec();
     let mut seen = std::collections::BTreeSet::new();
     while let Some(t) = stack.pop() {
-        if !seen.insert(t) {
+        if !seen.insert(t) || sys.seal(t).is_some() {
             continue;
         }
         if let Some(l) = term_level(&sys.term(t).kind)
@@ -771,6 +780,7 @@ impl Node {
 fn rounds(
     sys: &System,
     level: Level,
+    latent: bool,
 ) -> Determination {
     let mut equations = sys.equations();
     if level >= Level::L3 {
@@ -805,79 +815,141 @@ fn rounds(
     root.with_dividends(0);
 
     let mut cases = Vec::new();
-    match descend(&equations, level, root, &mut cases) {
+    match descend(&equations, level, latent, root, &mut cases) {
         Ok(()) => Determination::Solvable(Solved { cases }),
         Err(d) => d,
     }
 }
 
 /// Runs a node's rounds until they are stuck, then gives its case, splits it,
-/// or gives the determination that ends it: beyond profile, or, before any
-/// split, undetermined.
+/// seals a node with `latent` and goes on, or gives the determination that
+/// ends it: beyond profile, or undetermined.
 fn descend(
     equations: &[Equation],
     level: Level,
+    latent: bool,
     mut node: Node,
     out: &mut Vec<Case>,
 ) -> Result<(), Determination> {
-    run_rounds(equations, level, &mut node);
-    let sys = node.sys.clone();
-
-    // Every unknown left unbound, internal variables among them, and the
-    // public variables and parts alone, which the under-determined part
-    // considers.
-    let left_unbound = |u: Unknown| match u {
-        Unknown::Var(_) => !node.is_bound(u),
-        Unknown::Part(..) => node.joined && !node.is_bound(u),
-    };
-    let unbound = |u: Unknown| match u {
-        Unknown::Var(v) => sys.vars[v.0].witness == Witness::Public && left_unbound(u),
-        Unknown::Part(..) => left_unbound(u),
-    };
-    let first_unbound = |pick: &dyn Fn(Unknown) -> bool| {
-        sys.vars
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| pick(Unknown::Var(VarId(*i))))
-            .map(|(_, v)| v.at.clone())
-            .min()
-    };
-    let first_internal = first_unbound(&|u| left_unbound(u) && !unbound(u));
-    let first_public = first_unbound(&unbound);
-    if first_internal.is_none() && first_public.is_none() {
-        out.push(finish(&sys, equations, node));
-        return Ok(());
+    loop {
+        run_rounds(equations, level, &mut node);
+        let sys = node.sys.clone();
+        if (0..sys.vars.len()).all(|v| node.is_bound(Unknown::Var(VarId(v)))) {
+            out.push(finish(&sys, equations, node));
+            return Ok(());
+        }
+        let (left, unknowns) = leftover(&sys, equations, &node);
+        let under = match level {
+            Level::L0 => vec![],
+            Level::L1 => under_determined(&sys, &unknowns, &left),
+            _ => under_determined_affine(&sys, &unknowns, &left),
+        };
+        if level >= Level::L4
+            && under.is_empty()
+            && let Some(t) = split_term(&sys, equations, &node.used, &|u| node.is_bound(u))
+        {
+            return split(equations, level, latent, &node, t, out);
+        }
+        // With `latent`, after every split the level performs, the first
+        // equation in path order that seals a node binds it, and the rounds
+        // go on.
+        if latent
+            && let Some((i, seal)) = crate::latent::seal(
+                &sys,
+                equations,
+                &node.used,
+                &|u| node.is_bound(u),
+                node.rounds.len(),
+            )
+        {
+            node.used[i] = true;
+            node.rounds.push(Vec::new());
+            node.sys = Arc::new(sys.with_seal(seal));
+            continue;
+        }
+        return stuck(
+            equations, level, latent, node, &left, &unknowns, &under, out,
+        );
     }
+}
+
+/// The equations a node leaves unused, and the unknowns its under-determined
+/// part considers: the public variables and, once they have joined, the
+/// quotients and remainders, left unbound. Internal variables are left out
+/// (`spec/levels.md`, L4, Undetermined; `latent`).
+fn leftover(
+    sys: &System,
+    equations: &[Equation],
+    node: &Node,
+) -> (Vec<Equation>, Vec<Unknown>) {
     let left: Vec<Equation> = equations
         .iter()
         .zip(&node.used)
         .filter(|(_, u)| !**u)
         .map(|(eq, _)| *eq)
         .collect();
-    let unknowns: Vec<Unknown> = all_unknowns(&sys)
+    let unknowns: Vec<Unknown> = all_unknowns(sys)
         .into_iter()
-        .filter(|u| unbound(*u))
+        .filter(|u| considered(sys, node, *u))
         .collect();
-    // An L0 implementation can't tell an undetermined contract from one that
-    // needs inversion.
-    let (under, needs) = match level {
-        Level::L0 => (vec![], Profile::of_level(Level::L1)),
-        Level::L1 => (
-            under_determined(&sys, &unknowns, &left),
-            Profile::of_level(Level::L2),
-        ),
-        _ => (
-            under_determined_affine(&sys, &unknowns, &left),
-            Profile::new(level, [Extension::Monomial]),
-        ),
+    (left, unknowns)
+}
+
+/// Whether an unknown left unbound is one that the under-determined part and
+/// beyond profile consider: a public variable, or a quotient or a remainder
+/// once they have joined.
+fn considered(
+    sys: &System,
+    node: &Node,
+    u: Unknown,
+) -> bool {
+    !node.is_bound(u)
+        && match u {
+            Unknown::Var(v) => sys.vars[v.0].witness == Witness::Public,
+            Unknown::Part(..) => node.joined,
+        }
+}
+
+/// What a node whose rounds, splits and seals bind nothing more, with
+/// unknowns left unbound, gives (`spec/levels.md`, What a level cuts, L1 to
+/// L4, `latent`): beyond profile when it is stuck on a term above the level;
+/// without `latent`, beyond profile when an internal variable is left
+/// unbound; then, for the public variables, quotients and remainders left,
+/// beyond profile with a stride family or a case's family of values, which
+/// `propagate` may pin, `undetermined` with an under-determined part, and
+/// otherwise beyond profile. With `latent`, when only internal variables are
+/// left, it is `undetermined` when one escapes, beyond profile when a sealed
+/// node's existence isn't decided, and otherwise its case, with each sealed
+/// node's existence condition.
+#[allow(clippy::too_many_arguments)]
+fn stuck(
+    equations: &[Equation],
+    level: Level,
+    latent: bool,
+    mut node: Node,
+    left: &[Equation],
+    unknowns: &[Unknown],
+    under: &[Unknown],
+    out: &mut Vec<Case>,
+) -> Result<(), Determination> {
+    let sys = node.sys.clone();
+    let internal_left =
+        |v: VarId| sys.vars[v.0].witness == Witness::Internal && !node.is_bound(Unknown::Var(v));
+    let first_var = |pick: &dyn Fn(VarId) -> bool| {
+        sys.vars
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| pick(VarId(*i)))
+            .map(|(_, v)| v.at.clone())
+            .min()
     };
-    if level >= Level::L4
-        && under.is_empty()
-        && let Some(t) = split_term(&sys, equations, &node.used, &|u| node.is_bound(u))
-    {
-        return split(equations, level, &node, t, out);
-    }
-    if let Some((needs, at)) = stuck_above(&sys, level, &left_unbound, &left) {
+    // Beyond profile considers internal variables left unbound only without
+    // `latent`, which leaves them out.
+    let unbound = |u: Unknown| match u {
+        Unknown::Var(v) => !node.is_bound(u) && (!latent || !internal_left(v)),
+        Unknown::Part(..) => node.joined && !node.is_bound(u),
+    };
+    if let Some((needs, at)) = stuck_above(&sys, level, &unbound, left) {
         return Err(Determination::BeyondProfile {
             needs: Profile::of_level(needs),
             at: Some(at),
@@ -885,38 +957,92 @@ fn descend(
     }
     // Without `latent`, an internal variable left unbound is beyond profile,
     // decided before the under-determined part (`spec/levels.md`, `latent`).
-    if let Some(at) = first_internal {
+    if !latent && let Some(at) = first_var(&internal_left) {
         return Err(Determination::BeyondProfile {
             needs: Profile::new(level.max(Level::L2), [Extension::Latent]),
             at: Some(at),
         });
     }
-    let at = first_public.expect("a public variable is left unbound");
-    // A stride family, or, after a split, a case's family of values, which
-    // only `propagate` may pin.
-    if under.iter().any(|u| matches!(u, Unknown::Part(..)))
-        || (!under.is_empty() && !node.choices.is_empty())
-    {
+    let guards: Vec<&Guard> = node.guards.iter().map(|g| &g.guard).collect();
+    let escaping = if latent {
+        crate::latent::escaping(&sys, left, &guards, &internal_left)
+    } else {
+        vec![]
+    };
+    let name = |v: &VarId| sys.vars[v.0].name.clone();
+    if !unknowns.is_empty() {
+        let at = first_var(&|v| considered(&sys, &node, Unknown::Var(v)))
+            .or_else(|| {
+                unknowns.iter().find_map(|u| match u {
+                    Unknown::Part(d, _) => Some(sys.divisions[d.0].at.clone()),
+                    Unknown::Var(_) => None,
+                })
+            })
+            .expect("an unknown is left unbound");
+        // A stride family, or, after a split, a case's family of values,
+        // which only `propagate` may pin.
+        if under.iter().any(|u| matches!(u, Unknown::Part(..)))
+            || (!under.is_empty() && !node.choices.is_empty())
+        {
+            return Err(Determination::BeyondProfile {
+                needs: Profile::new(level, [Extension::Propagate]),
+                at: Some(at),
+            });
+        }
+        if !under.is_empty() {
+            let mut free: Vec<String> = under
+                .iter()
+                .filter_map(|u| match u {
+                    Unknown::Var(v) => Some(name(v)),
+                    Unknown::Part(..) => None,
+                })
+                .chain(escaping.iter().map(name))
+                .collect();
+            free.sort();
+            free.dedup();
+            return Err(Determination::Undetermined { free });
+        }
+        // An L0 implementation can't tell an undetermined contract from one
+        // that needs inversion.
+        let needs = match level {
+            Level::L0 => Profile::of_level(Level::L1),
+            Level::L1 => Profile::of_level(Level::L2),
+            _ => Profile::new(level, [Extension::Monomial]),
+        };
         return Err(Determination::BeyondProfile {
-            needs: Profile::new(level, [Extension::Propagate]),
+            needs,
             at: Some(at),
         });
     }
-    if !under.is_empty() {
-        let mut free: Vec<String> = under
-            .iter()
-            .filter_map(|u| match u {
-                Unknown::Var(v) => Some(sys.vars[v.0].name.clone()),
-                Unknown::Part(..) => None,
-            })
-            .collect();
-        free.sort();
-        return Err(Determination::Undetermined { free });
+    // Only internal variables are left unbound, with `latent`.
+    if !escaping.is_empty() {
+        return Err(Determination::Undetermined {
+            free: escaping.iter().map(name).collect(),
+        });
     }
-    Err(Determination::BeyondProfile {
-        needs,
-        at: Some(at),
-    })
+    match crate::latent::existence(&sys, &internal_left) {
+        Ok(conditions) => {
+            let mut sealed = (*sys).clone();
+            for (seal, membership) in sealed.seals.iter_mut().zip(conditions) {
+                let bt = crate::latent::existence_time(&sys, seal);
+                seal.existence = Some(Requirement {
+                    at: seal.at.clone(),
+                    operand: seal.node,
+                    membership,
+                    guards: vec![],
+                    bt,
+                });
+            }
+            node.sys = Arc::new(sealed);
+            let sys = node.sys.clone();
+            out.push(finish(&sys, equations, node));
+            Ok(())
+        }
+        Err(at) => Err(Determination::BeyondProfile {
+            needs: Profile::new(level, [Extension::Latent]),
+            at: Some(at),
+        }),
+    }
 }
 
 /// Splits a node at a piecewise term: a child for each of its pieces whose
@@ -928,6 +1054,7 @@ fn descend(
 fn split(
     equations: &[Equation],
     level: Level,
+    latent: bool,
     node: &Node,
     t: TermId,
     out: &mut Vec<Case>,
@@ -980,7 +1107,7 @@ fn split(
                 guard: g,
             }));
         }
-        descend(equations, level, child, out)?;
+        descend(equations, level, latent, child, out)?;
     }
     Ok(())
 }
@@ -1002,7 +1129,7 @@ fn split_term(
     for (eq, _) in equations.iter().zip(used).filter(|(_, u)| !**u) {
         let mut stack = sys.equation_terms(*eq);
         while let Some(t) = stack.pop() {
-            if !seen.insert(t) || sys.writes(t).is_some() {
+            if !seen.insert(t) || sys.writes(t).is_some() || sys.seal(t).is_some() {
                 continue;
             }
             let term = sys.term(t);
@@ -1082,7 +1209,9 @@ fn finish(
         bound_after,
         ..
     } = node;
-    let mut take = |u: Unknown| defs.remove(&u).expect("every unknown is bound");
+    // An unknown left unbound is an internal variable, or a quotient or a
+    // remainder of a division over one (`latent`).
+    let mut take = |u: Unknown| defs.remove(&u).unwrap_or(Def::Latent);
     let vars: Vec<Def> = (0..sys.vars.len())
         .map(|v| take(Unknown::Var(VarId(v))))
         .collect();
@@ -2540,8 +2669,210 @@ instances: {}";
         let sys = resolve_case(&read_case("contract: {for_some: {}, yields: {y: [1]}}").unwrap())
             .unwrap()
             .system;
-        assert!(try_determine(&sys, &Profile::new(Level::L5, [Extension::Latent])).is_err());
+        assert!(try_determine(&sys, &Profile::new(Level::L5, [Extension::Propagate])).is_err());
         assert!(try_determine(&sys, &Profile::new(Level::L2, [Extension::Monomial])).is_err());
         assert!(try_determine(&sys, &Profile::of_level(Level::L5)).is_ok());
+        assert!(try_determine(&sys, &Profile::new(Level::L2, [Extension::Latent])).is_ok());
+    }
+
+    /// A determination at a level with `latent`.
+    fn with_latent(
+        text: &str,
+        level: Level,
+    ) -> Determination {
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        determine(&sys, &Profile::new(level, [Extension::Latent]))
+    }
+
+    /// Each sealed node of each case, as `at@round`, in the order sealed.
+    fn seals(d: &Determination) -> Vec<Vec<String>> {
+        let Determination::Solvable(s) = d else {
+            panic!("solvable: {d:?}")
+        };
+        s.cases
+            .iter()
+            .map(|c| {
+                c.system
+                    .seals
+                    .iter()
+                    .map(|s| format!("{}@{}", s.at, s.round))
+                    .collect()
+            })
+            .collect()
+    }
+
+    const GROUPS: &str =
+        "gh: {domain: int_ge_1, witness: internal}, gw: {domain: int_ge_1, witness: internal},
+        gd: {domain: int_ge_1, witness: internal}";
+
+    #[test]
+    fn a_seal_takes_a_round_of_its_own_one_node_at_a_time() {
+        // Both t[0] and t[1] could seal: t[0] does, first in path order, and
+        // t[1] in the next round.
+        let text = format!(
+            "contract: {{for_some: {{{GROUPS}}}, let: {{a: [$mul, gh, gw], c: [$mul, gh, gd]}}, accepts: {{t: [a, c]}}}}"
+        );
+        let d = with_latent(&text, Level::L5);
+        assert_eq!(seals(&d), [["let.a@1", "let.c@2"]]);
+        // At L2 the same.
+        assert_eq!(seals(&with_latent(&text, Level::L2)), seals(&d));
+    }
+
+    #[test]
+    fn the_rounds_go_on_after_a_seal() {
+        // Once tokens is sealed, t[1] reads h alone, and inverts it.
+        let text = format!(
+            "contract: {{for_some: {{h: {{domain: int}}, {GROUPS}}}, let: {{tokens: [$mul, gh, gw]}},
+                accepts: {{t: [tokens, [$mul, tokens, h]]}}}}"
+        );
+        let d = with_latent(&text, Level::L1);
+        assert_eq!(seals(&d), [["let.tokens@1"]]);
+        let Determination::Solvable(s) = &d else {
+            panic!()
+        };
+        let r = &s.cases[0].reference;
+        assert_eq!(r.rounds[2], [Unknown::Var(VarId(0))]);
+        assert_eq!(r.defs.vars[1], Def::Latent);
+        // Without `latent`, beyond profile, at the first internal variable.
+        let sys = resolve_case(&read_case(&text).unwrap()).unwrap().system;
+        assert!(matches!(
+            determine(&sys, &Profile::of_level(Level::L5)),
+            Determination::BeyondProfile { needs, at: Some(at) }
+                if needs.has(Extension::Latent) && at.to_string() == "for_some.gd"
+        ));
+    }
+
+    #[test]
+    fn a_node_is_sealed_only_by_a_side_with_nothing_unbound_across() {
+        // rules.r has the product alone on one side, but its other side reads
+        // h, never bound: nothing is sealed, and h is left beyond profile.
+        let text = format!(
+            "contract: {{for_some: {{h: {{domain: int}}, {GROUPS}}}, rules: {{r: [$eq, [$mul, gh, gw], [$add, h, gd]]}},
+                yields: {{y: [h]}}}}"
+        );
+        assert!(matches!(
+            with_latent(&text, Level::L5),
+            Determination::BeyondProfile { needs, at: Some(at) }
+                if needs.has(Extension::Monomial) && at.to_string() == "for_some.h"
+        ));
+    }
+
+    #[test]
+    fn an_internal_variable_bound_by_the_rounds_needs_no_seal() {
+        let text = format!(
+            "contract: {{for_some: {{{GROUPS}}}, accepts: {{t: [gh, [$mul, gh, gw], gd]}}}}"
+        );
+        assert_eq!(
+            seals(&with_latent(&text, Level::L1)),
+            [Vec::<String>::new()]
+        );
+    }
+
+    #[test]
+    fn an_internal_variable_read_other_than_through_a_sealed_node_escapes() {
+        let escapes = |extra: &str| {
+            let text = format!(
+                "contract: {{for_some: {{{GROUPS}}}, let: {{tokens: [$mul, gh, gw]}}, accepts: {{t: [tokens]}}, {extra}}}"
+            );
+            match with_latent(&text, Level::L5) {
+                Determination::Undetermined { free } => free,
+                d => panic!("undetermined: {d:?}"),
+            }
+        };
+        assert_eq!(escapes("yields: {z: [[$add, gw, gh]]}"), ["gh", "gw"]);
+        assert_eq!(escapes("rules: {small: [$lt, gh, 10]}"), ["gh"]);
+        assert_eq!(
+            escapes("requires: {r: {term: tokens, domain: int, le: 4, when: [[$lt, gw, 3]]}}"),
+            ["gw"]
+        );
+        // Read only through tokens, nothing escapes; gd is read by nothing.
+        let text = format!(
+            "contract: {{for_some: {{{GROUPS}}}, let: {{tokens: [$mul, gh, gw]}}, accepts: {{t: [tokens]}},
+                yields: {{z: [[$add, tokens, 1]]}}}}"
+        );
+        assert_eq!(seals(&with_latent(&text, Level::L5)), [["let.tokens@1"]]);
+    }
+
+    #[test]
+    fn a_sealed_node_whose_existence_is_not_decided_is_beyond_profile_at_the_first() {
+        let beyond = |lets: &str| match with_latent(
+            &format!(
+                "contract: {{for_some: {{{GROUPS}}}, let: {{{lets}}}, accepts: {{t: [b, a]}}}}"
+            ),
+            Level::L5,
+        ) {
+            Determination::BeyondProfile { needs, at } => {
+                assert!(needs.has(Extension::Latent));
+                at.map(|a| a.to_string())
+            }
+            d => panic!("beyond profile: {d:?}"),
+        };
+        // A quotient of internal variables is neither a product nor affine.
+        assert_eq!(
+            beyond("a: [$mul, gh, gw], b: [$ratio, gd, gh]").as_deref(),
+            Some("let.a")
+        );
+        // An affine node may share no variable.
+        assert_eq!(
+            beyond("a: [$add, gh, gw], b: [$mul, gw, gd]").as_deref(),
+            Some("let.a")
+        );
+        // A product with a constant factor isn't a product of variables.
+        assert_eq!(
+            beyond("a: [$mul, 2, gh, gw], b: gd").as_deref(),
+            Some("let.a")
+        );
+    }
+
+    #[test]
+    fn a_defining_equation_seals_its_dividend() {
+        // At L3 the parts of `(gh·gw) div 4` are read from t, and the
+        // defining equation seals the product.
+        let text = format!(
+            "contract: {{for_some: {{{GROUPS}}}, accepts: {{t: [[$div, [$mul, gh, gw], 4], [$mod, [$mul, gh, gw], 4]], u: [gd]}}}}"
+        );
+        let d = with_latent(&text, Level::L3);
+        let Determination::Solvable(s) = &d else {
+            panic!("solvable: {d:?}")
+        };
+        let seal = &s.cases[0].system.seals[0];
+        assert!(matches!(
+            seal.source,
+            crate::system::SealSource::Defining(_)
+        ));
+        assert_eq!(seal.at.to_string(), "accepts.t[0].$div[0]");
+        assert_eq!(
+            seal.existence.as_ref().map(|r| r.membership.clone()),
+            Some(Membership::int_ge_1())
+        );
+    }
+
+    #[test]
+    fn a_sealed_node_has_its_existence_condition_at_its_path() {
+        let text = "contract: {params: {n: {domain: rat}}, for_some: {b: {domain: int},
+            h: {domain: int, ge: 1, witness: internal}, w: {domain: int, ge: 1, witness: internal},
+            g: {domain: rat, gt: 0, witness: internal}, k: {domain: int, ge: 1, witness: internal}},
+            rules: {fit: [$eq, n, [$add, [$mul, 3, h], [$mul, 5, w]]]}, accepts: {t: [b, [$mul, g, k]]}}
+instances: {}";
+        let d = with_latent(text, Level::L5);
+        let Determination::Solvable(s) = &d else {
+            panic!("solvable: {d:?}")
+        };
+        let existence: Vec<String> = s.cases[0]
+            .system
+            .seals
+            .iter()
+            .map(|s| {
+                let r = s.existence.as_ref().unwrap();
+                format!("{} {} {:?}", r.at, r.membership, r.bt)
+            })
+            .collect();
+        assert_eq!(
+            existence,
+            [
+                "accepts.t[1] {domain: rat, gt: 0} Call",
+                "rules.fit.$eq[1] {domain: int, ge: 8, ne: [9, 10, 12, 15]} Parameter"
+            ]
+        );
     }
 }

@@ -346,6 +346,46 @@ pub struct Requirement {
     pub bt: BindingTime,
 }
 
+/// What gives a sealed node its value: the other side of the equation that
+/// seals it (`spec/levels.md`, `latent`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SealSource {
+    /// An accepted dim: its given value.
+    Dim(DimRef),
+    /// An equality rule: the value of its other side, a written term.
+    Term(TermId),
+    /// A defining equation (L3): its divisor times its quotient, plus its
+    /// remainder.
+    Defining(DivId),
+}
+
+/// A node sealed over internal variables (`spec/levels.md`, `latent`): a sym
+/// or a term that reads, among the unknowns not bound, only internal
+/// variables, bound by an equation that has it alone on one side. What reads
+/// it reads the other side's value: its definition is not evaluated, and the
+/// unknowns it reads are read by nothing through it
+/// ([`System::unknowns_read`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seal {
+    /// The node, as a requirement's operand: a sym, or a term.
+    pub node: Operand,
+    /// The node's path: the sym's `let` entry, or the term's path.
+    pub at: Path,
+    /// The term that takes the sealed value: the term itself, or the sym's
+    /// definition.
+    pub term: TermId,
+    /// The equation that seals it.
+    pub equation: Equation,
+    /// What gives it its value.
+    pub source: SealSource,
+    /// The round that seals it.
+    pub round: usize,
+    /// Its existence condition, once its case's determination decides it: a
+    /// requirement at the node's path, with no guards, of parameter time (an
+    /// implied rule) or of call time (a call requirement).
+    pub existence: Option<Requirement>,
+}
+
 /// A parameter-time term whose bound is checked at instantiate, under its
 /// guards (`spec/stages.md`, Values past the bound).
 #[derive(Clone, Debug, PartialEq)]
@@ -394,6 +434,10 @@ pub struct System {
     /// What each term of an opened division gives, by term; `None` for every
     /// other term.
     pub writes: Vec<Option<Writes>>,
+    /// The nodes sealed over internal variables (`latent`), in the order
+    /// sealed: none in the system resolve gives, and those of its case in a
+    /// case's system ([`crate::determine::Case::system`]).
+    pub seals: Vec<Seal>,
 }
 
 impl System {
@@ -677,8 +721,9 @@ impl System {
 
     /// Every unknown a term reads, counting through syms, as L3 reads it
     /// (`spec/levels.md`, L3, Opening): a term of an opened division reads its
-    /// quotient or its remainder, not its dividend. In unknown order, each
-    /// once.
+    /// quotient or its remainder, not its dividend. A sealed node reads none
+    /// (`spec/levels.md`, `latent`): what reads it reads its sealed value. In
+    /// unknown order, each once.
     ///
     /// ```
     /// use dimsolve::{
@@ -720,6 +765,9 @@ impl System {
         id: TermId,
         out: &mut Vec<Unknown>,
     ) {
+        if self.seal(id).is_some() {
+            return;
+        }
         if let Some(w) = self.writes(id) {
             out.push(Unknown::Part(w.division, w.part));
             return;
@@ -768,6 +816,9 @@ impl System {
         id: TermId,
         u: Unknown,
     ) -> usize {
+        if self.seal(id).is_some() {
+            return 0;
+        }
         if let Some(w) = self.writes(id) {
             return usize::from(u == Unknown::Part(w.division, w.part));
         }
@@ -857,7 +908,7 @@ impl System {
 
     /// Every variable a term reads, directly or through syms, in variable
     /// order, each once: a term of an opened division reads its dividend's, as
-    /// forward evaluation reads them.
+    /// forward evaluation reads them, and a sealed node none.
     pub fn vars_read(
         &self,
         id: TermId,
@@ -874,6 +925,9 @@ impl System {
         id: TermId,
         out: &mut Vec<VarId>,
     ) {
+        if self.seal(id).is_some() {
+            return;
+        }
         match &self.term(id).kind {
             TermKind::Num(_) => {}
             TermKind::Ref(NameRef::Var(v)) => out.push(*v),
@@ -890,6 +944,100 @@ impl System {
                 }
             }
         }
+    }
+
+    /// The seal of a term that takes a sealed value: a sealed term, or a
+    /// sealed sym's definition (`spec/levels.md`, `latent`).
+    pub fn seal(
+        &self,
+        id: TermId,
+    ) -> Option<&Seal> {
+        self.seals.iter().find(|s| s.term == id)
+    }
+
+    /// The system with one more node sealed.
+    pub fn with_seal(
+        &self,
+        seal: Seal,
+    ) -> System {
+        let mut sys = self.clone();
+        sys.seals.push(seal);
+        sys
+    }
+
+    /// Every unknown a sealed node's definition reads, as
+    /// [`unknowns_read`](System::unknowns_read) reads it were the node not
+    /// sealed: what the node is over. Another node sealed inside it still
+    /// reads none.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         DimRef,
+    ///         Equation,
+    ///         Operand,
+    ///         Seal,
+    ///         SealSource,
+    ///         ShapeId,
+    ///         SymId,
+    ///         Unknown,
+    ///         VarId,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {gh: {domain: int_ge_1}, gw: {domain: int_ge_1}},
+    ///                 let: {tokens: [$mul, gh, gw]}, accepts: {t: [tokens]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let dim = DimRef {
+    ///     shape: ShapeId(0),
+    ///     index: 0,
+    /// };
+    /// let def = sys.syms[0].def;
+    /// let sealed = sys.with_seal(Seal {
+    ///     node: Operand::Sym(SymId(0)),
+    ///     at: sys.syms[0].at.clone(),
+    ///     term: def,
+    ///     equation: Equation::Dim(dim),
+    ///     source: SealSource::Dim(dim),
+    ///     round: 1,
+    ///     existence: None,
+    /// });
+    /// let t = sys.accepts[0].dims[0].term;
+    /// assert_eq!(sys.unknowns_read(t).len(), 2);
+    /// assert!(sealed.unknowns_read(t).is_empty());
+    /// assert_eq!(
+    ///     sealed.unknowns_beneath(def),
+    ///     [Unknown::Var(VarId(0)), Unknown::Var(VarId(1))]
+    /// );
+    /// ```
+    pub fn unknowns_beneath(
+        &self,
+        id: TermId,
+    ) -> Vec<Unknown> {
+        let mut out = Vec::new();
+        match &self.term(id).kind {
+            TermKind::Num(_) | TermKind::Ref(NameRef::Param(_)) => {}
+            TermKind::Ref(NameRef::Var(v)) => out.push(Unknown::Var(*v)),
+            TermKind::Ref(NameRef::Sym(s)) => self.collect_unknowns(self.syms[s.0].def, &mut out),
+            TermKind::Op(_, args) => {
+                for a in args {
+                    self.collect_unknowns(*a, &mut out);
+                }
+            }
+            TermKind::If(r, t, e) => {
+                for a in [r.lhs, r.rhs, *t, *e] {
+                    self.collect_unknowns(a, &mut out);
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// The system in which one term is another, as a split makes a piecewise

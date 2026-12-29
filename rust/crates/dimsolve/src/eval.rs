@@ -58,6 +58,7 @@ use crate::{
     },
     strategy::Factorization,
     system::{
+        BindingTime,
         DimRef,
         DivId,
         Equation,
@@ -69,6 +70,7 @@ use crate::{
         Part,
         Relation,
         RuleId,
+        SealSource,
         SymId,
         System,
         TermId,
@@ -219,12 +221,18 @@ pub enum Def {
     /// the dividend and the other part: `k = (e − m)/c`, or `m = e − c·k`, at
     /// L3.
     Defining(DivId, Part),
+    /// An internal variable the rounds leave unbound (`spec/levels.md`,
+    /// `latent`), or a quotient or a remainder of a division over one: only
+    /// its existence is asserted, and it has no value. What reads it does so
+    /// through a sealed node, which takes its value from the equation that
+    /// seals it.
+    Latent,
 }
 
 impl Def {
     /// The equation the definition is from: a block's first, in path order.
     /// `None` for a quotient or a remainder bound with its dividend, which no
-    /// equation binds.
+    /// equation binds, and for an unknown left unbound.
     pub fn equation(&self) -> Option<Equation> {
         match self {
             Def::Dim(d) => Some(Equation::Dim(*d)),
@@ -232,7 +240,7 @@ impl Def {
             Def::Inverse(inv) => Some(inv.equation),
             Def::Block(b) => Some(b.equations[0]),
             Def::Dividend(d) | Def::Defining(d, _) => Some(Equation::Defining(*d)),
-            Def::WithDividend(_) => None,
+            Def::WithDividend(_) | Def::Latent => None,
         }
     }
 
@@ -269,7 +277,7 @@ impl Def {
         sys: &System,
     ) -> Vec<Unknown> {
         match self {
-            Def::Dim(_) => vec![],
+            Def::Dim(_) | Def::Latent => vec![],
             Def::Rule { rule, alone } => {
                 let r = &sys.rules[rule.0].relation;
                 sys.unknowns_read(match alone {
@@ -636,6 +644,11 @@ impl<'a> Evaluator<'a> {
         if let Some(v) = &self.terms[id.0] {
             return v.clone();
         }
+        if let Some(seal) = self.sys.seal(id) {
+            let v = self.sealed(seal);
+            self.terms[id.0] = Some(v.clone());
+            return v;
+        }
         let computed = self.compute(id);
         let v = match self.sys.term(id).kind {
             TermKind::Ref(_) => match computed {
@@ -651,6 +664,71 @@ impl<'a> Evaluator<'a> {
         };
         self.terms[id.0] = Some(v.clone());
         v
+    }
+
+    /// A sealed node's value (`spec/levels.md`, `latent`): the other side's,
+    /// of the equation that seals it, already checked against the bound. At
+    /// a call, its existence condition, when it is a call requirement, is
+    /// checked on it: a failure is `membership` at the node's path, and
+    /// taints it.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     eval::{
+    ///         CallInputs,
+    ///         Evaluator,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {b: {domain: int}, gh: {domain: int_ge_1, witness: internal},
+    ///                             gw: {domain: int_ge_1, witness: internal}},
+    ///                 let: {tokens: [$mul, gh, gw]}, rules: {fit: [$eq, tokens, [$sub, b, 3]]},
+    ///                 accepts: {t: [b]}, yields: {y: [[$add, tokens, 1]]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(s) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let case = &s.cases[0];
+    /// let given = |t: i64| [vec![Rat::from(t)]];
+    /// let y = case.system.yields[0].dims[0].term;
+    /// let defs = &case.reference.defs;
+    /// let nine = given(9);
+    /// let mut ev = Evaluator::with_call(&case.system, &[], CallInputs { givens: &nine, defs });
+    /// assert_eq!(ev.term(y).value, Some(Rat::from(7)));
+    /// // 0 is the product of no gh, gw ≥ 1: the failure is at tokens, and
+    /// // taints what reads it.
+    /// let three = given(3);
+    /// let mut ev = Evaluator::with_call(&case.system, &[], CallInputs { givens: &three, defs });
+    /// assert!(ev.term(y).tainted);
+    /// let at: Vec<String> = ev.failures().iter().map(|f| f.at.to_string()).collect();
+    /// assert_eq!(at, ["let.tokens"]);
+    /// ```
+    fn sealed(
+        &mut self,
+        seal: &'a crate::system::Seal,
+    ) -> Val {
+        let v = match seal.source {
+            SealSource::Dim(d) => self.given(d),
+            SealSource::Term(t) => self.term(t),
+            SealSource::Defining(d) => self.division_target(d),
+        };
+        match &seal.existence {
+            Some(r) if r.bt == BindingTime::Call && self.call.is_some() => {
+                self.check_membership(v, &r.membership, &r.at)
+            }
+            _ => v,
+        }
     }
 
     /// Whether a term is itself past the bound: its own value is, though what
@@ -774,6 +852,10 @@ impl<'a> Evaluator<'a> {
             return Val::none();
         };
         let def = &call.defs.vars[v.0];
+        if *def == Def::Latent {
+            self.vars[v.0] = Some(Val::none());
+            return Val::none();
+        }
         let val = match def {
             Def::Dim(dim) => self.given(*dim),
             Def::Rule { rule, alone } => {
@@ -920,6 +1002,10 @@ impl<'a> Evaluator<'a> {
                 let val = self.forward_part(d, part);
                 self.parts[d.0][slot] = Some(val.clone());
                 return val;
+            }
+            Def::Latent => {
+                self.parts[d.0][slot] = Some(Val::none());
+                return Val::none();
             }
             Def::Defining(_, _) => self.by_defining(d, part),
             _ => self.defined(Unknown::Part(d, part), def),

@@ -102,6 +102,10 @@ pub enum Step {
     /// Assign an unknown from its definition, and check it: a variable's
     /// membership, or a quotient's or a remainder's range.
     Assign(Unknown),
+    /// Evaluate a sealed node (`latent`), by its index among its case's
+    /// seals, and check its existence condition, when it is a call
+    /// requirement.
+    Sealed(usize),
     /// Check one of the case's guards (L4), by its index among
     /// [`Case::guards`]: a false one is `rule` at its piecewise term, and the
     /// case is not taken.
@@ -129,10 +133,10 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// Plans a case: given dims, then assignments round by round, its
-    /// guards, syms, checks and yields. A quotient or a remainder bound with
-    /// its dividend is not assigned: the terms of its division are evaluated
-    /// forward, and its defining equation holds.
+    /// Plans a case: given dims, then assignments round by round, its sealed
+    /// nodes, its guards, syms, checks and yields. A quotient or a remainder
+    /// bound with its dividend is not assigned: the terms of its division are
+    /// evaluated forward, and its defining equation holds.
     fn plan(case: &Case) -> Schedule {
         let sys = &case.system;
         let reference = &case.reference;
@@ -153,6 +157,7 @@ impl Schedule {
                     .map(|u| Step::Assign(*u)),
             );
         }
+        steps.extend((0..sys.seals.len()).map(Step::Sealed));
         steps.extend((0..case.guards.len()).map(Step::Guard));
         steps.extend((0..sys.syms.len()).map(|s| Step::Sym(SymId(s))));
         steps.extend(reference.dim_checks.iter().map(|d| Step::DimCheck(*d)));
@@ -398,9 +403,11 @@ impl ProcessTemplate {
     /// memberships, by name; the rules over parameters alone, by name; the
     /// declared requirements over parameters alone, by name; then every implied
     /// rule and the bound of every parameter-time term, by path, a term's bound
-    /// before an implied rule at the same path. The first that fails refuses
-    /// the instance. A check whose terms have no value is passed over: a check
-    /// inside them fails.
+    /// before an implied rule at the same path. With `latent`, a sealed node's
+    /// existence condition over parameters is an implied rule too, checked on
+    /// the value its case seals it with, after the other rules at its path. The
+    /// first that fails refuses the instance. A check whose terms have no value
+    /// is passed over: a check inside them fails.
     ///
     /// When the determination is solvable, every determinacy condition is
     /// checked next, none left out by pruning: the requirements of inversions,
@@ -665,22 +672,45 @@ impl ProcessTemplate {
                 });
             }
         }
-        // The implied rules and the bounds, merged by path, a bound first.
+        // The implied rules and the bounds, merged by path, a bound first,
+        // and the existence conditions that are implied rules (`latent`) after
+        // the rules at their path, each once.
         enum Late<'s> {
             Bound(&'s crate::system::BoundCheck),
             Implied(&'s crate::system::Requirement),
+            Exists(&'s System, &'s crate::system::Seal),
+        }
+        let mut exists: Vec<(&System, &crate::system::Seal)> = Vec::new();
+        if let Determination::Solvable(solved) = &self.determination {
+            for case in &solved.cases {
+                for seal in &case.system.seals {
+                    if let Some(r) = &seal.existence
+                        && r.bt.is_parameter_time()
+                        && !exists.iter().any(|(_, s)| s.existence == seal.existence)
+                    {
+                        exists.push((&case.system, seal));
+                    }
+                }
+            }
         }
         let mut late: Vec<(&Path, u8, Late<'_>)> = sys
             .bounds
             .iter()
             .map(|b| (&b.at, 0, Late::Bound(b)))
             .chain(sys.implied.iter().map(|r| (&r.at, 1, Late::Implied(r))))
+            .chain(
+                exists
+                    .into_iter()
+                    .map(|(case, seal)| (&seal.at, 2, Late::Exists(case, seal))),
+            )
             .collect();
         late.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        let no_guards = Vec::new();
         'late: for (_, _, check) in late {
             let guards = match &check {
                 Late::Bound(b) => &b.guards,
                 Late::Implied(r) => &r.guards,
+                Late::Exists(..) => &no_guards,
             };
             for g in guards {
                 if ev.guard(g).0 != Some(true) {
@@ -695,6 +725,19 @@ impl ProcessTemplate {
                 }
                 Late::Implied(r) => {
                     if let Some(q) = ev.operand(r.operand).value
+                        && !r.membership.contains(&q)
+                    {
+                        return Some(Refusal::Membership {
+                            at: r.at.clone(),
+                            value: q,
+                        });
+                    }
+                }
+                // The node's value is the one its case seals it with.
+                Late::Exists(case, seal) => {
+                    let r = seal.existence.as_ref().expect("an existence condition");
+                    let mut ev = Evaluator::with_params(case, values);
+                    if let Some(q) = ev.term(seal.term).value
                         && !r.membership.contains(&q)
                     {
                         return Some(Refusal::Membership {
@@ -1741,6 +1784,9 @@ fn run_step(
         }
         Step::Assign(u) => {
             ev.unknown(u);
+        }
+        Step::Sealed(i) => {
+            ev.term(sys.seals[i].term);
         }
         Step::DefiningCheck(d) => ev.check_defining(d),
         Step::Sym(s) => {
@@ -2892,6 +2938,104 @@ contract:
         template(text).0
     }
 
+    /// A contract with two sealed nodes (`latent`): `s`, a sealed affine
+    /// node, by x[1], and `tokens`, a sealed product, by the rule `fit`.
+    const SEALED: &str = "
+contract:
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+    p: {domain: int, ge: 1, witness: internal}
+    q: {domain: int, ge: 1, witness: internal}
+  let: {tokens: [$mul, gh, gw], s: [$add, [$mul, 3, p], [$mul, 5, q]]}
+  rules: {fit: [$eq, tokens, [$sub, b, 3]]}
+  accepts: {x: [b, s, [$add, s, b]]}
+  yields: {y: [[$mul, 2, tokens], [$add, s, b]]}
+";
+
+    #[test]
+    fn a_sealed_node_s_existence_is_checked_at_the_call_under_every_strategy() {
+        let case = read_case(SEALED).unwrap();
+        let resolved = resolve_case(&case).unwrap();
+        let calls: [&[i64]; 4] = [&[9, 8, 17], &[3, 8, 11], &[9, 12, 21], &[3, 9, 12]];
+        let expected: [&[&str]; 4] = [
+            &["b=9"],
+            // tokens is 0: what reads it is not reported.
+            &["membership let.tokens 0"],
+            &["membership let.s 12"],
+            &["membership let.s 9", "membership let.tokens 0"],
+        ];
+        for s in [Plan::Reference, Plan::Factored, Plan::FastReject] {
+            let t = ProcessTemplate::compile(
+                case.contract.clone(),
+                resolved.system.clone(),
+                &implemented_profile(),
+                TargetConfig::of(&[s], Select::First),
+            );
+            let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+                panic!()
+            };
+            for (call, want) in calls.iter().zip(expected) {
+                let got = match i.invoke(&given(&[call])) {
+                    outcome @ Some(InvocationOutcome::Accepted(_)) => witness(outcome),
+                    outcome => failures(outcome),
+                };
+                assert_eq!(got, want, "{s:?} {call:?}");
+                let bare = matches!(
+                    i.invoke_section(0, &given(&[call])),
+                    InvocationOutcome::Rejected(Rejection::Bare)
+                );
+                assert_eq!(bare, s == Plan::FastReject && want[0] != "b=9");
+            }
+        }
+    }
+
+    #[test]
+    fn an_existence_condition_over_parameters_refuses_the_instance() {
+        let (t, _) = template(
+            "
+contract:
+  params: {n: {domain: rat, le: 100}}
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+  let: {tokens: [$mul, gh, gw]}
+  rules: {fit: [$eq, tokens, n]}
+  accepts: {t: [b]}
+  yields: {y: [[$add, b, tokens]]}
+instances: {}
+",
+        );
+        let implied: Vec<String> = t
+            .template()
+            .implied
+            .iter()
+            .map(|i| i.at.to_string())
+            .collect();
+        assert_eq!(implied, ["let.tokens"]);
+        assert_eq!(instance_outcome(&t, &[6]), "instantiated");
+        assert_eq!(
+            instance_outcome(&t, &[0]),
+            "refused: 0 breaks the membership at let.tokens"
+        );
+        // The parameter's own membership comes first.
+        assert_eq!(
+            instance_outcome(&t, &[200]),
+            "refused: 200 breaks the membership at $values.n"
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(6)]) else {
+            panic!()
+        };
+        // The witness holds no internal variable.
+        let Some(InvocationOutcome::Accepted(s)) = i.invoke(&given(&[&[2]])) else {
+            panic!()
+        };
+        assert_eq!(s.witness, [("b".to_string(), Rat::from(2))]);
+        assert_eq!(s.shapes[1].1, [Rat::from(8)]);
+    }
+
     /// An L0 contract whose values grow with its given values.
     const GROWING: &str = "
 contract:
@@ -3837,11 +3981,11 @@ contract:
         /// The reference report doesn't depend on the order the schedule's steps run in.
         #[test]
         fn the_report_does_not_depend_on_the_schedule(
-            which in 0..CONTRACTS.len(),
+            which in 0..=CONTRACTS.len(),
             x in prop::collection::vec(-3i64..12, 3),
             seed in any::<u64>(),
         ) {
-            let t = instance_of(CONTRACTS[which]);
+            let t = instance_of(CONTRACTS.get(which).copied().unwrap_or(SEALED));
             let section = &t.sections()[0];
             let Determination::Solvable(solved) = t.determination() else {
                 unreachable!("a template with a section is solvable")

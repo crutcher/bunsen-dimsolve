@@ -375,6 +375,7 @@ pub fn resolve_case(case: &Case) -> Result<ResolvedCase, Problems> {
         bounds: Vec::new(),
         divisions: Vec::new(),
         writes: Vec::new(),
+        seals: Vec::new(),
     };
     requirements(&mut system, &b.poisoned, &mut b.problems);
     bounds(&mut system, &b.poisoned, &mut b.problems);

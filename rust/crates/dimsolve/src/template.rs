@@ -7,6 +7,8 @@
 //! and its block conditions, each case's with the guards of the splits before
 //! it as its `when`, once for each `when`; and the call requirements, checked
 //! at invoke.
+//! With `latent`, each sealed node's existence condition joins the implied
+//! rules or the call requirements, by its binding time.
 //! [`prune`] marks the items the cover rule leaves out: what is left is the
 //! pruned template. It leaves out no block condition. The marks never change
 //! which checks run, or what they report.
@@ -230,7 +232,32 @@ impl CompleteTemplate {
             }
         }
         list.sort_by(|a, b| a.at.cmp(&b.at));
-        let mut t = prune(sys, &sys.implied, Some(list.as_slice()), &sys.call);
+        // The existence conditions of the sealed nodes (`latent`), each once,
+        // with the rules of their binding time, after those at the same path.
+        // A sealed node is written as its case's system writes it.
+        let mut implied: Vec<Candidate> = candidates(sys, &sys.implied);
+        let mut call: Vec<Candidate> = candidates(sys, &sys.call);
+        let mut existence: Vec<&Requirement> = Vec::new();
+        for case in &solved.cases {
+            for seal in &case.system.seals {
+                let r = seal
+                    .existence
+                    .as_ref()
+                    .expect("a sealed node's existence is decided");
+                if !existence.contains(&r) {
+                    existence.push(r);
+                    let to = if r.bt.is_parameter_time() {
+                        &mut implied
+                    } else {
+                        &mut call
+                    };
+                    to.push(Candidate::of(&case.system, r));
+                }
+            }
+        }
+        implied.sort_by(|a, b| a.at.cmp(&b.at));
+        call.sort_by(|a, b| a.at.cmp(&b.at));
+        let mut t = marked(sys, implied, Some(candidates(sys, &list)), call);
         if let Some(d) = &mut t.determinacy {
             d.extend(blocks.into_iter().map(Determinacy::Block));
             d.sort_by(|a, b| a.at().cmp(b.at()));
@@ -248,17 +275,6 @@ struct Cover {
 }
 
 impl Cover {
-    fn of(
-        sys: &System,
-        r: &Requirement,
-    ) -> Cover {
-        Cover {
-            operand: sys.operand_expr(r.operand),
-            guards: r.guards.iter().map(|g| sys.guard_expr(g)).collect(),
-            membership: r.membership.clone(),
-        }
-    }
-
     /// Whether A (self) covers B: the same operand, A's guards among B's, and
     /// A's membership within B's.
     fn covers(
@@ -269,6 +285,37 @@ impl Cover {
             && self.guards.iter().all(|g| b.guards.contains(g))
             && self.membership.lies_within(&b.membership)
     }
+}
+
+/// A requirement of the complete template, written: its path, and what the
+/// cover rule compares.
+struct Candidate {
+    at: Path,
+    cover: Cover,
+}
+
+impl Candidate {
+    /// A requirement, written as `sys` writes its operand and guards.
+    fn of(
+        sys: &System,
+        r: &Requirement,
+    ) -> Candidate {
+        Candidate {
+            at: r.at.clone(),
+            cover: Cover {
+                operand: sys.operand_expr(r.operand),
+                guards: r.guards.iter().map(|g| sys.guard_expr(g)).collect(),
+                membership: r.membership.clone(),
+            },
+        }
+    }
+}
+
+fn candidates(
+    sys: &System,
+    list: &[Requirement],
+) -> Vec<Candidate> {
+    list.iter().map(|r| Candidate::of(sys, r)).collect()
 }
 
 /// The cover rule (`spec/stages.md`, prune): each parameter's and variable's
@@ -282,6 +329,21 @@ pub fn prune(
     implied: &[Requirement],
     determinacy: Option<&[Requirement]>,
     call: &[Requirement],
+) -> CompleteTemplate {
+    marked(
+        sys,
+        candidates(sys, implied),
+        determinacy.map(|d| candidates(sys, d)),
+        candidates(sys, call),
+    )
+}
+
+/// The cover rule's marks on written requirements ([`prune`]).
+fn marked(
+    sys: &System,
+    implied: Vec<Candidate>,
+    determinacy: Option<Vec<Candidate>>,
+    call: Vec<Candidate>,
 ) -> CompleteTemplate {
     let mut kept: Vec<Cover> = Vec::new();
     for p in &sys.params {
@@ -305,19 +367,18 @@ pub fn prune(
             membership: d.membership.clone(),
         });
     }
-    let mut mark = |list: &[Requirement]| -> Vec<Item> {
-        list.iter()
-            .map(|r| {
-                let c = Cover::of(sys, r);
-                let pruned = kept.iter().any(|k| k.covers(&c));
+    let mut mark = |list: Vec<Candidate>| -> Vec<Item> {
+        list.into_iter()
+            .map(|c| {
+                let pruned = kept.iter().any(|k| k.covers(&c.cover));
                 let item = Item {
-                    at: r.at.clone(),
-                    membership: r.membership.clone(),
-                    when: c.guards.clone(),
+                    at: c.at,
+                    membership: c.cover.membership.clone(),
+                    when: c.cover.guards.clone(),
                     pruned,
                 };
                 if !pruned {
-                    kept.push(c);
+                    kept.push(c.cover);
                 }
                 item
             })
@@ -539,6 +600,53 @@ instances: {{}}
             [
                 "accepts.a[1].$add[0].$mul[1] {domain: rat, ne: 0} []",
                 "accepts.a[2].$add[0].$mul[1] {domain: rat, ne: 0} [] pruned",
+            ]
+        );
+    }
+
+    #[test]
+    fn existence_conditions_join_the_lists_and_are_pruned_by_the_cover_rule() {
+        let text = |requires: &str| {
+            format!(
+                "
+contract:
+  params: {{n: {{domain: int, ge: 2}}}}
+  for_some:
+    b: {{domain: int}}
+    gh: {{domain: int, ge: 1, witness: internal}}
+    gw: {{domain: int, ge: 1, witness: internal}}
+    g: {{domain: int, ge: 1, witness: internal}}
+    k: {{domain: int, ge: 1, witness: internal}}
+  let: {{tokens: [$mul, gh, gw]}}
+  rules: {{fit: [$eq, n, [$mul, g, k]]}}
+  requires: {{{requires}}}
+  accepts: {{t: [b, tokens]}}
+  yields: {{z: [tokens]}}
+instances: {{}}
+"
+            )
+        };
+        // tokens' condition covers the yield that reads it; the product the
+        // rule seals by n is an implied rule.
+        let (_, t) = template(&text(""));
+        assert_eq!(
+            lines(&t.implied),
+            ["rules.fit.$eq[1] {domain: int, ge: 1} []"]
+        );
+        assert_eq!(
+            lines(&t.call),
+            [
+                "let.tokens {domain: int, ge: 1} []",
+                "yields.z[0] {domain: int, ge: 1} [] pruned"
+            ]
+        );
+        // A declared requirement covers the condition itself.
+        let (_, t) = template(&text("big: {term: tokens, domain: int, ge: 4}"));
+        assert_eq!(
+            lines(&t.call),
+            [
+                "let.tokens {domain: int, ge: 1} [] pruned",
+                "yields.z[0] {domain: int, ge: 1} [] pruned"
             ]
         );
     }

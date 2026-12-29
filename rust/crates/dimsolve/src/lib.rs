@@ -23,6 +23,8 @@
 //! - [`resolve`]: stage 2, from the tree to the system.
 //! - [`invert`]: how an equation defines an unknown by inversion, from L1, and
 //!   through powers by exact roots and logs, from L5.
+//! - [`latent`]: the `latent` extension: nodes sealed over internal variables,
+//!   non-escape, and existence conditions.
 //! - [`poly`]: polynomials and rational functions over symbols, and exact rank,
 //!   for L2.
 //! - [`affine`]: affine equations, their coefficients, and blocks, from L2,
@@ -46,6 +48,7 @@ pub mod doc;
 pub mod eval;
 pub mod expr;
 pub mod invert;
+pub mod latent;
 pub mod membership;
 pub mod path;
 pub mod piece;
