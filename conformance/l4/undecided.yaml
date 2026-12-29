@@ -1,0 +1,21 @@
+# A case that fails only by its way is undecided, not refuted, and a case that
+# holds is accepted only when every other case is refuted. The split on
+# |c + 2| gives two cases. At L4, h is inverted from x[2], through the factor
+# c + 4; at L5, from x[1], the power, first in path order.
+# - two: x[0] = 2 gives c = 0 and c = -4, and the input has two solutions,
+#   {c: 0, h: 3} and {c: -4, h: 1}. At L4 the factor c + 4 is 0 in the second
+#   case, and at L5 the exponent c is 0 in the first: each is undecided, and
+#   the other case holds, so each level is rejected with determinacy at x[0].
+# - one: x[0] = 3 gives c = 1 and c = -5. Every way is followed: the first case
+#   holds with h = 2, and the second is refuted, at L4 by x[1], 8 to the -5
+#   being no 2, and at L5 by inverse, 2 having no rational fifth root. Both
+#   levels accept {c: 1, h: 2}.
+contract:
+  for_some:
+    c: {domain: int}
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]
+invocations:
+  two: {shapes: {x: [2, 1, 12]}}
+  one: {shapes: {x: [3, 2, 7]}}
