@@ -143,7 +143,7 @@ The committed *triangular* family: each variable is defined by one equation, fro
 
   With the unknown in the divisor, the value that the quotient must take must be nonzero too, or no value of the
   unknown satisfies the equation. This is decided at the earliest stage, too: a constant zero means that the
-  equation never defines the unknown; under a parameter's value, the instance is `vacuous`, with the quotient's
+  equation never defines the unknown; under a parameter's value, the instance is `refused`, as vacuous, with the quotient's
   term path as its `at`; at a call, it fails as `membership` at the quotient's term path, with the value 0.
 
   The requirements are checked on the way down, from the equation's side to the unknown, and the way stops at the
@@ -218,7 +218,7 @@ The committed *linear* family: blocks of equations solved together, by exact rat
   call; and a determinant `k/n` is decided at instantiate, since its denominator is nonzero by `$ratio`'s requirement.
   - **constant:** it always is;
   - **parameter:** unless its determinant is a nonzero constant, it is a **block condition**, a determinacy
-    condition that determine publishes. Where instantiate finds the block singular, the instance is undetermined,
+    condition that determine publishes. Where instantiate finds the block singular, the instance is unsolvable,
     with the block's variables free, and those defined from them;
   - **call:** invoke checks it. A singular block fails as `determinacy` at the first of its equations in path
     order, with no value, and its variables are tainted.
@@ -347,9 +347,9 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
 - **Determinacy.** A determinacy condition or a block condition of an inversion or a block bound after a split
   holds in its case: it is published with the guards of the splits before it, as its `when`, in split order, and
   only once for each `when`. At instantiate, a condition is checked in each case that is not dropped. When one
-  fails, the instance is undetermined, as at L1: the variables left free are those of every such case. A case in
+  fails, the instance is unsolvable, as at L1: the variables left free are those of every such case. A case in
   which a quotient that must be nonzero is 0 holds for no input, and is dropped; when every case is, the instance
-  is vacuous.
+  is refused, as vacuous.
 - **Undetermined:** as at L3, before any split. A case whose rounds leave unknowns unbound with an
   under-determined part, as `[$max, h, 1]` does where `[$lt, h, 1]`, leaves a family of values that its guards and the
   memberships may still pin. L4 doesn't decide that: the contract is beyond profile, needing `propagate`.
