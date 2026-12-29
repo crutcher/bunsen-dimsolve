@@ -222,12 +222,20 @@ place of the parameter gives the same solves, with `tile` fixed in the contract.
 
 | Key | Holds |
 |----|----|
+| `name` | Optional. The contract's name: a `name` (Expressions, Syntax). It is in no namespace, and no expression refers to it. |
+| `label` | Optional. A one-line title: a string of at most 80 characters. Since it holds no control character, it holds no line feed or carriage return. |
+| `description` | Optional. Text over any number of lines, in Markdown ([CommonMark](https://spec.commonmark.org/)), for a reader: the docs build renders it. A runner compares it as a string, and never reads its Markdown. |
 | `params` | Optional. A map from each parameter's name to its membership. A parameter is bound by instantiation, never by a call. |
 | `for_some` | A map from each variable's name to its membership. Required. A variable is never given: the solve determines it from the parameters and the accepted shapes ([`stages.md`](stages.md), rule 3). A variable is **public** or **internal** (the membership's `witness`, below): only a public variable's value is given back to the caller. |
 | `let` | Optional. An ordered map from a sym's name to its definition, below. Each definition's expression uses only parameters, variables and earlier syms. |
 | `rules` | Optional. A map from a rule's name to a relation that must hold, below. |
 | `requires` | Optional. A map from a declared requirement's name to a membership that a term must be in, under guards, below. |
 | `accepts`, `yields` | Maps from a shape's name to its list of dim expressions. At least one shape is required, across both; with none, the problem is `missing_key`, at `accepts`. |
+
+**Text.** A character is a Unicode code point. `label` and `description` hold no control character (U+0000 to
+U+001F, and U+007F to U+009F), apart from the line feed in a `description`. A text is the string as read, once YAML's escapes are undone. The three keys describe the contract
+and have no meaning for a solve: read checks them and keeps them in the tree, and resolve leaves them out of the
+system.
 
 **Namespaces.**
 
@@ -399,7 +407,8 @@ Every place in a case is one of these **positions**, and what it may hold is fix
 |----|----|----|----|
 | **expression** | a dim; a `let` entry's expression or its `be`; a rule; a declared requirement's `term`, and each item of its `when` | an atom, or a term: a YAML list (Expressions, Syntax) | a bool or a null: `reserved_name`; a float: `syntax`; a map: `wrong_kind`; within a list, at each item, as below |
 | **number** | a membership's bounds, `ne` or each item of its list, `mod` and `rem`; an instance's values; an invocation's given values | a YAML integer, or a number atom in a YAML string | `not_a_number`, and for `ne`, anything but a number or a YAML list; a number atom past the bound: `bound` |
-| **name** | the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
+| **name** | a contract's `name`; the keys of `params`, `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`, `instances`, `invocations`, and of given values; an invocation's `instance` | a YAML string that is a `name` (Expressions, Syntax) | a reserved word, or a bool or a null: `reserved_name`; anything else: `syntax` |
+| **text** | a contract's `label` and `description` | a YAML string: a scalar that the core schema reads as a string, so `"3"` but not `3`; by the rules of Text, above | a number, a bool, a null, a list or a map: `wrong_kind`; a string that breaks those rules: `text_form` |
 | **word** | `domain`; `witness` | for `domain`, a YAML string: `int`, `rat` or a named class; for `witness`, a YAML string: `public` or `internal` | the wrong YAML kind: `wrong_kind`; another word: `membership_form` |
 | **map** or **list** | everything else | the keys and items this page gives it | the wrong YAML kind: `wrong_kind`; a key this page doesn't give: `unknown_key`; a required key absent: `missing_key`, at the absent key's path |
 
@@ -423,8 +432,8 @@ Every name, not only the names that expressions refer to, follows the `name` gra
 
 **Which problems are reported.**
 
-- Read reports `yaml`, `wrong_kind`, `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name` and
-  `arity`, and `bound` for a written number. Resolve reports the other codes, and `bound` for a constant's value.
+- Read reports `yaml`, `wrong_kind`, `unknown_key`, `missing_key`, `syntax`, `not_a_number`, `reserved_name`,
+  `text_form` and `arity`, and `bound` for a written number. Resolve reports the other codes, and `bound` for a constant's value.
 - A problem is reported by the first stage that has any: when read reports problems, resolve does not run.
 - Read checks every position. It looks no further into a position that has a problem: there is no `unknown_key`
   inside a list given in place of a map, and nothing is checked inside a list headed by no operator. Within an
@@ -622,6 +631,7 @@ Pruning leaves out no block condition.
 | `syntax` | In an expression, a string that is neither a number atom nor a name, a float, or a list that is empty or headed by no operator or relation; or a name position that does not hold a name. |
 | `not_a_number` | A number position holds something else. |
 | `reserved_name` | A name that may not be used. |
+| `text_form` | A contract's `label` longer than 80 characters, or a `label` or `description` with a control character other than, in a `description`, the line feed. A key that breaks both rules has one problem. |
 | `unknown_name` | A name that is never defined, including an invocation's unknown `instance` or given shape. |
 | `duplicate_name` | A name defined more than once in its namespace. |
 | `arity` | An operator with the wrong number of arguments. |
@@ -745,8 +755,8 @@ A tree is written as its case, in **normal form**: the case document that readin
 printing the tree gives back. So reading a printed tree gives the same tree, and printing it again gives the same
 text. In normal form:
 
-- the keys are in this page's order: `contract`, `instances`, `invocations`; in `contract`, `params`, `for_some`,
-  `let`, `rules`, `requires`, `accepts`, `yields`; in a membership, `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`,
+- the keys are in this page's order: `contract`, `instances`, `invocations`; in `contract`, `name`, `label`, `description`, `params`,
+  `for_some`, `let`, `rules`, `requires`, `accepts`, `yields`; in a membership, `domain`, `ge`, `gt`, `le`, `lt`, `ne`, `mod`,
   `rem`, `witness`; in a declared requirement, `term`, the membership's keys, `when`; in a `let` map, `be`, then the
   membership's keys; in an invocation, `instance`, `shapes`. A section with no entries is left out, apart from
   `params` and `instances`, which are written whenever the case writes them, since `params: {}` is a case with
@@ -756,6 +766,8 @@ text. In normal form:
   reduced, as a result writes it ([Writing YAML](#results));
 - a membership is as written: a named class stays named, and `rem: 0` stays when written. Read expands nothing;
 - an `$if` keeps the short form it is written in;
+- a `label` or a `description` is the string as read. Its YAML style is each printer's own: a `description` is best
+  written as a literal block scalar (`|`);
 - an instance with problems is written as its YAML value, as written, so that reading the tree finds the same
   problems.
 
