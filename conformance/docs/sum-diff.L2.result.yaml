@@ -1,0 +1,23 @@
+# The result of sum-diff.yaml under L2.
+profile: {level: L2, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings: []
+      blocks:
+        - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 5, w: 2}
+    shapes:
+      a: [7, 3]
+  halves:
+    outcome: rejected
+    failures:
+      - {check: membership, at: for_some.h, value: "9/2"}
+      - {check: membership, at: for_some.w, value: "3/2"}

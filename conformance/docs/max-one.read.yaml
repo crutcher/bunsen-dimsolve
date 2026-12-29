@@ -1,0 +1,6 @@
+# Read's output for max-one.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$max, h, 1]]

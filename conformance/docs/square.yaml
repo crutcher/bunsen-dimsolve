@@ -1,0 +1,11 @@
+# L5 undoes a square by an exact root, the positive one since h >= 1. 7 has
+# no integer root.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$pow, h, 2], w]
+invocations:
+  fits: {shapes: {a: [9, 1]}}
+  root: {shapes: {a: [7, 1]}}

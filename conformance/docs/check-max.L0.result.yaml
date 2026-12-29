@@ -1,0 +1,22 @@
+# The result of check-max.yaml under L0.
+profile: {level: L0, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 0}
+        - {unknown: w, at: "accepts.a[1]", round: 0}
+      checks: ["accepts.a[2]"]
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 3, w: 5}
+    shapes:
+      a: [3, 5, 5]
+  apart:
+    outcome: rejected
+    failures:
+      - {check: equality, at: "accepts.a[2]", value: 5}

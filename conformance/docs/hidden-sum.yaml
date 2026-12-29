@@ -1,0 +1,13 @@
+# A sealed sum 3h + 5w, with h, w >= 1: every integer from 8 but 9, 10, 12
+# and 15.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, ge: 1, witness: internal}
+  let:
+    s: [$add, [$mul, 3, h], [$mul, 5, w]]
+  accepts:
+    t: [s]
+invocations:
+  sixteen: {shapes: {t: [16]}}
+  twelve: {shapes: {t: [12]}}

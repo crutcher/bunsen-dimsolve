@@ -1,0 +1,31 @@
+# Resolve's output for polynomial.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts: {a: 2}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $add
+      args:
+        - {term: "accepts.a[0].$add[0]"}
+        - h
+      time: call
+    "accepts.a[0].$add[0]":
+      apply: $pow
+      args: [h, 2]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: w}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements: []

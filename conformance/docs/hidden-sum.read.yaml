@@ -1,0 +1,15 @@
+# Read's output for hidden-sum.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, ge: 1, witness: internal}
+  let: {s: [$add, [$mul, 3, h], [$mul, 5, w]]}
+  accepts:
+    t: [s]
+invocations:
+  sixteen:
+    shapes:
+      t: [16]
+  twelve:
+    shapes:
+      t: [12]

@@ -1,0 +1,9 @@
+# L5 undoes a power of 2 by an exact log.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$pow, 2, h], w]
+invocations:
+  fits: {shapes: {a: [8, 1]}}

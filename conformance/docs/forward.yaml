@@ -1,0 +1,17 @@
+# The guide's convolution, solved forward: n is read from x, and y is computed from it.
+# It is L0.
+contract:
+  params:
+    k: {domain: int, ge: 1}
+    s: {domain: int, ge: 1}
+    p: {domain: int, ge: 0}
+  for_some:
+    n: {domain: int, ge: 1}
+  accepts:
+    x: [n]
+  yields:
+    y: [[$add, [$div, [$add, n, [$mul, 2, p], [$neg, k]], s], 1]]
+instances:
+  k3: {k: 3, s: 2, p: 1}
+invocations:
+  fits: {instance: k3, shapes: {x: [32]}}

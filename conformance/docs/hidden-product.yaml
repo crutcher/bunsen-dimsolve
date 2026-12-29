@@ -1,0 +1,14 @@
+# The fix for a product whose factors are never read back: with latent, the
+# internal factors are sealed by their product, and the call checks only
+# tokens >= 1.
+contract:
+  for_some:
+    b: {domain: int, ge: 1}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+  let:
+    tokens: [$mul, gh, gw]
+  accepts:
+    t: [b, tokens]
+invocations:
+  fits: {shapes: {t: [2, 12]}}

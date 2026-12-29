@@ -1,0 +1,9 @@
+# The result of abs.yaml under L3.
+profile: {level: L3, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs: {level: L4, extensions: []}
+  at: "accepts.x[0]"
+template: {implied: [], call: []}

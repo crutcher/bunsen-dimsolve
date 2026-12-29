@@ -1,0 +1,34 @@
+# The result of two-abs.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - when: [[$ge, [$sub, h, 4], 0], [$ge, [$sub, w, 4], 0]]
+      bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.a[1]", round: 2}
+      checks: []
+    - when: [[$ge, [$sub, h, 4], 0], [$lt, [$sub, w, 4], 0]]
+      bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.a[1]", round: 2}
+      checks: []
+    - when: [[$lt, [$sub, h, 4], 0], [$ge, [$sub, w, 4], 0]]
+      bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.a[1]", round: 2}
+      checks: []
+    - when: [[$lt, [$sub, h, 4], 0], [$lt, [$sub, w, 4], 0]]
+      bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.a[1]", round: 2}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 8, w: 9}
+    shapes:
+      a: [4, 5]

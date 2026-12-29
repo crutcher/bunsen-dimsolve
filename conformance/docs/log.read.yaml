@@ -1,0 +1,11 @@
+# Read's output for log.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$pow, 2, h], w]
+invocations:
+  fits:
+    shapes:
+      a: [8, 1]

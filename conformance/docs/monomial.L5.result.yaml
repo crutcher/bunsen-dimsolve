@@ -1,0 +1,14 @@
+# The result of monomial.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: beyond_profile
+  needs:
+    level: L5
+    extensions: [monomial]
+  at: for_some.h
+template:
+  implied: []
+  call:
+    - {at: "accepts.a[1].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}

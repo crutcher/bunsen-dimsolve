@@ -1,0 +1,8 @@
+# The result of product.yaml under L5.
+profile: {level: L5, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: undetermined
+  free: [h, w]
+template: {implied: [], call: []}

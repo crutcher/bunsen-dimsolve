@@ -1,0 +1,32 @@
+# The result of tile.yaml under L1.
+profile: {level: L1, extensions: []}
+outcome: valid
+signature:
+  params:
+    tile: {domain: int}
+    pad: {domain: int, ge: 0}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {at: "accepts.a[0].$add[0].$mul[1]", membership: {domain: rat, ne: 0}}
+  call: []
+instances:
+  t4: {outcome: instantiated}
+invocations:
+  fits:
+    outcome: accepted
+    witness: {h: 3}
+    shapes:
+      a: [14]
+  untiled:
+    outcome: rejected
+    failures:
+      - {check: membership, at: for_some.h, value: "13/4"}

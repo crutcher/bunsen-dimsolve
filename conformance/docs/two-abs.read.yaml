@@ -1,0 +1,11 @@
+# Read's output for two-abs.yaml.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$abs, [$sub, h, 4]], [$abs, [$sub, w, 4]]]
+invocations:
+  fits:
+    shapes:
+      a: [4, 5]

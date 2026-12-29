@@ -1,0 +1,7 @@
+# A polynomial in h: beyond every level.
+contract:
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$add, [$pow, h, 2], h], w]
