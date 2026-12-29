@@ -375,6 +375,7 @@ impl fmt::Display for TargetConfig {
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+/// let r = r.unsplit().expect("the determination splits nothing");
 /// let factorable: Vec<bool> = r.blocks.iter().map(|b| factorable(&sys, b)).collect();
 /// assert_eq!(factorable, [true, false]);
 /// ```
@@ -487,6 +488,7 @@ impl Factorization {
 /// .unwrap();
 /// let sys = resolve_case(&case).unwrap().system;
 /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+/// let r = r.unsplit().expect("the determination splits nothing");
 /// let f = factor(&sys, &[Rat::from(2)], &r.blocks[0]).unwrap();
 /// // h + 2w = 6, h - w = 3.
 /// assert_eq!(f.solve(&[Rat::from(6), Rat::from(3)]), [Rat::from(4), Rat::from(1)]);
@@ -582,17 +584,20 @@ mod tests {
                 s.witness.iter().map(|(n, v)| format!("{n}={v}")).collect()
             }
             InvocationOutcome::Rejected(Rejection::Bare) => vec!["bare".into()],
-            InvocationOutcome::Rejected(Rejection::Reported(fs)) => fs
-                .iter()
-                .map(|f| {
-                    let v = f
-                        .value
-                        .as_ref()
-                        .map(|v| format!(" {v}"))
-                        .unwrap_or_default();
-                    format!("{} {}{v}", f.check.name(), f.at)
-                })
-                .collect(),
+            InvocationOutcome::Rejected(r @ (Rejection::Reported(_) | Rejection::Cases { .. })) => {
+                r.failures()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|f| {
+                        let v = f
+                            .value
+                            .as_ref()
+                            .map(|v| format!(" {v}"))
+                            .unwrap_or_default();
+                        format!("{} {}{v}", f.check.name(), f.at)
+                    })
+                    .collect()
+            }
         }
     }
 
@@ -631,9 +636,9 @@ instances: {}
         let t = compile(FACTORED, alone(Strategy::Factored));
         let section = &t.sections()[0];
         assert_eq!(section.strategy(), Strategy::Factored);
-        assert_eq!(section.factor.len(), 1);
+        assert_eq!(section.plans[0].factor.len(), 1);
         assert_eq!(
-            section.factor[0].unknowns,
+            section.plans[0].factor[0].unknowns,
             [
                 crate::system::Unknown::Var(crate::system::VarId(1)),
                 crate::system::Unknown::Var(crate::system::VarId(2))
@@ -642,10 +647,10 @@ instances: {}
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
             panic!()
         };
-        assert_eq!(i.sections()[0].factored().len(), 1);
+        assert_eq!(i.sections()[0].factored()[0].len(), 1);
         // The reference strategy factors nothing.
         let r = compile(FACTORED, TargetConfig::default());
-        assert!(r.sections()[0].factor.is_empty());
+        assert!(r.sections()[0].plans[0].factor.is_empty());
         // n = 2: h + 2w = 6, h - w = 3; u + 2v = 7, u - v = 1.
         let call = given(&[&[2], &[8, 3], &[7, 1]]);
         let want = ["h=4", "n=2", "u=3", "v=2", "w=1"]
@@ -676,6 +681,7 @@ instances: {}
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert!(factor(&sys, &[Rat::from(-1)], &r.blocks[0]).is_none());
         assert!(factor(&sys, &[Rat::from(2)], &r.blocks[0]).is_some());
     }
@@ -709,7 +715,7 @@ contract:
 ";
         let b = crate::rational::BOUND;
         let t = compile(text, alone(Strategy::Factored));
-        assert_eq!(t.sections()[0].factor.len(), 1);
+        assert_eq!(t.sections()[0].plans[0].factor.len(), 1);
         let reference = vec!["bound for_some.h".to_string()];
         assert_eq!(
             under_each(text, &[], &given(&[&[b, b]])),
@@ -766,7 +772,7 @@ contract:
         let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::from(2)]) else {
             panic!()
         };
-        let factored: Vec<usize> = i.sections().iter().map(|s| s.factored().len()).collect();
+        let factored: Vec<usize> = i.sections().iter().map(|s| s.factored()[0].len()).collect();
         assert_eq!(factored, [1, 0, 1]);
         // A contract that isn't solvable has no section.
         let t = compile(
@@ -886,7 +892,8 @@ contract:
             let InstanceOutcome::Instantiated(ri) = &expected else {
                 if matches!(expected, InstanceOutcome::Unsolvable { .. })
                     && others[0].sections().first().is_some_and(|s| {
-                        s.factor
+                        s.plans[0]
+                            .factor
                             .iter()
                             .any(|b| b.condition && factor(sys, vals, b).is_none())
                     })
@@ -936,22 +943,21 @@ contract:
                                 prop_assert_eq!(&own, &want, "{}", text)
                             }
                             (
-                                InvocationOutcome::Rejected(Rejection::Reported(fs)),
+                                InvocationOutcome::Rejected(
+                                    Rejection::Reported(_) | Rejection::Cases { .. },
+                                ),
                                 InvocationOutcome::Rejected(Rejection::Bare),
                             ) if section.strategy() == Strategy::FastReject => {
                                 let rerun = oi.try_invoke_reference(&call).unwrap();
-                                prop_assert_eq!(
-                                    rerun,
-                                    Some(InvocationOutcome::Rejected(Rejection::Reported(
-                                        fs.clone()
-                                    ))),
-                                    "{}",
-                                    text
-                                );
+                                prop_assert_eq!(rerun, Some(want.clone()), "{}", text);
                             }
                             (
-                                InvocationOutcome::Rejected(Rejection::Reported(_)),
-                                InvocationOutcome::Rejected(Rejection::Reported(_)),
+                                InvocationOutcome::Rejected(
+                                    Rejection::Reported(_) | Rejection::Cases { .. },
+                                ),
+                                InvocationOutcome::Rejected(
+                                    Rejection::Reported(_) | Rejection::Cases { .. },
+                                ),
                             ) if section.strategy() != Strategy::FastReject => {
                                 prop_assert_eq!(&own, &want, "{}", text)
                             }
@@ -992,11 +998,14 @@ contract:
         outcome: &InvocationOutcome,
         coverage: &mut Coverage,
     ) {
-        let blocks: Vec<&Block> = section
-            .section()
+        // A split determination's sections are covered by its own laws.
+        if section.section().plans.len() != 1 {
+            return;
+        }
+        let blocks: Vec<&Block> = section.section().plans[0]
             .factor
             .iter()
-            .filter(|b| section.factored().contains_key(&b.equations[0]))
+            .filter(|b| section.factored()[0].contains_key(&b.equations[0]))
             .map(|b| b.as_ref())
             .collect();
         if blocks.is_empty() {
@@ -1006,6 +1015,7 @@ contract:
         let Determination::Solvable(r) = reference.determination() else {
             unreachable!("a section is of a solvable contract")
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let mut ev = Evaluator::with_call(
             sys,
             params,
@@ -1049,6 +1059,10 @@ contract:
 
     fn l3() -> Profile {
         Profile::of_level(crate::profile::Level::L3)
+    }
+
+    fn l4() -> Profile {
+        Profile::of_level(crate::profile::Level::L4)
     }
 
     /// The cases of the conformance corpus, by path.
@@ -1156,6 +1170,16 @@ contract:
         ) {
             every_strategy_agrees(&text, &l2(), &mut Coverage::default())?;
             every_strategy_agrees(&text, &l3(), &mut Coverage::default())?;
+            every_strategy_agrees(&text, &l4(), &mut Coverage::default())?;
+        }
+
+        /// Every strategy gives the same outcomes over piecewise terms, split
+        /// into cases at L4.
+        #[test]
+        fn every_strategy_gives_the_same_outcomes_over_cases(
+            text in crate::testing::piecewise(),
+        ) {
+            every_strategy_agrees(&text, &l4(), &mut Coverage::default())?;
         }
 
         /// A `fast-reject` rejection has no failures, and run again through

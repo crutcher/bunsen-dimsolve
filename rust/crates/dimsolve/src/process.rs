@@ -48,8 +48,10 @@ use crate::{
     },
     case::Contract,
     determine::{
+        Case,
         Determination,
         Reference,
+        Solved,
         Unsupported,
         try_determine,
     },
@@ -100,6 +102,10 @@ pub enum Step {
     /// Assign an unknown from its definition, and check it: a variable's
     /// membership, or a quotient's or a remainder's range.
     Assign(Unknown),
+    /// Check one of the case's guards (L4), by its index among
+    /// [`Case::guards`]: a false one is `rule` at its piecewise term, and the
+    /// case is not taken.
+    Guard(usize),
     /// Evaluate a sym, and check its declared membership.
     Sym(SymId),
     /// Check an accepted dim that defines no variable: `equality`.
@@ -114,25 +120,22 @@ pub enum Step {
     Yield(ShapeId, usize),
 }
 
-/// A plan: the steps of a solve, in order. Each step's operators' requirements
-/// are checked as it evaluates them.
+/// A plan of one case: the steps of its solve, in order. Each step's
+/// operators' requirements are checked as it evaluates them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Schedule {
-    /// The reference determination the schedule runs.
-    pub reference: Reference,
     /// The steps, in order.
     pub steps: Vec<Step>,
 }
 
 impl Schedule {
-    /// Plans a solvable contract: given dims, then assignments round by round,
-    /// syms, checks and yields. A quotient or a remainder bound with its
-    /// dividend is not assigned: the terms of its division are evaluated
+    /// Plans a case: given dims, then assignments round by round, its
+    /// guards, syms, checks and yields. A quotient or a remainder bound with
+    /// its dividend is not assigned: the terms of its division are evaluated
     /// forward, and its defining equation holds.
-    fn plan(
-        sys: &System,
-        reference: &Reference,
-    ) -> Schedule {
+    fn plan(case: &Case) -> Schedule {
+        let sys = &case.system;
+        let reference = &case.reference;
         let mut steps = Vec::new();
         for (s, shape) in sys.accepts.iter().enumerate() {
             for index in 0..shape.dims.len() {
@@ -150,6 +153,7 @@ impl Schedule {
                     .map(|u| Step::Assign(*u)),
             );
         }
+        steps.extend((0..case.guards.len()).map(Step::Guard));
         steps.extend((0..sys.syms.len()).map(|s| Step::Sym(SymId(s))));
         steps.extend(reference.dim_checks.iter().map(|d| Step::DimCheck(*d)));
         steps.extend(
@@ -177,23 +181,29 @@ impl Schedule {
                 steps.push(Step::Yield(ShapeId(s), index));
             }
         }
-        Schedule {
-            reference: reference.clone(),
-            steps,
-        }
+        Schedule { steps }
     }
 }
 
-/// A strategy's section of a template: its generic plan.
+/// A strategy's plan of one case: its schedule, and the blocks it factors at
+/// instantiate, in the order bound: none for the reference strategy, and
+/// every [`factorable`] block for the others.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CasePlan {
+    /// The case's schedule.
+    pub schedule: Schedule,
+    /// The blocks it factors at instantiate.
+    pub factor: Vec<Arc<Block>>,
+}
+
+/// A strategy's section of a template: its generic plan, a plan for each
+/// case of the determination, in case order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StrategySection {
     /// The strategy, with its restrictions.
     pub permitted: Permitted,
-    /// Its generic schedule.
-    pub schedule: Schedule,
-    /// The blocks it factors at instantiate, in the order bound: none for the
-    /// reference strategy, and every [`factorable`] block for the others.
-    pub factor: Vec<Arc<Block>>,
+    /// Each case's plan, in case order.
+    pub plans: Vec<CasePlan>,
 }
 
 impl StrategySection {
@@ -201,24 +211,26 @@ impl StrategySection {
     /// here is sufficient for every contract its determination solves.
     fn plan(
         permitted: Permitted,
-        sys: &System,
-        reference: &Reference,
+        solved: &Solved,
     ) -> StrategySection {
-        let factor = if permitted.strategy.factors() {
-            reference
-                .blocks
-                .iter()
-                .filter(|b| factorable(sys, b))
-                .cloned()
-                .collect()
-        } else {
-            vec![]
-        };
-        StrategySection {
-            permitted,
-            schedule: Schedule::plan(sys, reference),
-            factor,
-        }
+        let plans = solved
+            .cases
+            .iter()
+            .map(|case| CasePlan {
+                schedule: Schedule::plan(case),
+                factor: if permitted.strategy.factors() {
+                    case.reference
+                        .blocks
+                        .iter()
+                        .filter(|b| factorable(&case.system, b))
+                        .cloned()
+                        .collect()
+                } else {
+                    vec![]
+                },
+            })
+            .collect();
+        StrategySection { permitted, plans }
     }
 
     /// The strategy.
@@ -302,9 +314,9 @@ impl ProcessTemplate {
         let template = CompleteTemplate::of(&system, &determination);
         let signature = Signature::of(&system);
         let mut sections = Vec::new();
-        if let Determination::Solvable(reference) = &determination {
+        if let Determination::Solvable(solved) = &determination {
             for permitted in target.strategies() {
-                sections.push(StrategySection::plan(*permitted, &system, reference));
+                sections.push(StrategySection::plan(*permitted, solved));
                 if target.select() == Select::First {
                     break;
                 }
@@ -463,22 +475,59 @@ impl ProcessTemplate {
         if let Some(refusal) = self.refusal(&values) {
             return InstanceOutcome::Refused(refusal);
         }
-        if let Determination::Solvable(reference) = &self.determination {
-            if let Some(free) = undetermined_under(sys, reference, &values) {
-                return InstanceOutcome::Unsolvable { free };
+        let Determination::Solvable(solved) = &self.determination else {
+            return InstanceOutcome::Instantiated(ProcessInstance {
+                template: self,
+                params: values,
+                live: vec![],
+                sections: vec![],
+            });
+        };
+        // The cases with a guard over parameters that is false are dropped.
+        let mut live: Vec<usize> = (0..solved.cases.len())
+            .filter(|c| !dropped_under(&solved.cases[*c], &values))
+            .collect();
+        let mut free: Option<BTreeSet<String>> = None;
+        for c in &live {
+            let case = &solved.cases[*c];
+            if let Some(names) = undetermined_under(&case.system, &case.reference, &values) {
+                free.get_or_insert_default().extend(names);
             }
-            if let Some(at) = vacuous_under(sys, reference, &values) {
-                return InstanceOutcome::Refused(Refusal::Vacuous { at });
+        }
+        if let Some(free) = free {
+            return InstanceOutcome::Unsolvable {
+                free: free.into_iter().collect(),
+            };
+        }
+        // A case in which a quotient that must be nonzero is 0 holds for no
+        // input, and is dropped.
+        let mut vacuous: Vec<Path> = Vec::new();
+        live.retain(|c| {
+            let case = &solved.cases[*c];
+            match vacuous_under(&case.system, &case.reference, &values) {
+                Some(at) => {
+                    vacuous.push(at);
+                    false
+                }
+                None => true,
             }
+        });
+        if live.is_empty() {
+            let at = vacuous
+                .into_iter()
+                .min()
+                .expect("a case is dropped as vacuous");
+            return InstanceOutcome::Refused(Refusal::Vacuous { at });
         }
         let sections = self
             .sections
             .iter()
-            .map(|section| InstanceSection::instantiate(sys, &values, section))
+            .map(|section| InstanceSection::instantiate(solved, &live, &values, section))
             .collect();
         InstanceOutcome::Instantiated(ProcessInstance {
             template: self,
             params: values,
+            live,
             sections,
         })
     }
@@ -553,13 +602,12 @@ impl ProcessTemplate {
         {
             return Some(std::borrow::Cow::Borrowed(s));
         }
-        let Determination::Solvable(reference) = &self.determination else {
+        let Determination::Solvable(solved) = &self.determination else {
             return None;
         };
         Some(std::borrow::Cow::Owned(StrategySection::plan(
             Strategy::Reference.into(),
-            &self.system,
-            reference,
+            solved,
         )))
     }
 
@@ -875,6 +923,19 @@ fn undetermined_under(
     Some(names)
 }
 
+/// Whether a case is dropped under parameter values: one of its guards reads
+/// only parameters, and is false (`spec/levels.md`, L4, Guards). A guard
+/// with a side that has no value doesn't decide.
+fn dropped_under(
+    case: &Case,
+    values: &[Rat],
+) -> bool {
+    let mut ev = Evaluator::with_params(&case.system, values);
+    case.guards
+        .iter()
+        .any(|g| ev.guard(&g.guard).0 == Some(false))
+}
+
 /// The first quotient in path order, among those whose divisor a reference
 /// solves for, that must take the value 0 under parameter values.
 fn vacuous_under(
@@ -898,12 +959,14 @@ fn vacuous_under(
         .min()
 }
 
-/// A template with parameter values in its parameter domain, and a section for
-/// each of the template's.
+/// A template with parameter values in its parameter domain: the cases of its
+/// determination that the values don't drop, and a section for each of the
+/// template's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProcessInstance<'t> {
     template: &'t ProcessTemplate,
     params: Vec<Rat>,
+    live: Vec<usize>,
     sections: Vec<InstanceSection<'t>>,
 }
 
@@ -912,25 +975,37 @@ pub struct ProcessInstance<'t> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InstanceSection<'t> {
     section: &'t StrategySection,
-    factored: BTreeMap<Equation, Factorization>,
+    factored: Vec<BTreeMap<Equation, Factorization>>,
 }
 
 impl<'t> InstanceSection<'t> {
-    /// Makes a template section concrete: each block it factors, factored
-    /// under the parameter values. A block that can't be factored, since its
-    /// coefficients fail a check or are singular under them, is left to
-    /// elimination at the call, which meets the same failure there. An
-    /// instantiated instance has none: a parameter-time check that fails
-    /// refuses it, and a singular block condition leaves it unsolvable.
+    /// Makes a template section concrete: each block it factors, in each case
+    /// the instance keeps, factored under the parameter values. A block that
+    /// can't be factored, since its coefficients fail a check or are singular
+    /// under them, is left to elimination at the call, which meets the same
+    /// failure there. An instantiated instance has none: a parameter-time
+    /// check that fails refuses it, and a singular block condition leaves it
+    /// unsolvable.
     fn instantiate(
-        sys: &System,
+        solved: &Solved,
+        live: &[usize],
         params: &[Rat],
         section: &'t StrategySection,
     ) -> InstanceSection<'t> {
         let factored = section
-            .factor
+            .plans
             .iter()
-            .filter_map(|b| factor(sys, params, b).map(|f| (b.equations[0], f)))
+            .enumerate()
+            .map(|(c, plan)| {
+                if !live.contains(&c) {
+                    return BTreeMap::new();
+                }
+                let sys = &solved.cases[c].system;
+                plan.factor
+                    .iter()
+                    .filter_map(|b| factor(sys, params, b).map(|f| (b.equations[0], f)))
+                    .collect()
+            })
             .collect();
         InstanceSection { section, factored }
     }
@@ -945,8 +1020,41 @@ impl<'t> InstanceSection<'t> {
         self.section
     }
 
-    /// The blocks factored at instantiate, by first equation.
-    pub fn factored(&self) -> &BTreeMap<Equation, Factorization> {
+    /// The blocks factored at instantiate, by first equation, for each case,
+    /// in case order: none for a case the instance drops.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::implemented_profile,
+    ///     process::{
+    ///         InstanceOutcome,
+    ///         ProcessTemplate,
+    ///         TargetConfig,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     strategy::Strategy,
+    /// };
+    ///
+    /// // A block of two equations, whose coefficients are parameters.
+    /// let case = read_case(
+    ///     "contract: {params: {k: {domain: int}}, for_some: {u: {domain: int}, v: {domain: int}},
+    ///                 accepts: {x: [[$add, u, [$mul, k, v]], [$sub, u, v]]}}
+    /// instances: {}",
+    /// )
+    /// .unwrap();
+    /// let system = resolve_case(&case).unwrap().system;
+    /// let target = TargetConfig::try_new(vec![Strategy::Factored.into()], Default::default()).unwrap();
+    /// let template = ProcessTemplate::compile(case.contract, system, &implemented_profile(), target);
+    /// let InstanceOutcome::Instantiated(instance) = template.instantiate(vec![Rat::from(2)]) else {
+    ///     panic!()
+    /// };
+    /// let section = &instance.sections()[0];
+    /// assert_eq!(section.factored().len(), 1);
+    /// assert_eq!(section.factored()[0].len(), 1);
+    /// ```
+    pub fn factored(&self) -> &[BTreeMap<Equation, Factorization>] {
         &self.factored
     }
 }
@@ -977,6 +1085,18 @@ pub enum Rejection {
     /// The failures on the boundary, in order: by `at`, then by check, then by
     /// value, with no value first. Never empty.
     Reported(Vec<Failure>),
+    /// No case holds, and the cases share no failure (`spec/levels.md`, L4):
+    /// one `cases` failure, at the first piecewise term whose split gave the
+    /// cases different pieces, with what the cases taken fix.
+    Cases {
+        /// The `cases` failure.
+        failure: Failure,
+        /// Each public variable whose clean values in the cases taken are one
+        /// value, with that value, by name, sorted.
+        forced: Vec<(String, Rat)>,
+        /// The public variables with a clean value in no case taken, sorted.
+        inadmissible: Vec<String>,
+    },
 }
 
 impl Rejection {
@@ -985,6 +1105,7 @@ impl Rejection {
         match self {
             Rejection::Bare => None,
             Rejection::Reported(fs) => Some(fs),
+            Rejection::Cases { failure, .. } => Some(std::slice::from_ref(failure)),
         }
     }
 }
@@ -1124,7 +1245,9 @@ impl<'t> ProcessInstance<'t> {
                 assert!(
                     matches!(
                         rerun,
-                        Some(InvocationOutcome::Rejected(Rejection::Reported(_)))
+                        Some(InvocationOutcome::Rejected(
+                            Rejection::Reported(_) | Rejection::Cases { .. }
+                        ))
                     ),
                     "the reference strategy rejects a call another strategy rejects"
                 );
@@ -1166,9 +1289,10 @@ impl<'t> ProcessInstance<'t> {
         self.check_fits(invocation)?;
         let section = &self.sections[index];
         Ok(run(
-            &self.template.system,
+            self.solved(),
+            &self.live,
             &self.params,
-            &section.section.schedule,
+            &section.section.plans,
             &section.factored,
             section.strategy().is_bare(),
             &invocation.shapes,
@@ -1204,36 +1328,105 @@ impl<'t> ProcessInstance<'t> {
     ) -> Result<Option<InvocationOutcome>, GivenMismatch> {
         self.check_fits(invocation)?;
         Ok(self.template.reference_section().map(|section| {
+            let none = vec![BTreeMap::new(); section.plans.len()];
             run(
-                &self.template.system,
+                self.solved(),
+                &self.live,
                 &self.params,
-                &section.schedule,
-                &BTreeMap::new(),
+                &section.plans,
+                &none,
                 false,
                 &invocation.shapes,
             )
         }))
     }
+
+    /// The cases of the instance's determination that its parameter values
+    /// don't drop, by index in case order: none when the determination is
+    /// not solvable.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::implemented_profile,
+    ///     process::{
+    ///         InstanceOutcome,
+    ///         ProcessTemplate,
+    ///         TargetConfig,
+    ///     },
+    ///     rational::Rat,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {params: {pad: {domain: int, ge: 0}}, for_some: {h: {domain: int, ge: 1}},
+    ///                 accepts: {x: [[$if, [$gt, pad, 0], [$add, h, pad], h]]}}
+    /// instances: {}",
+    /// )
+    /// .unwrap();
+    /// let system = resolve_case(&case).unwrap().system;
+    /// let template =
+    ///     ProcessTemplate::compile(case.contract, system, &implemented_profile(), TargetConfig::default());
+    /// let live = |pad: i64| match template.instantiate(vec![Rat::from(pad)]) {
+    ///     InstanceOutcome::Instantiated(i) => i.live().to_vec(),
+    ///     other => panic!("{other:?}"),
+    /// };
+    /// assert_eq!(live(2), [0]);
+    /// assert_eq!(live(0), [1]);
+    /// ```
+    pub fn live(&self) -> &[usize] {
+        &self.live
+    }
+
+    fn solved(&self) -> &'t Solved {
+        match &self.template.determination {
+            Determination::Solvable(s) => s,
+            _ => unreachable!("an instance with sections has a solvable determination"),
+        }
+    }
 }
 
-/// Runs a schedule on the given values, with the blocks factored ahead of the
-/// call. Unless `bare`, it computes the failures on the boundary as it goes;
-/// when `bare`, it stops at the first step in which a check fails, and gives
-/// the rejection alone.
-pub(crate) fn run(
-    sys: &System,
+/// What one case's run gives (`spec/levels.md`, L4, At a call): whether it
+/// is taken, whether any check failed, its failures, each public variable's
+/// value, and its solution when no check failed.
+pub(crate) struct CaseRun {
+    /// Whether none of its guards is false of the values it computes.
+    pub(crate) taken: bool,
+    /// Whether a check failed.
+    pub(crate) failed: bool,
+    /// The failures on the boundary, in order, each once.
+    pub(crate) reported: Vec<Failure>,
+    /// Each public variable's value, by name, sorted.
+    pub(crate) public: Vec<(String, crate::eval::Val)>,
+    /// The solution, when no check failed.
+    pub(crate) solution: Option<ProcessSolution>,
+}
+
+impl CaseRun {
+    /// Whether the case holds: it is taken, and none of its checks fails.
+    pub(crate) fn holds(&self) -> bool {
+        self.taken && !self.failed
+    }
+}
+
+/// Runs a case's schedule on the given values, with the blocks factored ahead
+/// of the call. Unless `bare`, it computes the failures on the boundary as it
+/// goes; when `bare`, it stops at the first step in which a check fails.
+pub(crate) fn run_case(
+    case: &Case,
     params: &[Rat],
     schedule: &Schedule,
     factored: &BTreeMap<Equation, Factorization>,
     bare: bool,
     givens: &[Vec<Rat>],
-) -> InvocationOutcome {
+) -> CaseRun {
+    let sys: &System = &case.system;
     let mut ev = Evaluator::with_call(
         sys,
         params,
         CallInputs {
             givens,
-            defs: &schedule.reference.defs,
+            defs: &case.reference.defs,
         },
     )
     .with_factored(factored);
@@ -1245,27 +1438,38 @@ pub(crate) fn run(
         .iter()
         .map(|s| vec![None; s.dims.len()])
         .collect();
+    let mut taken = true;
     for step in &schedule.steps {
-        run_step(sys, &mut ev, *step, &mut yields);
+        taken &= run_step(case, &mut ev, *step, &mut yields);
         if bare && ev.failed() {
-            return InvocationOutcome::Rejected(Rejection::Bare);
+            return CaseRun {
+                taken,
+                failed: true,
+                reported: vec![],
+                public: vec![],
+                solution: None,
+            };
         }
     }
+    let mut public: Vec<(String, crate::eval::Val)> = sys
+        .vars
+        .iter()
+        .enumerate()
+        .filter(|(_, v)| v.witness == Witness::Public)
+        .map(|(i, v)| (v.name.clone(), ev.var(VarId(i))))
+        .collect();
+    public.sort_by(|a, b| a.0.cmp(&b.0));
     if !ev.failed() {
-        let mut witness: Vec<(String, Rat)> = sys
-            .vars
+        let witness = public
             .iter()
-            .enumerate()
-            .filter(|(_, v)| v.witness == Witness::Public)
-            .map(|(i, v)| {
-                let value = ev
-                    .var(VarId(i))
+            .map(|(n, v)| {
+                let value = v
                     .value
+                    .clone()
                     .expect("an accepted invocation's variables have values");
-                (v.name.clone(), value)
+                (n.clone(), value)
             })
             .collect();
-        witness.sort_by(|a, b| a.0.cmp(&b.0));
         let mut shapes: Vec<(String, Vec<Rat>)> = sys
             .accepts
             .iter()
@@ -1279,34 +1483,177 @@ pub(crate) fn run(
                 .collect();
             shapes.push((s.name.clone(), values));
         }
-        return InvocationOutcome::Accepted(ProcessSolution { witness, shapes });
+        return CaseRun {
+            taken,
+            failed: false,
+            reported: vec![],
+            public,
+            solution: Some(ProcessSolution { witness, shapes }),
+        };
     }
-    let mut failures: Vec<Failure> = ev
+    let mut reported: Vec<Failure> = ev
         .failures()
         .iter()
         .filter(|f| f.reported)
         .cloned()
         .collect();
-    failures
+    reported
         .sort_by(|a, b| (&a.at, a.check.name(), &a.value).cmp(&(&b.at, b.check.name(), &b.value)));
-    failures.dedup();
+    reported.dedup();
     assert!(
-        !failures.is_empty(),
-        "a rejection reports a failure on the boundary"
+        bare || !reported.is_empty(),
+        "a case whose check fails reports a failure on the boundary"
     );
-    InvocationOutcome::Rejected(Rejection::Reported(failures))
+    CaseRun {
+        taken,
+        failed: true,
+        reported,
+        public,
+        solution: None,
+    }
 }
 
-/// Runs one step of a schedule.
+/// Runs every case an instance keeps on the given values, each by its plan,
+/// with the blocks factored ahead of the call, and gives the outcome
+/// (`spec/levels.md`, L4, At a call). When one case holds, the invocation is
+/// accepted, with its solution. Otherwise it is rejected: when `bare`, with
+/// the rejection alone; when several hold, with `determinacy` at the
+/// piecewise term where the first two part; when none holds, with the
+/// failures that every case taken reports, or, when none is taken, that every
+/// case reports; and when no failure is shared, with one `cases` failure.
+pub(crate) fn run(
+    solved: &Solved,
+    live: &[usize],
+    params: &[Rat],
+    plans: &[CasePlan],
+    factored: &[BTreeMap<Equation, Factorization>],
+    bare: bool,
+    givens: &[Vec<Rat>],
+) -> InvocationOutcome {
+    let mut runs: Vec<(usize, CaseRun)> = live
+        .iter()
+        .map(|c| {
+            let run = run_case(
+                &solved.cases[*c],
+                params,
+                &plans[*c].schedule,
+                &factored[*c],
+                bare,
+                givens,
+            );
+            (*c, run)
+        })
+        .collect();
+    let holding: Vec<usize> = runs
+        .iter()
+        .filter(|(_, r)| r.holds())
+        .map(|(c, _)| *c)
+        .collect();
+    if let [one] = holding[..] {
+        let (_, run) = runs.swap_remove(
+            runs.iter()
+                .position(|(c, _)| *c == one)
+                .expect("a case that holds ran"),
+        );
+        return InvocationOutcome::Accepted(run.solution.expect("a case that holds is solved"));
+    }
+    if bare {
+        return InvocationOutcome::Rejected(Rejection::Bare);
+    }
+    if holding.len() > 1 {
+        let at = solved
+            .parting(&holding[..2])
+            .expect("two cases part")
+            .clone();
+        return InvocationOutcome::Rejected(Rejection::Reported(vec![Failure {
+            check: Check::Determinacy,
+            at,
+            value: None,
+            reported: true,
+        }]));
+    }
+    let taken: Vec<&(usize, CaseRun)> = runs.iter().filter(|(_, r)| r.taken).collect();
+    let considered: Vec<&(usize, CaseRun)> = if taken.is_empty() {
+        runs.iter().collect()
+    } else {
+        taken.clone()
+    };
+    let (first, rest) = considered.split_first().expect("an instance keeps a case");
+    let shared: Vec<Failure> = first
+        .1
+        .reported
+        .iter()
+        .filter(|f| rest.iter().all(|(_, r)| r.reported.contains(f)))
+        .cloned()
+        .collect();
+    if !shared.is_empty() {
+        return InvocationOutcome::Rejected(Rejection::Reported(shared));
+    }
+    let picked: Vec<usize> = considered.iter().map(|(c, _)| *c).collect();
+    let at = solved
+        .parting(&picked)
+        .expect("cases that share no failure part")
+        .clone();
+    // Each public variable's clean values in the cases taken.
+    let mut clean: BTreeMap<&str, BTreeSet<&Rat>> = BTreeMap::new();
+    if let Some((_, r)) = taken.first() {
+        for (name, _) in &r.public {
+            clean.insert(name, BTreeSet::new());
+        }
+    }
+    for (_, r) in &taken {
+        for (name, v) in &r.public {
+            if let (false, Some(q)) = (v.tainted, &v.value) {
+                clean.entry(name).or_default().insert(q);
+            }
+        }
+    }
+    let forced = clean
+        .iter()
+        .filter_map(
+            |(name, values)| match values.iter().collect::<Vec<_>>()[..] {
+                [one] => Some((name.to_string(), (*one).clone())),
+                _ => None,
+            },
+        )
+        .collect();
+    let inadmissible = clean
+        .iter()
+        .filter(|(_, values)| values.is_empty())
+        .map(|(name, _)| name.to_string())
+        .collect();
+    InvocationOutcome::Rejected(Rejection::Cases {
+        failure: Failure {
+            check: Check::Cases,
+            at,
+            value: None,
+            reported: true,
+        },
+        forced,
+        inadmissible,
+    })
+}
+
+/// Runs one step of a case's schedule: `false` when it is a guard that is
+/// false, tainted or not, so that the case is not taken.
 fn run_step(
-    sys: &System,
+    case: &Case,
     ev: &mut Evaluator<'_>,
     step: Step,
     yields: &mut [Vec<Option<Rat>>],
-) {
+) -> bool {
+    let sys: &System = &case.system;
     match step {
         Step::Given(d) => {
             ev.given(d);
+        }
+        Step::Guard(i) => {
+            let g = &case.guards[i];
+            let (holds, tainted) = ev.guard(&g.guard);
+            if holds == Some(false) {
+                ev.fail(Check::Rule, g.at.clone(), None, !tainted);
+                return false;
+            }
         }
         Step::Assign(u) => {
             ev.unknown(u);
@@ -1377,6 +1724,7 @@ fn run_step(
             yields[s.0][i] = v.value;
         }
     }
+    true
 }
 
 #[cfg(test)]
@@ -1432,6 +1780,156 @@ mod tests {
                 .map(|s| s.iter().map(|v| Rat::from(*v)).collect())
                 .collect(),
         }
+    }
+
+    /// A rejection's report, printed: its failures, and, for a `cases`
+    /// failure, what the cases taken fix.
+    fn report(outcome: Option<InvocationOutcome>) -> Vec<String> {
+        match outcome {
+            Some(InvocationOutcome::Rejected(Rejection::Cases {
+                failure,
+                forced,
+                inadmissible,
+            })) => {
+                let forced: Vec<String> = forced.iter().map(|(n, v)| format!("{n}={v}")).collect();
+                vec![
+                    format!("cases {}", failure.at),
+                    format!("forced {}", forced.join(" ")),
+                    format!("inadmissible {}", inadmissible.join(" ")),
+                ]
+            }
+            other => failures(other),
+        }
+    }
+
+    fn witness(outcome: Option<InvocationOutcome>) -> Vec<String> {
+        match outcome {
+            Some(InvocationOutcome::Accepted(s)) => {
+                s.witness.iter().map(|(n, v)| format!("{n}={v}")).collect()
+            }
+            other => panic!("not accepted: {other:?}"),
+        }
+    }
+
+    const ABS: &str = "
+contract:
+  for_some: {w: {domain: int, ge: 1, le: 6}}
+  accepts: {x: [[$abs, [$sub, w, 4]]]}
+";
+
+    #[test]
+    fn every_case_runs_and_one_that_holds_is_accepted() {
+        let (t, _) = template(ABS);
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // w = 7 fails its membership; w = 1 holds.
+        assert_eq!(witness(i.invoke(&given(&[&[3]]))), ["w=1"]);
+        // w = 5 and w = 3 both hold.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[1]]))),
+            ["determinacy accepts.x[0]"]
+        );
+        // w = 9 and w = -1 fail with different values: no failure is shared.
+        assert_eq!(
+            report(i.invoke(&given(&[&[5]]))),
+            ["cases accepts.x[0]", "forced ", "inadmissible w"]
+        );
+        // The second case's guard, [$lt, 0, 0], is false: the first alone is
+        // taken, and reports its failures.
+        assert_eq!(
+            failures(i.invoke(&given(&[&[0]]))),
+            ["membership accepts.x[0] 0"]
+        );
+    }
+
+    #[test]
+    fn with_no_case_taken_the_failures_every_case_reports_are_given() {
+        let (t, _) = template(
+            "contract: {for_some: {k: {domain: int}, n: {domain: int}}, rules: {r: [$eq, k, [$abs, n]]}, accepts: {x: [[$add, k, 5]]}}",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // k = -2: each case's guard is false, at the abs.
+        assert_eq!(failures(i.invoke(&given(&[&[3]]))), ["rule rules.r.$eq[1]"]);
+        // n is internal, named in no dim.
+        assert_eq!(witness(i.invoke(&given(&[&[5]]))), ["k=0"]);
+    }
+
+    #[test]
+    fn a_variable_clean_in_one_case_taken_is_forced() {
+        let (t, _) = template(
+            "contract: {for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}, rules: {narrow: [$lt, w, [$mul, 4, h]]},
+                        accepts: {x: [h, [$abs, [$sub, w, 4]]]}}",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![]) else {
+            panic!()
+        };
+        // w = 21 fails narrow, which taints nothing; w = -13 fails its
+        // membership.
+        assert_eq!(
+            report(i.invoke(&given(&[&[5, 17]]))),
+            ["cases accepts.x[1]", "forced h=5 w=21", "inadmissible "]
+        );
+    }
+
+    const PADDED: &str = "
+contract:
+  params: {pad: {domain: int, ge: 0}, s: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}}
+  accepts: {x: [[$if, [$gt, pad, 0], [$add, h, pad], [$mul, s, h]]]}
+instances: {}
+";
+
+    #[test]
+    fn instantiate_drops_the_cases_whose_guards_over_parameters_are_false() {
+        let (t, _) = template(PADDED);
+        let outcome = |pad: i64, s: i64| t.instantiate(vec![Rat::from(pad), Rat::from(s)]);
+        // pad = 2 drops the case that needs s != 0.
+        let InstanceOutcome::Instantiated(i) = outcome(2, 0) else {
+            panic!()
+        };
+        assert_eq!(i.live(), [0]);
+        assert_eq!(witness(i.invoke(&given(&[&[5]]))), ["h=3"]);
+        let InstanceOutcome::Instantiated(i) = outcome(0, 3) else {
+            panic!()
+        };
+        assert_eq!(i.live(), [1]);
+        assert_eq!(witness(i.invoke(&given(&[&[6]]))), ["h=2"]);
+        // In the case kept, s = 0 fails its determinacy condition.
+        assert_eq!(
+            outcome(0, 0),
+            InstanceOutcome::Unsolvable {
+                free: vec!["h".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn a_case_whose_quotient_must_be_zero_is_dropped_and_with_every_case_the_instance_is_vacuous() {
+        let (t, _) = template(
+            "contract: {params: {k: {domain: rat}}, for_some: {q: {domain: rat}, n: {domain: int}},
+                        rules: {r: [$eq, [$if, [$gt, n, 0], [$ratio, 6, q], [$add, q, 1]], k]}, accepts: {x: [n]}}
+instances: {}",
+        );
+        // k = 0: where n > 0, 6/q must be 0, so that case holds for no input.
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::zero()]) else {
+            panic!()
+        };
+        assert_eq!(i.live(), [1]);
+        // The case kept is not taken, and reports its false guard.
+        assert_eq!(failures(i.invoke(&given(&[&[2]]))), ["rule rules.r.$eq[0]"]);
+        // Where k < 0 is false at instantiate, the other case is dropped too.
+        let (t, _) = template(
+            "contract: {params: {k: {domain: rat}}, for_some: {q: {domain: rat}, n: {domain: int}},
+                        rules: {r: [$eq, [$if, [$ge, k, 0], [$ratio, 6, q], [$add, q, 1]], k]}, accepts: {x: [n]}}
+instances: {}",
+        );
+        assert!(matches!(
+            t.instantiate(vec![Rat::zero()]),
+            InstanceOutcome::Refused(Refusal::Vacuous { .. })
+        ));
     }
 
     const BOUNDARY: &str = "
@@ -2214,6 +2712,9 @@ contract:
             let Determination::Solvable(reference) = t.determination() else {
                 unreachable!()
             };
+            let reference = reference
+                .unsplit()
+                .expect("the determination splits nothing");
             let mut solve = Evaluator::with_call(
                 sys,
                 &params,
@@ -2287,6 +2788,9 @@ contract:
         let Determination::Solvable(reference) = t.determination() else {
             unreachable!()
         };
+        let reference = reference
+            .unsplit()
+            .expect("the determination splits nothing");
         let givens = vec![dims.clone()];
         let mut solve = Evaluator::with_call(
             sys,
@@ -2348,6 +2852,136 @@ contract:
         Ok(())
     }
 
+    /// What [`piecewise_agrees_with_forward_evaluation`] finds of a call:
+    /// every check holds of its witness, forward evaluated.
+    fn every_check_holds(
+        sys: &System,
+        ev: &mut Evaluator<'_>,
+        w: &[Rat],
+        dims: &[Rat],
+    ) -> bool {
+        let mut holds = dims.iter().all(|d| Membership::int_ge_1().contains(d))
+            && sys
+                .vars
+                .iter()
+                .zip(w)
+                .all(|(v, x)| v.membership.contains(x));
+        for r in &sys.rules {
+            holds &= ev.relation(&r.relation).0 == Some(true);
+        }
+        for d in &sys.yields[0].dims {
+            holds &= ev
+                .term(d.term)
+                .value
+                .is_some_and(|y| Membership::int_ge_1().contains(&y));
+        }
+        holds && ev.failures().is_empty()
+    }
+
+    /// A solve at L4 agrees with forward evaluation of the contract as
+    /// written: at every call it accepts, the witness gives back every
+    /// given dim and the yields, and every check holds of it; and from the
+    /// given values that a chosen witness gives, when every check holds of
+    /// it, the case whose pieces are the ones forward evaluation takes holds,
+    /// so the solve gives that witness back, or is rejected as ambiguous,
+    /// with one `determinacy` failure at a piecewise term.
+    fn piecewise_agrees_with_forward_evaluation(
+        text: &str,
+        chosen: &[i64],
+    ) -> Result<(), TestCaseError> {
+        let Ok(case) = read_case(text) else {
+            return Ok(());
+        };
+        let Ok(resolved) = resolve_case(&case) else {
+            return Ok(());
+        };
+        let t = ProcessTemplate::compile(
+            case.contract,
+            resolved.system.clone(),
+            &Profile::of_level(Level::L4),
+            TargetConfig::default(),
+        );
+        if !matches!(t.determination(), Determination::Solvable(_)) {
+            return Ok(());
+        }
+        let params = resolved.instances.as_ref().unwrap()[0]
+            .values
+            .clone()
+            .unwrap();
+        let InstanceOutcome::Instantiated(i) = t.instantiate(params.clone()) else {
+            return Ok(());
+        };
+        let sys = t.system();
+        prop_assert!(sys.vars.iter().all(|v| v.witness == Witness::Public));
+        for inv in &resolved.invocations {
+            let call = ProcessInvocation {
+                shapes: inv.shapes.clone(),
+            };
+            let Some(InvocationOutcome::Accepted(s)) = i.invoke(&call) else {
+                continue;
+            };
+            // Every variable is public, so the witness, by variable.
+            let w: Vec<Rat> = sys
+                .vars
+                .iter()
+                .map(|v| {
+                    s.witness
+                        .iter()
+                        .find(|(n, _)| *n == v.name)
+                        .map(|(_, x)| x.clone())
+                        .expect("a witness holds every public variable")
+                })
+                .collect();
+            let mut ev = Evaluator::with_witness(sys, &params, &w);
+            for (k, dim) in sys.accepts[0].dims.iter().enumerate() {
+                prop_assert_eq!(
+                    ev.term(dim.term).value,
+                    Some(inv.shapes[0][k].clone()),
+                    "{}",
+                    text
+                );
+            }
+            for (k, dim) in sys.yields[0].dims.iter().enumerate() {
+                prop_assert_eq!(
+                    ev.term(dim.term).value,
+                    Some(s.shapes[1].1[k].clone()),
+                    "{}",
+                    text
+                );
+            }
+            prop_assert!(
+                every_check_holds(sys, &mut ev, &w, &inv.shapes[0]),
+                "{}",
+                text
+            );
+        }
+        let w: Vec<Rat> = chosen.iter().map(|v| Rat::from(*v)).collect();
+        let mut ev = Evaluator::with_witness(sys, &params, &w);
+        let Some(dims) = sys.accepts[0]
+            .dims
+            .iter()
+            .map(|d| ev.term(d.term).value)
+            .collect::<Option<Vec<Rat>>>()
+        else {
+            return Ok(());
+        };
+        if !every_check_holds(sys, &mut ev, &w, &dims) {
+            return Ok(());
+        }
+        match i.invoke(&ProcessInvocation { shapes: vec![dims] }).unwrap() {
+            InvocationOutcome::Accepted(s) => {
+                prop_assert_eq!(s.witness, public_witness(sys, &w), "{}", text);
+            }
+            InvocationOutcome::Rejected(Rejection::Reported(fs)) => {
+                prop_assert_eq!(fs.len(), 1, "{}", text);
+                prop_assert_eq!(fs[0].check, Check::Determinacy, "{}", text);
+                prop_assert!(fs[0].at.to_string().starts_with("accepts.x["), "{}", text);
+            }
+            other => prop_assert!(false, "{}: {:?}", text, other),
+        }
+        Ok(())
+    }
+
     /// At every call that a case's instance accepts, its own invocations and
     /// the one forward evaluation gives from a chosen witness, each division's
     /// parts, as the solve gives them, recompose its dividend, and are in
@@ -2371,6 +3005,9 @@ contract:
         let Determination::Solvable(reference) = t.determination() else {
             return Ok(());
         };
+        let reference = reference
+            .unsplit()
+            .expect("the determination splits nothing");
         let params = resolved.instances.as_ref().unwrap()[0]
             .values
             .clone()
@@ -2689,6 +3326,18 @@ contract:
             agrees_with_forward_evaluation(&text, &chosen, &Profile::of_level(Level::L3))?;
         }
 
+        /// A solve at L4 agrees with forward evaluation of the witness it
+        /// gives, in the case that holds; and from the given values that a
+        /// chosen witness gives, when every check holds of it, the solve
+        /// gives that witness back, or finds a second case that holds.
+        #[test]
+        fn an_l4_solve_agrees_with_forward_evaluation_of_its_witness(
+            text in crate::testing::piecewise(),
+            chosen in prop::collection::vec(prop_oneof![3 => 0i64..9, 1 => -3i64..0], 3),
+        ) {
+            piecewise_agrees_with_forward_evaluation(&text, &chosen)?;
+        }
+
         /// A division's quotient and remainder recompose its dividend, with
         /// the quotient an integer and the remainder in `[0, c)`, however the
         /// solve bound them: with the dividend, by inversion, by the defining
@@ -2722,6 +3371,7 @@ contract:
             let Determination::Solvable(reference) = t.determination() else {
                 return Err(TestCaseError::fail(format!("not solvable: {text}")));
             };
+            let reference = reference.unsplit().expect("the determination splits nothing");
             let params = resolved.instances.as_ref().unwrap()[0].values.clone().unwrap();
             let InstanceOutcome::Instantiated(_) = t.instantiate(params.clone()) else {
                 prop_assert!(params[0].is_zero(), "{}", text);
@@ -2830,20 +3480,26 @@ contract:
         ) {
             let t = instance_of(CONTRACTS[which]);
             let section = &t.sections()[0];
+            let Determination::Solvable(solved) = t.determination() else {
+                unreachable!("a template with a section is solvable")
+            };
+            let live: Vec<usize> = (0..solved.cases.len()).collect();
             let givens = vec![x.iter().map(|v| Rat::from(*v)).collect::<Vec<_>>()];
-            let none = BTreeMap::new();
-            let in_order = run(t.system(), &[], &section.schedule, &none, false, &givens);
-            let mut shuffled = section.schedule.clone();
+            let none = vec![BTreeMap::new(); section.plans.len()];
+            let in_order = run(solved, &live, &[], &section.plans, &none, false, &givens);
+            let mut shuffled = section.plans.clone();
             // A deterministic shuffle from the seed.
-            let n = shuffled.steps.len();
             let mut state = seed | 1;
-            for k in (1..n).rev() {
-                state ^= state << 13;
-                state ^= state >> 7;
-                state ^= state << 17;
-                shuffled.steps.swap(k, (state % (k as u64 + 1)) as usize);
+            for plan in &mut shuffled {
+                let n = plan.schedule.steps.len();
+                for k in (1..n).rev() {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    plan.schedule.steps.swap(k, (state % (k as u64 + 1)) as usize);
+                }
             }
-            prop_assert_eq!(run(t.system(), &[], &shuffled, &none, false, &givens), in_order);
+            prop_assert_eq!(run(solved, &live, &[], &shuffled, &none, false, &givens), in_order);
         }
     }
 }

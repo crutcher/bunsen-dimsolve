@@ -892,6 +892,138 @@ impl System {
         }
     }
 
+    /// The system in which one term is another, as a split makes a piecewise
+    /// term one of its pieces (`spec/levels.md`, L4): every reference to `from`
+    /// refers to `to` instead. A reference is an operator's argument, an
+    /// `$if`'s condition side or branch, a sym's definition, a dim's
+    /// expression, a rule's side, a declared requirement's term or guard, a
+    /// requirement's operand or guard, a bound's term or guard, and a
+    /// division's dividend or divisor. `from` itself is left in place, and no
+    /// longer read.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {x: [[$add, [$max, h, 1], 2]]}}").unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let dim = sys.accepts[0].dims[0].term;
+    /// let max = sys.terms.iter().position(|t| t.at.to_string() == "accepts.x[0].$add[0]").unwrap();
+    /// let h = sys.terms.iter().position(|t| t.at.to_string() == "accepts.x[0].$add[0].$max[0]").unwrap();
+    /// let case_sys = sys.replaced(dimsolve::system::TermId(max), dimsolve::system::TermId(h));
+    /// assert_eq!(case_sys.print(dim).to_string(), "[$add, h, 2]");
+    /// assert_eq!(sys.print(dim).to_string(), "[$add, [$max, h, 1], 2]");
+    /// ```
+    pub fn replaced(
+        &self,
+        from: TermId,
+        to: TermId,
+    ) -> System {
+        let mut sys = self.clone();
+        let swap = |t: &mut TermId| {
+            if *t == from {
+                *t = to;
+            }
+        };
+        let swap_relation = |r: &mut Relation| {
+            swap(&mut r.lhs);
+            swap(&mut r.rhs);
+        };
+        let swap_guard = |g: &mut Guard| {
+            for side in [&mut g.lhs, &mut g.rhs] {
+                if let GuardSide::Term(t) = side {
+                    swap(t);
+                }
+            }
+        };
+        let swap_requirement = |r: &mut Requirement| {
+            if let Operand::Term(t) = &mut r.operand {
+                swap(t);
+            }
+            r.guards.iter_mut().for_each(swap_guard);
+        };
+        for term in &mut sys.terms {
+            match &mut term.kind {
+                TermKind::Num(_) | TermKind::Ref(_) => {}
+                TermKind::Op(_, args) => args.iter_mut().for_each(swap),
+                TermKind::If(r, a, b) => {
+                    swap_relation(r);
+                    swap(a);
+                    swap(b);
+                }
+            }
+        }
+        for s in &mut sys.syms {
+            swap(&mut s.def);
+        }
+        for shape in sys.accepts.iter_mut().chain(sys.yields.iter_mut()) {
+            for d in &mut shape.dims {
+                swap(&mut d.term);
+            }
+        }
+        for r in &mut sys.rules {
+            swap_relation(&mut r.relation);
+        }
+        for d in &mut sys.requires {
+            swap(&mut d.term);
+            d.when.iter_mut().for_each(swap_relation);
+        }
+        sys.implied.iter_mut().for_each(swap_requirement);
+        sys.call.iter_mut().for_each(swap_requirement);
+        for b in &mut sys.bounds {
+            swap(&mut b.term);
+            b.guards.iter_mut().for_each(swap_guard);
+        }
+        for d in &mut sys.divisions {
+            swap(&mut d.dividend);
+            if let Some(c) = &mut d.divisor {
+                swap(c);
+            }
+        }
+        sys
+    }
+
+    /// The system with one more term, at the end of the arena: its id.
+    /// A term added so is no division's.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     expr::Op,
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         Term,
+    ///         TermKind,
+    ///     },
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}}, accepts: {x: [h]}}",
+    /// )
+    /// .unwrap();
+    /// let mut sys = resolve_case(&case).unwrap().system;
+    /// let h = sys.accepts[0].dims[0].term;
+    /// let at = sys.terms[h.0].at.clone();
+    /// let bt = sys.terms[h.0].bt;
+    /// let neg = sys.push_term(Term {
+    ///     at,
+    ///     kind: TermKind::Op(Op::Neg, vec![h]),
+    ///     bt,
+    /// });
+    /// assert_eq!(sys.print(neg).to_string(), "[$neg, h]");
+    /// ```
+    pub fn push_term(
+        &mut self,
+        term: Term,
+    ) -> TermId {
+        self.writes.resize(self.terms.len(), None);
+        self.terms.push(term);
+        self.writes.push(None);
+        TermId(self.terms.len() - 1)
+    }
+
     /// Every term in a term's tree, through syms' definitions too, each once.
     pub fn subterms(
         &self,

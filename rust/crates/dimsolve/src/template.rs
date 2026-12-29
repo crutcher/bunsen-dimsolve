@@ -4,18 +4,26 @@
 //! written out in full: the implied rules, checked at instantiate; the
 //! determinacy conditions, when the determination is solvable (none at L0),
 //! checked at instantiate too: the requirements of the reference's inversions,
-//! and its block conditions; and the call requirements, checked at invoke.
+//! and its block conditions, each case's with the guards of the splits before
+//! it as its `when`, once for each `when`; and the call requirements, checked
+//! at invoke.
 //! [`prune`] marks the items the cover rule leaves out: what is left is the
 //! pruned template. It leaves out no block condition. The marks never change
 //! which checks run, or what they report.
 
+use std::collections::BTreeSet;
+
 use crate::{
     affine::Block,
-    determine::Determination,
+    determine::{
+        CaseGuard,
+        Determination,
+    },
     expr::Expr,
     membership::Membership,
     path::Path,
     system::{
+        Guard,
         Requirement,
         System,
         Unknown,
@@ -80,16 +88,19 @@ pub struct Item {
 /// A block condition, as a result publishes it (`spec/format.md`, The
 /// document): a block whose coefficients are known at instantiate, and which
 /// must be nonsingular there.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct BlockItem {
     /// The paths of its equations, in path order.
     pub block: Vec<Path>,
     /// The variables it binds, by name, sorted: no quotient or remainder.
     pub variables: Vec<String>,
+    /// Its case's guards, of the splits before it, each a relation, in split
+    /// order (`spec/levels.md`, L4).
+    pub when: Vec<Expr>,
 }
 
 impl BlockItem {
-    /// A block's item.
+    /// A block's item, with no guards.
     pub fn of(
         sys: &System,
         block: &Block,
@@ -106,6 +117,7 @@ impl BlockItem {
         BlockItem {
             block: block.paths(sys),
             variables,
+            when: vec![],
         }
     }
 }
@@ -176,28 +188,52 @@ impl CompleteTemplate {
         sys: &System,
         determination: &Determination,
     ) -> CompleteTemplate {
-        let determinacy: Option<Vec<Requirement>> = match determination {
-            Determination::Solvable(r) => {
-                let mut list: Vec<Requirement> = r
-                    .conditions(sys)
-                    .into_iter()
-                    .map(|c| c.requirement)
-                    .collect();
-                // One requirement on an operand, though two inversions may
-                // step past it through a sym they share.
-                list.dedup_by(|a, b| a.at == b.at);
-                Some(list)
-            }
-            _ => None,
+        let Determination::Solvable(solved) = determination else {
+            return prune(sys, &sys.implied, None, &sys.call);
         };
-        let mut t = prune(sys, &sys.implied, determinacy.as_deref(), &sys.call);
-        if let (Determination::Solvable(r), Some(list)) = (determination, &mut t.determinacy) {
-            list.extend(
-                r.block_conditions(sys)
-                    .into_iter()
-                    .map(|b| Determinacy::Block(BlockItem::of(sys, b))),
-            );
-            list.sort_by(|a, b| a.at().cmp(b.at()));
+        // Each case's, with the guards of the splits before it, once for each
+        // `when`: one requirement on an operand, though two inversions may
+        // step past it through a sym they share, or two cases share it.
+        let written = |guards: &[CaseGuard]| -> Vec<Guard> {
+            guards.iter().map(|g| g.written.clone()).collect()
+        };
+        let mut seen: BTreeSet<(Path, Vec<String>)> = BTreeSet::new();
+        let mut list: Vec<Requirement> = Vec::new();
+        let mut blocks: Vec<BlockItem> = Vec::new();
+        for case in &solved.cases {
+            for c in case.reference.conditions(&case.system) {
+                let guards = written(case.when_of(c.unknown));
+                let key = (
+                    c.requirement.at.clone(),
+                    guards.iter().map(|g| sys.print_guard(g)).collect(),
+                );
+                if seen.insert(key) {
+                    list.push(Requirement {
+                        guards,
+                        ..c.requirement
+                    });
+                }
+            }
+            for b in case.reference.block_conditions(&case.system) {
+                let when: Vec<Expr> = case
+                    .when_of(b.unknowns[0])
+                    .iter()
+                    .map(|g| sys.guard_expr(&g.written))
+                    .collect();
+                let item = BlockItem {
+                    when,
+                    ..BlockItem::of(&case.system, b)
+                };
+                if !blocks.contains(&item) {
+                    blocks.push(item);
+                }
+            }
+        }
+        list.sort_by(|a, b| a.at.cmp(&b.at));
+        let mut t = prune(sys, &sys.implied, Some(list.as_slice()), &sys.call);
+        if let Some(d) = &mut t.determinacy {
+            d.extend(blocks.into_iter().map(Determinacy::Block));
+            d.sort_by(|a, b| a.at().cmp(b.at()));
         }
         t
     }

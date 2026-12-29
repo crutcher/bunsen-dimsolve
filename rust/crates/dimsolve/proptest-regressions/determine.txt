@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 09dd2c273da02a1bb0c6e004cd1ee362e4da57f5114bf9a43614ba7137dc7804 # shrinks to text = "contract:\n  for_some: {a: {domain: int}, b: {domain: int}, c: {domain: int}, d: {domain: int}}\n  rules: {r0: [$eq, c, [$add, a, [$mul, 3, d]]], r1: [$eq, [$ratio, a, [$add, a, a]], 3]}\n  accepts: {x: [d, b, [$neg, c]]}\n  yields: {y: [[$mul, [$ratio, -2, 3], b]]}\ninvocations:\n  g0: {shapes: {x: [0, 0, 0]}}\n  g1: {shapes: {x: [0, 0, 0]}}\n", level = L2

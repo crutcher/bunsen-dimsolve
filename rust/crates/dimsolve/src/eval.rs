@@ -117,8 +117,10 @@ pub enum Check {
     Rule,
     /// A value past the bound.
     Bound,
-    /// A block is singular at the call.
+    /// A block is singular at the call, or more than one case holds (L4).
     Determinacy,
+    /// No case holds, and no failure is shared by every case taken (L4).
+    Cases,
 }
 
 impl Check {
@@ -130,6 +132,7 @@ impl Check {
             Check::Rule => "rule",
             Check::Bound => "bound",
             Check::Determinacy => "determinacy",
+            Check::Cases => "cases",
         }
     }
 }
@@ -239,6 +242,7 @@ impl Def {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// assert!(r.defs.vars[0].reads(&sys).is_empty());
     /// assert_eq!(r.defs.vars[1].reads(&sys), [Unknown::Var(VarId(0))]);
     /// assert_eq!(sys.equation_at(r.defs.vars[1].equation().unwrap()).to_string(), "rules.r");
@@ -310,6 +314,7 @@ impl Defs {
     /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$div, h, 4]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// assert_eq!(r.defs.get(Unknown::Part(DivId(0), Part::Quotient)), &Def::WithDividend(DivId(0)));
     /// ```
     pub fn get(
@@ -746,6 +751,7 @@ impl<'a> Evaluator<'a> {
     /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$mod, h, 4]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let givens = [vec![Rat::from(3), Rat::from(1)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
     /// assert_eq!(ev.unknown(Unknown::Part(DivId(0), Part::Quotient)).value, Some(Rat::from(3)));
@@ -802,6 +808,7 @@ impl<'a> Evaluator<'a> {
     /// let case = read_case("contract: {for_some: {h: {domain: int}}, accepts: {a: [[$div, h, 4], [$mod, h, 4]]}}").unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let givens = [vec![Rat::from(3), Rat::from(5)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
     /// // The remainder, 5, is out of [0, 4): it fails at the mod term, and h reads it.
@@ -1113,6 +1120,7 @@ impl<'a> Evaluator<'a> {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L3)) else { panic!() };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// // k = 3 and m = 1, so h = 4, and 2h = 8 is not 4·3 + 1.
     /// let givens = [vec![Rat::from(3), Rat::from(1)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
@@ -1254,6 +1262,7 @@ impl<'a> Evaluator<'a> {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let Def::Inverse(inv) = &r.defs.vars[1] else { panic!() };
     /// let givens = [vec![Rat::from(2), Rat::from(5)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
@@ -1384,6 +1393,7 @@ impl<'a> Evaluator<'a> {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let Def::Block(b) = &r.defs.vars[0] else { panic!() };
     /// let givens = [vec![Rat::from(6), Rat::from(3)]];
     /// let mut ev = Evaluator::with_call(&sys, &[], CallInputs { givens: &givens, defs: &r.defs });
@@ -1542,6 +1552,7 @@ impl<'a> Evaluator<'a> {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let params = [Rat::from(-1)];
     /// let mut ev = Evaluator::with_params(&sys, &params);
     /// let (m, _) = ev.block_coefficients(&r.blocks[0]);
@@ -1630,6 +1641,7 @@ impl<'a> Evaluator<'a> {
     /// .unwrap();
     /// let sys = resolve_case(&case).unwrap().system;
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else { panic!() };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let Def::Inverse(inv) = &r.defs.vars[0] else { panic!() };
     /// let params = [Rat::from(1)];
     /// let mut ev = Evaluator::with_params(&sys, &params);
@@ -2055,6 +2067,7 @@ instances: {i: {t: 1}}",
         ) else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let givens = [givens.iter().map(|v| Rat::from(*v)).collect::<Vec<_>>()];
         let mut ev = Evaluator::with_call(
             &sys,
@@ -2158,6 +2171,7 @@ instances: {i: {t: 1}}",
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let givens = [vec![Rat::from(5), Rat::from(1)]];
         let mut ev = Evaluator::with_call(
             &sys,
@@ -2183,6 +2197,7 @@ instances: {i: {t: 1}}",
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let failures = |n: i64| {
             let givens = [vec![Rat::from(n)], vec![Rat::from(4), Rat::from(2)]];
             let mut ev = Evaluator::with_call(
@@ -2224,6 +2239,7 @@ instances: {i: {t: 1}}",
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let solve = |x0: i64| {
             let givens = [vec![Rat::from(x0), Rat::from(4)]];
             let mut ev = Evaluator::with_call(
@@ -2270,6 +2286,7 @@ instances: {i: {t: 1}}",
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert_eq!(r.blocks.len(), 1);
         let givens = [vec![Rat::from(1)]];
         let mut ev = Evaluator::with_call(
@@ -2333,6 +2350,7 @@ instances: {i: {t: 1}}",
             let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l2()) else {
                 return Err(proptest::test_runner::TestCaseError::fail(text));
             };
+            let r = r.unsplit().expect("the determination splits nothing");
             // The witness, in the order of for_some: h, a, b, c.
             let witness: Vec<Rat> = std::iter::once(h).chain(values.iter().copied()).map(Rat::from).collect();
             let fold = sys.accepts[0].dims[3].term;
@@ -2375,6 +2393,7 @@ instances: {i: {t: 1}}",
             let crate::determine::Determination::Solvable(r) = crate::determine::determine(&sys, &l3) else {
                 return Ok(());
             };
+            let r = r.unsplit().expect("the determination splits nothing");
             let params: Vec<Rat> = resolved
                 .instances
                 .as_ref()
@@ -2438,6 +2457,7 @@ instances: {i: {t: 1}}",
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let givens = [vec![Rat::from(1), Rat::from(crate::rational::BOUND)]];
         let mut ev = Evaluator::with_call(
             &sys,
@@ -2476,6 +2496,7 @@ instances: {i: {t: 1}}",
         else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let solve = |x0: i64| {
             let givens = [
                 vec![Rat::from(x0), Rat::from(1)],
