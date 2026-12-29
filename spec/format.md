@@ -337,6 +337,16 @@ A map from an instance's name to its parameter values: `{name: number}`, giving 
 else. It is present exactly when the contract has `params`, the key, even as `params: {}`; otherwise the problem
 is `given_mismatch`, at `$case.instances`.
 
+An instance's values are its caller's, so a problem in them is the instance's, not the case's. A problem at a path
+inside `$case.instances.<name>`, such as a missing or unknown parameter (`given_mismatch`), a value that isn't a
+number (`not_a_number`) or a number past the bound (`bound`), makes that instance's outcome `invalid`, with the
+problem in its report. The case stays valid, and its other instances run. Every other problem, one in the
+contract among them, is the case's: so is a problem with an instance's key, such as a key that isn't a name, since
+it names no instance. An instance's problems are at its own path, or at one key below it.
+
+Resolve checks an instance's parameter names only when read found no problem in its values, as it runs on a case
+only when read found none in the case. So an instance with read's problems has those alone.
+
 ### `invocations`
 
 A contract is solved in one direction only: from its parameters and the values of its accepted shapes to its
@@ -550,7 +560,7 @@ integer, and otherwise as a quoted number atom, such as `"129/32"`; either way, 
 | `signature` | Present only when `valid`. The parameters' domain as written: `params`, each parameter's membership as declared; `rules`, the names of the written rules over parameters alone that read a parameter, sorted; `requires`, the names of the declared requirements over parameters alone that read a parameter, sorted. |
 | `determination` | Present only when `valid`. The determination's outcome. |
 | `template` | Present only when `valid`. The complete template ([`stages.md`](stages.md), The complete template): `implied`, every implied rule; `determinacy`, every determinacy condition, present only when the determination is `solvable`; and `call`, every call requirement; with `latent`, each existence condition is among the implied rules or the call requirements ([`levels.md`](levels.md), `latent`). Each is a requirement, below, or a block condition, ordered by `at`. Each item that pruning leaves out is marked ([`stages.md`](stages.md), prune). |
-| `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance. |
+| `instances` | Present only when `valid` and the case has instances. One instance outcome for each instance, an `invalid` one among them. |
 | `invocations` | Present only when `valid`, the determination is `solvable`, and the case has at least one invocation: a case with `invocations: {}` has none. One invocation outcome for each invocation. |
 
 A **requirement**, an implied rule or a determinacy condition, is a map:
@@ -618,7 +628,7 @@ Pruning leaves out no block condition.
 | `relation_position` | A relation where a value is needed, or a value where a relation is needed. |
 | `let_order` | A `let` expression that uses a later sym, or itself. |
 | `membership_form` | A membership that breaks its own rules: a `domain` other than `int`, `rat` or a named class; a key that its named class sets, or that key's pair; both `ge` and `gt`, or both `le` and `lt`; `mod` without `domain: int`; `mod` other than an integer ≥ 1; `rem` other than an integer in [0, `mod`); `ne` a list of fewer than two numbers, or not in strictly increasing order; `witness` outside `for_some`, or other than `public` or `internal`. |
-| `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
+| `given_mismatch` | Given values that don't match what they give: `instances` without `params`, or `params` without `instances`; an instance that doesn't give exactly the parameters, which is that instance's problem; an invocation that doesn't give exactly the accepted shapes, or that names an `instance` when there are none, or names none when there are some; a shape given with the wrong number of dims. |
 | `operand_domain` | A constant operand outside the membership its operator puts on it, where its guards hold; or a constant sym or yielded dim outside its own membership ([`stages.md`](stages.md), resolve). |
 | `never_holds` | A written rule or a declared requirement over constants alone that doesn't hold ([`stages.md`](stages.md), rule 1). |
 | `bound` | A number past the bound: one written in a case, at read, or a constant's value, at resolve ([Numbers](#numbers)). |
@@ -666,12 +676,15 @@ compared only under `stages` ([Comparing results](#comparing-results)).
 
 ### An instance's outcome
 
+Only `outcome` is compared strictly. What the other keys hold is the instance's report ([`stages.md`](stages.md),
+Outcomes and reports).
+
 | Outcome | Holds |
 |----|----|
 | `instantiated` | Nothing more. |
-| `refused` | `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `rules.<name>`, with no `value`; or `bound`, a term past the bound that instantiate checks: one whose latest binding time, with its guards', is parameter ([`stages.md`](stages.md), Values past the bound), at its term path, with no `value`. |
-| `undetermined` | `free`, sorted: the public variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. The instance is undetermined too when the variables it leaves free are all internal, and `free` is then empty: what it leaves free is a matter for a report ([`stages.md`](stages.md), Outcomes and reports). |
-| `vacuous` | No input can be accepted ([`stages.md`](stages.md), instantiate). `at?` is for information only: at L1, the quotient whose value must be nonzero. |
+| `invalid` | `problems`: the instance's problems, each `{at, code}`, ordered by `at` and then by `code`, as a case's are. Its values break this page's rules. |
+| `refused` | Legal values that the contract rules out. `check`, `at` and `value`. `check` is `membership`: a parameter's, at `$values.<name>`, a declared requirement's, at `requires.<name>`, with its term's value; or an implied rule's, at its `at`, with its operand's value; or `rule`, a written rule over parameters, at `rules.<name>`, with no `value`; or `bound`, a term past the bound that instantiate checks: one whose latest binding time, with its guards', is parameter ([`stages.md`](stages.md), Values past the bound), at its term path, with no `value`; or `vacuous`: no input can be accepted ([`stages.md`](stages.md), instantiate), with `at?`, for information only: at L1, the quotient whose value must be nonzero, and no `value`. |
+| `unsolvable` | Legal values, consistent with the contract, for which the profile gives no solver. `free`, sorted: the public variables that the accepted shapes don't determine under these values. A determinacy condition fails, or a block that is structurally full rank is numerically singular. Only when the determination is `solvable`. The instance is unsolvable too when the variables it leaves free are all internal, and `free` is then empty. |
 
 ### An invocation's outcome
 
@@ -742,7 +755,9 @@ text. In normal form:
 - each expression is written in its one form ([Writing an expression](#syntax)), and each number is written
   reduced, as a result writes it ([Writing YAML](#results));
 - a membership is as written: a named class stays named, and `rem: 0` stays when written. Read expands nothing;
-- an `$if` keeps the short form it is written in.
+- an `$if` keeps the short form it is written in;
+- an instance with problems is written as its YAML value, as written, so that reading the tree finds the same
+  problems.
 
 A tree file is itself a case, so any runner can read it. It holds no comments.
 
@@ -782,7 +797,7 @@ at `.rel[0]` and `.rel[1]`.
 | `divisions` | Each opened division, once, as `{at, dividend, divisor}`, at the path of its first term in path order ([`levels.md`](levels.md), L3): the first term's argument, as written, and its divisor, 1 for `$floor` and `$ceil`. A `$ceil`'s division is of the argument's negation: the term at `at` is a `$ceil`, which tells it from a `$floor`'s. Its defining equation, its range checks and the terms they need follow from it, and are not written. Ordered by `at`. |
 | `checks` | Each check that is not a requirement, ordered by `at`: a variable's membership, `{at, of, membership}`, at its `for_some` entry; an accepted dim's, at the dim, of its given value, with `int_ge_1` expanded; a comparison rule, `{at, relation}`; a declared requirement, `{at, of, membership, when}`, with its guards, present only when it has some. |
 | `requirements` | Every requirement that resolve doesn't decide itself, as `{at, of, membership, when, time}`: its operand, its membership expanded, its guards, present only when it has some, and the binding time it is checked at, `parameter` (an implied rule) or `call`. These are the operators' requirements, a sym's declared membership and a yielded dim's ([`stages.md`](stages.md), resolve). Ordered by `at`. |
-| `instances`, `invocations` | The given values, as resolved: each instance's parameter values, and each invocation's `instance`, when it names one, and `shapes`, `{}` when it gives none, with numbers reduced. `instances` is present whenever the case writes it, as in the tree; `invocations`, only when the case has at least one. |
+| `instances`, `invocations` | The given values, as resolved: each instance's parameter values, or, for an instance with problems, the list of its problems, as an `invalid` instance's result gives them; and each invocation's `instance`, when it names one, and `shapes`, `{}` when it gives none, with numbers reduced. `instances` is present whenever the case writes it, as in the tree; `invocations`, only when the case has at least one. |
 
 For example, the case
 
@@ -846,7 +861,7 @@ implementation guarantees ([`stages.md`](stages.md), Outcomes and reports), and 
 
 | Without | These are skipped |
 |----|----|
-| `diagnostics` | The reports: `problems`; an `undetermined` determination's or instance's `free`; a `refused` instance's `check`, `at` and `value`; a `rejected` invocation's `failures`, `forced` and `inadmissible`. |
+| `diagnostics` | The reports: `problems`, an `invalid` case's or instance's; an `undetermined` determination's or an `unsolvable` instance's `free`; a `refused` instance's `check`, `at` and `value`; a `rejected` invocation's `failures`, `forced` and `inadmissible`. |
 | `pruning` | Every `pruned` mark in `template`. |
 | `stages` | The determination's `cases`, and the stage files: without `stages`, a runner neither reads nor compares them, and runs each result from its case alone ([Stage files](#stage-files)). |
 

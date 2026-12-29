@@ -329,28 +329,33 @@ beyond profile (The caller's operations).
    ([`levels.md`](levels.md), L4).
 3. Check the determinacy conditions, none left out by pruning: the requirements of inversions, and the blocks over
    parameters, which must be nonsingular ([`levels.md`](levels.md), L2), in each case not dropped. When some fail,
-   the instance is undetermined: the variables left free are those whose defining equation or block needs a
+   the instance is unsolvable: the variables left free are those whose defining equation or block needs a
    condition that fails, and those defined from them, directly or not. A condition with no value here is passed
    over, as a check is in step 1: a block's determinant has none when a divisor in its coefficients is 0, and that
    divisor's requirement, guarded at the call, fails there.
 4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
    - the value that a quotient must take when its divisor is solved for, where that value is known here: if it is 0,
-     the instance is vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is reported.
-     An instance that step 3 finds undetermined is not checked for vacuity.
-     From L4, such a quotient drops its case, and the instance is vacuous when every case is dropped.
+     the instance is refused, as vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is
+     reported. An instance that step 3 finds unsolvable is not checked for vacuity.
+     From L4, such a quotient drops its case, and the instance is refused, as vacuous, when every case is dropped.
 
 The result is the **concrete schedule**: assignments and checks, with every block's solve planned. A strategy may
 factor a block here, or at each call.
 
-**What can go wrong.** Each outcome points where whoever instantiates can act on it:
+**What can go wrong.** Each outcome points where whoever instantiates can act on it. Only the outcome is strict;
+what it holds is a report:
 
-- **Refused:** the values are outside the parameter domain: they break a membership, a written rule or an implied
+- **Invalid:** the values break the format: a parameter is missing or unknown, a value isn't a number, or a number
+  is past the bound (read and resolve, [`format.md`](format.md), `instances`). Its problems are reported at their
+  paths in `$case.instances.<name>`.
+- **Refused:** legal values that the contract rules out. The values are outside the parameter domain: they break a membership, a written rule or an implied
   rule, or a value they give a node is past the bound. The refusal is reported at `$values.<name>`, as fdl does, at the written rule, at the implied rule's
-  operand, with its value, or at the term past the bound.
-- **Undetermined:** a determinacy condition fails, or a block that is structurally full rank is numerically
-  singular. The values are inside the parameter domain, but with them the accepted shapes don't determine every
-  variable. The outcome names the variables left free.
-- **Vacuous:** no input can be accepted under these values.
+  operand, with its value, or at the term past the bound. Or the instance is **vacuous**: no input can be accepted
+  under these values.
+- **Unsolvable:** legal values, consistent with the contract, for which the profile gives no solver: a
+  determinacy condition fails, or a block that is structurally full rank is numerically singular. The values are
+  inside the parameter domain, but with them the accepted shapes don't determine every variable. The report
+  names the public variables left free.
 
 An implementation reports vacuity whenever its own profile's machinery proves it: for example, a node whose
 residue class and bounds leave it no value once the parameters are known. It never searches in
@@ -414,8 +419,8 @@ What each stage gives has two parts:
 - **The outcome** is strict: every implementation gives the same, and conformance always compares it. It is each
   stage's outcome: whether the case is valid, the determination, each instance's outcome and each invocation's. It
   is also an accepted invocation's witness and shapes, the signature, and the complete template.
-- **The report** explains an outcome that is not a success: the problems of an invalid case, the variables that an
-  undetermined determination or instance leaves free, an instance's refusal, and a rejection's failures, with what
+- **The report** explains an outcome that is not a success: the problems of an invalid case or instance, the variables that an
+  undetermined determination or an unsolvable instance leaves free, an instance's refusal, and a rejection's failures, with what
   L4 adds to them ([`levels.md`](levels.md), L4). The **reference report** is the one this page and
   [`levels.md`](levels.md) define. An implementation's report is its own: a fast strategy may give a rejection with
   no failures at all.
