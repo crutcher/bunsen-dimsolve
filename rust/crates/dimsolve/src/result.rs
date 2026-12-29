@@ -238,6 +238,7 @@ pub fn membership_doc(m: &Membership) -> Doc {
         let v = match v {
             MembershipValue::Word(w) => Doc::str(w),
             MembershipValue::Number(n) => Doc::Num(n),
+            MembershipValue::Numbers(ns) => Doc::List(ns.into_iter().map(Doc::Num).collect()),
         };
         (k, v)
     }))

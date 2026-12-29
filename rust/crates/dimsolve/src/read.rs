@@ -13,6 +13,7 @@ use crate::{
         Case,
         Contract,
         Entry,
+        ExcludedDecl,
         Instance,
         Invocation,
         LetDecl,
@@ -415,11 +416,37 @@ impl Reader {
                     }
                     continue;
                 }
+                "ne" => {
+                    // A number, or a list whose items are number positions.
+                    let ne = match value {
+                        Node::Seq(items) => {
+                            let values: Vec<Option<Rat>> = items
+                                .iter()
+                                .enumerate()
+                                .map(|(i, item)| self.number(item, &at.index(i)))
+                                .collect();
+                            values
+                                .into_iter()
+                                .collect::<Option<Vec<Rat>>>()
+                                .map(ExcludedDecl::List)
+                        }
+                        _ => self.number(value, &at).map(ExcludedDecl::One),
+                    };
+                    match ne {
+                        Some(value) => {
+                            m.ne = Some(Located {
+                                at: at.clone(),
+                                value,
+                            })
+                        }
+                        None => ok = false,
+                    }
+                    continue;
+                }
                 "ge" => &mut m.ge,
                 "gt" => &mut m.gt,
                 "le" => &mut m.le,
                 "lt" => &mut m.lt,
-                "ne" => &mut m.ne,
                 "mod" => &mut m.modulus,
                 "rem" => &mut m.rem,
                 _ => continue,
@@ -839,6 +866,49 @@ contract:
                 "accepts.x[4].$add[1] syntax",
                 "for_some.$add syntax",
                 "for_some.if reserved_name",
+            ]
+        );
+    }
+
+    #[test]
+    fn ne_is_a_number_or_a_list_of_numbers() {
+        assert_eq!(
+            problems(
+                "
+contract:
+  params:
+    j: {domain: int, ne: {a: 1}}
+    m: {domain: int, ne: [1, two, [3], \"9007199254740992\"]}
+  for_some: {}
+  accepts: {x: [1]}
+instances: {}
+"
+            ),
+            [
+                "params.j.ne not_a_number",
+                "params.m.ne[1] not_a_number",
+                "params.m.ne[2] not_a_number",
+                "params.m.ne[3] bound",
+            ]
+        );
+        let case = read_case(
+            "contract: {params: {k: {domain: int, ne: [3, 1/2]}, n: {domain: int, ne: 4}}, \
+             for_some: {}, accepts: {x: [1]}}\ninstances: {}",
+        )
+        .unwrap();
+        let ne: Vec<ExcludedDecl> = case
+            .contract
+            .params
+            .unwrap()
+            .into_iter()
+            .map(|e| e.value.ne.unwrap().value)
+            .collect();
+        let r = |s: &str| s.parse::<Rat>().unwrap();
+        assert_eq!(
+            ne,
+            [
+                ExcludedDecl::List(vec![r("3"), r("1/2")]),
+                ExcludedDecl::One(r("4")),
             ]
         );
     }

@@ -2,8 +2,8 @@
 //!
 //! A [`Membership`] is what a parameter, a variable, a sym, a dim position or
 //! an operator's operand must be in (`spec/format.md`, Membership): a
-//! [`Domain`], optional bounds, an excluded value, and, for integers, a residue
-//! class. Resolve builds one from its keys as written, with
+//! [`Domain`], optional bounds, the [`Excluded`] values, and, for integers, a
+//! residue class. Resolve builds one from its keys as written, with
 //! [`Membership::resolve`], which expands a named class and reports
 //! `membership_form`. A `for_some` variable's membership may also say whether
 //! the variable is [`Witness::Public`] or [`Witness::Internal`].
@@ -19,6 +19,7 @@ use num_traits::{
 
 use crate::{
     case::{
+        ExcludedDecl,
         Located,
         MembershipDecl,
     },
@@ -150,6 +151,51 @@ impl Residue {
     }
 }
 
+/// The values a membership excludes, its `ne`: one or more, each once, in
+/// increasing order. [`Excluded::new`] keeps that invariant.
+///
+/// ```
+/// use dimsolve::{
+///     membership::Excluded,
+///     rational::Rat,
+/// };
+///
+/// let gaps = Excluded::new(vec![Rat::from(2), Rat::from(3)]).unwrap();
+/// assert!(gaps.contains(&Rat::from(3)));
+/// assert!(!gaps.contains(&Rat::from(4)));
+/// assert_eq!(Excluded::one(Rat::from(0)).values(), [Rat::from(0)]);
+/// assert!(Excluded::new(vec![Rat::from(3), Rat::from(2)]).is_none());
+/// assert!(Excluded::new(vec![]).is_none());
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Excluded(Vec<Rat>);
+
+impl Excluded {
+    /// The one value `value`.
+    pub fn one(value: Rat) -> Excluded {
+        Excluded(vec![value])
+    }
+
+    /// The values `values`; `None` unless there is at least one, and they are
+    /// in strictly increasing order.
+    pub fn new(values: Vec<Rat>) -> Option<Excluded> {
+        (!values.is_empty() && values.windows(2).all(|w| w[0] < w[1])).then_some(Excluded(values))
+    }
+
+    /// The values, in increasing order.
+    pub fn values(&self) -> &[Rat] {
+        &self.0
+    }
+
+    /// Whether `q` is one of the values.
+    pub fn contains(
+        &self,
+        q: &Rat,
+    ) -> bool {
+        self.0.binary_search(q).is_ok()
+    }
+}
+
 /// A class and a range in it.
 ///
 /// ```
@@ -169,7 +215,7 @@ pub struct Membership {
     domain: Domain,
     lower: Option<Bound>,
     upper: Option<Bound>,
-    ne: Option<Rat>,
+    ne: Option<Excluded>,
     residue: Option<Residue>,
 }
 
@@ -220,12 +266,35 @@ impl Membership {
         self
     }
 
-    /// The membership with an excluded value.
+    /// The membership with one excluded value, in place of any it had.
     pub fn with_ne(
-        mut self,
+        self,
         value: Rat,
     ) -> Membership {
-        self.ne = Some(value);
+        self.with_excluded(Excluded::one(value))
+    }
+
+    /// The membership with excluded values, in place of any it had.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     membership::{
+    ///         Excluded,
+    ///         Membership,
+    ///     },
+    ///     rational::Rat,
+    /// };
+    ///
+    /// let gaps = Excluded::new(vec![Rat::from(2), Rat::from(3)]).unwrap();
+    /// let m = Membership::int_ge_1().with_excluded(gaps);
+    /// assert_eq!(m.to_string(), "{domain: int, ge: 1, ne: [2, 3]}");
+    /// assert!(m.contains(&Rat::from(4)) && !m.contains(&Rat::from(3)));
+    /// ```
+    pub fn with_excluded(
+        mut self,
+        values: Excluded,
+    ) -> Membership {
+        self.ne = Some(values);
         self
     }
 
@@ -255,8 +324,8 @@ impl Membership {
         self.upper.as_ref()
     }
 
-    /// The excluded value.
-    pub fn ne(&self) -> Option<&Rat> {
+    /// The excluded values.
+    pub fn ne(&self) -> Option<&Excluded> {
         self.ne.as_ref()
     }
 
@@ -283,7 +352,7 @@ impl Membership {
         {
             return false;
         }
-        if self.ne.as_ref() == Some(q) {
+        if self.ne.as_ref().is_some_and(|ne| ne.contains(q)) {
             return false;
         }
         if let Some(r) = &self.residue
@@ -343,8 +412,9 @@ impl Membership {
                 return false;
             }
         }
-        if let Some(q) = &b.ne
-            && self.contains(q)
+        // `ne: q`, or `q` in its list: no member q.
+        if let Some(ne) = &b.ne
+            && ne.values().iter().any(|q| self.contains(q))
         {
             return false;
         }
@@ -365,8 +435,9 @@ impl Membership {
     }
 
     /// The membership's keys and values, in the order a result writes them:
-    /// `domain`, `ge` or `gt`, `le` or `lt`, `ne`, `mod`, `rem`. `rem` is left
-    /// out when it is 0, its default.
+    /// `domain`, `ge` or `gt`, `le` or `lt`, `ne`, `mod`, `rem`. `ne` is a
+    /// number when it excludes one value, and a list when it excludes more.
+    /// `rem` is left out when it is 0, its default.
     pub fn keys(&self) -> Vec<(&'static str, MembershipValue)> {
         let mut keys = vec![("domain", MembershipValue::Word(self.domain.word()))];
         if let Some(b) = &self.lower {
@@ -382,7 +453,13 @@ impl Membership {
             ));
         }
         if let Some(ne) = &self.ne {
-            keys.push(("ne", MembershipValue::Number(ne.clone())));
+            keys.push((
+                "ne",
+                match ne.values() {
+                    [one] => MembershipValue::Number(one.clone()),
+                    more => MembershipValue::Numbers(more.to_vec()),
+                },
+            ));
         }
         if let Some(r) = &self.residue {
             keys.push((
@@ -432,6 +509,7 @@ impl Membership {
             problems.add(at.clone(), ProblemCode::MembershipForm)
         };
         let at_of = |k: &Option<Located<Rat>>| k.as_ref().map(|l| l.at.clone());
+        let ne_at = decl.ne.as_ref().map(|l| l.at.clone());
 
         // The domain, and the keys a named class sets.
         let (domain, class_keys): (Option<Domain>, &[(&str, &str)]) =
@@ -453,11 +531,11 @@ impl Membership {
             };
 
         let written = |key: &str| match key {
-            "ge" => &decl.ge,
-            "gt" => &decl.gt,
-            "le" => &decl.le,
-            "lt" => &decl.lt,
-            _ => &decl.ne,
+            "ge" => at_of(&decl.ge),
+            "gt" => at_of(&decl.gt),
+            "le" => at_of(&decl.le),
+            "lt" => at_of(&decl.lt),
+            _ => ne_at.clone(),
         };
         let pair = |key: &str| match key {
             "ge" => Some("gt"),
@@ -468,10 +546,21 @@ impl Membership {
         };
         let mut ge = decl.ge.as_ref().map(|l| l.value.clone());
         let mut gt = decl.gt.as_ref().map(|l| l.value.clone());
-        let mut ne = decl.ne.as_ref().map(|l| l.value.clone());
+        // `ne`: a number, or a list of at least two, in increasing order.
+        let mut ne = decl.ne.as_ref().and_then(|l| {
+            let excluded = match &l.value {
+                ExcludedDecl::One(v) => Some(Excluded::one(v.clone())),
+                ExcludedDecl::List(vs) if vs.len() >= 2 => Excluded::new(vs.clone()),
+                ExcludedDecl::List(_) => None,
+            };
+            if excluded.is_none() {
+                form(&mut problems, &l.at);
+            }
+            excluded
+        });
         for (key, value) in class_keys {
             for k in [Some(*key), pair(key)].into_iter().flatten() {
-                if let Some(at) = at_of(written(k)) {
+                if let Some(at) = written(k) {
                     form(&mut problems, &at);
                 }
             }
@@ -479,7 +568,7 @@ impl Membership {
             match *key {
                 "ge" => ge = Some(v),
                 "gt" => gt = Some(v),
-                _ => ne = Some(v),
+                _ => ne = Some(Excluded::one(v)),
             }
         }
         if let (Some(_), Some(at)) = (&decl.ge, at_of(&decl.gt)) {
@@ -556,7 +645,7 @@ impl Membership {
                     m = m.with_upper(l.value.clone(), false);
                 }
                 if let Some(v) = ne {
-                    m = m.with_ne(v);
+                    m = m.with_excluded(v);
                 }
                 if let Some(r) = residue {
                     m = m.with_residue(r);
@@ -575,6 +664,8 @@ pub enum MembershipValue {
     Word(&'static str),
     /// A bound, `ne`, `mod` or `rem`.
     Number(Rat),
+    /// `ne`, when it excludes more than one value: in increasing order.
+    Numbers(Vec<Rat>),
 }
 
 impl fmt::Display for Membership {
@@ -591,6 +682,10 @@ impl fmt::Display for Membership {
             match v {
                 MembershipValue::Word(w) => write!(f, "{k}: {w}")?,
                 MembershipValue::Number(n) => write!(f, "{k}: {n}")?,
+                MembershipValue::Numbers(ns) => {
+                    let ns: Vec<String> = ns.iter().map(|n| n.to_string()).collect();
+                    write!(f, "{k}: [{}]", ns.join(", "))?
+                }
             }
         }
         f.write_str("}")
@@ -599,6 +694,8 @@ impl fmt::Display for Membership {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
     use crate::read::read_case;
 
@@ -656,6 +753,31 @@ mod tests {
     }
 
     #[test]
+    fn ne_lists_resolve_and_write() {
+        let got = resolve_params(
+            "{a: {domain: int, ge: 8, ne: [9, 10, 12, 15]}, b: {domain: rat, ne: 1/2}, \
+             c: {domain: rat, ne: [-1, 1/2]}}",
+        );
+        assert_eq!(
+            got,
+            [
+                Ok("{domain: int, ge: 8, ne: [9, 10, 12, 15]}".to_string()),
+                Ok("{domain: rat, ne: 1/2}".to_string()),
+                Ok("{domain: rat, ne: [-1, 1/2]}".to_string()),
+            ]
+        );
+        let m = Membership::of(Domain::Int)
+            .with_lower(Rat::from(8), false)
+            .with_excluded(Excluded::new([9, 10, 12, 15].map(Rat::from).to_vec()).unwrap());
+        let members: Vec<i64> = (0..20).filter(|n| m.contains(&Rat::from(*n))).collect();
+        assert_eq!(members, [8, 11, 13, 14, 16, 17, 18, 19]);
+        assert_eq!(
+            crate::result::membership_doc(&m).to_yaml(),
+            "domain: int\nge: 8\nne: [9, 10, 12, 15]\n"
+        );
+    }
+
+    #[test]
     fn named_classes_expand() {
         let got = resolve_params(
             "{a: {domain: int_ge_1, le: 64}, b: {domain: rat_ne_0, gt: 1}, c: {domain: int_ge_0, mod: 4, rem: 2}}",
@@ -675,7 +797,9 @@ mod tests {
         let got = resolve_params(
             "{p: {domain: real}, q: {domain: rat, mod: 2}, r: {domain: int, gt: 0, ge: 1}, \
              s: {domain: int, rem: 1}, t: {domain: int, mod: 4, rem: 4}, u: {domain: int_ge_1, ge: 2}, \
-             v: {domain: int, witness: internal}, w: {domain: int, mod: 1/2}, x: {domain: int_ge_1, gt: 0}}",
+             v: {domain: int, witness: internal}, w: {domain: int, mod: 1/2}, x: {domain: int_ge_1, gt: 0}, \
+             y: {domain: int, ne: [3]}, z: {domain: int, ne: [3, 2]}, n: {domain: int, ne: []}, \
+             o: {domain: int, ne: [2, 2]}, e: {domain: int_ne_0, ne: [1, 2]}}",
         );
         let errs: Vec<Vec<String>> = got.into_iter().map(|r| r.unwrap_err()).collect();
         assert_eq!(
@@ -690,6 +814,11 @@ mod tests {
                 vec!["params.v.witness"],
                 vec!["params.w.mod"],
                 vec!["params.x.gt"],
+                vec!["params.y.ne"],
+                vec!["params.z.ne"],
+                vec!["params.n.ne"],
+                vec!["params.o.ne"],
+                vec!["params.e.ne"],
             ]
         );
     }
@@ -784,6 +913,22 @@ mod tests {
                 int().with_residue(Residue::new(1.into(), 0.into()).unwrap()),
                 false,
             ),
+            // `q` in an `ne` list: no member q, for each q.
+            (
+                int().with_lower(r("1"), false),
+                int().with_excluded(Excluded::new(vec![r("-1"), r("0"), r("1/2")]).unwrap()),
+                true,
+            ),
+            (
+                int().with_lower(r("1"), false),
+                int().with_excluded(Excluded::new(vec![r("0"), r("3")]).unwrap()),
+                false,
+            ),
+            (
+                int().with_excluded(Excluded::new(vec![r("0"), r("3")]).unwrap()),
+                int().with_ne(r("3")),
+                true,
+            ),
         ];
         for (a, b, expected) in cases {
             assert_eq!(a.lies_within(&b), expected, "{a} within {b}");
@@ -801,5 +946,73 @@ mod tests {
         assert!(!Membership::rat_ne_0().contains(&Rat::zero()));
         assert!(Membership::rat_ne_0().contains(&"1/2".parse().unwrap()));
         assert!(!Membership::rat_gt_0().contains(&Rat::zero()));
+    }
+
+    fn arb_membership() -> impl Strategy<Value = (Membership, Vec<i64>)> {
+        (
+            prop::bool::ANY,
+            prop::option::of((-6i64..6, prop::bool::ANY)),
+            prop::option::of((-6i64..6, prop::bool::ANY)),
+            prop::collection::btree_set(-12i64..12, 0..5),
+            prop::option::of((1i64..5, 0i64..5)),
+        )
+            .prop_map(|(int, lower, upper, ne, residue)| {
+                let mut m = Membership::of(if int { Domain::Int } else { Domain::Rat });
+                if let Some((v, strict)) = lower {
+                    m = m.with_lower(Rat::from(v), strict);
+                }
+                if let Some((v, strict)) = upper {
+                    m = m.with_upper(Rat::from(v), strict);
+                }
+                if let Some((modulus, rem)) = residue {
+                    let rem = rem % modulus;
+                    m = m.with_residue(Residue::new(modulus.into(), rem.into()).unwrap());
+                }
+                let ne: Vec<i64> = ne.into_iter().collect();
+                (m, ne)
+            })
+    }
+
+    proptest! {
+        /// A member of a membership with excluded values is a member of the
+        /// same membership without them, and not one of them.
+        #[test]
+        fn contains_excludes_exactly_the_listed_values(
+            (m, ne) in arb_membership(),
+            num in -30i64..30,
+            den in 1i64..4,
+        ) {
+            let q = Rat::ratio(num.into(), den.into()).unwrap();
+            let with = match Excluded::new(ne.iter().copied().map(Rat::from).collect()) {
+                Some(e) => m.clone().with_excluded(e),
+                None => m.clone(),
+            };
+            let listed = ne.iter().any(|v| Rat::from(*v) == q);
+            prop_assert_eq!(with.contains(&q), m.contains(&q) && !listed);
+        }
+
+        /// The cover rule is sound for excluded values: a membership that lies
+        /// within one with excluded values holds none of them.
+        #[test]
+        fn lying_within_an_ne_list_holds_no_listed_value(
+            (a, a_ne) in arb_membership(),
+            (b, b_ne) in arb_membership(),
+        ) {
+            let excluded = |m: Membership, ne: &[i64]| match Excluded::new(ne.iter().copied().map(Rat::from).collect()) {
+                Some(e) => m.with_excluded(e),
+                None => m,
+            };
+            let a = excluded(a, &a_ne);
+            let b = excluded(b, &b_ne);
+            if a.lies_within(&b) {
+                for v in &b_ne {
+                    prop_assert!(!a.contains(&Rat::from(*v)));
+                }
+                for n in -30i64..30 {
+                    let q = Rat::from(n);
+                    prop_assert!(!a.contains(&q) || b.contains(&q), "{} in {} not in {}", q, a, b);
+                }
+            }
+        }
     }
 }

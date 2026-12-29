@@ -75,14 +75,24 @@ pub struct MembershipDecl {
     pub le: Option<Located<Rat>>,
     /// `lt`.
     pub lt: Option<Located<Rat>>,
-    /// `ne`.
-    pub ne: Option<Located<Rat>>,
+    /// `ne`: a number, or a list of numbers.
+    pub ne: Option<Located<ExcludedDecl>>,
     /// `mod`.
     pub modulus: Option<Located<Rat>>,
     /// `rem`.
     pub rem: Option<Located<Rat>>,
     /// `witness`: a word, `public` or `internal` when it is well formed.
     pub witness: Option<Located<String>>,
+}
+
+/// A membership's `ne`, as written: a number, or a YAML list of numbers.
+/// Resolve checks that a list holds at least two, in increasing order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExcludedDecl {
+    /// A number.
+    One(Rat),
+    /// A list of numbers, in the order written.
+    List(Vec<Rat>),
 }
 
 /// A `let` entry: its expression, and its membership when it is written as a
