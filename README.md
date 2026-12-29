@@ -9,6 +9,9 @@ writes each dimension as an expression over them. Given the shapes a caller pass
 values (the **witness**) and evaluates the yielded shapes. If no values work, it **rejects** the call, and names
 the constraint that failed.
 
+The documentation, with a guide to writing contracts and live examples, is at
+[zspacelabs.ai/bunsen-dimsolve](https://zspacelabs.ai/bunsen-dimsolve/).
+
 ```yaml
 contract:
   params: {tile: {domain: int, ge: 1}}                          # fixed once per instance

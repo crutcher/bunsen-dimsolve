@@ -7,6 +7,8 @@ export default defineConfig({
   title: "dimsolve",
   description:
     "The satisfier for shape contracts' dimension expressions: a spec, a conformance suite and three implementations.",
+  // Served by GitHub Pages under the repository's name: zspacelabs.ai/bunsen-dimsolve/.
+  base: "/bunsen-dimsolve/",
   cleanUrls: true,
   lastUpdated: false,
   themeConfig: {
