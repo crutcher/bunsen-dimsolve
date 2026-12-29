@@ -518,7 +518,13 @@ pub fn factor(
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::{
+        collections::{
+            BTreeMap,
+            BTreeSet,
+        },
+        path::PathBuf,
+    };
 
     use proptest::{
         prelude::*,
@@ -1053,6 +1059,291 @@ contract:
         }
     }
 
+    /// What [`accepted_solves_agree`] saw: calls that some solve accepted,
+    /// those of them that another solve rejected with `determinacy` at a
+    /// piecewise term, as a case beside an undecided one; calls whose
+    /// outcomes differ between L4 and L5; and calls with two solutions in the
+    /// box.
+    #[derive(Debug, Default)]
+    struct Agreement {
+        accepted: usize,
+        ambiguous: usize,
+        levels_differ: usize,
+        two_solutions: usize,
+    }
+
+    /// Whether a witness, by variable, satisfies the contract at a call:
+    /// every variable's membership, every accepted dim's given value, which
+    /// is an `int ≥ 1`, every rule, sym and requirement, and every yield an
+    /// `int ≥ 1`, with no operand outside its operator's membership.
+    fn satisfies(
+        sys: &System,
+        params: &[Rat],
+        w: &[Rat],
+        given: &[Vec<Rat>],
+    ) -> bool {
+        if !sys
+            .vars
+            .iter()
+            .zip(w)
+            .all(|(v, x)| v.membership.contains(x))
+        {
+            return false;
+        }
+        let mut ev = Evaluator::with_witness(sys, params, w);
+        for (shape, g) in sys.accepts.iter().zip(given) {
+            for (d, x) in shape.dims.iter().zip(g) {
+                if !crate::membership::Membership::int_ge_1().contains(x)
+                    || ev.term(d.term).value.as_ref() != Some(x)
+                {
+                    return false;
+                }
+            }
+        }
+        for r in &sys.rules {
+            if ev.relation(&r.relation).0 != Some(true) {
+                return false;
+            }
+        }
+        for k in 0..sys.syms.len() {
+            if ev.sym(crate::system::SymId(k)).value.is_none() {
+                return false;
+            }
+        }
+        for d in &sys.requires {
+            if d.when.iter().all(|g| ev.relation(g).0 == Some(true))
+                && !ev
+                    .term(d.term)
+                    .value
+                    .is_some_and(|q| d.membership.contains(&q))
+            {
+                return false;
+            }
+        }
+        for shape in &sys.yields {
+            for d in &shape.dims {
+                if !ev
+                    .term(d.term)
+                    .value
+                    .is_some_and(|y| crate::membership::Membership::int_ge_1().contains(&y))
+                {
+                    return false;
+                }
+            }
+        }
+        ev.failures().is_empty()
+    }
+
+    /// The law, over one case: every solve that accepts agrees
+    /// (`spec/levels.md`, Principles). At L4 and at L5, under each strategy
+    /// alone, every call that two solves accept, the case's own and the one
+    /// forward evaluation gives from a chosen witness, gets the same witness.
+    /// And with at most two variables, all integers, an accepted witness is
+    /// the only one in `[-8, 8]` for each that satisfies the contract.
+    fn accepted_solves_agree(
+        text: &str,
+        chosen: &[i64],
+        seen: &mut Agreement,
+    ) -> Result<(), TestCaseError> {
+        let Ok(case) = read_case(text) else {
+            return Ok(());
+        };
+        let Ok(resolved) = resolve_case(&case) else {
+            return Ok(());
+        };
+        let sys = &resolved.system;
+        let params: Vec<Rat> = match resolved.instances.as_ref().and_then(|is| is.first()) {
+            Some(i) => match &i.values {
+                Ok(values) => values.clone(),
+                Err(_) => return Ok(()),
+            },
+            None => vec![Rat::zero(); sys.params.len()],
+        };
+        let mut calls: Vec<ProcessInvocation> = resolved
+            .invocations
+            .iter()
+            .filter(|inv| inv.instance.unwrap_or(0) == 0)
+            .map(|inv| ProcessInvocation {
+                shapes: inv.shapes.clone(),
+            })
+            .collect();
+        if sys.vars.len() <= chosen.len() {
+            let witness: Vec<Rat> = chosen[..sys.vars.len()]
+                .iter()
+                .map(|v| Rat::from(*v))
+                .collect();
+            let mut forward = Evaluator::with_witness(sys, &params, &witness);
+            let shapes: Option<Vec<Vec<Rat>>> = sys
+                .accepts
+                .iter()
+                .map(|s| s.dims.iter().map(|d| forward.term(d.term).value).collect())
+                .collect();
+            calls.extend(shapes.map(|shapes| ProcessInvocation { shapes }));
+        }
+        // Each solve's instance, by level and strategy.
+        let templates: Vec<(Profile, ProcessTemplate)> = [l4(), l5()]
+            .into_iter()
+            .flat_map(|profile| {
+                [
+                    Strategy::Reference,
+                    Strategy::Factored,
+                    Strategy::FastReject,
+                ]
+                .map(|s| {
+                    let t = ProcessTemplate::compile(
+                        case.contract.clone(),
+                        sys.clone(),
+                        &profile,
+                        alone(s),
+                    );
+                    (profile.clone(), t)
+                })
+            })
+            .collect();
+        let instances: Vec<(&Profile, crate::process::ProcessInstance<'_>)> = templates
+            .iter()
+            .filter_map(|(p, t)| match t.instantiate(params.clone()) {
+                InstanceOutcome::Instantiated(i) => Some((p, i)),
+                _ => None,
+            })
+            .collect();
+        let brute = sys.vars.len() <= 2
+            && sys
+                .vars
+                .iter()
+                .all(|v| v.membership.domain() == crate::membership::Domain::Int);
+        for call in calls {
+            let mut accepted: Vec<(String, Vec<(String, Rat)>)> = Vec::new();
+            let mut ambiguous = false;
+            let mut by_level: BTreeMap<String, BTreeSet<bool>> = BTreeMap::new();
+            for (profile, i) in &instances {
+                for (s, section) in i.sections().iter().enumerate() {
+                    let label = format!("{} {}", profile.label(), section.strategy());
+                    let outcome = i.invoke_section(s, &call);
+                    by_level
+                        .entry(profile.label())
+                        .or_default()
+                        .insert(matches!(outcome, InvocationOutcome::Accepted(_)));
+                    match outcome {
+                        InvocationOutcome::Accepted(solution) => {
+                            accepted.push((label, solution.witness));
+                        }
+                        InvocationOutcome::Rejected(Rejection::Reported(fs))
+                            if fs.len() == 1
+                                && fs[0].check == Check::Determinacy
+                                && fs[0].at.to_string().starts_with("accepts.x[")
+                                && !fs[0].at.to_string().contains('$') =>
+                        {
+                            ambiguous = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if let Some((first, want)) = accepted.first() {
+                for (label, got) in &accepted[1..] {
+                    prop_assert_eq!(
+                        got,
+                        want,
+                        "{}: {} and {} accept {:?}",
+                        text,
+                        first,
+                        label,
+                        call.shapes
+                    );
+                }
+                seen.accepted += 1;
+                if ambiguous {
+                    seen.ambiguous += 1;
+                }
+            }
+            if by_level.len() == 2 && by_level.values().collect::<BTreeSet<_>>().len() == 2 {
+                seen.levels_differ += 1;
+            }
+            if !brute {
+                continue;
+            }
+            let range: Vec<Rat> = (-8i64..=8).map(Rat::from).collect();
+            let mut solutions: Vec<Vec<(String, Rat)>> = Vec::new();
+            let mut w = vec![Rat::zero(); sys.vars.len()];
+            let mut each = |w: &[Rat]| {
+                if satisfies(sys, &params, w, &call.shapes) {
+                    let mut named: Vec<(String, Rat)> = sys
+                        .vars
+                        .iter()
+                        .zip(w)
+                        .filter(|(v, _)| v.witness == crate::membership::Witness::Public)
+                        .map(|(v, x)| (v.name.clone(), x.clone()))
+                        .collect();
+                    named.sort_by(|a, b| a.0.cmp(&b.0));
+                    solutions.push(named);
+                }
+            };
+            match sys.vars.len() {
+                1 => {
+                    for x in &range {
+                        w[0] = x.clone();
+                        each(&w);
+                    }
+                }
+                2 => {
+                    for x in &range {
+                        for y in &range {
+                            w[0] = x.clone();
+                            w[1] = y.clone();
+                            each(&w);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            solutions.sort();
+            solutions.dedup();
+            if solutions.len() > 1 {
+                seen.two_solutions += 1;
+            }
+            if let Some((label, want)) = accepted.first() {
+                for other in &solutions {
+                    prop_assert_eq!(
+                        other,
+                        want,
+                        "{}: {} accepts {:?}, which has another solution",
+                        text,
+                        label,
+                        call.shapes
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The law over [`accepted_solves_agree`]'s coverage: of a fixed sample,
+    /// enough calls are accepted, enough are rejected as ambiguous beside a
+    /// solve that holds, enough have two solutions, and enough differ
+    /// between L4 and L5, for the law to say something.
+    #[test]
+    fn the_agreement_law_covers_undecided_cases() {
+        let mut runner = TestRunner::deterministic();
+        let mut seen = Agreement::default();
+        for _ in 0..1500 {
+            let text = crate::testing::undecided()
+                .new_tree(&mut runner)
+                .unwrap()
+                .current();
+            let chosen: Vec<i64> = prop::collection::vec(-3i64..6, 2)
+                .new_tree(&mut runner)
+                .unwrap()
+                .current();
+            accepted_solves_agree(&text, &chosen, &mut seen).unwrap();
+        }
+        eprintln!("agreement coverage: {seen:?}");
+        assert!(seen.accepted >= 200, "{seen:?}");
+        assert!(seen.ambiguous >= 8, "{seen:?}");
+        assert!(seen.two_solutions >= 50, "{seen:?}");
+        assert!(seen.levels_differ >= 20, "{seen:?}");
+    }
+
     fn l2() -> Profile {
         Profile::of_level(crate::profile::Level::L2)
     }
@@ -1178,10 +1469,10 @@ contract:
         }
 
         /// Every strategy gives the same outcomes over piecewise terms, split
-        /// into cases at L4.
+        /// into cases at L4, among them cases that are undecided.
         #[test]
         fn every_strategy_gives_the_same_outcomes_over_cases(
-            text in crate::testing::piecewise(),
+            text in prop_oneof![crate::testing::piecewise(), crate::testing::undecided()],
         ) {
             every_strategy_agrees(&text, &l4(), &mut Coverage::default())?;
         }
@@ -1194,11 +1485,28 @@ contract:
             text in prop_oneof![
                 3 => crate::testing::powers(),
                 1 => crate::testing::piecewise(),
+                1 => crate::testing::undecided(),
                 1 => crate::testing::wide_quasi(),
                 1 => crate::testing::wide_blocks(),
             ],
         ) {
             every_strategy_agrees(&text, &l5(), &mut Coverage::default())?;
+        }
+
+        /// Every solve that accepts agrees: whenever L4 and L5, or two
+        /// strategies, both accept a call, they give the same witness, and
+        /// with two integer variables, it is the call's only solution in the
+        /// box searched.
+        #[test]
+        fn every_solve_that_accepts_agrees(
+            text in prop_oneof![
+                4 => crate::testing::undecided(),
+                1 => crate::testing::piecewise(),
+                1 => crate::testing::powers(),
+            ],
+            chosen in prop::collection::vec(prop_oneof![3 => -3i64..6, 1 => -8i64..9], 4),
+        ) {
+            accepted_solves_agree(&text, &chosen, &mut Agreement::default())?;
         }
 
         /// A `fast-reject` rejection has no failures, and run again through
