@@ -1017,3 +1017,97 @@ export const arbTwoWaysCaseText: fc.Arbitrary<string> = fc
     const dims = g.powerFirst ? [split, power, linear] : [split, linear, power];
     return `contract:\n  for_some:\n    c: {domain: int}\n    h: ${g.h}\n  accepts:\n    x: [${dims.join(", ")}]\n`;
   });
+
+/**
+ * The text of a case that `latent` seals (spec/levels.md, `latent`): a public `b`, read directly; internal variables
+ * `g0` to `g3`, with memberships that sealed products and affine nodes decide, and some they don't; one or two
+ * nodes over them, each a product, a sum, an affine node with constant coefficients of either sign, or a product
+ * with a constant factor, written in a dim, through a sym, or sealed by an equality rule from `b` or the parameter
+ * `p`. Nodes may share variables. Sometimes an `$abs` over a public `w`, which L4 splits first; sometimes a yield
+ * over a node, or one that reads an internal variable directly, which escapes. An instance, and invocations with
+ * small dims.
+ */
+export const arbLatentCaseText: fc.Arbitrary<string> = fc
+  .record({
+    param: fc.boolean(),
+    memberships: fc.tuple(
+      ...[0, 1, 2, 3].map(() =>
+        fc.oneof(
+          { arbitrary: fc.constant("{domain: int, ge: 1}"), weight: 12 },
+          fc.constant("{domain: int, gt: 0}"),
+          fc.constant("{domain: rat, gt: 0}"),
+          fc.constant("{domain: int}"),
+          fc.constant("{domain: int, ge: 0}"),
+          fc.constant("{domain: int, le: 4}"),
+          fc.constant("{domain: int, ge: 1, le: 3}"),
+          fc.constant("{domain: int, ge: 2, mod: 2}"),
+        ),
+      ),
+    ),
+    nodes: fc
+      .array(
+        fc.record({
+          style: fc.constantFrom("product", "product", "product", "sum", "affine", "affine", "scaled"),
+          vars: fc.uniqueArray(fc.constantFrom("g0", "g1", "g2", "g3"), { minLength: 2, maxLength: 3 }),
+          coefficients: fc.array(fc.constantFrom(1, 2, 3, 5, 4, 6, -1, -2), { minLength: 3, maxLength: 3 }),
+          constant: fc.integer({ min: -3, max: 3 }),
+          place: fc.constantFrom("dim", "dim", "sym", "rule", "param"),
+        }),
+        { minLength: 1, maxLength: 2 },
+      )
+      .map((ns) => (ns.length === 2 && ns[0]?.style === "affine" ? ns.slice(0, 1) : ns)),
+    split: rarely(fc.constant(true)),
+    yields: rarely(fc.constantFrom("node", "escape")),
+    p: fc.integer({ min: -1, max: 12 }),
+    invocations: fc.array(fc.array(fc.integer({ min: 1, max: 20 }), { minLength: 4, maxLength: 4 }), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+  })
+  .map((g) => {
+    const dims = ["b"];
+    const lets: string[] = [];
+    const rules: string[] = [];
+    const used = new Set<string>();
+    const names: string[] = [];
+    g.nodes.forEach((n, i) => {
+      for (const v of n.vars) used.add(v);
+      const c = (j: number) => n.coefficients[j] ?? 1;
+      const term = {
+        product: `[$mul, ${n.vars.join(", ")}]`,
+        sum: `[$add, ${n.vars.join(", ")}]`,
+        affine: `[$add, ${n.vars.map((v, j) => `[$mul, ${c(j)}, ${v}]`).join(", ")}, ${n.constant}]`,
+        scaled: `[$mul, 2, ${n.vars.join(", ")}]`,
+      }[n.style];
+      const place = n.place === "param" && !g.param ? "rule" : n.place;
+      const name = place === "dim" ? term : `n${i}`;
+      if (place !== "dim") lets.push(`    n${i}: ${term}`);
+      names.push(name);
+      if (place === "dim" || place === "sym") dims.push(name);
+      if (place === "rule") rules.push(`    r${i}: [$eq, n${i}, [$sub, b, 3]]`);
+      if (place === "param") rules.push(`    r${i}: [$eq, n${i}, p]`);
+    });
+    if (g.split !== null) dims.push("[$abs, [$sub, w, 4]]");
+    const lines = ["contract:"];
+    if (g.param) lines.push("  params:", "    p: {domain: int}");
+    lines.push("  for_some:", "    b: {domain: int}");
+    if (g.split !== null) lines.push("    w: {domain: int}");
+    for (const [i, v] of ["g0", "g1", "g2", "g3"].entries()) {
+      if (!used.has(v)) continue;
+      const m = g.memberships[i] as string;
+      lines.push(`    ${v}: ${m.slice(0, -1)}, witness: internal}`);
+    }
+    if (lets.length > 0) lines.push("  let:", ...lets);
+    if (rules.length > 0) lines.push("  rules:", ...rules);
+    lines.push(`  accepts: {x: [${dims.join(", ")}]}`);
+    const first = names[0] as string;
+    if (g.yields === "node") lines.push(`  yields: {y: [[$add, ${first}, b]]}`);
+    if (g.yields === "escape") lines.push(`  yields: {y: [[$add, ${[...used][0]}, b]]}`);
+    if (g.param) lines.push(`instances: {i: {p: ${g.p}}}`);
+    lines.push("invocations:");
+    g.invocations.forEach((given, i) => {
+      const instance = g.param ? "instance: i, " : "";
+      lines.push(`  c${i}: {${instance}shapes: {x: [${given.slice(0, dims.length).join(", ")}]}}`);
+    });
+    return `${lines.join("\n")}\n`;
+  });

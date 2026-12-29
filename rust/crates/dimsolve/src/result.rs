@@ -70,7 +70,7 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
 /// assert_eq!(
 ///     result.to_yaml(),
 ///     "\
-/// profile: {level: L5, extensions: []}
+/// profile: {level: L5, extensions: [latent]}
 /// outcome: valid
 /// signature: {params: {}, rules: [], requires: []}
 /// determination: {outcome: solvable}
@@ -447,7 +447,7 @@ mod tests {
     fn an_invalid_case_gives_its_problems() {
         let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
         let want = expect(
-            "profile: {level: L5, extensions: []}\noutcome: invalid\nproblems: [{at: for_some.h, code: wrong_kind}]",
+            "profile: {level: L5, extensions: [latent]}\noutcome: invalid\nproblems: [{at: for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
     }
@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn a_case_with_no_invocations_has_no_invocations_in_its_result() {
         let want = expect(
-            "profile: {level: L5, extensions: []}\noutcome: valid\n\
+            "profile: {level: L5, extensions: [latent]}\noutcome: valid\n\
              signature: {params: {}, rules: [], requires: []}\n\
              determination: {outcome: solvable}\n\
              template: {implied: [], determinacy: [], call: []}",
@@ -480,7 +480,7 @@ invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x
         );
         let want = expect(
             "
-profile: {level: L5, extensions: []}
+profile: {level: L5, extensions: [latent]}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [r], requires: []}
 determination: {outcome: solvable}
@@ -506,7 +506,7 @@ invocations: {a: {instance: ok, shapes: {x: [4]}}, b: {instance: short, shapes: 
         );
         let want = expect(
             "
-profile: {level: L5, extensions: []}
+profile: {level: L5, extensions: [latent]}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [], requires: []}
 determination: {outcome: solvable}

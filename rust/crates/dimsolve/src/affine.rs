@@ -537,6 +537,13 @@ impl<'a> Coefficients<'a> {
             let part = RatFunc::symbol(Symbol::Part(w.division, w.part));
             return Some(if w.negated { part.neg() } else { part });
         }
+        // A sealed node takes its value from the equation that seals it, at
+        // the call: an atom of its own, whose definition is not read.
+        if let Some(seal) = sys.seal(t) {
+            let name = format!("sealed {}", seal.at);
+            self.atoms.insert(name.clone(), BindingTime::Call);
+            return Some(RatFunc::symbol(Symbol::Atom(name)));
+        }
         Some(match &sys.term(t).kind {
             TermKind::Num(n) => RatFunc::constant(n.clone()),
             TermKind::Ref(NameRef::Param(p)) => RatFunc::symbol(Symbol::Param(*p)),

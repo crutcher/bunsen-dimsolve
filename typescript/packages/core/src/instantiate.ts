@@ -9,8 +9,9 @@
  *
  * Legal values are checked against the parameter domain, in the spec's order: the parameters'
  * memberships, by name; the written rules in the signature, by name; the declared requirements in the signature, by
- * name; then every implied rule, none left out by pruning, and the bound of every parameter-time node, by path, a
- * node's bound first. Name order is sorted by code point. A rule or a declared requirement over constants alone was
+ * name; then every implied rule, none left out by pruning, existence conditions over parameters among them (with
+ * `latent`, evaluated on their sealed nodes' values), and the bound of every parameter-time node, by path, a node's
+ * bound first. Name order is sorted by code point. A rule or a declared requirement over constants alone was
  * checked at resolve, and is not checked again. The first check that fails is the refusal. A check whose terms have
  * no value is passed over: an implied rule or a bound inside them fails, and is reported.
  *
@@ -159,13 +160,19 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
           : undefined,
     });
   }
-  for (const { requirement: r } of template.template.implied) {
+  for (const { requirement: r, existence } of template.template.implied) {
     checks.push({
       at: r.at,
       bound: false,
       check: () => {
         if (!r.guards.every((g) => ev.rel(g) === true)) return undefined;
-        const v = ev.term(r.operand);
+        // An existence condition's value is its sealed node's, which its case's system gives (spec/levels.md, `latent`).
+        const v =
+          existence === undefined
+            ? ev.term(r.operand)
+            : new Evaluator(existence.system, { param: (n) => params.get(n), variable: () => undefined }).term(
+                existence.value,
+              );
         return v !== undefined && !r.membership.contains(v)
           ? { outcome: "refused", check: "membership", at: r.at, value: v }
           : undefined;

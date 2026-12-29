@@ -76,6 +76,10 @@ export interface StrategyCounts {
   powers: number;
   /** Calls rejected with an `inverse` failure: a power that must take a value with no exact root or log. */
   inverse: number;
+  /** Calls whose determination seals a node over internal variables (`latent`). */
+  sealed: number;
+  /** Calls rejected by a sealed node's existence condition: a `membership` failure at its path. */
+  existence: number;
 }
 
 /** Counts, all zero. */
@@ -100,6 +104,8 @@ export function noCounts(): StrategyCounts {
     noCase: 0,
     powers: 0,
     inverse: 0,
+    sealed: 0,
+    existence: 0,
   };
 }
 
@@ -182,6 +188,8 @@ export function strategiesAgree(r: ResolvedCase, profile: Profile, counts: Strat
     const split = cases.length > 1;
     if (split) counts.split++;
     if (cases.some((c) => c.bindings.some((b) => b.way.steps.some((x) => x.node.op === "$pow")))) counts.powers++;
+    const sealedAt = new Set(cases.flatMap((c) => c.sealed.map((x) => x.path)));
+    if (sealedAt.size > 0) counts.sealed++;
     const shapes = new Map([...inv.shapes].map(([k, dims]) => [k, dims.map((d) => d.value)]));
     const ref = invokeSection(inst.all, REFERENCE_SECTION, shapes);
     if (ref.outcome === "accepted") counts.accepted++;
@@ -189,6 +197,9 @@ export function strategiesAgree(r: ResolvedCase, profile: Profile, counts: Strat
     if (split && ref.outcome === "accepted") counts.splitAccepted++;
     if (split && ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "cases")) counts.noCase++;
     if (ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "inverse")) counts.inverse++;
+    if (ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "membership" && sealedAt.has(f.at))) {
+      counts.existence++;
+    }
     const parted = new Set(cases.flatMap((c) => c.choices.map((x) => x.term)));
     if (ref.outcome === "rejected" && ref.failures?.some((f) => f.check === "determinacy" && parted.has(f.at))) {
       counts.ambiguous++;

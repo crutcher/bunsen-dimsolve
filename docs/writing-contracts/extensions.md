@@ -34,3 +34,9 @@ An extension adds one solving technique to a level, for a kind of contract the l
 
 </div>
 </div>
+
+## Try it
+
+Edit the case, pick a level, or turn `latent` off, and the solver runs as you type.
+
+<ContractDemo case="hidden-sum" at="L2-latent" />

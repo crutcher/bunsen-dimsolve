@@ -1,5 +1,5 @@
 /**
- * dimsolve's core, at L5: the stages of spec/stages.md, from a case's text to its result, under a target config's
+ * dimsolve's core, at L5 with the `latent` extension: the stages of spec/stages.md, from a case's text to its result, under a target config's
  * strategies (strategy.ts); the stage files of spec/format.md, read's tree and resolve's system, printed and loaded;
  * and the comparison of results and stage files that the conformance corpus needs. Pure TypeScript: no Node APIs, so it runs in a browser too.
  *
@@ -17,6 +17,7 @@ export { type Expr, exprData, readExpr } from "./expr.js";
 export * from "./instantiate.js";
 export * from "./invert.js";
 export * from "./invoke.js";
+export * from "./latent.js";
 export * from "./matching.js";
 export * from "./membership.js";
 export {
