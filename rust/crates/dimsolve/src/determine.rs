@@ -1,8 +1,8 @@
-//! Stage 3, determine: the reference determination, at L0 to L3.
+//! Stage 3, determine: the reference determination, at L0 to L4.
 //!
 //! Determine decides, from structure alone, whether the contract is within the
 //! profile, and which equation defines each variable (`spec/stages.md`,
-//! determine; `spec/levels.md`, L0 to L3). At L0 a variable is bound only by a
+//! determine; `spec/levels.md`, L0 to L4). At L0 a variable is bound only by a
 //! direct read, in round 0, or by an equality rule with the variable alone on
 //! one side and only bound values on the other, in the rounds after. L1 adds
 //! rounds of inversion ([`crate::invert`]): when L0's rounds stall, one round
@@ -19,6 +19,15 @@
 //! equations, and the rounds go on. Every equation that defines no unknown is
 //! a check.
 //!
+//! L4 splits piecewise terms ([`crate::piece`]). When the rounds are stuck,
+//! with no under-determined part, the first piecewise term in path order that
+//! reads an unknown not yet bound, and that an equation defining nothing
+//! reads, is split: there is a [`Case`] for each of its pieces, in which the
+//! term is that piece, with the piece's guards as checks
+//! ([`Case::guards`]), and the rounds go on in each. The cases form a tree,
+//! and a solvable determination ([`Solved`]) holds its leaves, in case order.
+//! A determination that splits nothing has one case, with no choices.
+//!
 //! A level cuts only the determination (`spec/levels.md`, What a level cuts):
 //! every operator and relation, whatever its level, may appear wherever forward
 //! evaluation reaches it from values already bound, and an equation that reads
@@ -28,26 +37,29 @@
 //! An internal variable ([`Witness::Internal`]) is an unknown as a public one
 //! is, and the rounds bind it where they can; only its value is never given
 //! back. This implementation has no `latent` extension, so a contract whose
-//! rounds leave an internal variable unbound is beyond profile, needing the
-//! level and `latent` (`spec/levels.md`, `latent`).
+//! rounds and splits leave an internal variable unbound is beyond profile,
+//! needing the level and `latent` (`spec/levels.md`, `latent`).
 //!
-//! When the rounds leave an unknown unbound, the determination is beyond
-//! profile when an equation that defines no variable reads an unbound one
-//! through a term above the level: it needs that term's level. Otherwise, it
-//! is beyond profile when an internal variable is unbound. Otherwise, at
+//! When the rounds and splits leave an unknown unbound, the determination is
+//! beyond profile when an equation that defines no variable reads an unbound
+//! one through a term above the level: it needs that term's level. Otherwise,
+//! it is beyond profile when an internal variable is unbound. Otherwise, at
 //! L0, which can't tell an undetermined contract from one that needs
 //! inversion, it needs L1 (`spec/format.md`, The determination's outcome).
 //! From L1 it is `undetermined` when the Dulmage–Mendelsohn decomposition of
 //! what is left has an under-determined part, whose variables are `free`; and
 //! beyond profile when it has none: at L1 needing L2, and from L2 needing
-//! `monomial`, or more. At L3, an under-determined part that holds a quotient
-//! or a remainder is a stride family, beyond profile, needing `propagate`.
+//! `monomial`, or more. From L3, an under-determined part that holds a
+//! quotient or a remainder is a stride family, beyond profile, needing
+//! `propagate`; and at L4 so is a case, after a split, left with an
+//! under-determined part: undetermined is decided before any split.
 //!
 //! An inversion is admitted on the assumption that its equation is one-to-one
 //! in the unknown, and a block on the assumption that it is nonsingular. Where
 //! that depends on parameter values, the reference publishes it as a
 //! determinacy [`Condition`], or a block condition
-//! ([`Reference::block_conditions`]).
+//! ([`Reference::block_conditions`]); after a split, with the guards of the
+//! splits before it ([`Case::when_of`]).
 
 use std::{
     collections::BTreeMap,
@@ -67,6 +79,7 @@ use crate::{
     eval::{
         Def,
         Defs,
+        Evaluator,
         Side,
     },
     expr::Rel,
@@ -76,6 +89,11 @@ use crate::{
         Witness,
     },
     path::Path,
+    piece::{
+        is_piecewise,
+        pieces,
+        with_piece,
+    },
     profile::{
         Extension,
         Level,
@@ -86,6 +104,8 @@ use crate::{
         DimRef,
         DivId,
         Equation,
+        Guard,
+        GuardSide,
         NameRef,
         Operand,
         Part,
@@ -99,7 +119,7 @@ use crate::{
     },
 };
 
-/// The profile this implementation determines at: L3, with no extensions.
+/// The profile this implementation determines at: L4, with no extensions.
 ///
 /// ```
 /// use dimsolve::{
@@ -107,18 +127,18 @@ use crate::{
 ///     profile::Level,
 /// };
 ///
-/// assert_eq!(implemented_profile().level(), Level::L3);
+/// assert_eq!(implemented_profile().level(), Level::L4);
 /// ```
 pub fn implemented_profile() -> Profile {
-    Profile::of_level(Level::L3)
+    Profile::of_level(Level::L4)
 }
 
 /// The determination's outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Determination {
     /// The parameters and the accepted shapes determine every variable,
-    /// public and internal.
-    Solvable(Reference),
+    /// public and internal, in each case.
+    Solvable(Solved),
     /// Some public variables are never determined: `free`, sorted.
     Undetermined {
         /// The free variables' names, sorted.
@@ -145,9 +165,206 @@ impl Determination {
     }
 }
 
-/// The reference determination of a solvable contract: which equation, or
-/// block, defines each unknown, in which round, and the equations left over,
-/// which are checks.
+/// A solvable determination: its cases, in case order (`spec/levels.md`,
+/// L4). A determination that splits nothing has one case, with no choices.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Solved {
+    /// The cases, in case order: by their choices, each split's pieces in
+    /// their order.
+    pub cases: Vec<Case>,
+}
+
+impl Solved {
+    /// The reference of a determination that splits nothing; `None` when it
+    /// splits.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let solved = |text: &str| {
+    ///     let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+    ///     let Determination::Solvable(s) =
+    ///         determine(&sys, &implemented_profile())
+    ///     else {
+    ///         panic!()
+    ///     };
+    ///     s
+    /// };
+    /// assert!(
+    ///     solved("contract: {for_some: {w: {domain: int}}, accepts: {x: [w]}}")
+    ///         .unsplit()
+    ///         .is_some()
+    /// );
+    /// let split = solved(
+    ///     "contract: {for_some: {w: {domain: int}}, accepts: {x: [[$abs, w]]}}",
+    /// );
+    /// assert!(split.unsplit().is_none());
+    /// assert_eq!(split.cases.len(), 2);
+    /// ```
+    pub fn unsplit(&self) -> Option<&Reference> {
+        match &self.cases[..] {
+            [c] if c.choices.is_empty() => Some(&c.reference),
+            _ => None,
+        }
+    }
+
+    /// The piecewise term where some cases part: the term of the first split
+    /// whose pieces they don't all choose alike, along the choices they
+    /// share. `None` for fewer than two cases.
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    /// };
+    ///
+    /// let case = read_case(
+    ///     "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$abs, h], [$abs, w]]}}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(s) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// assert_eq!(s.cases.len(), 4);
+    /// let at = |picked: &[usize]| s.parting(picked).map(|p| p.to_string());
+    /// assert_eq!(at(&[0, 1]).as_deref(), Some("accepts.a[1]"));
+    /// assert_eq!(at(&[1, 2, 3]).as_deref(), Some("accepts.a[0]"));
+    /// assert_eq!(at(&[2]), None);
+    /// ```
+    pub fn parting(
+        &self,
+        picked: &[usize],
+    ) -> Option<&Path> {
+        let [first, rest @ ..] = picked else {
+            return None;
+        };
+        if rest.is_empty() {
+            return None;
+        }
+        let first = &self.cases[*first];
+        for (j, choice) in first.choices.iter().enumerate() {
+            let alike = rest.iter().all(|c| {
+                self.cases[*c]
+                    .choices
+                    .get(j)
+                    .is_some_and(|o| o.term == choice.term && o.piece == choice.piece)
+            });
+            if !alike {
+                return Some(&choice.at);
+            }
+        }
+        None
+    }
+}
+
+/// One piece chosen at a split: the piecewise term, its path, the piece's
+/// index among its pieces, and how many guards the piece adds to its case.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Choice {
+    /// The piecewise term.
+    pub term: TermId,
+    /// Its term path.
+    pub at: Path,
+    /// The piece's index, in the order of [`pieces`].
+    pub piece: usize,
+    /// How many of the case's guards the piece gives: its guards, less those
+    /// true of constants.
+    pub guards: usize,
+}
+
+/// A guard of a case: a piece's guard, a check in its case, which reports a
+/// failure as `rule` at its piecewise term (`spec/levels.md`, L4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CaseGuard {
+    /// The piecewise term's path.
+    pub at: Path,
+    /// The guard as written, over the contract's own terms: what a `when`
+    /// writes.
+    pub written: Guard,
+    /// The guard over the case's system: a side that a later split makes a
+    /// piece reads that piece.
+    pub guard: Guard,
+}
+
+/// A case of the reference determination: the system as its splits make it,
+/// with each split piecewise term its piece, its reference, its choices and
+/// its guards, in split order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Case {
+    /// The case's system: the contract's, with each term it splits replaced
+    /// by its piece ([`System::replaced`]).
+    pub system: Arc<System>,
+    /// Which equation, or block, defines each unknown in the case.
+    pub reference: Reference,
+    /// The pieces chosen on the way to the case, in split order.
+    pub choices: Vec<Choice>,
+    /// The pieces' guards, in split order.
+    pub guards: Vec<CaseGuard>,
+    /// For each unknown, how many splits come before the round that binds it.
+    pub bound_after: BTreeMap<Unknown, usize>,
+}
+
+impl Case {
+    /// The guards of the splits before an unknown is bound: the `when` of its
+    /// determinacy conditions (`spec/levels.md`, L4, Determinacy).
+    ///
+    /// ```
+    /// use dimsolve::{
+    ///     determine::{
+    ///         Determination,
+    ///         determine,
+    ///         implemented_profile,
+    ///     },
+    ///     read::read_case,
+    ///     resolve::resolve_case,
+    ///     system::{
+    ///         Unknown,
+    ///         VarId,
+    ///     },
+    /// };
+    ///
+    /// // w is read directly; h through the `$if`, which splits once w is bound.
+    /// let case = read_case(
+    ///     "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+    ///                 accepts: {x: [w, [$if, [$gt, w, 0], [$mul, k, h], h]]}}
+    /// instances: {}",
+    /// )
+    /// .unwrap();
+    /// let sys = resolve_case(&case).unwrap().system;
+    /// let Determination::Solvable(s) = determine(&sys, &implemented_profile()) else {
+    ///     panic!()
+    /// };
+    /// let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
+    /// assert!(s.cases[0].when_of(w).is_empty());
+    /// assert_eq!(s.cases[0].when_of(h).len(), 1);
+    /// assert_eq!(s.cases[0].when_of(h)[0].at.to_string(), "accepts.x[1]");
+    /// ```
+    pub fn when_of(
+        &self,
+        u: Unknown,
+    ) -> &[CaseGuard] {
+        let splits = self.bound_after.get(&u).copied().unwrap_or(0);
+        let n = self.choices[..splits].iter().map(|c| c.guards).sum();
+        &self.guards[..n]
+    }
+}
+
+/// A case's reference determination: which equation, or block, defines each
+/// unknown, in which round, and the equations left over, which are checks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reference {
     /// Each unknown's definition.
@@ -204,6 +421,7 @@ impl Reference {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let at: Vec<String> = r.conditions(&sys).iter().map(|c| c.requirement.at.to_string()).collect();
     /// assert_eq!(at, ["accepts.a[0].$mul[1]"]);
     /// ```
@@ -279,6 +497,7 @@ impl Reference {
     /// let Determination::Solvable(r) = determine(&sys, &implemented_profile()) else {
     ///     panic!()
     /// };
+    /// let r = r.unsplit().expect("the determination splits nothing");
     /// let blocks: Vec<Vec<String>> = r
     ///     .block_conditions(&sys)
     ///     .iter()
@@ -349,6 +568,7 @@ impl std::error::Error for Unsupported {}
 /// let Determination::Solvable(r) = try_determine(&sys, &implemented_profile()).unwrap() else {
 ///     panic!()
 /// };
+/// let r = r.unsplit().expect("the determination splits nothing");
 /// assert_eq!(r.rounds.len(), 2);
 /// assert_eq!(r.dim_checks.len(), 1);
 /// ```
@@ -443,16 +663,26 @@ fn stuck_level(
     stuck
 }
 
-/// The state of the rounds: each unknown's definition and round, and the
-/// unknowns each round binds.
-struct Rounds<'s> {
-    sys: &'s System,
+/// A node of the case tree (`spec/levels.md`, L4): the system as the splits
+/// on the way to it make it, each unknown's definition and round, the
+/// unknowns each round binds, the equations that bind one, the blocks bound,
+/// whether the quotients and remainders have joined the unknowns, and the
+/// splits' choices and guards.
+#[derive(Clone)]
+struct Node {
+    sys: Arc<System>,
     defs: BTreeMap<Unknown, Def>,
     round_of: BTreeMap<Unknown, usize>,
     rounds: Vec<Vec<Unknown>>,
+    used: Vec<bool>,
+    blocks: Vec<Arc<Block>>,
+    joined: bool,
+    choices: Vec<Choice>,
+    guards: Vec<CaseGuard>,
+    bound_after: BTreeMap<Unknown, usize>,
 }
 
-impl Rounds<'_> {
+impl Node {
     /// Whether an unknown is bound in a round before `k`.
     fn before(
         &self,
@@ -478,6 +708,7 @@ impl Rounds<'_> {
     ) {
         self.defs.insert(u, def);
         self.round_of.insert(u, k);
+        self.bound_after.insert(u, self.choices.len());
         if self.rounds.len() == k {
             self.rounds.push(Vec::new());
         }
@@ -491,15 +722,15 @@ impl Rounds<'_> {
         &mut self,
         k: usize,
     ) {
+        let sys = self.sys.clone();
         loop {
-            let ready: Vec<DivId> = (0..self.sys.divisions.len())
+            let ready: Vec<DivId> = (0..sys.divisions.len())
                 .map(DivId)
                 .filter(|d| {
                     !self.is_bound(Unknown::Part(*d, Part::Quotient))
                         && !self.is_bound(Unknown::Part(*d, Part::Remainder))
-                        && self
-                            .sys
-                            .unknowns_read(self.sys.divisions[d.0].dividend)
+                        && sys
+                            .unknowns_read(sys.divisions[d.0].dividend)
                             .into_iter()
                             .all(|u| self.is_bound(u))
                 })
@@ -516,28 +747,17 @@ impl Rounds<'_> {
     }
 }
 
-/// The reference determination's rounds at a level (`spec/levels.md`, L0 to
-/// L3).
+/// The reference determination at a level (`spec/levels.md`, L0 to L4).
 ///
 /// Round 0 reads each variable from the first accepted dim, in path order,
-/// that is the variable alone. Then L0's rounds run until one binds nothing:
-/// each binds each variable still unbound that an equality rule can bind from
-/// the unknowns bound in earlier rounds, from the first such rule in path
-/// order, and, from L3, each variable that is the dividend alone of a defining
-/// equation whose quotient and remainder are bound. From L1, one round of
-/// inversion then binds each unknown still unbound that some equation defines
-/// from the unknowns bound in earlier rounds, from the first such equation in
-/// path order; and L0's rounds run again, and so on. From L2, when a round of
-/// inversion binds nothing, a round of blocks binds the blocks that read only
-/// their own unknowns ([`blocks_round`]); and L0's rounds run again, and so
-/// on, until a round of blocks binds nothing.
-///
-/// A division whose dividend is bound, and whose quotient and remainder are
-/// not, is bound with it, in the same round, at every level. At L3, when a
-/// round of blocks binds nothing, the quotients and remainders not yet bound
-/// join the variables as unknowns, with the defining equations among the
-/// equations, and the rounds go on until a round of blocks binds nothing
-/// again. Before they join, an equation that reads one defines nothing.
+/// that is the variable alone; then the rounds run ([`run_rounds`]). When
+/// they leave unknowns unbound, from L4, with no under-determined part, the
+/// first piecewise term in path order that reads an unknown not yet bound,
+/// and that an equation defining nothing reads, is split: in a case for each
+/// of its pieces, the term is that piece, and the piece's guards are checks.
+/// A case with a guard false of constants is dropped. In each case the
+/// rounds go on, and split again when they are stuck, so the cases form a
+/// tree, in case order.
 fn rounds(
     sys: &System,
     level: Level,
@@ -547,15 +767,18 @@ fn rounds(
         equations.extend(sys.defining_equations());
         equations.sort_by(|a, b| sys.equation_at(*a).cmp(sys.equation_at(*b)));
     }
-    let mut used = vec![false; equations.len()];
-    let mut st = Rounds {
-        sys,
+    let mut root = Node {
+        sys: Arc::new(sys.clone()),
         defs: BTreeMap::new(),
         round_of: BTreeMap::new(),
         rounds: vec![Vec::new()],
+        used: vec![false; equations.len()],
+        blocks: Vec::new(),
+        joined: false,
+        choices: Vec::new(),
+        guards: Vec::new(),
+        bound_after: BTreeMap::new(),
     };
-    let mut blocks: Vec<Arc<Block>> = Vec::new();
-    let mut joined = false;
 
     // Round 0: direct reads, in path order.
     for (i, eq) in equations.iter().enumerate() {
@@ -563,151 +786,234 @@ fn rounds(
             continue;
         };
         if let Some(v) = sys.lone_var(sys.accepts[d.shape.0].dims[d.index].term)
-            && !st.is_bound(Unknown::Var(v))
+            && !root.is_bound(Unknown::Var(v))
         {
-            st.bind(Unknown::Var(v), Def::Dim(d), 0);
-            used[i] = true;
+            root.bind(Unknown::Var(v), Def::Dim(d), 0);
+            root.used[i] = true;
         }
     }
-    st.with_dividends(0);
+    root.with_dividends(0);
 
-    loop {
-        // L0's rounds: a variable alone on one side of an equality rule, or of
-        // a defining equation.
-        loop {
-            let k = st.rounds.len();
-            for (i, eq) in equations.iter().enumerate() {
-                if used[i] {
-                    continue;
-                }
-                match *eq {
-                    Equation::Rule(r) => {
-                        let rel = &sys.rules[r.0].relation;
-                        for (alone, side, other) in
-                            [(Side::Lhs, rel.lhs, rel.rhs), (Side::Rhs, rel.rhs, rel.lhs)]
-                        {
-                            let Some(v) = sys.lone_var(side) else {
-                                continue;
-                            };
-                            if !st.is_bound(Unknown::Var(v))
-                                && sys
-                                    .unknowns_read(other)
-                                    .into_iter()
-                                    .all(|u| st.before(u, k))
-                            {
-                                st.bind(Unknown::Var(v), Def::Rule { rule: r, alone }, k);
-                                used[i] = true;
-                                break;
-                            }
-                        }
-                    }
-                    Equation::Defining(d) => {
-                        let division = &sys.divisions[d.0];
-                        if let Some(v) = sys.lone_var(division.dividend)
-                            && !division.negated
-                            && !st.is_bound(Unknown::Var(v))
-                            && st.before(Unknown::Part(d, Part::Quotient), k)
-                            && st.before(Unknown::Part(d, Part::Remainder), k)
-                        {
-                            st.bind(Unknown::Var(v), Def::Dividend(d), k);
-                            used[i] = true;
-                        }
-                    }
-                    Equation::Dim(_) => {}
-                }
-            }
-            if st.rounds.len() == k {
-                break;
-            }
-            st.with_dividends(k);
-        }
-        if level < Level::L1 {
-            break;
-        }
-        let candidate = |u: Unknown| match u {
-            Unknown::Var(_) => true,
-            Unknown::Part(..) => joined,
-        };
-        // One round of inversion.
-        let k = st.rounds.len();
-        for (i, eq) in equations.iter().enumerate() {
-            if used[i] {
-                continue;
-            }
-            let unbound: Vec<Unknown> = sys
-                .equation_unknowns(*eq)
-                .into_iter()
-                .filter(|u| !st.before(*u, k))
-                .collect();
-            let [u] = unbound[..] else {
-                continue;
-            };
-            if st.is_bound(u) || !candidate(u) {
-                continue;
-            }
-            let def = match (*eq, u) {
-                (Equation::Defining(d), Unknown::Part(e, part)) if d == e => {
-                    Some(Def::Defining(d, part))
-                }
-                _ => try_define(sys, *eq, u, |x| st.before(x, k)).map(Def::Inverse),
-            };
-            if let Some(def) = def {
-                st.bind(u, def, k);
-                used[i] = true;
-            }
-        }
-        if st.rounds.len() > k {
-            st.with_dividends(k);
-            continue;
-        }
-        if level < Level::L2 {
-            break;
-        }
-        // One round of blocks, over the equations that read, among the
-        // unknowns not bound, only candidates.
-        let unknowns: Vec<Unknown> = all_unknowns(sys)
-            .into_iter()
-            .filter(|u| !st.is_bound(*u) && candidate(*u))
-            .collect();
-        let usable: Vec<bool> = equations
+    let mut cases = Vec::new();
+    match descend(&equations, level, root, &mut cases) {
+        Ok(()) => Determination::Solvable(Solved { cases }),
+        Err(d) => d,
+    }
+}
+
+/// Runs a node's rounds until they are stuck, then gives its case, splits it,
+/// or gives the determination that ends it: beyond profile, or, before any
+/// split, undetermined.
+fn descend(
+    equations: &[Equation],
+    level: Level,
+    mut node: Node,
+    out: &mut Vec<Case>,
+) -> Result<(), Determination> {
+    run_rounds(equations, level, &mut node);
+    let sys = node.sys.clone();
+
+    // Every unknown left unbound, internal variables among them, and the
+    // public variables and parts alone, which the under-determined part
+    // considers.
+    let left_unbound = |u: Unknown| match u {
+        Unknown::Var(_) => !node.is_bound(u),
+        Unknown::Part(..) => node.joined && !node.is_bound(u),
+    };
+    let unbound = |u: Unknown| match u {
+        Unknown::Var(v) => sys.vars[v.0].witness == Witness::Public && left_unbound(u),
+        Unknown::Part(..) => left_unbound(u),
+    };
+    let first_unbound = |pick: &dyn Fn(Unknown) -> bool| {
+        sys.vars
             .iter()
-            .zip(&used)
-            .map(|(eq, u)| {
-                !u && sys
-                    .equation_unknowns(*eq)
-                    .into_iter()
-                    .all(|x| st.is_bound(x) || candidate(x))
+            .enumerate()
+            .filter(|(i, _)| pick(Unknown::Var(VarId(*i))))
+            .map(|(_, v)| v.at.clone())
+            .min()
+    };
+    let first_internal = first_unbound(&|u| left_unbound(u) && !unbound(u));
+    let first_public = first_unbound(&unbound);
+    if first_internal.is_none() && first_public.is_none() {
+        out.push(finish(&sys, equations, node));
+        return Ok(());
+    }
+    let left: Vec<Equation> = equations
+        .iter()
+        .zip(&node.used)
+        .filter(|(_, u)| !**u)
+        .map(|(eq, _)| *eq)
+        .collect();
+    let unknowns: Vec<Unknown> = all_unknowns(&sys)
+        .into_iter()
+        .filter(|u| unbound(*u))
+        .collect();
+    // An L0 implementation can't tell an undetermined contract from one that
+    // needs inversion.
+    let (under, needs) = match level {
+        Level::L0 => (vec![], Profile::of_level(Level::L1)),
+        Level::L1 => (
+            under_determined(&sys, &unknowns, &left),
+            Profile::of_level(Level::L2),
+        ),
+        _ => (
+            under_determined_affine(&sys, &unknowns, &left),
+            Profile::new(level, [Extension::Monomial]),
+        ),
+    };
+    if level >= Level::L4
+        && under.is_empty()
+        && let Some(t) = split_term(&sys, equations, &node.used, &|u| node.is_bound(u))
+    {
+        return split(equations, level, &node, t, out);
+    }
+    if let Some((needs, at)) = stuck_above(&sys, level, &left_unbound, &left) {
+        return Err(Determination::BeyondProfile {
+            needs: Profile::of_level(needs),
+            at: Some(at),
+        });
+    }
+    // Without `latent`, an internal variable left unbound is beyond profile,
+    // decided before the under-determined part (`spec/levels.md`, `latent`).
+    if let Some(at) = first_internal {
+        return Err(Determination::BeyondProfile {
+            needs: Profile::new(level.max(Level::L2), [Extension::Latent]),
+            at: Some(at),
+        });
+    }
+    let at = first_public.expect("a public variable is left unbound");
+    // A stride family, or, after a split, a case's family of values, which
+    // only `propagate` may pin.
+    if under.iter().any(|u| matches!(u, Unknown::Part(..)))
+        || (!under.is_empty() && !node.choices.is_empty())
+    {
+        return Err(Determination::BeyondProfile {
+            needs: Profile::new(level, [Extension::Propagate]),
+            at: Some(at),
+        });
+    }
+    if !under.is_empty() {
+        let mut free: Vec<String> = under
+            .iter()
+            .filter_map(|u| match u {
+                Unknown::Var(v) => Some(sys.vars[v.0].name.clone()),
+                Unknown::Part(..) => None,
             })
             .collect();
-        let bound = blocks_round(sys, &equations, &usable, &unknowns);
-        if bound.is_empty() {
-            let unbound_part = all_unknowns(sys)
-                .into_iter()
-                .any(|u| matches!(u, Unknown::Part(..)) && !st.is_bound(u));
-            if level >= Level::L3 && !joined && unbound_part {
-                joined = true;
+        free.sort();
+        return Err(Determination::Undetermined { free });
+    }
+    Err(Determination::BeyondProfile {
+        needs,
+        at: Some(at),
+    })
+}
+
+/// Splits a node at a piecewise term: a child for each of its pieces whose
+/// guards are not false of constants, each descended in turn, in the order
+/// of the pieces. A guard true of constants is left out of the case's
+/// guards, as a requirement's is (`spec/stages.md`, resolve).
+fn split(
+    equations: &[Equation],
+    level: Level,
+    node: &Node,
+    t: TermId,
+    out: &mut Vec<Case>,
+) -> Result<(), Determination> {
+    let sys = &node.sys;
+    let at = sys.term(t).at.clone();
+    let pieces = pieces(sys, t).expect("a split term is piecewise");
+    for (index, piece) in pieces.into_iter().enumerate() {
+        let mut ev = Evaluator::constant(sys);
+        let decided: Vec<Option<bool>> = piece.guards.iter().map(|g| ev.guard(g).0).collect();
+        if decided.contains(&Some(false)) {
+            continue;
+        }
+        let kept: Vec<Guard> = piece
+            .guards
+            .into_iter()
+            .zip(decided)
+            .filter(|(_, d)| d.is_none())
+            .map(|(g, _)| g)
+            .collect();
+        let (case_sys, by) = with_piece(sys, t, piece.value);
+        let mut child = node.clone();
+        child.sys = Arc::new(case_sys);
+        // Earlier guards that name the term read its piece too.
+        for g in &mut child.guards {
+            for side in [&mut g.guard.lhs, &mut g.guard.rhs] {
+                if *side == GuardSide::Term(t) {
+                    *side = GuardSide::Term(by);
+                }
+            }
+        }
+        child.choices.push(Choice {
+            term: t,
+            at: at.clone(),
+            piece: index,
+            guards: kept.len(),
+        });
+        child.guards.extend(kept.into_iter().map(|g| CaseGuard {
+            at: at.clone(),
+            written: g.clone(),
+            guard: g,
+        }));
+        descend(equations, level, child, out)?;
+    }
+    Ok(())
+}
+
+/// The term to split, when the rounds are stuck (`spec/levels.md`, L4): the
+/// first piecewise term in path order that reads an unknown not yet bound,
+/// and that an equation defining nothing reads, directly or through syms. A
+/// term of an opened division reads its quotient or its remainder, so the
+/// search doesn't go into it: its dividend is read through its defining
+/// equation.
+fn split_term(
+    sys: &System,
+    equations: &[Equation],
+    used: &[bool],
+    is_bound: &dyn Fn(Unknown) -> bool,
+) -> Option<TermId> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut found: Option<TermId> = None;
+    for (eq, _) in equations.iter().zip(used).filter(|(_, u)| !**u) {
+        let mut stack = sys.equation_terms(*eq);
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) || sys.writes(t).is_some() {
                 continue;
             }
-            break;
-        }
-        let k = st.rounds.len();
-        for (block, indices) in bound {
-            let block = Arc::new(block);
-            for i in indices {
-                used[i] = true;
+            let term = sys.term(t);
+            if is_piecewise(&term.kind)
+                && sys.unknowns_read(t).into_iter().any(|u| !is_bound(u))
+                && found.is_none_or(|f| term.at < sys.term(f).at)
+            {
+                found = Some(t);
             }
-            for u in &block.unknowns {
-                st.bind(*u, Def::Block(block.clone()), k);
+            match &term.kind {
+                TermKind::Num(_)
+                | TermKind::Ref(NameRef::Var(_))
+                | TermKind::Ref(NameRef::Param(_)) => {}
+                TermKind::Ref(NameRef::Sym(s)) => stack.push(sys.syms[s.0].def),
+                TermKind::Op(_, args) => stack.extend(args.iter().copied()),
+                TermKind::If(r, a, b) => stack.extend([r.lhs, r.rhs, *a, *b]),
             }
-            blocks.push(block);
         }
-        st.with_dividends(k);
     }
+    found
+}
 
+/// A node whose rounds bind every unknown, as its case: the equations that
+/// define nothing are its checks.
+fn finish(
+    sys: &Arc<System>,
+    equations: &[Equation],
+    node: Node,
+) -> Case {
     let unused = |pick: fn(Equation) -> bool| -> Vec<Equation> {
         equations
             .iter()
-            .zip(&used)
+            .zip(&node.used)
             .filter(|(eq, u)| !**u && pick(**eq))
             .map(|(eq, _)| *eq)
             .collect()
@@ -721,7 +1027,7 @@ fn rounds(
         .collect();
     let used_rules: Vec<RuleId> = equations
         .iter()
-        .zip(&used)
+        .zip(&node.used)
         .filter_map(|(eq, u)| match eq {
             Equation::Rule(r) if *u => Some(*r),
             _ => None,
@@ -732,86 +1038,6 @@ fn rounds(
         .filter(|r| !used_rules.contains(r))
         .collect();
     rule_checks.sort_by(|a, b| sys.rules[a.0].relation.at.cmp(&sys.rules[b.0].relation.at));
-
-    // Every unknown left unbound, internal variables among them, and the
-    // public variables and parts alone, which the under-determined part
-    // considers.
-    let left_unbound = |u: Unknown| match u {
-        Unknown::Var(_) => !st.is_bound(u),
-        Unknown::Part(..) => joined && !st.is_bound(u),
-    };
-    let unbound = |u: Unknown| match u {
-        Unknown::Var(v) => sys.vars[v.0].witness == Witness::Public && left_unbound(u),
-        Unknown::Part(..) => left_unbound(u),
-    };
-    let first_unbound = |pick: &dyn Fn(Unknown) -> bool| {
-        sys.vars
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| pick(Unknown::Var(VarId(*i))))
-            .map(|(_, v)| &v.at)
-            .min()
-    };
-    let first_internal = first_unbound(&|u| left_unbound(u) && !unbound(u));
-    if first_internal.is_some() || first_unbound(&unbound).is_some() {
-        let left = unused(|_| true);
-        if let Some((needs, at)) = stuck_above(sys, level, &left_unbound, &left) {
-            return Determination::BeyondProfile {
-                needs: Profile::of_level(needs),
-                at: Some(at),
-            };
-        }
-    }
-    // Without `latent`, an internal variable left unbound is beyond profile,
-    // decided before the under-determined part (`spec/levels.md`, `latent`).
-    if let Some(at) = first_internal {
-        return Determination::BeyondProfile {
-            needs: Profile::new(level.max(Level::L2), [Extension::Latent]),
-            at: Some(at.clone()),
-        };
-    }
-    if let Some(at) = first_unbound(&unbound) {
-        let left = unused(|_| true);
-        let unknowns: Vec<Unknown> = all_unknowns(sys)
-            .into_iter()
-            .filter(|u| unbound(*u))
-            .collect();
-        // An L0 implementation can't tell an undetermined contract from one
-        // that needs inversion.
-        let (under, needs) = match level {
-            Level::L0 => (vec![], Profile::of_level(Level::L1)),
-            Level::L1 => (
-                under_determined(sys, &unknowns, &left),
-                Profile::of_level(Level::L2),
-            ),
-            _ => (
-                under_determined_affine(sys, &unknowns, &left),
-                Profile::new(level, [Extension::Monomial]),
-            ),
-        };
-        if under.iter().any(|u| matches!(u, Unknown::Part(..))) {
-            // A stride family, which only `propagate` may pin.
-            return Determination::BeyondProfile {
-                needs: Profile::new(level, [Extension::Propagate]),
-                at: Some(at.clone()),
-            };
-        }
-        if !under.is_empty() {
-            let mut free: Vec<String> = under
-                .iter()
-                .filter_map(|u| match u {
-                    Unknown::Var(v) => Some(sys.vars[v.0].name.clone()),
-                    Unknown::Part(..) => None,
-                })
-                .collect();
-            free.sort();
-            return Determination::Undetermined { free };
-        }
-        return Determination::BeyondProfile {
-            needs,
-            at: Some(at.clone()),
-        };
-    }
     let defining_checks: Vec<DivId> = unused(|e| matches!(e, Equation::Defining(_)))
         .into_iter()
         .filter_map(|e| match e {
@@ -820,12 +1046,21 @@ fn rounds(
         })
         .filter(|d| {
             !matches!(
-                st.defs.get(&Unknown::Part(*d, Part::Quotient)),
+                node.defs.get(&Unknown::Part(*d, Part::Quotient)),
                 Some(Def::WithDividend(_))
             )
         })
         .collect();
-    let mut take = |u: Unknown| st.defs.remove(&u).expect("every unknown is bound");
+    let Node {
+        mut defs,
+        rounds,
+        blocks,
+        choices,
+        guards,
+        bound_after,
+        ..
+    } = node;
+    let mut take = |u: Unknown| defs.remove(&u).expect("every unknown is bound");
     let vars: Vec<Def> = (0..sys.vars.len())
         .map(|v| take(Unknown::Var(VarId(v))))
         .collect();
@@ -837,14 +1072,183 @@ fn rounds(
             ]
         })
         .collect();
-    Determination::Solvable(Reference {
-        defs: Defs { vars, parts },
-        rounds: st.rounds,
-        dim_checks,
-        rule_checks,
-        defining_checks,
-        blocks,
-    })
+    Case {
+        system: sys.clone(),
+        reference: Reference {
+            defs: Defs { vars, parts },
+            rounds,
+            dim_checks,
+            rule_checks,
+            defining_checks,
+            blocks,
+        },
+        choices,
+        guards,
+        bound_after,
+    }
+}
+
+/// The rounds of a node (`spec/levels.md`, L0 to L3), from what it has bound,
+/// until a round of blocks binds nothing.
+///
+/// L0's rounds run until one binds nothing: each binds each variable still
+/// unbound that an equality rule can bind from the unknowns bound in earlier
+/// rounds, from the first such rule in path order, and, from L3, each
+/// variable that is the dividend alone of a defining equation whose quotient
+/// and remainder are bound. From L1, one round of inversion then binds each
+/// unknown still unbound that some equation defines from the unknowns bound
+/// in earlier rounds, from the first such equation in path order; and L0's
+/// rounds run again, and so on. From L2, when a round of inversion binds
+/// nothing, a round of blocks binds the blocks that read only their own
+/// unknowns ([`blocks_round`]); and L0's rounds run again, and so on, until a
+/// round of blocks binds nothing.
+///
+/// A division whose dividend is bound, and whose quotient and remainder are
+/// not, is bound with it, in the same round, at every level. At L3, when a
+/// round of blocks binds nothing, the quotients and remainders not yet bound
+/// join the variables as unknowns, with the defining equations among the
+/// equations, and the rounds go on until a round of blocks binds nothing
+/// again. Before they join, an equation that reads one defines nothing.
+fn run_rounds(
+    equations: &[Equation],
+    level: Level,
+    node: &mut Node,
+) {
+    let sys = node.sys.clone();
+    let sys = sys.as_ref();
+    loop {
+        // L0's rounds: a variable alone on one side of an equality rule, or of
+        // a defining equation.
+        loop {
+            let k = node.rounds.len();
+            for (i, eq) in equations.iter().enumerate() {
+                if node.used[i] {
+                    continue;
+                }
+                match *eq {
+                    Equation::Rule(r) => {
+                        let rel = &sys.rules[r.0].relation;
+                        for (alone, side, other) in
+                            [(Side::Lhs, rel.lhs, rel.rhs), (Side::Rhs, rel.rhs, rel.lhs)]
+                        {
+                            let Some(v) = sys.lone_var(side) else {
+                                continue;
+                            };
+                            if !node.is_bound(Unknown::Var(v))
+                                && sys
+                                    .unknowns_read(other)
+                                    .into_iter()
+                                    .all(|u| node.before(u, k))
+                            {
+                                node.bind(Unknown::Var(v), Def::Rule { rule: r, alone }, k);
+                                node.used[i] = true;
+                                break;
+                            }
+                        }
+                    }
+                    Equation::Defining(d) => {
+                        let division = &sys.divisions[d.0];
+                        if let Some(v) = sys.lone_var(division.dividend)
+                            && !division.negated
+                            && !node.is_bound(Unknown::Var(v))
+                            && node.before(Unknown::Part(d, Part::Quotient), k)
+                            && node.before(Unknown::Part(d, Part::Remainder), k)
+                        {
+                            node.bind(Unknown::Var(v), Def::Dividend(d), k);
+                            node.used[i] = true;
+                        }
+                    }
+                    Equation::Dim(_) => {}
+                }
+            }
+            if node.rounds.len() == k {
+                break;
+            }
+            node.with_dividends(k);
+        }
+        if level < Level::L1 {
+            break;
+        }
+        let joined = node.joined;
+        let candidate = |u: Unknown| match u {
+            Unknown::Var(_) => true,
+            Unknown::Part(..) => joined,
+        };
+        // One round of inversion.
+        let k = node.rounds.len();
+        for (i, eq) in equations.iter().enumerate() {
+            if node.used[i] {
+                continue;
+            }
+            let unbound: Vec<Unknown> = sys
+                .equation_unknowns(*eq)
+                .into_iter()
+                .filter(|u| !node.before(*u, k))
+                .collect();
+            let [u] = unbound[..] else {
+                continue;
+            };
+            if node.is_bound(u) || !candidate(u) {
+                continue;
+            }
+            let def = match (*eq, u) {
+                (Equation::Defining(d), Unknown::Part(e, part)) if d == e => {
+                    Some(Def::Defining(d, part))
+                }
+                _ => try_define(sys, *eq, u, |x| node.before(x, k)).map(Def::Inverse),
+            };
+            if let Some(def) = def {
+                node.bind(u, def, k);
+                node.used[i] = true;
+            }
+        }
+        if node.rounds.len() > k {
+            node.with_dividends(k);
+            continue;
+        }
+        if level < Level::L2 {
+            break;
+        }
+        // One round of blocks, over the equations that read, among the
+        // unknowns not bound, only candidates.
+        let unknowns: Vec<Unknown> = all_unknowns(sys)
+            .into_iter()
+            .filter(|u| !node.is_bound(*u) && candidate(*u))
+            .collect();
+        let usable: Vec<bool> = equations
+            .iter()
+            .zip(&node.used)
+            .map(|(eq, u)| {
+                !u && sys
+                    .equation_unknowns(*eq)
+                    .into_iter()
+                    .all(|x| node.is_bound(x) || candidate(x))
+            })
+            .collect();
+        let bound = blocks_round(sys, equations, &usable, &unknowns);
+        if bound.is_empty() {
+            let unbound_part = all_unknowns(sys)
+                .into_iter()
+                .any(|u| matches!(u, Unknown::Part(..)) && !node.is_bound(u));
+            if level >= Level::L3 && !node.joined && unbound_part {
+                node.joined = true;
+                continue;
+            }
+            break;
+        }
+        let k = node.rounds.len();
+        for (block, indices) in bound {
+            let block = Arc::new(block);
+            for i in indices {
+                node.used[i] = true;
+            }
+            for u in &block.unknowns {
+                node.bind(*u, Def::Block(block.clone()), k);
+            }
+            node.blocks.push(block);
+        }
+        node.with_dividends(k);
+    }
 }
 
 /// Every unknown of a system, in unknown order: its variables, then its
@@ -1065,6 +1469,8 @@ mod tests {
         let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
         match determine(&sys, profile) {
             Determination::Solvable(r) => r
+                .unsplit()
+                .expect("the determination splits nothing")
                 .rounds
                 .iter()
                 .map(|round| round.iter().map(|u| unknown_name(&sys, *u)).collect())
@@ -1123,6 +1529,7 @@ contract:
         let Determination::Solvable(r) = determine(&sys, &l0()) else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert_eq!(
             r.defs.vars[0],
             Def::Dim(DimRef {
@@ -1181,6 +1588,7 @@ contract:
         let Determination::Solvable(r) = at_l1(text) else {
             panic!("solvable at L1")
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert_eq!(r.rounds.len(), 2);
         // At L0 `gw` is left unbound, and needs `latent`.
         assert!(matches!(
@@ -1227,6 +1635,7 @@ contract:
         let Determination::Solvable(r) = determine(&sys, &l0()) else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert_eq!(r.rounds.len(), 1);
         let checks: Vec<usize> = r.dim_checks.iter().map(|d| d.index).collect();
         assert_eq!(checks, [2, 3, 4, 5]);
@@ -1288,6 +1697,7 @@ contract:
         let Determination::Solvable(r) = determine(&sys, &l1()) else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert_eq!(r.dim_checks.len(), 1);
         assert_eq!(r.dim_checks[0].index, 1);
         assert!(matches!(r.defs.vars[1], Def::Rule { .. }));
@@ -1327,6 +1737,7 @@ instances: {}
         let Determination::Solvable(r) = determine(&sys, &l1()) else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         assert_eq!(
             sys.equation_at(r.defs.vars[0].equation().unwrap())
                 .to_string(),
@@ -1479,6 +1890,7 @@ contract:
             let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
             let sys = resolved.system;
             let Determination::Solvable(r) = determine(&sys, &l1()) else { return Ok(()) };
+            let r = r.unsplit().expect("the determination splits nothing");
             let var = |u: &Unknown| match u {
                 Unknown::Var(v) => *v,
                 Unknown::Part(..) => unreachable!("the generator writes no division"),
@@ -1528,7 +1940,7 @@ contract:
                 crate::testing::blocks(),
                 crate::testing::quasi(),
             ],
-            level in prop::sample::select(vec![Level::L0, Level::L1, Level::L2, Level::L3]),
+            level in prop::sample::select(vec![Level::L0, Level::L1, Level::L2, Level::L3, Level::L4]),
         ) {
             let Ok(case) = read_case(&text) else { return Ok(()) };
             let Ok(resolved) = resolve_case(&case) else { return Ok(()) };
@@ -1543,7 +1955,16 @@ contract:
             if matches!(marked, Determination::Solvable(_))
                 || matches!(all_public, Determination::Solvable(_))
             {
-                prop_assert_eq!(&all_public, &marked, "{}", text);
+                // The cases' systems differ in the variables' witnesses alone.
+                let cases = |d: &Determination| match d {
+                    Determination::Solvable(s) => Ok(s
+                        .cases
+                        .iter()
+                        .map(|c| (c.reference.clone(), c.choices.clone(), c.bound_after.clone()))
+                        .collect::<Vec<_>>()),
+                    other => Err(format!("{other:?}")),
+                };
+                prop_assert_eq!(cases(&all_public), cases(&marked), "{}", text);
             }
         }
 
@@ -1652,6 +2073,7 @@ contract:
         let Determination::Solvable(r) = determine(&sys, &l2()) else {
             panic!("not solvable: {text}")
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         r.blocks
             .iter()
             .map(|b| {
@@ -1700,6 +2122,7 @@ instances: {}
         let Determination::Solvable(r) = determine(&sys, &l2()) else {
             panic!()
         };
+        let r = r.unsplit().expect("the determination splits nothing");
         let checks: Vec<String> = r
             .dim_checks
             .iter()
@@ -1862,12 +2285,144 @@ instances: {}
         );
     }
 
+    fn l4() -> Profile {
+        Profile::of_level(Level::L4)
+    }
+
+    /// Each case's choices, as `path:piece`, and its rounds.
+    fn cases_at_l4(text: &str) -> Vec<(Vec<String>, Vec<Vec<String>>)> {
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        match determine(&sys, &l4()) {
+            Determination::Solvable(s) => s
+                .cases
+                .iter()
+                .map(|c| {
+                    let choices = c
+                        .choices
+                        .iter()
+                        .map(|x| format!("{}:{}", x.at, x.piece))
+                        .collect();
+                    let rounds = c
+                        .reference
+                        .rounds
+                        .iter()
+                        .map(|round| round.iter().map(|u| unknown_name(&sys, *u)).collect())
+                        .collect();
+                    (choices, rounds)
+                })
+                .collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_stuck_solve_splits_the_first_piecewise_term_in_path_order() {
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$abs, h], [$max, w, [$mul, 2, w]]]}}";
+        // Below L4 it is beyond the profile, at the first piecewise term.
+        assert!(matches!(
+            determine(&resolve_case(&read_case(text).unwrap()).unwrap().system, &l3()),
+            Determination::BeyondProfile { needs, at: Some(at) }
+                if needs.level() == Level::L4 && at.to_string() == "accepts.x[0]"
+        ));
+        // At L4, the abs splits first, and its piece binds h; then, in each
+        // of its cases, the max splits, and its piece binds w.
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let rounds = vec![vec![], s(&["h"]), s(&["w"])];
+        assert_eq!(
+            cases_at_l4(text),
+            [
+                (s(&["accepts.x[0]:0", "accepts.x[1]:0"]), rounds.clone()),
+                (s(&["accepts.x[0]:0", "accepts.x[1]:1"]), rounds.clone()),
+                (s(&["accepts.x[0]:1", "accepts.x[1]:0"]), rounds.clone()),
+                (s(&["accepts.x[0]:1", "accepts.x[1]:1"]), rounds),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_piece_whose_guard_is_false_of_constants_is_no_case() {
+        // [$gt, 2, 0] is true of constants: the else branch is dropped, and
+        // the then branch's case has no guard.
+        let text = "contract: {for_some: {h: {domain: int}}, accepts: {x: [[$if, [$gt, 2, 0], [$add, h, 1], h]]}}";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        let Determination::Solvable(s) = determine(&sys, &l4()) else {
+            panic!()
+        };
+        assert_eq!(s.cases.len(), 1);
+        assert_eq!(s.cases[0].choices[0].piece, 0);
+        assert!(s.cases[0].guards.is_empty());
+        assert_eq!(s.unsplit(), None);
+    }
+
+    #[test]
+    fn a_term_that_reads_only_bound_unknowns_is_not_split() {
+        // After h is read, the max reads only bound unknowns: a check.
+        let text = "contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$max, h, 3]]}}";
+        assert_eq!(rounds_at(text, &l4()), [vec!["h"]]);
+    }
+
+    #[test]
+    fn undetermined_is_decided_before_any_split() {
+        // w is read by no equation: undetermined, whatever the abs.
+        let text = "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$abs, h]]}, yields: {y: [w]}}";
+        assert_eq!(
+            determine(
+                &resolve_case(&read_case(text).unwrap()).unwrap().system,
+                &l4()
+            ),
+            Determination::Undetermined {
+                free: vec!["w".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn a_case_left_with_an_under_determined_part_needs_propagate() {
+        // In the max's second piece, the constant, h is read by nothing.
+        let text = "contract: {for_some: {h: {domain: int}}, accepts: {x: [[$max, h, 3]]}}";
+        assert!(matches!(
+            determine(&resolve_case(&read_case(text).unwrap()).unwrap().system, &l4()),
+            Determination::BeyondProfile { needs, .. }
+                if needs.level() == Level::L4 && needs.has(Extension::Propagate)
+        ));
+    }
+
+    #[test]
+    fn a_determinacy_condition_carries_the_guards_of_its_case() {
+        let text =
+            "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
+                    accepts: {x: [[$abs, w], [$if, [$gt, w, 0], [$mul, k, h], h]]}}
+instances: {}";
+        let sys = resolve_case(&read_case(text).unwrap()).unwrap().system;
+        let Determination::Solvable(s) = determine(&sys, &l4()) else {
+            panic!()
+        };
+        // The abs splits and binds w; then the if splits, and its piece binds
+        // h: h's `when` is both splits' guards, w's the abs's alone.
+        let (h, w) = (Unknown::Var(VarId(0)), Unknown::Var(VarId(1)));
+        let printed = |gs: &[CaseGuard]| -> Vec<String> {
+            gs.iter()
+                .map(|g| format!("{}:{:?}", g.at, g.written.rel))
+                .collect()
+        };
+        assert_eq!(s.cases.len(), 4);
+        assert_eq!(printed(s.cases[0].when_of(w)), ["accepts.x[0]:Ge"]);
+        assert_eq!(
+            printed(s.cases[0].when_of(h)),
+            ["accepts.x[0]:Ge", "accepts.x[1]:Gt"]
+        );
+        assert_eq!(
+            printed(s.cases[3].when_of(h)),
+            ["accepts.x[0]:Lt", "accepts.x[1]:Le"]
+        );
+    }
+
     #[test]
     fn higher_profiles_are_unsupported() {
         let sys = resolve_case(&read_case("contract: {for_some: {}, yields: {y: [1]}}").unwrap())
             .unwrap()
             .system;
-        assert!(try_determine(&sys, &Profile::of_level(Level::L4)).is_err());
-        assert!(try_determine(&sys, &Profile::of_level(Level::L3)).is_ok());
+        assert!(try_determine(&sys, &Profile::of_level(Level::L5)).is_err());
+        assert!(try_determine(&sys, &Profile::of_level(Level::L4)).is_ok());
     }
 }

@@ -24,6 +24,13 @@
 //! by their defining equations, some in blocks, and some leave strides.
 //! [`wide_quasi`] gives such cases with given values near the bound now and
 //! then.
+//!
+//! [`piecewise`] generates a case over L4's piecewise terms: each variable
+//! read alone, or under an `$abs`, a `$max`, a `$min` or an `$if`, with a
+//! condition over the variable or over a parameter, so that some contracts
+//! split into several cases, some cases are dropped at instantiate, some
+//! calls have one case that holds, several, or none, and some contracts are
+//! left a case's family of values, beyond L4.
 
 use proptest::prelude::*;
 
@@ -459,6 +466,81 @@ fn quasi_with(given: BoxedStrategy<i64>) -> impl Strategy<Value = String> {
         })
 }
 
+/// The dim that reads a variable, in one of the piecewise patterns: alone, or
+/// one-to-one in each piece, under the parameter `k`, or with a piece that
+/// drops it.
+fn piecewise_dim(v: &'static str) -> impl Strategy<Value = String> {
+    (0usize..10, 0i64..6).prop_map(move |(pattern, c)| match pattern {
+        0 | 8 | 9 => v.to_string(),
+        1 => format!("[$abs, [$sub, {v}, {c}]]"),
+        2 => format!("[$max, [$mul, 2, {v}], [$add, {v}, {c}]]"),
+        3 => format!("[$min, [$mul, 3, {v}], [$add, {v}, {c}]]"),
+        4 => format!("[$if, [$gt, k, 0], [$add, {v}, k], [$mul, k, {v}]]"),
+        5 => format!("[$if, [$lt, {v}, {c}], [$add, {v}, 1], [$mul, 2, {v}]]"),
+        6 => format!("[$add, [$abs, {v}], {c}]"),
+        _ => format!("[$max, {v}, {c}]"),
+    })
+}
+
+/// A case over L4's piecewise terms: each of three variables read by one
+/// dim, in a piecewise pattern, in shuffled order; now and then a check of a
+/// `$max` over two of them, or a comparison rule; a yield over pieces; and
+/// two invocations.
+pub(crate) fn piecewise() -> impl Strategy<Value = String> {
+    (
+        prop::collection::vec(
+            prop::sample::select(vec![
+                "{domain: int}",
+                "{domain: int, ge: 1}",
+                "{domain: int, ge: 0, le: 6}",
+                "{domain: rat}",
+            ]),
+            3,
+        ),
+        (piecewise_dim("a"), piecewise_dim("b"), piecewise_dim("c")),
+        any::<u64>(),
+        prop::option::weighted(0.3, Just("[$max, a, b]")),
+        prop::option::weighted(0.3, Just("[$lt, a, [$add, b, 5]]")),
+        prop_oneof![2 => Just(2i64), 1 => Just(1i64), 1 => Just(0i64), 1 => Just(-1i64)],
+        prop::collection::vec(prop::collection::vec(-2i64..14, 4), 2),
+    )
+        .prop_map(
+            |(memberships, (da, db, dc), seed, check, rule, k, givens)| {
+                let mut dims = vec![da, db, dc];
+                // A deterministic shuffle from the seed.
+                let mut state = seed | 1;
+                for i in (1..dims.len()).rev() {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    dims.swap(i, (state % (i as u64 + 1)) as usize);
+                }
+                dims.extend(check.map(String::from));
+                let for_some: Vec<String> = VARS[..3]
+                    .iter()
+                    .zip(&memberships)
+                    .map(|(v, m)| format!("{v}: {m}"))
+                    .collect();
+                let mut text = String::from("contract:\n  params: {k: {domain: int}}\n");
+                text.push_str(&format!("  for_some: {{{}}}\n", for_some.join(", ")));
+                if let Some(r) = rule {
+                    text.push_str(&format!("  rules: {{r0: {r}}}\n"));
+                }
+                text.push_str(&format!("  accepts: {{x: [{}]}}\n", dims.join(", ")));
+                text.push_str("  yields: {y: [[$add, [$max, a, b], [$abs, [$sub, c, 2]], 1]]}\n");
+                text.push_str(&format!("instances: {{i: {{k: {k}}}}}\ninvocations:\n"));
+                for (j, g) in givens.iter().enumerate() {
+                    let g: Vec<String> = g[..dims.len()].iter().map(i64::to_string).collect();
+                    text.push_str(&format!(
+                        "  g{j}: {{instance: i, shapes: {{x: [{}]}}}}\n",
+                        g.join(", ")
+                    ));
+                }
+                text
+            },
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::{
@@ -489,6 +571,76 @@ mod tests {
         resolve::resolve_case,
         result::run_case,
     };
+
+    /// The piecewise generator's coverage: of a fixed sample, enough
+    /// contracts split into cases, some are beyond L4, enough instances drop
+    /// a case, and enough calls are accepted, rejected as ambiguous, and
+    /// rejected with a `cases` failure, for the laws over it to say
+    /// something.
+    #[test]
+    fn the_piecewise_generator_covers_each_outcome() {
+        use crate::process::Rejection;
+        let mut runner = TestRunner::deterministic();
+        let (mut split, mut beyond, mut dropped, mut accepted, mut ambiguous, mut cases) =
+            (0, 0, 0, 0, 0, 0);
+        for _ in 0..1000 {
+            let text = piecewise().new_tree(&mut runner).unwrap().current();
+            let c = read_case(&text).unwrap();
+            let resolved = resolve_case(&c).unwrap();
+            let t = ProcessTemplate::compile(
+                c.contract.clone(),
+                resolved.system.clone(),
+                &Profile::of_level(Level::L4),
+                TargetConfig::default(),
+            );
+            let n = match t.determination() {
+                Determination::Solvable(s) => s.cases.len(),
+                Determination::BeyondProfile { .. } => {
+                    beyond += 1;
+                    continue;
+                }
+                _ => continue,
+            };
+            if n > 1 {
+                split += 1;
+            }
+            let params = resolved.instances.as_ref().unwrap()[0]
+                .values
+                .clone()
+                .unwrap();
+            let InstanceOutcome::Instantiated(i) = t.instantiate(params) else {
+                continue;
+            };
+            if i.live().len() < n {
+                dropped += 1;
+            }
+            for inv in &resolved.invocations {
+                match i.invoke(&ProcessInvocation {
+                    shapes: inv.shapes.clone(),
+                }) {
+                    Some(InvocationOutcome::Accepted(_)) => accepted += 1,
+                    Some(InvocationOutcome::Rejected(Rejection::Cases { .. })) => cases += 1,
+                    Some(InvocationOutcome::Rejected(Rejection::Reported(fs)))
+                        if fs.iter().any(|f| {
+                            f.check == crate::eval::Check::Determinacy
+                                && f.at.to_string().starts_with("accepts")
+                        }) =>
+                    {
+                        ambiguous += 1
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let counts = (split, beyond, dropped, accepted, ambiguous, cases);
+        assert!(split >= 300, "{counts:?}");
+        assert!(beyond >= 5, "{counts:?}");
+        assert!(dropped >= 50, "{counts:?}");
+        assert!(accepted >= 100, "{counts:?}");
+        assert!(ambiguous >= 20, "{counts:?}");
+        assert!(cases >= 20, "{counts:?}");
+        eprintln!("piecewise coverage: {counts:?}");
+    }
 
     /// The generator's coverage: of a fixed sample, enough cases are valid,
     /// solved at L0, solved only from L1, undetermined at L1, and accepted
@@ -569,6 +721,7 @@ mod tests {
             let at_l2 = determine(&sys, &Profile::of_level(Level::L2));
             match determine(&sys, &Profile::of_level(Level::L3)) {
                 Determination::Solvable(r) => {
+                    let r = r.unsplit().expect("the determination splits nothing");
                     if !matches!(at_l2, Determination::Solvable(_)) {
                         n.l3_only += 1;
                     }
@@ -657,6 +810,7 @@ mod tests {
             let Determination::Solvable(r) = determine(&sys, &Profile::of_level(Level::L2)) else {
                 continue;
             };
+            let r = r.unsplit().expect("the determination splits nothing");
             solvable += 1;
             for b in &r.blocks {
                 match b.stage {

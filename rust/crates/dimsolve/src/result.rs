@@ -70,7 +70,7 @@ pub fn guarantees() -> std::collections::BTreeSet<crate::profile::Guarantee> {
 /// assert_eq!(
 ///     result.to_yaml(),
 ///     "\
-/// profile: {level: L3, extensions: []}
+/// profile: {level: L4, extensions: []}
 /// outcome: valid
 /// signature: {params: {}, rules: [], requires: []}
 /// determination: {outcome: solvable}
@@ -311,13 +311,22 @@ fn template_doc(t: &CompleteTemplate) -> Doc {
             .iter()
             .map(|c| match c {
                 Determinacy::Requirement(i) => item_doc(i),
-                Determinacy::Block(b) => Doc::map([
-                    (
-                        "block",
-                        Doc::List(b.block.iter().map(|p| Doc::str(p.to_string())).collect()),
-                    ),
-                    ("variables", names_doc(&b.variables)),
-                ]),
+                Determinacy::Block(b) => {
+                    let mut entries = vec![
+                        (
+                            "block".to_string(),
+                            Doc::List(b.block.iter().map(|p| Doc::str(p.to_string())).collect()),
+                        ),
+                        ("variables".into(), names_doc(&b.variables)),
+                    ];
+                    if !b.when.is_empty() {
+                        entries.push((
+                            "when".into(),
+                            Doc::List(b.when.iter().map(Doc::expr).collect()),
+                        ));
+                    }
+                    Doc::Map(entries)
+                }
             })
             .collect();
         entries.push(("determinacy".into(), Doc::List(items)));
@@ -397,6 +406,19 @@ fn invocation_doc(outcome: Option<InvocationOutcome>) -> Doc {
                 Doc::List(failures.iter().map(failure_doc).collect()),
             ),
         ]),
+        Some(InvocationOutcome::Rejected(Rejection::Cases {
+            failure,
+            forced,
+            inadmissible,
+        })) => Doc::map([
+            ("outcome", Doc::str("rejected")),
+            ("failures", Doc::List(vec![failure_doc(&failure)])),
+            (
+                "forced",
+                Doc::map(forced.into_iter().map(|(n, v)| (n, Doc::Num(v)))),
+            ),
+            ("inadmissible", names_doc(&inadmissible)),
+        ]),
         // A rejection with no report has no failures (`spec/format.md`, An
         // invocation's outcome).
         Some(InvocationOutcome::Rejected(Rejection::Bare)) => {
@@ -425,7 +447,7 @@ mod tests {
     fn an_invalid_case_gives_its_problems() {
         let got = result("contract: {for_some: {h: [int]}, accepts: {a: [h]}}");
         let want = expect(
-            "profile: {level: L3, extensions: []}\noutcome: invalid\nproblems: [{at: for_some.h, code: wrong_kind}]",
+            "profile: {level: L4, extensions: []}\noutcome: invalid\nproblems: [{at: for_some.h, code: wrong_kind}]",
         );
         assert_eq!(crate::doc::compare(&want, &got), Vec::<String>::new());
     }
@@ -433,7 +455,7 @@ mod tests {
     #[test]
     fn a_case_with_no_invocations_has_no_invocations_in_its_result() {
         let want = expect(
-            "profile: {level: L3, extensions: []}\noutcome: valid\n\
+            "profile: {level: L4, extensions: []}\noutcome: valid\n\
              signature: {params: {}, rules: [], requires: []}\n\
              determination: {outcome: solvable}\n\
              template: {implied: [], determinacy: [], call: []}",
@@ -458,7 +480,7 @@ invocations: {a: {instance: ok, shapes: {x: [1]}}, b: {instance: low, shapes: {x
         );
         let want = expect(
             "
-profile: {level: L3, extensions: []}
+profile: {level: L4, extensions: []}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [r], requires: []}
 determination: {outcome: solvable}
@@ -484,7 +506,7 @@ invocations: {a: {instance: ok, shapes: {x: [4]}}, b: {instance: short, shapes: 
         );
         let want = expect(
             "
-profile: {level: L3, extensions: []}
+profile: {level: L4, extensions: []}
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [], requires: []}
 determination: {outcome: solvable}
@@ -523,6 +545,34 @@ invocations:
     }
 
     proptest::proptest! {
+        /// L4 gives every contract that L3 solves the same outcomes as L3,
+        /// and the same reports: the same result, but for its profile.
+        #[test]
+        fn l4_gives_every_l3_solvable_contract_the_outcomes_of_l3(
+            text in proptest::prop_oneof![
+                crate::testing::case(),
+                crate::testing::wide_blocks(),
+                crate::testing::triangular(),
+                crate::testing::wide_quasi(),
+            ],
+        ) {
+            let at_l3 = run_case(&text, &Profile::of_level(crate::profile::Level::L3));
+            let solvable = at_l3
+                .get("determination")
+                .and_then(|d| d.get("outcome"))
+                .and_then(Doc::as_str)
+                == Some("solvable");
+            if solvable {
+                let at_l4 = run_case(&text, &Profile::of_level(crate::profile::Level::L4));
+                proptest::prop_assert_eq!(
+                    crate::doc::compare(&without_profile(at_l3), &without_profile(at_l4)),
+                    Vec::<String>::new(),
+                    "{}",
+                    text
+                );
+            }
+        }
+
         /// L3 gives every contract that L2 solves the same outcomes as L2,
         /// and the same reports: the same result, but for its profile.
         #[test]

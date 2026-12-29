@@ -15,10 +15,14 @@
  *   at instantiate ({@link instantiateSections}); each call computes the block's rests and multiplies. Other blocks,
  *   and a block whose coefficients have no value at instantiate, are eliminated at the call. Taint is tracked as the
  *   reference tracks it, so its reports are the reference's too.
- * - **`fast-reject`** runs the factored plan, and stops at the first check that fails, with a rejection and no
- *   failures: a bare rejection. Its runs never consult taint: every taint starts at a failure, so a call is rejected
+ * - **`fast-reject`** runs the factored plan, and stops each case at the first check that fails, its guards among
+ *   them: that case doesn't hold. A call is accepted when exactly one case holds, and otherwise rejected with no
+ *   failures: a bare rejection. Its runs never consult taint: every taint starts at a failure, so a case fails
  *   exactly when some check fails (spec/stages.md, invoke). This implementation guarantees `diagnostics`, so
  *   `invoke` (invoke.ts) runs each bare rejection again through the reference strategy, which gives its report.
+ *
+ * Every strategy runs every case of the instance (spec/levels.md, L4). A block bound before a split is in each case
+ * below it, and is planned and factored once.
  *
  * Every strategy gives the same outcome for each instance and each call, the same witness and the same shapes
  * (strategy.test.ts). Instantiate's checks are shared: a section is made only for an instance that is instantiated.
@@ -26,9 +30,9 @@
  * @module
  */
 import { blockLinear, type LinearOps, timeOps } from "./affine.js";
-import type { Block, Determination } from "./determine.js";
+import type { Block, Determination, DeterminedCase } from "./determine.js";
 import { inverse } from "./elimination.js";
-import { BindingTimes, type Evaluator } from "./evaluate.js";
+import { BindingTimes, type Env, Evaluator } from "./evaluate.js";
 import { Rat } from "./rational.js";
 import type { System } from "./system.js";
 
@@ -219,9 +223,14 @@ export function factorable(system: Pick<System, "syms">, block: Block): boolean 
  */
 export function planSections(determination: Determination, target: TargetConfig): TemplateSection[] {
   if (determination.outcome !== "solvable") return [];
-  const plan = (): FactoredPlan => ({
-    blocks: determination.reference.blocks.filter((k) => factorable(determination.reference.opened, k)),
-  });
+  // A block bound before a split is in every case below it: it is planned once, over the first case that holds it.
+  const plan = (): FactoredPlan => {
+    const blocks: Block[] = [];
+    for (const c of determination.reference.cases) {
+      for (const k of c.blocks) if (!blocks.includes(k) && factorable(c.opened, k)) blocks.push(k);
+    }
+    return { blocks };
+  };
   const sections: TemplateSection[] = [];
   const seen = new Set<StrategyName>();
   for (const s of target.strategies) {
@@ -274,23 +283,32 @@ export function factor(system: Pick<System, "syms">, block: Block, ev: Evaluator
 }
 
 /**
- * The sections of an instantiated instance, one for each of its template's sections, in order. `system` is the
- * determination's opened system, and `ev` evaluates its terms over the instance's parameter values.
+ * The sections of an instantiated instance, one for each of its template's sections, in order. `cases` are the
+ * instance's cases (instantiate.ts): a block of a case it dropped is not factored. `env` gives the instance's
+ * parameter values, over which each block's coefficients are evaluated, in the system of a case that holds it.
  *
  * @example
  * ```ts
- * instantiateSections(template.system, template.sections, ev); // [{ strategy: "factored", plan: { factors: … } }]
+ * instantiateSections(instance.cases, template.sections, env); // [{ strategy: "factored", plan: { factors: … } }]
  * ```
  */
 export function instantiateSections(
-  system: Pick<System, "syms">,
+  cases: readonly DeterminedCase[],
   sections: readonly TemplateSection[],
-  ev: Evaluator,
+  env: Env,
 ): InstanceSection[] {
+  // Each block's system, that of the first case that holds it, and an evaluator over it.
+  const over = new Map<Block, { system: Pick<System, "syms">; ev: Evaluator }>();
+  for (const c of cases) {
+    const ev = new Evaluator(c.opened, env);
+    for (const k of c.blocks) if (!over.has(k)) over.set(k, { system: c.opened, ev });
+  }
   // A block is factored once, whichever sections plan it.
   const known = new Map<Block, Factor | undefined>();
   const factorOf = (k: Block) => {
-    if (!known.has(k)) known.set(k, factor(system, k, ev));
+    const o = over.get(k);
+    if (o === undefined) return undefined;
+    if (!known.has(k)) known.set(k, factor(o.system, k, o.ev));
     return known.get(k);
   };
   return sections.map((s) => {

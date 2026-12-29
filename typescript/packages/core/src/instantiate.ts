@@ -14,12 +14,14 @@
  * checked at resolve, and is not checked again. The first check that fails is the refusal. A check whose terms have
  * no value is passed over: an implied rule or a bound inside them fails, and is reported.
  *
- * Then the determination's inversions and blocks (determine.ts) are settled on the values: when a determinacy
- * condition fails, or a block condition's block is singular, the instance is unsolvable, with the public variables
- * whose defining equation or block needs it free, and those defined from them, directly or not, through a division's
- * quotient and remainder too, which are never named free; else, when a quotient whose divisor is solved for must take
- * the value 0 under these values, no input can be accepted, and the instance is refused as vacuous, at the first such
- * quotient in path order. These are settled over the determination's opened system (divisions.ts).
+ * Then the determination's cases (determine.ts) are settled on the values. A case with a guard over parameters that
+ * is false is dropped (spec/levels.md, L4). In each case left, its inversions and blocks are settled: when a
+ * determinacy condition fails, or a block condition's block is singular, the instance is unsolvable, with the public
+ * variables whose defining equation or block needs it free, in every such case, and those defined from them, directly
+ * or not, through a division's quotient and remainder too, which are never named free. Else a case in which a
+ * quotient whose divisor is solved for must take the value 0 holds for no input, and is dropped; when every case is,
+ * the instance is refused as vacuous, at the first such quotient in path order. Each case is settled over its own
+ * opened system (divisions.ts). The instance keeps the cases left.
  *
  * These checks are shared by every strategy. An instantiated instance then gets a section for each of its template's
  * (strategy.ts): a factored strategy factors its blocks here.
@@ -27,9 +29,9 @@
  * @module
  */
 import { boundChecks, boundTime } from "./bound.js";
-import { equationReads } from "./determine.js";
-import { isVariableKey, openSystem } from "./divisions.js";
-import { BindingTimes, Evaluator } from "./evaluate.js";
+import { type DeterminedCase, equationReads } from "./determine.js";
+import { isVariableKey } from "./divisions.js";
+import { BindingTimes, type Env, Evaluator } from "./evaluate.js";
 import { valuesDown } from "./invert.js";
 import { compareText, type Path, VALUES, valuesPath } from "./path.js";
 import { type Problem, type StageProblem, sortProblems } from "./problems.js";
@@ -44,6 +46,12 @@ export interface ProcessInstance {
   readonly template: ProcessTemplate;
   /** Its parameter values. */
   readonly params: ReadonlyMap<string, Rat>;
+  /**
+   * The cases of its template's determination that its values leave, in case order: none with a guard over
+   * parameters that is false, nor one that holds for no input (spec/levels.md, L4). Empty when the determination is
+   * not `solvable`.
+   */
+  readonly cases: readonly DeterminedCase[];
   /** A section for each of its template's sections, in the same order. */
   readonly sections: readonly InstanceSection[];
 }
@@ -168,93 +176,124 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
     if (refused !== undefined) return refused;
   }
 
-  // The determination's equations are over its opened system (divisions.ts), which the rest reads.
-  const d = template.determination;
-  const opened = d.outcome === "solvable" ? d.reference.opened : openSystem(system);
-  const oev = new Evaluator(opened, { param: (n) => params.get(n), variable: () => undefined });
-  return (
-    settle(template, oev) ?? {
-      outcome: "instantiated",
-      instance: { template, params, sections: instantiateSections(opened, template.sections, oev) },
-    }
-  );
+  // The determination's cases, each over its own opened system (divisions.ts), which the rest reads.
+  const env = { param: (n: string) => params.get(n), variable: () => undefined };
+  const settled = settle(template, env);
+  if ("outcome" in settled) return settled;
+  return {
+    outcome: "instantiated",
+    instance: {
+      template,
+      params,
+      cases: settled.cases,
+      sections: instantiateSections(settled.cases, template.sections, env),
+    },
+  };
 }
 
 /**
- * Settles the determination's inversions on the parameter values (spec/stages.md, instantiate, steps 3 and 4):
- * `unsolvable` when a determinacy condition fails, refused as `vacuous` when a quotient must take the value 0, or
- * `undefined` when neither.
+ * Settles the determination's cases on the parameter values (spec/stages.md, instantiate, steps 2 to 4): drops each
+ * case with a guard over parameters that is false; then `unsolvable` when a determinacy condition fails in a case
+ * left; else drops each case in which a quotient must take the value 0, and refuses the instance as `vacuous` when
+ * every case is dropped; else gives the cases left, in case order.
  */
-function settle(template: ProcessTemplate, ev: Evaluator): InstanceOutcome | undefined {
+function settle(template: ProcessTemplate, env: Env): InstanceOutcome | { cases: readonly DeterminedCase[] } {
   const d = template.determination;
-  if (d.outcome !== "solvable") return undefined;
-  const system = d.reference.opened;
-  const bindings = d.reference.bindings;
+  if (d.outcome !== "solvable") return { cases: [] };
+  const left = d.reference.cases.flatMap((c) => {
+    const ev = new Evaluator(c.opened, env);
+    return c.guards.every((g) => g.time !== "parameter" || ev.rel(g.check) !== false) ? [{ c, ev }] : [];
+  });
 
-  // Every determinacy condition, none left out by pruning: the requirements of inversions, and the block conditions.
-  const free = new Set(
-    bindings
-      .filter((b) =>
-        b.conditions.some((c) => {
-          const v = ev.term(c.operand);
-          return v !== undefined && !c.membership.contains(v);
-        }),
-      )
-      .map((b) => b.unknown),
-  );
-  for (const k of d.reference.blocks) {
-    if (!k.condition) continue;
-    // The block is singular where its determinant's numerator is 0. That numerator reads parameters alone; a term
-    // with no value fails an implied rule or a bound, which refused the instance before this.
-    const det = k.numerator.evaluate((x) => {
-      const t = k.symbols.get(x);
-      return t === undefined ? undefined : ev.term(t);
-    });
-    if (det?.isZero()) for (const v of k.unknowns) free.add(v);
-  }
+  // The determinacy conditions of every case left, none left out by pruning: the variables left free are those of
+  // every case in which one fails.
+  const free = new Set<string>();
+  for (const { c, ev } of left) for (const v of freeIn(c, ev)) free.add(v);
   if (free.size > 0) {
-    // And the unknowns defined from them, directly or not: a division bound with its dividend among them.
-    const forward = new Set(d.reference.forward);
-    const definers = [
-      ...bindings.map((b) => ({ defines: [b.unknown], reads: [...equationReads(system, b.equation)] })),
-      ...d.reference.blocks.map((k) => ({
-        defines: k.unknowns,
-        reads: k.equations.flatMap((e) => [...equationReads(system, e)]).filter((v) => !k.scope.includes(v)),
-      })),
-      ...system.divisions
-        .filter((k) => forward.has(k.at))
-        .map((k) => ({ defines: [k.quotient, k.remainder], reads: [...readsVariables(system, k.dividend)] })),
-    ];
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const x of definers) {
-        if (x.defines.every((v) => free.has(v)) || !x.reads.some((v) => free.has(v) && !x.defines.includes(v)))
-          continue;
-        for (const v of x.defines) free.add(v);
-        grew = true;
-      }
-    }
     // A quotient or a remainder is never free, nor is an internal variable: `free` names public variables
     // (spec/format.md, An instance's outcome).
-    const internal = new Set(system.variables.filter((v) => v.witness === "internal").map((v) => v.name));
+    const internal = new Set(template.system.variables.filter((v) => v.witness === "internal").map((v) => v.name));
     return {
       outcome: "unsolvable",
       free: [...free].filter((k) => isVariableKey(k) && !internal.has(k)).sort(compareText),
     };
   }
 
-  // The value a quotient must take, where its divisor is solved for and that value is known here.
+  // A case in which a quotient must take the value 0 holds for no input, and is dropped.
   const vacuous: Path[] = [];
-  for (const b of bindings) {
+  const cases: DeterminedCase[] = [];
+  for (const { c, ev } of left) {
+    const at = vacuousIn(c, ev);
+    vacuous.push(...at);
+    if (at.length === 0) cases.push(c);
+  }
+  if (cases.length === 0) return { outcome: "refused", check: "vacuous", at: vacuous.sort(compareText)[0] };
+  return { cases };
+}
+
+/**
+ * The unknowns a case leaves free under the parameter values: those whose defining equation or block needs a
+ * determinacy condition that fails, and those defined from them, directly or not, through a division bound with its
+ * dividend too.
+ */
+function freeIn(c: DeterminedCase, ev: Evaluator): Set<string> {
+  const system = c.opened;
+  const free = new Set(
+    c.bindings
+      .filter((b) =>
+        b.conditions.some((r) => {
+          const v = ev.term(r.operand);
+          return v !== undefined && !r.membership.contains(v);
+        }),
+      )
+      .map((b) => b.unknown),
+  );
+  for (const k of c.blocks) {
+    if (!k.condition) continue;
+    // The block is singular where its determinant's numerator is 0. That numerator reads parameters alone; a term
+    // with no value fails an implied rule or a bound, which refused the instance before this, or a requirement
+    // guarded at the call, which fails there.
+    const det = k.numerator.evaluate((x) => {
+      const t = k.symbols.get(x);
+      return t === undefined ? undefined : ev.term(t);
+    });
+    if (det?.isZero()) for (const v of k.unknowns) free.add(v);
+  }
+  if (free.size === 0) return free;
+  const forward = new Set(c.forward);
+  const definers = [
+    ...c.bindings.map((b) => ({ defines: [b.unknown], reads: [...equationReads(system, b.equation)] })),
+    ...c.blocks.map((k) => ({
+      defines: k.unknowns,
+      reads: k.equations.flatMap((e) => [...equationReads(system, e)]).filter((v) => !k.scope.includes(v)),
+    })),
+    ...system.divisions
+      .filter((k) => forward.has(k.at))
+      .map((k) => ({ defines: [k.quotient, k.remainder], reads: [...readsVariables(system, k.dividend)] })),
+  ];
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const x of definers) {
+      if (x.defines.every((v) => free.has(v)) || !x.reads.some((v) => free.has(v) && !x.defines.includes(v))) continue;
+      for (const v of x.defines) free.add(v);
+      grew = true;
+    }
+  }
+  return free;
+}
+
+/** The quotients of a case, by path, whose divisor is solved for and that must take the value 0 here. */
+function vacuousIn(c: DeterminedCase, ev: Evaluator): Path[] {
+  const out: Path[] = [];
+  for (const b of c.bindings) {
     if (b.source.kind !== "term") continue;
     const source = b.source.term;
     b.way.steps.forEach((step, k) => {
       if (step.node.op !== "$ratio" || step.index !== 1 || step.time === "call") return;
       const top = ev.term(source);
       const v = top === undefined ? undefined : valuesDown(b.way, top, (t) => ev.term(t))[k];
-      if (v?.isZero()) vacuous.push(step.node.at);
+      if (v?.isZero()) out.push(step.node.at);
     });
   }
-  const first = vacuous.sort(compareText)[0];
-  return first === undefined ? undefined : { outcome: "refused", check: "vacuous", at: first };
+  return out;
 }

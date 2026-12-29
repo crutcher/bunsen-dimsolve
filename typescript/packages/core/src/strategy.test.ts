@@ -22,14 +22,15 @@ import {
   arbL1CaseText,
   arbL2CaseText,
   arbL3CaseText,
+  arbL4CaseText,
   withEdgeDims,
   withSingularBlocks,
 } from "./testing/arbitraries.js";
-import { resolvedCase } from "./testing/cases.js";
+import { onlyCase, resolvedCase } from "./testing/cases.js";
 import { noCounts, strategiesAgree, TARGETS } from "./testing/strategies.js";
 
 const L2: Profile = { level: "L2", extensions: [] };
-const L3: Profile = { level: "L3", extensions: [] };
+const L4: Profile = { level: "L4", extensions: [] };
 const ALL: TargetConfig = {
   strategies: [strategy("reference"), strategy("factored"), strategy("fast-reject")],
   select: "all",
@@ -107,7 +108,7 @@ describe("factorable", () => {
   function blocks(text: string): boolean[] {
     const d = compile(resolvedCase(text), L2).determination;
     if (d.outcome !== "solvable") throw new Error(d.outcome);
-    return d.reference.blocks.map((k) => factorable(d.reference.opened, k));
+    return onlyCase(d.reference).blocks.map((k) => factorable(onlyCase(d.reference).opened, k));
   }
 
   it("is a block whose every coefficient reads only constants and parameters, as written", () => {
@@ -219,18 +220,20 @@ describe("every strategy agrees", () => {
           withEdgeDims(arbL1CaseText),
           { arbitrary: withEdgeDims(arbL3CaseText), weight: 2 },
           { arbitrary: withSingularBlocks(withEdgeDims(arbL3CaseText)), weight: 2 },
+          { arbitrary: withEdgeDims(arbL4CaseText), weight: 3 },
         ),
         (text) => {
           const r = tryResolve(text);
           fc.pre(r !== undefined);
-          expect(strategiesAgree(r, L3, counts)).toEqual([]);
+          expect(strategiesAgree(r, L4, counts)).toEqual([]);
         },
       ),
       { numRuns: 1500 },
     );
     // The interesting cases occur: factored blocks, tainted, past the bound, and with no value; blocks eliminated
     // under a factored plan; blocks singular at instantiate; acceptances and rejections, bare ones among them; and at
-    // L3, blocks that hold a quotient, and divisions bound with their dividends.
+    // L3, blocks that hold a quotient, and divisions bound with their dividends; at L4, calls split into cases,
+    // accepted by one, rejected where several hold, and with a cases failure.
     const { factoredNoValue: _rare, ...required } = counts;
     for (const [k, v] of Object.entries(required)) expect(v, `${k}: ${JSON.stringify(counts)}`).toBeGreaterThan(0);
   }, 600000);

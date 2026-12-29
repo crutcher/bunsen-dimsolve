@@ -3,6 +3,7 @@
  *
  * @module
  */
+import type { DeterminedCase, ReferenceDetermination } from "../determine.js";
 import type { Rat } from "../rational.js";
 import { readCase } from "../read.js";
 import { type ResolvedCase, resolveCase } from "../resolve.js";
@@ -28,4 +29,18 @@ export function allPublic(r: ResolvedCase): ResolvedCase {
 export function firstValues(r: ResolvedCase): Map<string, Rat> {
   const i = r.instances?.[0];
   return new Map(i?.kind === "values" ? [...i.values].map(([k, v]) => [k, v.value]) : []);
+}
+
+/**
+ * The one case of a reference determination that splits nothing, as at L0 to L3; throws when it has several.
+ *
+ * @example
+ * ```ts
+ * onlyCase(d.reference).bindings.map((b) => b.unknown); // ["b", "n"]
+ * ```
+ */
+export function onlyCase(r: ReferenceDetermination): DeterminedCase {
+  const [c, ...rest] = r.cases;
+  if (rest.length > 0) throw new Error(`${r.cases.length} cases, not one`);
+  return c;
 }

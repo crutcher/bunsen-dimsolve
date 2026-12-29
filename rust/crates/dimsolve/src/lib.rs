@@ -27,7 +27,8 @@
 //! - [`affine`]: affine equations, their coefficients, and blocks, from L2,
 //!   over the quotients and remainders of divisions from L3.
 //! - [`dm`]: the Dulmage–Mendelsohn decomposition of equations and unknowns.
-//! - [`determine`]: stage 3, the reference determination, at L0 to L3.
+//! - [`piece`]: piecewise terms and their pieces, which L4 splits into cases.
+//! - [`determine`]: stage 3, the reference determination, at L0 to L4.
 //! - [`template`]: the signature, the complete template, and prune's marks.
 //! - [`strategy`]: target configs, this implementation's strategies, and blocks
 //!   factored at instantiate.
@@ -46,6 +47,7 @@ pub mod expr;
 pub mod invert;
 pub mod membership;
 pub mod path;
+pub mod piece;
 pub mod poly;
 pub mod problem;
 pub mod process;

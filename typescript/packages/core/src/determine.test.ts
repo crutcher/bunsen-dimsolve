@@ -1,21 +1,31 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type Binding, type Determination, determine, equationReads, equations, firstPath } from "./determine.js";
+import {
+  type Binding,
+  type Determination,
+  type DeterminedCase,
+  determine,
+  equationReads,
+  equations,
+  firstPath,
+  pieces,
+  replaceTerm,
+} from "./determine.js";
 import { compareUnknowns } from "./divisions.js";
 import { compareText } from "./path.js";
 import type { Profile } from "./profile.js";
 import { readCase } from "./read.js";
 import { resolveCase } from "./resolve.js";
-import { readsVariables, type Term } from "./system.js";
-import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText } from "./testing/arbitraries.js";
-import { resolvedCase } from "./testing/cases.js";
+import { printRel, printTerm, readsVariables, type Term } from "./system.js";
+import { arbCaseText, arbL1CaseText, arbL2CaseText, arbL3CaseText, arbL4CaseText } from "./testing/arbitraries.js";
+import { onlyCase, resolvedCase } from "./testing/cases.js";
 
 const L0: Profile = { level: "L0", extensions: [] };
 
 function bindings(text: string): string[] {
   const d = determine(resolvedCase(text).system, L0);
   if (d.outcome !== "solvable") throw new Error(d.outcome);
-  return d.reference.bindings.map((b) => `${b.round} ${b.unknown} ${b.at}`);
+  return onlyCase(d.reference).bindings.map((b) => `${b.round} ${b.unknown} ${b.at}`);
 }
 
 describe("determine at L0", () => {
@@ -101,7 +111,7 @@ contract:
 instances: {i: {t: 4}}
 `;
     const d = determine(resolvedCase(text).system, L0);
-    expect(d.outcome === "solvable" && d.reference.checks).toEqual([
+    expect(d.outcome === "solvable" && onlyCase(d.reference).checks).toEqual([
       "accepts.x[1]",
       "rules.fixed",
       "rules.two",
@@ -120,7 +130,7 @@ function at1(text: string) {
 function bindings1(text: string): string[] {
   const d = at1(text);
   if (d.outcome !== "solvable") throw new Error(JSON.stringify(d));
-  return d.reference.bindings.map((b) => `${b.round} ${b.unknown} ${b.at}`);
+  return onlyCase(d.reference).bindings.map((b) => `${b.round} ${b.unknown} ${b.at}`);
 }
 
 function conditions1(text: string): string[] {
@@ -161,7 +171,7 @@ contract:
 `;
     expect(bindings1(text)).toEqual(["0 b accepts.a[0]", "1 x rules.twice", "2 y accepts.a[2]", "3 z rules.after"]);
     const d = at1(text);
-    expect(d.outcome === "solvable" && d.reference.checks).toEqual(["accepts.a[1]"]);
+    expect(d.outcome === "solvable" && onlyCase(d.reference).checks).toEqual(["accepts.a[1]"]);
   });
 
   it("binds each variable from the first equation in path order that defines it", () => {
@@ -275,7 +285,7 @@ contract:
         fc.pre(r !== undefined);
         const d = determine(r.system, L1);
         fc.pre(d.outcome === "solvable");
-        const bs = d.reference.bindings;
+        const bs = onlyCase(d.reference).bindings;
         const roundOf = new Map(bs.map((b) => [b.unknown, b.round]));
         const rounds = [...new Set(bs.map((b) => b.round))];
         // Rounds in order, by path within each, numbered without gaps from 1.
@@ -327,7 +337,9 @@ function aloneIn(b: Binding): boolean {
 
 /** A determination without the opened system it is over, whose rules are in the order written. */
 function withoutSystem(d: Determination) {
-  return d.outcome === "solvable" ? { ...d, reference: { ...d.reference, opened: undefined } } : d;
+  return d.outcome === "solvable"
+    ? { ...d, reference: { ...d.reference, cases: d.reference.cases.map((c) => ({ ...c, opened: undefined })) } }
+    : d;
 }
 
 /** Resolves a case's text, or gives `undefined` when it is invalid. */
@@ -359,8 +371,8 @@ function steps2(text: string): string[] {
   const d = at2(text);
   if (d.outcome !== "solvable") throw new Error(JSON.stringify(d));
   return [
-    ...d.reference.bindings.map((b) => ({ round: b.round, text: `${b.round} ${b.unknown} ${b.at}` })),
-    ...d.reference.blocks.map((k) => ({
+    ...onlyCase(d.reference).bindings.map((b) => ({ round: b.round, text: `${b.round} ${b.unknown} ${b.at}` })),
+    ...onlyCase(d.reference).blocks.map((k) => ({
       round: k.round,
       text: `${k.round} [${k.unknowns.join(" ")}] ${k.equations.map((e) => e.at).join(" ")}`,
     })),
@@ -373,7 +385,7 @@ function steps2(text: string): string[] {
 function blocks2(text: string): string[] {
   const d = at2(text);
   if (d.outcome !== "solvable") throw new Error(JSON.stringify(d));
-  return d.reference.blocks.map((k) => `${k.unknowns.join(" ")} ${k.time}${k.condition ? " condition" : ""}`);
+  return onlyCase(d.reference).blocks.map((k) => `${k.unknowns.join(" ")} ${k.time}${k.condition ? " condition" : ""}`);
 }
 
 describe("determine at L2", () => {
@@ -391,7 +403,7 @@ contract:
       "3 [s t] accepts.p[0] accepts.p[1]",
     ]);
     const d = at2(text);
-    expect(d.outcome === "solvable" && d.reference.checks).toEqual(["accepts.a[2]"]);
+    expect(d.outcome === "solvable" && onlyCase(d.reference).checks).toEqual(["accepts.a[2]"]);
   });
 
   it("takes the first basis in path order: an equation that adds no rank is a check", () => {
@@ -540,11 +552,11 @@ contract:
         fc.pre(r !== undefined);
         const d = determine(r.system, L2);
         fc.pre(d.outcome === "solvable");
-        const roundOf = new Map<string, number>(d.reference.bindings.map((b) => [b.unknown, b.round]));
-        for (const k of d.reference.blocks) for (const v of k.unknowns) roundOf.set(v, k.round);
+        const roundOf = new Map<string, number>(onlyCase(d.reference).bindings.map((b) => [b.unknown, b.round]));
+        for (const k of onlyCase(d.reference).blocks) for (const v of k.unknowns) roundOf.set(v, k.round);
         for (const v of r.system.variables) expect(roundOf.has(v.name)).toBe(true);
-        d.reference.blocks.forEach((k, i) => {
-          const prev = d.reference.blocks[i - 1];
+        onlyCase(d.reference).blocks.forEach((k, i) => {
+          const prev = onlyCase(d.reference).blocks[i - 1];
           if (prev !== undefined)
             expect(prev.round < k.round || compareText(firstPath(prev), firstPath(k)) < 0).toBe(true);
           expect(k.equations.length).toBe(k.unknowns.length);
@@ -571,8 +583,8 @@ function steps3(text: string): string[] {
   const d = determine(resolvedCase(text).system, L3);
   if (d.outcome !== "solvable") throw new Error(JSON.stringify(d.outcome === "beyond_profile" ? d.needs : d));
   return [
-    ...d.reference.bindings.map((b) => ({ round: b.round, text: `${b.round} ${b.unknown} ${b.at}` })),
-    ...d.reference.blocks.map((k) => ({
+    ...onlyCase(d.reference).bindings.map((b) => ({ round: b.round, text: `${b.round} ${b.unknown} ${b.at}` })),
+    ...onlyCase(d.reference).blocks.map((k) => ({
       round: k.round,
       text: `${k.round} [${k.unknowns.join(", ")}] ${k.equations.map((e) => e.at).join(" ")}`,
     })),
@@ -595,7 +607,7 @@ describe("determine at L3", () => {
     const text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, [$div, h, 32]]}}";
     for (const level of ["L0", "L3"] as const) {
       const d = determine(resolvedCase(text).system, { level, extensions: [] });
-      expect(d.outcome === "solvable" && [d.reference.forward, d.reference.checks]).toEqual([
+      expect(d.outcome === "solvable" && [onlyCase(d.reference).forward, onlyCase(d.reference).checks]).toEqual([
         ["accepts.a[1]"],
         ["accepts.a[1]", "accepts.a[1].$div[0]"],
       ]);
@@ -700,7 +712,7 @@ instances: {i: {t: 4}}
         fc.pre(r !== undefined);
         const d = determine(r.system, L3);
         fc.pre(d.outcome === "solvable");
-        const { opened, bindings, blocks, forward } = d.reference;
+        const { opened, bindings, blocks, forward } = onlyCase(d.reference);
         const roundOf = new Map<string, number>(bindings.map((b) => [b.unknown, b.round]));
         for (const k of blocks) for (const v of k.unknowns) roundOf.set(v, k.round);
         // A division bound with its dividend takes the round of the last unknown its dividend reads.
@@ -739,7 +751,264 @@ instances: {i: {t: 4}}
           ...blocks.flatMap((k) => k.equations.map((e) => e.at)),
         ]);
         const all = [...equations(opened), ...opened.divisions.map((k) => ({ at: k.equation }))].map((e) => e.at);
-        expect(d.reference.checks).toEqual(all.filter((at) => !defining.has(at)).sort(compareText));
+        expect(onlyCase(d.reference).checks).toEqual(all.filter((at) => !defining.has(at)).sort(compareText));
+      }),
+      { numRuns: 300 },
+    );
+  });
+});
+
+const L4: Profile = { level: "L4", extensions: [] };
+
+/** A case as text: its guards, as its `when` writes them, then each binding and block as `round unknowns at`. */
+function caseText(c: DeterminedCase): string {
+  const steps = [
+    ...c.bindings.map((b) => ({ round: b.round, text: `${b.round} ${b.unknown} ${b.at}` })),
+    ...c.blocks.map((k) => ({ round: k.round, text: `${k.round} [${k.unknowns.join(" ")}] ${firstPath(k)}` })),
+  ].sort((a, b) => a.round - b.round);
+  return [c.guards.map((g) => printRel(g.rel)).join(" "), ...steps.map((x) => x.text)].join(" | ");
+}
+
+function cases4(text: string): string[] {
+  const d = determine(resolvedCase(text).system, L4);
+  if (d.outcome !== "solvable") throw new Error(JSON.stringify(d));
+  return d.reference.cases.map(caseText);
+}
+
+/** The dim of a one-dim contract, as resolve gives it. */
+function dimOf(text: string): Term {
+  return resolvedCase(text).system.accepts[0]?.dims[0] as Term;
+}
+
+describe("pieces", () => {
+  it("gives each piecewise term's pieces in case order, with their guards, a tie to the first argument", () => {
+    const show = (dim: string) =>
+      pieces(dimOf(`contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [${dim}]}}`)).map(
+        (p) => `${printTerm(p.term)} where ${p.guards.map(printRel).join(" ")}`,
+      );
+    expect(show("[$abs, [$sub, w, 4]]")).toEqual([
+      "[$sub, w, 4] where [$ge, [$sub, w, 4], 0]",
+      "[$neg, [$sub, w, 4]] where [$lt, [$sub, w, 4], 0]",
+    ]);
+    expect(show("[$min, h, w, 3]")).toEqual([
+      "h where [$le, h, w] [$le, h, 3]",
+      "w where [$lt, w, h] [$le, w, 3]",
+      "3 where [$lt, 3, h] [$lt, 3, w]",
+    ]);
+    expect(show("[$max, h, w]")).toEqual(["h where [$ge, h, w]", "w where [$gt, w, h]"]);
+    expect(show("[$if, [$lt, h, 2], w, 1]")).toEqual(["w where [$lt, h, 2]", "1 where [$ge, h, 2]"]);
+    expect(show("[$add, h, w]")).toEqual([]);
+  });
+
+  it("replaces a piecewise term by a piece, at its path, and keeps every other node's", () => {
+    const dim = dimOf("contract: {for_some: {w: {domain: int}}, accepts: {x: [[$add, [$abs, [$sub, w, 4]], 1]]}}");
+    const abs = dim.kind === "op" ? (dim.args[0] as Term) : dim;
+    const neg = pieces(abs)[1]?.term as Term;
+    const replaced = replaceTerm(dim, abs.at, neg);
+    expect(printTerm(replaced)).toBe("[$add, [$neg, [$sub, w, 4]], 1]");
+    expect(replaced.kind === "op" && replaced.args.map((a) => a.at)).toEqual([abs.at, "accepts.x[0].$add[1]"]);
+    // The negation piece is no piecewise term: replacing again changes nothing.
+    expect(printTerm(replaceTerm(replaced, abs.at, pieces(abs)[0]?.term as Term))).toBe(printTerm(replaced));
+  });
+});
+
+describe("determine at L4", () => {
+  it("splits an abs into two cases, each solved by inversion (spec/levels.md, L4)", () => {
+    const text = "contract: {for_some: {w: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, w, 4]]]}}";
+    expect(cases4(text)).toEqual([
+      "[$ge, [$sub, w, 4], 0] | 1 w accepts.x[0]",
+      "[$lt, [$sub, w, 4], 0] | 1 w accepts.x[0]",
+    ]);
+    const d = determine(resolvedCase(text).system, L4);
+    expect(d.outcome === "solvable" && d.reference.cases.map((c) => c.choices)).toEqual([
+      [{ term: "accepts.x[0]", piece: 0 }],
+      [{ term: "accepts.x[0]", piece: 1 }],
+    ]);
+  });
+
+  it("is beyond profile below L4, which alone splits", () => {
+    const text = "contract: {for_some: {w: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, w, 4]]]}}";
+    expect(determine(resolvedCase(text).system, L3)).toMatchObject({
+      outcome: "beyond_profile",
+      needs: { level: "L4" },
+    });
+  });
+
+  it("solves lowest level first: a piecewise term over bound values is evaluated forward, and one is split only when stuck", () => {
+    expect(cases4("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$max, h, 1]]}}")).toEqual([
+      " | 0 h accepts.x[0]",
+    ]);
+    // conformance/l4/lowest.yaml: h by inversion first, then the max, which reads only w.
+    const lowest = `contract: {for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}, accepts: {x: [[$add, h, 1], [$max, [$mul, 2, w], [$add, w, h]]]}}`;
+    expect(cases4(lowest)).toEqual([
+      "[$ge, [$mul, 2, w], [$add, w, h]] | 1 h accepts.x[0] | 2 w accepts.x[1]",
+      "[$gt, [$add, w, h], [$mul, 2, w]] | 1 h accepts.x[0] | 2 w accepts.x[1]",
+    ]);
+  });
+
+  it("splits again when a case is stuck, the first term in path order first, and keeps the rounds' numbers going", () => {
+    const text = `contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$abs, [$sub, h, 4]], [$abs, [$sub, w, 4]]]}}`;
+    expect(cases4(text)).toEqual([
+      "[$ge, [$sub, h, 4], 0] [$ge, [$sub, w, 4], 0] | 1 h accepts.a[0] | 2 w accepts.a[1]",
+      "[$ge, [$sub, h, 4], 0] [$lt, [$sub, w, 4], 0] | 1 h accepts.a[0] | 2 w accepts.a[1]",
+      "[$lt, [$sub, h, 4], 0] [$ge, [$sub, w, 4], 0] | 1 h accepts.a[0] | 2 w accepts.a[1]",
+      "[$lt, [$sub, h, 4], 0] [$lt, [$sub, w, 4], 0] | 1 h accepts.a[0] | 2 w accepts.a[1]",
+    ]);
+  });
+
+  it("splits an outer term before the one inside it, whose guards the outer piece's guard reads", () => {
+    const text = `contract: {for_some: {h: {domain: int}}, accepts: {x: [[$abs, [$max, [$mul, 2, h], [$add, h, 3]]]]}}`;
+    const d = determine(resolvedCase(text).system, L4);
+    if (d.outcome !== "solvable") throw new Error(d.outcome);
+    expect(d.reference.cases.map((c) => c.choices.map((x) => `${x.term} ${x.piece}`).join(", "))).toEqual([
+      "accepts.x[0] 0, accepts.x[0].$abs[0] 0",
+      "accepts.x[0] 0, accepts.x[0].$abs[0] 1",
+      "accepts.x[0] 1, accepts.x[0].$abs[0] 0",
+      "accepts.x[0] 1, accepts.x[0].$abs[0] 1",
+    ]);
+    // A guard is written as the split wrote it, and checked over its case's system, each split term its piece.
+    const first = d.reference.cases[0];
+    expect(first.guards.map((g) => printRel(g.rel))).toEqual([
+      "[$ge, [$max, [$mul, 2, h], [$add, h, 3]], 0]",
+      "[$ge, [$mul, 2, h], [$add, h, 3]]",
+    ]);
+    expect(first.guards.map((g) => printRel(g.check))).toEqual([
+      "[$ge, [$mul, 2, h], 0]",
+      "[$ge, [$mul, 2, h], [$add, h, 3]]",
+    ]);
+  });
+
+  it("splits a term in an equality rule, and through a sym", () => {
+    // conformance/l4/guards.yaml: k by inversion, then n by L0's round where the abs is n, by inversion where it is -n.
+    const text = `contract: {for_some: {k: {domain: int}, n: {domain: int}}, rules: {r: [$eq, k, [$abs, n]]}, accepts: {x: [[$add, k, 5]]}}`;
+    expect(cases4(text)).toEqual([
+      "[$ge, n, 0] | 1 k accepts.x[0] | 2 n rules.r",
+      "[$lt, n, 0] | 1 k accepts.x[0] | 2 n rules.r",
+    ]);
+    const sym = `contract: {for_some: {w: {domain: int}}, let: {m: [$max, [$mul, 2, w], [$add, w, 1]]}, accepts: {x: [[$add, m, 1]]}}`;
+    expect(cases4(sym)).toEqual([
+      "[$ge, [$mul, 2, w], [$add, w, 1]] | 1 w accepts.x[0]",
+      "[$gt, [$add, w, 1], [$mul, 2, w]] | 1 w accepts.x[0]",
+    ]);
+  });
+
+  it("drops a case with a guard false of constants, and leaves a true one out of its guards", () => {
+    const text = `contract: {for_some: {h: {domain: int}}, accepts: {x: [[$if, [$gt, 1, 0], [$add, h, 1], [$mul, 2, h]]]}}`;
+    const d = determine(resolvedCase(text).system, L4);
+    if (d.outcome !== "solvable") throw new Error(d.outcome);
+    expect(d.reference.cases.map((c) => [c.choices.length, c.guards.length, caseText(c)])).toEqual([
+      [1, 0, " | 1 h accepts.x[0]"],
+    ]);
+  });
+
+  it("decides the under-determined part before any split, and a case left with one is beyond profile, needing propagate", () => {
+    const at = (text: string) => determine(resolvedCase(text).system, L4);
+    // conformance/levels/stuck.yaml and l4/free.yaml.
+    expect(at("contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$max, h, w]]}}")).toEqual({
+      outcome: "undetermined",
+      free: ["h", "w"],
+    });
+    expect(
+      at("contract: {for_some: {h: {domain: int}, w: {domain: int, witness: public}}, accepts: {x: [[$abs, h]]}}"),
+    ).toEqual({ outcome: "undetermined", free: ["w"] });
+    // conformance/l4/open.yaml: where [$lt, h, 1], the max is 1, and reads nothing.
+    expect(at("contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [[$max, h, 1]]}}")).toMatchObject({
+      outcome: "beyond_profile",
+      needs: { extensions: ["propagate"] },
+    });
+    // A case stuck on a power, above L4, is beyond profile, needing L5.
+    expect(
+      at("contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$abs, w], [$pow, h, 2]]}}"),
+    ).toMatchObject({ outcome: "beyond_profile", needs: { level: "L5" } });
+    // levels.md, What a level cuts: the split binds w in each case, and the power is a check.
+    expect(
+      cases4("contract: {for_some: {w: {domain: int}}, accepts: {x: [[$abs, [$sub, w, 4]], [$pow, w, 2]]}}"),
+    ).toEqual(["[$ge, [$sub, w, 4], 0] | 1 w accepts.x[0]", "[$lt, [$sub, w, 4], 0] | 1 w accepts.x[0]"]);
+  });
+
+  it("publishes a condition made after a split with its case's guards as its when, once for each when", () => {
+    // conformance/examples/piecewise.yaml: s != 0 to solve h where [$le, pad, 0], in both cases of the abs below it.
+    const text = `
+contract:
+  params: {pad: {domain: int, ge: 0}, s: {domain: int}}
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
+  accepts: {x: [[$if, [$gt, pad, 0], [$add, h, [$mul, 2, pad]], [$mul, s, h]], [$abs, [$sub, w, 4]]]}
+instances: {i: {pad: 0, s: 1}}
+`;
+    const d = determine(resolvedCase(text).system, L4);
+    if (d.outcome !== "solvable") throw new Error(d.outcome);
+    expect(d.reference.cases.length).toBe(4);
+    expect(d.reference.conditions.map((c) => `${c.at} ${c.guards.map(printRel).join(" ")}`)).toEqual([
+      "accepts.x[0].$if[2].$mul[0] [$le, pad, 0]",
+    ]);
+    // conformance/l4/guarded-block.yaml: a block condition in one case alone.
+    const block = `
+contract:
+  params: {d: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}
+  accepts: {m: [n], a: [[$if, [$gt, n, 1], [$add, h, [$mul, [$ratio, 1, d], w]], [$add, h, w]], [$sub, h, w]]}
+instances: {i: {d: 2}}
+`;
+    const b = determine(resolvedCase(block).system, L4);
+    if (b.outcome !== "solvable") throw new Error(b.outcome);
+    expect(b.reference.cases.map(caseText)).toEqual([
+      "[$gt, n, 1] | 0 n accepts.m[0] | 1 [h w] accepts.a[0]",
+      "[$le, n, 1] | 0 n accepts.m[0] | 1 [h w] accepts.a[0]",
+    ]);
+    expect(b.reference.blockConditions.map((k) => `${firstPath(k)} ${k.when.map(printRel).join(" ")}`)).toEqual([
+      "accepts.a[0] [$gt, n, 1]",
+    ]);
+  });
+
+  it("gives every contract L3 solves the determination L3 gives", async () => {
+    await fc.assert(
+      fc.property(fc.oneof(arbL3CaseText, arbL2CaseText, arbL4CaseText), (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        const l3 = determine(r.system, L3);
+        fc.pre(l3.outcome === "solvable");
+        expect(determine(r.system, L4)).toEqual(l3);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it("binds every unknown in each case from earlier rounds, and orders the cases as a tree, by their choices", async () => {
+    await fc.assert(
+      fc.property(arbL4CaseText, (text) => {
+        const r = tryResolve(text);
+        fc.pre(r !== undefined);
+        const d = determine(r.system, L4);
+        fc.pre(d.outcome === "solvable");
+        const cases = d.reference.cases;
+        for (const c of cases) {
+          const roundOf = new Map<string, number>(c.bindings.map((b) => [b.unknown, b.round]));
+          for (const k of c.blocks) for (const v of k.unknowns) roundOf.set(v, k.round);
+          for (const v of r.system.variables) expect(roundOf.has(v.name), v.name).toBe(true);
+          for (const b of c.bindings) {
+            for (const v of equationReads(c.opened, b.equation)) {
+              if (v !== b.unknown && !v.includes(" ")) expect(roundOf.get(v) ?? Infinity).toBeLessThan(b.round);
+            }
+          }
+          // Each split's term is a piecewise term of the system before it, and each guard comes from a split.
+          const terms = new Set(c.choices.map((x) => x.term));
+          for (const g of c.guards) expect(terms.has(g.term)).toBe(true);
+          // A condition made after a split has its case's guards so far, a prefix of the case's.
+          const when = c.guards.map((g) => printRel(g.rel));
+          for (const b of c.bindings) {
+            for (const q of b.conditions) expect(when.slice(0, q.guards.length)).toEqual(q.guards.map(printRel));
+          }
+        }
+        // Case order: two cases agree up to the split where they part, which is one term, and there the earlier
+        // case has the earlier piece.
+        cases.forEach((c, i) => {
+          const prev = cases[i - 1];
+          if (prev === undefined) return;
+          const k = prev.choices.findIndex((x, j) => c.choices[j]?.piece !== x.piece);
+          expect(k).toBeGreaterThanOrEqual(0);
+          expect(c.choices[k]?.term).toBe(prev.choices[k]?.term);
+          expect((prev.choices[k]?.piece ?? 0) < (c.choices[k]?.piece ?? 0)).toBe(true);
+        });
       }),
       { numRuns: 300 },
     );
