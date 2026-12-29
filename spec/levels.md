@@ -18,14 +18,22 @@ An implementation's **profile** is its level plus its extensions. For example: `
 - **One meaning.** Forward evaluation is total, apart from an operand outside the membership its operator puts on
   it, such as a divisor of 0 ([`format.md`](format.md), Operand memberships), and the same at every level. An
   expression has the same value in every implementation, whatever its profile. A higher level adds solving power:
-  terms it may invert, open or split. It never changes an answer that a lower level gives.
+  terms it may invert, open or split.
+- **Every solve that accepts agrees.** Where a solve says no may differ between levels, and between strategies: at
+  determine, as beyond profile or undetermined; at instantiate; or at the call. But a solve accepts only with the
+  input's one solution: its witness is the only public witness that satisfies the contract for that input. So any
+  two solves that accept one contract and one input, at any levels and by any strategies, give the same witness.
+  From L1 to L3 this follows from each step: every inversion, block and division a level performs has exactly one
+  result where its requirements hold, so every solution takes the values the solve takes. With cases (L4), it
+  follows from accepting only when every other case is refuted.
 - **Solvability depends on what is bound, not only on the syntax.** Within a profile, whether an expression can be
   solved depends on what is bound when it is reached (#3). For example, `h * w * c` with `w` and `c` bound is
   solvable at L1. So a level does not classify expressions. It sets which inversions the solver performs, and any
   operator may appear wherever forward evaluation reaches it from values already bound.
 - **Three outcomes, never mixed up.** For a contract and an input, an implementation returns one of:
   - **accepted**: the witness and the evaluated shapes;
-  - **rejected**: the input fails a check, and the diagnostic names the origin term;
+  - **rejected**: the input fails a check on the way the solve takes, or the solve can't show that its witness is
+    the only one, and the diagnostic names the origin term;
   - **beyond profile**: the contract needs a level or an extension that the implementation lacks, and it names
     which.
 
@@ -321,10 +329,28 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   value.
 - **At a call,** every case of the instance runs. A case is **taken** unless one of its guards is false of the
   values it computes, tainted or not; a guard with a side that has no value doesn't decide. A case **holds** when
-  it is taken and none of its checks fails. Then:
-  - when one case holds, the invocation is accepted, with its witness;
+  it is taken and none of its checks fails.
+
+  A failure **refutes** its case when every solution in the case would fail it too. Most failures do: a failed
+  check on the boundary reads only clean values, and a clean value is the one every solution in the case takes. A
+  failure is **undecided** when it says only that the case's way can't be followed, not that the case has no
+  solution:
+  - a `membership` failure of a requirement that an inversion adds, and that is not its operator's own: the other
+    factor of a `$mul`, the numerator of a `$ratio` whose divisor holds the unknown (L1), or a power's exponent
+    or base (L5). Where it fails, the equation no longer pins the unknown: `h·w` with `w = 0` says nothing of `h`;
+  - with the unknown in a `$ratio`'s divisor, the failure of the quotient's value to be nonzero, at the same step
+    as a failure of its numerator: `0/h = 0` holds for every `h`. Where the numerator is nonzero, a zero quotient
+    refutes, since no value of the unknown gives it;
+  - a `determinacy` failure of a singular block (L2), which may have no solution or many.
+
+  A taken case that doesn't hold is **refuted** when a failure on its boundary refutes it, and **undecided** when
+  every failure on its boundary is undecided. A case that is not taken is refuted. Then:
+  - when one case holds and every other is refuted, the invocation is accepted, with its witness;
   - when several hold, it is rejected, with one failure: `determinacy`, with no value, at the piecewise term
     where the first two of them in case order part, the term whose split gave them different pieces;
+  - when one holds and another is undecided, it is rejected, with one failure: `determinacy`, with no value, at
+    the piecewise term where the case that holds and the first undecided case in case order part. An undecided
+    case may hold another solution, so the solve can't show that the witness is the only one;
   - when none holds, it is rejected, with the failures on the boundary that every taken case reports, or, when
     no case is taken, that every case reports. A failure that every case reports doesn't depend on the split, and
     is reported as at L3;
@@ -333,8 +359,10 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
     variable whose clean values in the taken cases are one value, with that value, and `inadmissible` the
     public variables with a clean value in no taken case. When no case is taken, both are empty.
 
-  Every value of a case that holds is clean, so a variable's value in any solution is among its clean values: a
-  forced variable can have no other value, and an inadmissible one has none. The rejection names the variables
+  An undecided case may hold a solution whose values its way didn't reach: there, a public variable with no clean
+  value may take any value, so it is neither forced nor inadmissible. Every value of a case that holds is clean,
+  so a variable's value in any solution is among its clean values, or any value where an undecided case leaves it
+  without one: a forced variable can have no other value, and an inadmissible one has none. The rejection names the variables
   the call fixes, and leaves the rest of the diagnosis to its reader, who has the contract and the given values.
   An implementation may add each case's own failures, under a key starting with `x_` ([`format.md`](format.md),
   Comparing results).
@@ -344,6 +372,14 @@ Class C of #3: `$min`, `$max`, `$abs` and `$if`, solved by splitting into cases.
   `w = 7` and `w = 1`, which both hold: the invocation is rejected, with `determinacy` at `x₀`. With
   `w: {domain: int, ge: 10}`, `x: [3]` gives `w = 7` and `w = 1`, which fail `w`'s membership with different
   values: the invocation is rejected with `cases` at `x₀`, nothing forced, and `w` inadmissible.
+
+  For example, with `c: {domain: int}`, `h: {domain: int, ge: 1}` and
+  `accepts: {x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]}`, given
+  `x: [2, 1, 12]`, the cases give `c = 0` and `c = −4`. At L4, `h` is inverted from `x₂`: the first case holds,
+  with `h = 3`, and in the second the factor `c + 4` is 0, which is undecided. At L5, `h` is inverted from `x₁`,
+  first in path order: the first case's exponent `c` is 0, which is undecided, and the second holds, with `h = 1`.
+  Both `{c: 0, h: 3}` and `{c: −4, h: 1}` satisfy the contract, and at each level the call is rejected with
+  `determinacy` at `x₀`: neither level can show its witness is the only one.
 - **Determinacy.** A determinacy condition or a block condition of an inversion or a block bound after a split
   holds in its case: it is published with the guards of the splits before it, as its `when`, in split order, and
   only once for each `when`. At instantiate, a condition is checked in each case that is not dropped. When one
