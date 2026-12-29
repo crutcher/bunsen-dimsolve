@@ -32,14 +32,29 @@ failures are on the boundary (@spec/stages.md@, Outcomes and reports).
 
 A case is __taken__ unless one of its guards is false of the values it
 computes, tainted or not; a false guard fails as @rule@ at its piecewise term.
-A case __holds__ when it is taken and has no failure. When one case holds, the
-invocation is accepted, with its solution. When several do, it is rejected,
-with @determinacy@ at the piecewise term where the first two part
-(@spec/levels.md@, L4). When none does, it is rejected with the failures on the
-boundary that every taken case reports, or, when none is taken, every case,
-ordered by @at@, then by @check@, then by @value@. When no failure is shared,
-it is rejected with a 'CasesReport': the variables the call forces, and those
-it leaves no clean value.
+A case __holds__ when it is taken and has no failure. A failure __refutes__ its
+case unless it is __undecided__: a @membership@ failure of a requirement an
+inversion adds that is not its operator's own ('InversionNeed': the other
+factor of a @$mul@, the numerator of a @$ratio@ whose divisor holds the
+unknown, a power's exponent or base); with the unknown in a @$ratio@'s
+divisor, a zero quotient at the step where its numerator is 0 too, since
+@0/h = 0@ for every @h@; or the @determinacy@ failure of a singular block. A
+taken case that doesn't hold is __undecided__ when every failure on its
+boundary is undecided, and __refuted__ otherwise; a case not taken is
+refuted.
+
+When one case holds and every other is refuted, the invocation is accepted,
+with its solution. When several hold, it is rejected, with @determinacy@ at
+the piecewise term where the first two part; and when one holds and another
+is undecided, with @determinacy@ where the one that holds and the first
+undecided one part: an undecided case may hold another solution
+(@spec/levels.md@, L4). So an accepted solution is the input's only one, and
+any two solves that accept give the same. When none holds, it is rejected
+with the failures on the boundary that every taken case reports, or, when
+none is taken, every case, ordered by @at@, then by @check@, then by @value@.
+When no failure is shared, it is rejected with a 'CasesReport': the
+variables the call forces, and those it leaves no clean value, where a
+variable with no clean value in an undecided case is neither.
 
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}, w: {domain: int}}, rules: {wide: [$eq, w, [$mul, 2, n]]}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
@@ -97,6 +112,7 @@ import DimSolve.Plan (
     Choice (..),
     Descent (..),
     Need (..),
+    NeedKind (..),
     bindingReads,
     blockAt,
     blockReads,
@@ -146,9 +162,11 @@ data CasesReport = CasesReport
     { casesAt :: Path
     -- ^ The first piecewise term whose split gave the cases different pieces.
     , casesForced :: Map Name Rational
-    -- ^ Each public variable whose clean values in the taken cases are one value, with it.
+    {- ^ Each public variable whose clean values in the taken cases are one value, with it, unless an
+    undecided case gives it none.
+    -}
     , casesInadmissible :: [Name]
-    -- ^ The public variables with a clean value in no taken case, sorted.
+    -- ^ The public variables with a clean value in no taken case, sorted; none when a case is undecided.
     , casesDetail :: [CaseDetail]
     -- ^ Each case's own run, in case order: detail the format never compares.
     }
@@ -256,8 +274,10 @@ solution that 'solveBlock' gives; only how the blocks are solved differs.
 ["accepted"]
 -}
 runWith :: Resolved -> NonEmpty (ConcreteSchedule, BlockSolver) -> Named [Rational] -> Outcome
-runWith r cases given = case [(c, x) | (c, run') <- runs, Just x <- [caseHolds run']] of
-    [(_, x)] -> Accepted x
+runWith r cases given = case [(c, x) | (c, Holds x) <- standings] of
+    [(c, x)] -> case [u | (u, Undecided) <- standings] of
+        [] -> Accepted x
+        u : _ -> Rejected (Failure DeterminacyKind (parting c u) Nothing :| [])
     (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
     [] -> case nonEmpty shared of
         Just fs -> Rejected fs
@@ -266,8 +286,8 @@ runWith r cases given = case [(c, x) | (c, run') <- runs, Just x <- [caseHolds r
                 NoCaseHolds
                     CasesReport
                         { casesAt = choiceAt at
-                        , casesForced = Map.mapMaybe one clean
-                        , casesInadmissible = Map.keys (Map.filter null clean)
+                        , casesForced = Map.mapMaybe one decided
+                        , casesInadmissible = Map.keys (Map.filter null decided)
                         , casesDetail =
                             [ CaseDetail (concatMap choiceWhen (concreteChoices c)) (caseTaken x) (caseFailures x)
                             | (c, x) <- runs
@@ -277,6 +297,7 @@ runWith r cases given = case [(c, x) | (c, run') <- runs, Just x <- [caseHolds r
   where
     differs a b = choicePiece a /= choicePiece b
     runs = [(c, runCase r c solver given) | (c, solver) <- foldr (:) [] cases]
+    standings = [(c, caseStanding x) | (c, x) <- runs]
     taken = [x | (_, x) <- runs, caseTaken x]
     -- The failures that every taken case reports, or, when none is taken, every case.
     shared = case if null taken then map snd runs else taken of
@@ -285,6 +306,12 @@ runWith r cases given = case [(c, x) | (c, run') <- runs, Just x <- [caseHolds r
     -- Each variable's clean values in the taken cases.
     clean =
         Map.map nub (Map.unionsWith (<>) (concat [[[] <$ caseValues x, pure <$> caseClean x] | x <- taken]))
+    -- Those of the variables an undecided case gives a clean value, if any: with none there, a
+    -- variable may take any value.
+    decided =
+        Map.filterWithKey
+            (\v _ -> and [Map.member v (caseClean x) | (_, x) <- runs, Undecided <- [caseStanding x]])
+            clean
     one = \case
         [q] -> Just q
         _ -> Nothing
@@ -313,7 +340,9 @@ case that holds.
 
 A case holds when it is taken and has no failure at all. That is the test
 of 'run', no failure on the boundary: a failure off it reads a tainted
-value, and every taint starts at a failure on it.
+value, and every taint starts at a failure on it. Only when one case holds
+does it read the boundary of the others that are taken, to tell whether each
+is refuted, as acceptance needs: the outcome is the one 'run' gives.
 
 >>> let text = "contract: {for_some: {b: {domain: int}, n: {domain: int}}, accepts: {x: [b, b, n]}}"
 >>> let r = either (error . show) id (resolve =<< readCase text)
@@ -325,38 +354,47 @@ value, and every taint starts at a failure on it.
 True
 -}
 runFast :: Resolved -> NonEmpty ConcreteSchedule -> Named [Rational] -> Outcome
-runFast r cases given = case take 2 holding of
-    [x] -> Accepted x
+runFast r cases given = case take 2 [(i, x) | (i, x) <- runs, holdsFast x] of
+    [(i, x)] | and [caseStanding y == Refuted | (j, y) <- runs, j /= i] -> Accepted (caseSolution x)
     _ -> RejectedBare
   where
-    holding =
-        [ caseSolution x
-        | c <- toList cases
-        , let x = runCase r c (referenceBlocks c) given
-        , caseTaken x
-        , isNothing (caseFirstFailure x)
-        ]
+    runs = zip [0 :: Int ..] [runCase r c (referenceBlocks c) given | c <- toList cases]
+    holdsFast x = caseTaken x && isNothing (caseFirstFailure x)
 
 {- | How one case runs: whether it is taken, its first failure in the plan's
-order, its failures on the boundary, each once and in order, its variables'
-values, and the solution they give. Each field is computed only when read, so
-a run that reads only the first failure never computes the rest.
+order, its failures on the boundary, each once and in order, whether one of
+those refutes the case, its variables' values, and the solution they give.
+Each field is computed only when read, so a run that reads only the first
+failure never computes the rest.
 -}
 data CaseRun = CaseRun
     { caseTaken :: Bool
     , caseFirstFailure :: Maybe Failure
     , caseFailures :: [Failure]
+    , caseRefutes :: Bool
     , caseValues :: Map Name Value
     , caseSolution :: ProcessSolution
     }
 
--- | A case's solution, when it holds: when it has no failure on the boundary.
-caseHolds :: CaseRun -> Maybe ProcessSolution
-caseHolds x = case caseFailures x of
-    _ : _ -> Nothing
-    []
-        | not (caseTaken x) -> error "DimSolve.Run.runCase: a false guard is a failure, or follows from one"
-    [] -> Just (caseSolution x)
+{- | Where a case stands at a call (@spec/levels.md@, L4): it holds, with its
+solution; or it is undecided: it is taken, and every failure on its boundary
+says only that its way can't be followed; or it is refuted: it is not taken,
+or a failure on its boundary refutes it.
+-}
+data CaseStanding = Holds ProcessSolution | Undecided | Refuted
+    deriving stock (Eq, Show)
+
+-- | Where a case stands, from its run.
+caseStanding :: CaseRun -> CaseStanding
+caseStanding x
+    | not (caseTaken x) = Refuted
+    | null (caseFailures x) = Holds (caseSolution x)
+    | caseRefutes x = Refuted
+    | otherwise = Undecided
+
+-- | Whether a failure refutes its case, or is undecided: it says only that the case's way can't be followed.
+data Verdict = Refutes | Undecides
+    deriving stock (Eq, Show)
 
 -- | A case's variables with a clean value, with it.
 caseClean :: CaseRun -> Map Name Rational
@@ -367,13 +405,14 @@ runCase :: Resolved -> ConcreteSchedule -> BlockSolver -> Named [Rational] -> Ca
 runCase r concrete solver given =
     CaseRun
         { caseTaken = taken
-        , caseFirstFailure = listToMaybe (map fst failures)
+        , caseFirstFailure = listToMaybe [f | (f, _, _) <- failures]
         , caseFailures = boundary
+        , caseRefutes = or [v == Refutes | (_, True, v) <- failures]
         , caseValues = Map.fromList [(v, final (VarNode v)) | v <- variables]
         , caseSolution = accepted
         }
   where
-    boundary = nub (sortOn order [f | (f, True) <- failures])
+    boundary = nub (sortOn order [f | (f, True, _) <- failures])
     -- The public variables bound: an internal variable's value is never given.
     variables =
         [ v | Just v <- map variableOf (Map.keys bindings <> Map.keys blockOf), not (isInternal s (VarNode v))
@@ -479,57 +518,74 @@ runCase r concrete solver given =
             | op == Ceil -> let v = final part in Value (negate <$> numberOf v) (isClean v)
             | otherwise -> final part
 
-    {- Every failure, with whether it is on the boundary, in the plan's order: the
-    assignments' (each binding's inversion, then each block's solve), then those of
-    the values computed from them (an operator's requirement, a division past the
-    bound), then the checks'. A report reads them all, and whether each is on the
-    boundary; 'runFast' reads only the first, and never whether it is. -}
-    failures :: [(Failure, Bool)]
+    {- Every failure, with whether it is on the boundary, and whether it refutes the case, in the plan's
+    order: the assignments' (each binding's inversion, then each block's solve), then those of the values
+    computed from them (an operator's requirement, a division past the bound), then the checks'. A report
+    reads them all, and whether each is on the boundary; 'runFast' reads only the first, and never whether it
+    is, unless one case holds. Only an inversion's own need ('InversionNeed'), a quotient's value that fails
+    with its numerator, and a singular block are undecided. -}
+    failures :: [(Failure, Bool, Verdict)]
     failures =
         concat
             [ concat
                 [ case descend (numberOf . operand) b of
                     Failed ns ->
-                        [ (Failure MembershipKind (needAt n) (Just x), all (isClean . operand) (needReads b n)) | (n, x) <- ns
+                        [ ( Failure MembershipKind (needAt n) (Just x)
+                          , all (isClean . operand) (needReads b n)
+                          , needVerdict ns n
+                          )
+                        | (n, x) <- ns
                         ]
-                    NoInverse k at v -> [(Failure InverseKind at (Just v), cleanTo k b)]
-                    StepPastBound k n -> [(Failure BoundKind (unknownAt s n) Nothing, cleanTo k b)]
-                    PartialPastBound k at -> [(Failure BoundKind at Nothing, cleanTo k b)]
+                    NoInverse k at v -> [(Failure InverseKind at (Just v), cleanTo k b, Refutes)]
+                    StepPastBound k n -> [(Failure BoundKind (unknownAt s n) Nothing, cleanTo k b, Refutes)]
+                    PartialPastBound k at -> [(Failure BoundKind at Nothing, cleanTo k b, Refutes)]
                     _ -> []
                 | b <- concreteBindings concrete
                 ]
             , concat
                 [ case solution of
-                    BlockDivisors ds -> [(Failure MembershipKind at (Just 0), isClean (operand o)) | (at, o) <- ds]
-                    BlockSingular -> [(Failure DeterminacyKind (blockAt b) Nothing, c)]
-                    BlockSolved _ past -> [(Failure BoundKind (unknownAt s v) Nothing, c) | v <- past]
+                    BlockDivisors ds -> [(Failure MembershipKind at (Just 0), isClean (operand o), Refutes) | (at, o) <- ds]
+                    BlockSingular -> [(Failure DeterminacyKind (blockAt b) Nothing, c, Undecides)]
+                    BlockSolved _ past -> [(Failure BoundKind (unknownAt s v) Nothing, c, Refutes) | v <- past]
                     _ -> []
                 | (i, b) <- zip [0 ..] blocks
                 , Just (solution, c) <- [Lazy.lookup i blockTable]
                 ]
-            , mapMaybe operatorFailure (Set.toList reached)
-            , mapMaybe divisionFailure (Set.toList reached)
-            , [ (Failure MembershipKind at (Just x), isClean v)
-              | MemberCheck n m at <- concreteChecks concrete
-              , let v = computed n
-              , Just x <- [numberOf v]
-              , not (member m x)
-              ]
-            , [ (Failure MembershipKind at (numberOf (computedOperand reported)), isClean v)
-              | RangeCheck n _ at reported <- concreteChecks concrete
-              , let v = computed n
-              , Just x <- [numberOf v]
-              , not (inRange n x)
-              ]
-            , [ (Failure EqualityKind (equationAt e) (Just y), isClean vl && isClean vr)
-              | e <- concreteEquations concrete
-              , let (vl, vr) = (operand (equationLeft e), operand (equationRight e))
-              , Just x <- [numberOf vl]
-              , Just y <- [numberOf vr]
-              , x /= y
-              ]
-            , concatMap checkFailure (concreteChecks concrete)
+            , refuting
+                ( concat
+                    [ mapMaybe operatorFailure (Set.toList reached)
+                    , mapMaybe divisionFailure (Set.toList reached)
+                    , [ (Failure MembershipKind at (Just x), isClean v)
+                      | MemberCheck n m at <- concreteChecks concrete
+                      , let v = computed n
+                      , Just x <- [numberOf v]
+                      , not (member m x)
+                      ]
+                    , [ (Failure MembershipKind at (numberOf (computedOperand reported)), isClean v)
+                      | RangeCheck n _ at reported <- concreteChecks concrete
+                      , let v = computed n
+                      , Just x <- [numberOf v]
+                      , not (inRange n x)
+                      ]
+                    , [ (Failure EqualityKind (equationAt e) (Just y), isClean vl && isClean vr)
+                      | e <- concreteEquations concrete
+                      , let (vl, vr) = (operand (equationLeft e), operand (equationRight e))
+                      , Just x <- [numberOf vl]
+                      , Just y <- [numberOf vr]
+                      , x /= y
+                      ]
+                    , concatMap checkFailure (concreteChecks concrete)
+                    ]
+                )
             ]
+    refuting = map (\(f, c) -> (f, c, Refutes))
+    -- A zero quotient over a zero numerator, both failing at one step, is undecided: 0/h = 0 for every h.
+    needVerdict ns n = case needKind n of
+        InversionNeed -> Undecides
+        OperatorNeed -> Refutes
+        QuotientNeed
+            | any ((== InversionNeed) . needKind . fst) ns -> Undecides
+            | otherwise -> Refutes
 
     -- An opened division's term reads its quotient or remainder, whose bound is its division's
     -- ('divisionFailure'); its divisor's requirement is the term's own, checked where forward evaluation reaches

@@ -6,6 +6,7 @@ module DimSolve.PlanSpec (
     genDivided,
     genPiecewise,
     genPowered,
+    genUndecided,
     withSyms,
     AffineNode (..),
     AffineKind (..),
@@ -593,6 +594,52 @@ genPowered = do
         named =
             Map.fromList ([(name "v" i, x) | (i, x) <- zip [0 ..] values] <> [(unsafeName "k", k) | withParam])
     pure (Planned c named)
+  where
+    unsafeName = either (error . show) id . mkName
+
+{- | A contract of two variables, @c@ and @h@, from a witness, whose first dim
+splits on @c@ (@spec/levels.md@, L4), and whose other dims read @h@ through
+operators whose inversion adds a requirement on a term over @c@: the other
+factor of a @$mul@, the numerator of a @$ratio@ over @h@, a power's exponent;
+or the divisor of a @$ratio@ over @h@, its own requirement; or none. Where that
+term is 0 in a case, the case is undecided, or refuted, by the way it is
+solved, which the level picks: at L4 a power is a check, at L5 a root. The
+term is often 0 at the witness's value of @c@, or at the other case's.
+-}
+genUndecided :: Gen Planned
+genUndecided = do
+    c <- chooseInteger (-5, 5)
+    h <- chooseInteger (1, 4)
+    a <- chooseInteger (-2, 2)
+    n <- frequency [(1, pure 1), (3, pure 2)]
+    let num = T.pack . show
+        offset b = "[$add, c, " <> num b <> "]"
+        -- The other case's value of c, for the given dim of the split.
+        other = negate (2 * a) - c
+        form = do
+            b <- frequency [(4, chooseInteger (-3, 3)), (2, pure (negate other)), (1, pure (negate c))]
+            k <- chooseInteger (0, 3)
+            frequency
+                [ (3, pure ("[$sub, [$mul, h, " <> offset b <> "], [$mul, " <> num k <> ", c]]"))
+                , (3, pure ("[$pow, h, " <> offset b <> "]"))
+                , (2, pure ("[$ratio, " <> offset b <> ", h]"))
+                , (1, (\b' -> "[$ratio, h, " <> offset b' <> "]") <$> elements [b' | b' <- [-3 .. 3], b' /= negate c])
+                , (1, pure ("[$add, h, [$mul, " <> num k <> ", c]]"))
+                ]
+    dims <- vectorOf n form
+    let text =
+            T.unlines
+                [ "contract:"
+                , "  for_some: {c: {domain: int}, h: {domain: int, ge: 1}}"
+                , "  accepts: {x: [" <> T.intercalate ", " (("[$abs, " <> offset a <> "]") : dims) <> "]}"
+                ]
+        k =
+            either
+                (error . show . map renderDiagnostic)
+                id
+                (readCase (B.pack (map (fromIntegral . fromEnum) (T.unpack text))))
+        named = Map.fromList [(unsafeName "c", fromInteger c), (unsafeName "h", fromInteger h)]
+    pure (Planned k named)
   where
     unsafeName = either (error . show) id . mkName
 

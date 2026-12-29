@@ -1,0 +1,11 @@
+# Read's output for undecided-zero.yaml.
+contract:
+  for_some:
+    c: {domain: int}
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, c], [$add, [$ratio, [$add, c, -1], h], [$mul, -1, c], 2], [$pow, h, c]]
+invocations:
+  zero:
+    shapes:
+      x: [1, 1, 1]

@@ -1,0 +1,34 @@
+# The result of undecided-none.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+determination:
+  outcome: solvable
+  cases:
+    - when: [[$ge, [$sub, w, 4], 0]]
+      bindings:
+        - {unknown: w, at: "accepts.x[0]", round: 1}
+        - {unknown: h, at: "accepts.x[1]", round: 2}
+      checks: []
+    - when: [[$lt, [$sub, w, 4], 0]]
+      bindings:
+        - {unknown: w, at: "accepts.x[0]", round: 1}
+        - {unknown: h, at: "accepts.x[1]", round: 2}
+      checks: []
+template: {implied: [], determinacy: [], call: []}
+invocations:
+  none:
+    outcome: rejected
+    failures:
+      - {check: cases, at: "accepts.x[0]"}
+    forced: {}
+    inadmissible: []
+    x_cases:
+      - when: [[$ge, [$sub, w, 4], 0]]
+        taken: true
+        failures:
+          - {check: membership, at: "accepts.x[1].$mul[1]", value: 0}
+      - when: [[$lt, [$sub, w, 4], 0]]
+        taken: true
+        failures:
+          - {check: membership, at: for_some.h, value: -1}

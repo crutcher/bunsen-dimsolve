@@ -1,0 +1,14 @@
+# Read's output for undecided.yaml.
+contract:
+  for_some:
+    c: {domain: int}
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]
+invocations:
+  two:
+    shapes:
+      x: [2, 1, 12]
+  one:
+    shapes:
+      x: [3, 2, 7]
