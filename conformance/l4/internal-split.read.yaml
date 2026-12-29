@@ -1,0 +1,14 @@
+# Read's output for internal-split.yaml.
+contract:
+  for_some:
+    w: {domain: int}
+    g: {domain: int, ge: 1, witness: internal}
+    k: {domain: int, ge: 1, witness: internal}
+  accepts:
+    x: [[$abs, [$sub, w, 4]]]
+    y: [[$mul, g, k]]
+invocations:
+  one:
+    shapes:
+      x: [3]
+      y: [8]

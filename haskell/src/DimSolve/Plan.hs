@@ -24,9 +24,13 @@ determination__.
   blocks binds nothing, the quotients and remainders of the opened divisions
   ("DimSolve.System") join the unknowns, and the rounds go on; until then, and
   after, each opened division is bound with its dividend. At L4, when the
-  rounds are stuck, the first piecewise term over an unknown not bound is
-  split ('splitting'): each of its pieces gives a 'SolveCase', whose system
-  has the term as that piece ('choose'), and the rounds go on in each. At L5,
+  rounds are stuck, and what they leave has no under-determined part of
+  public variables, quotients and remainders, the first piecewise term over an
+  unknown not bound is split ('splitting'): each of its pieces gives a
+  'SolveCase', whose system has the term as that piece ('choose'), and the
+  rounds go on in each. A piece with a guard false of constants is dropped,
+  and a guard true of constants is left out of its piece's guards; when one
+  piece is left, the term is that piece, and no split is made. At L5,
   L1's inversion goes through powers too: a root, whose base's 'Sign' picks
   one of an even power's two, or a log. An internal variable
   ('DimSolve.System.isInternal') is an unknown as a public one is. Without
@@ -346,7 +350,7 @@ data Choice = Choice
     , choiceRound :: Int
     -- ^ The round that the rounds went on from, after the split.
     , choiceWhen :: [Expr]
-    -- ^ The piece's guards, as written.
+    -- ^ The piece's guards, as written, less those true of constants.
     }
     deriving stock (Eq, Show)
 
@@ -431,7 +435,8 @@ variable's @for_some@ entry; above L0, 'Undetermined' when the
 Dulmage–Mendelsohn decomposition of what is left has an under-determined part
 of variables, with them, or 'BeyondProfile' with @propagate@ when it holds a
 quotient or a remainder, or is left in a case; at L4, a split, when a
-piecewise term can be split ('splitting'); or else 'BeyondProfile': with L2 at
+piecewise term can be split ('splitting') and the under-determined part, with
+the internal variables left out, is empty; or else 'BeyondProfile': with L2 at
 L1, and with the level and @monomial@ from L2. Before the under-determined
 part, and after a term above the level, a solver without @latent@ that leaves
 an internal variable unbound is 'BeyondProfile', with the level and @latent@,
@@ -528,21 +533,19 @@ settle solver@(Solver l latent) phase s choices st = case [ v
             [] -> BeyondProfile (level L2) (unknownAt s v)
             vs -> undeterminedBy (mapMaybe variableOf vs)
         _ ->
-            let (basis, others) = basisOf s unbound rows
-             in case free unbound (map snd basis <> [readsAmong unbound e | e <- others]) of
+            -- The under-determined part that decides a split holds the public variables, quotients and
+            -- remainders, never an internal one (levels.md, L4): with latent, sealing comes after every split.
+            let public = filter (not . isInternal s) unbound
+                (basis, others) = basisOf s public rows
+             in case free public (map snd basis <> [readsAmong public e | e <- others]) of
                     []
                         | l >= SolveL4
                         , Just d <- splitting s (roundBound st) left ->
-                            fmap
-                                sconcat
-                                ( traverse
-                                    ( \c ->
-                                        uncurry
-                                            (\s' -> settle solver LevelFirst s' (choices <> [choice d c]))
-                                            (continue solver (choose s d c) st)
-                                    )
-                                    =<< alive d
-                                )
+                            let goOn cs p = uncurry (\s' -> settle solver LevelFirst s' cs) (continue solver (choose s d p) st)
+                             in case alive d of
+                                    -- One piece left: the term is that piece, and no split is made.
+                                    (_, p) :| [] -> goOn choices p
+                                    ps -> sconcat <$> traverse (\(i, p) -> goOn (choices <> [choice d i p]) p) ps
                         | otherwise -> stuckOr (BeyondProfile (level (solverLevel l) <> extension Monomial) (unknownAt s v))
                     vs
                         | not (null choices) -> stuckOr (BeyondProfile (level L4 <> extension Propagate) (unknownAt s v))
@@ -699,17 +702,22 @@ settle solver@(Solver l latent) phase s choices st = case [ v
         | x <- unbound
         , x `Set.member` (unknownsRead s (equationLeft e) <> unknownsRead s (equationRight e))
         ]
-    -- The pieces of a split term, less those with a guard false of constants: one always holds.
-    alive d = case nonEmpty [p | Just ps <- [pieces (definedBy d)], p <- ps, not (any constantFalse (pieceGuards p))] of
-        Just ps -> Right ps
+    -- The pieces of a split term, each with its place among them, less those with a guard false of constants,
+    -- and each without its guards true of constants: one always holds.
+    alive d = case nonEmpty
+        [ (i, p{pieceGuards = filter ((/= Just True) . ofConstants) (pieceGuards p)})
+        | Just ps <- [pieces (definedBy d)]
+        , (i, p) <- zip [0 ..] ps
+        , Just False `notElem` map ofConstants (pieceGuards p)
+        ] of
+        Just ps -> ps
         Nothing -> error "DimSolve.Plan.settle: one piece's guards hold of constants"
-    constantFalse (rel, a, b) = case (constantOf s a, constantOf s b) of
-        (Just x, Just y) -> not (holds rel x y)
-        _ -> False
-    choice d p =
+    -- Whether a guard holds, when both its sides are constants.
+    ofConstants (rel, a, b) = holds rel <$> constantOf s a <*> constantOf s b
+    choice d i p =
         Choice
             { choiceAt = definedAt d
-            , choicePiece = length (takeWhile (/= p) (fromMaybe [] (pieces (definedBy d))))
+            , choicePiece = i
             , choiceRound = roundNext st
             , choiceWhen =
                 [ Compare rel x y

@@ -160,7 +160,9 @@ data Outcome
 -}
 data CasesReport = CasesReport
     { casesAt :: Path
-    -- ^ The first piecewise term whose split gave the cases different pieces.
+    {- ^ The piecewise term of the first split, in split order, at which the taken cases' pieces differ, or,
+    when no case is taken, at which any cases' pieces differ.
+    -}
     , casesForced :: Map Name Rational
     {- ^ Each public variable whose clean values in the taken cases are one value, with it, unless an
     undecided case gives it none.
@@ -281,7 +283,7 @@ runWith r cases given = case [(c, x) | (c, Holds x) <- standings] of
     (c1, _) : (c2, _) : _ -> Rejected (Failure DeterminacyKind (parting c1 c2) Nothing :| [])
     [] -> case nonEmpty shared of
         Just fs -> Rejected fs
-        Nothing -> case [c | col@(c : _) <- transpose (map (concreteChoices . fst) runs), any (differs c) col] of
+        Nothing -> case [c | col@(c : _) <- transpose (map (concreteChoices . fst) parted), any (differs c) col] of
             at : _ ->
                 NoCaseHolds
                     CasesReport
@@ -298,7 +300,10 @@ runWith r cases given = case [(c, x) | (c, Holds x) <- standings] of
     differs a b = choicePiece a /= choicePiece b
     runs = [(c, runCase r c solver given) | (c, solver) <- foldr (:) [] cases]
     standings = [(c, caseStanding x) | (c, x) <- runs]
-    taken = [x | (_, x) <- runs, caseTaken x]
+    takenRuns = [cx | cx@(_, x) <- runs, caseTaken x]
+    taken = map snd takenRuns
+    -- The cases whose pieces part where no case holds: the taken ones, or, when none is taken, every case.
+    parted = if null takenRuns then runs else takenRuns
     -- The failures that every taken case reports, or, when none is taken, every case.
     shared = case if null taken then map snd runs else taken of
         x : xs -> foldl (\fs y -> filter (`elem` caseFailures y) fs) (caseFailures x) xs

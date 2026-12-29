@@ -1,0 +1,43 @@
+# The result of vacuous-numerator.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    u: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - when: [[$gt, h, 5]]
+      bindings:
+        - {unknown: n, at: "accepts.m[0]", round: 0}
+        - {unknown: h, at: rules.r, round: 1}
+      checks: []
+    - when: [[$le, h, 5]]
+      bindings:
+        - {unknown: n, at: "accepts.m[0]", round: 0}
+        - {unknown: h, at: rules.r, round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy: []
+  call:
+    - {at: "rules.r.$eq[0].$if[1].$ratio[1]", membership: {domain: rat, ne: 0}, when: [[$gt, h, 5]]}
+instances:
+  zero: {outcome: instantiated}
+  one: {outcome: instantiated}
+invocations:
+  six:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: "rules.r.$eq[0]"}
+  seven:
+    outcome: accepted
+    witness: {h: -1, n: 7}
+    shapes:
+      m: [7]
+  sixone:
+    outcome: rejected
+    failures:
+      - {check: determinacy, at: "rules.r.$eq[0]"}

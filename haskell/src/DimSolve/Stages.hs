@@ -843,8 +843,9 @@ casesOut = OList . map caseOut . foldr (:) []
             unknown = unknownOut s
             paths = OList . map (OText . renderPath)
          in OMap $
-                [ ("when", OList [exprOut g | ch <- caseChoices c, g <- choiceWhen ch])
-                | not (null (caseChoices c))
+                [ ("when", OList (map exprOut guards))
+                | let guards = concatMap choiceWhen (caseChoices c)
+                , not (null guards)
                 ]
                     <> [
                            ( "bindings"

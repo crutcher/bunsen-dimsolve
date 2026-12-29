@@ -1,0 +1,60 @@
+# Resolve's output for free-union.yaml.
+outcome: valid
+system:
+  params:
+    t: {domain: int}
+    u: {domain: int}
+  variables:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts: {m: 1, a: 1, b: 1}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $if
+      relation: [$gt, n, 0]
+      args:
+        - {term: "accepts.a[0].$if[1]"}
+        - {term: "accepts.a[0].$if[2]"}
+      time: call
+    "accepts.a[0].$if[1]":
+      apply: $mul
+      args: [t, h]
+      time: call
+    "accepts.a[0].$if[2]":
+      apply: $mul
+      args: [u, h]
+      time: call
+    "accepts.b[0]":
+      apply: $if
+      relation: [$gt, n, 0]
+      args:
+        - {term: "accepts.b[0].$if[1]"}
+        - {term: "accepts.b[0].$if[2]"}
+      time: call
+    "accepts.b[0].$if[1]":
+      apply: $mul
+      args: [u, w]
+      time: call
+    "accepts.b[0].$if[2]":
+      apply: $mul
+      args: [t, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.b[0]", left: {given: "$accept.b[0]"}, right: {term: "accepts.b[0]"}}
+    - {at: "accepts.m[0]", left: {given: "$accept.m[0]"}, right: n}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[0]", of: {given: "$accept.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.m[0]", of: {given: "$accept.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: rat}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
+    - {at: for_some.w, of: w, membership: {domain: rat}}
+  requirements: []
+  instances:
+    tzero: {t: 0, u: 1}
+    ok: {t: 2, u: 1}

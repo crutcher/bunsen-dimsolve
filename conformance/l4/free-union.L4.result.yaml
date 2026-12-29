@@ -1,0 +1,51 @@
+# The result of free-union.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    t: {domain: int}
+    u: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - when: [[$gt, n, 0], [$gt, n, 0]]
+      bindings:
+        - {unknown: n, at: "accepts.m[0]", round: 0}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.b[0]", round: 2}
+      checks: []
+    - when: [[$gt, n, 0], [$le, n, 0]]
+      bindings:
+        - {unknown: n, at: "accepts.m[0]", round: 0}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.b[0]", round: 2}
+      checks: []
+    - when: [[$le, n, 0], [$gt, n, 0]]
+      bindings:
+        - {unknown: n, at: "accepts.m[0]", round: 0}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.b[0]", round: 2}
+      checks: []
+    - when: [[$le, n, 0], [$le, n, 0]]
+      bindings:
+        - {unknown: n, at: "accepts.m[0]", round: 0}
+        - {unknown: h, at: "accepts.a[0]", round: 1}
+        - {unknown: w, at: "accepts.b[0]", round: 2}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {at: "accepts.a[0].$if[1].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$gt, n, 0]]}
+    - {at: "accepts.a[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$le, n, 0]]}
+    - {at: "accepts.b[0].$if[1].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$gt, n, 0], [$gt, n, 0]]}
+    - {at: "accepts.b[0].$if[1].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$le, n, 0], [$gt, n, 0]], pruned: true}
+    - {at: "accepts.b[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$gt, n, 0], [$le, n, 0]], pruned: true}
+    - {at: "accepts.b[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$le, n, 0], [$le, n, 0]]}
+  call: []
+instances:
+  tzero:
+    outcome: unsolvable
+    free: [h, w]
+  ok: {outcome: instantiated}

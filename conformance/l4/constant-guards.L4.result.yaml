@@ -1,0 +1,46 @@
+# The result of constant-guards.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    t: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - when: [[$ge, 2, v]]
+      bindings:
+        - {unknown: v, at: "accepts.x[0]", round: 1}
+        - {unknown: w, at: "accepts.y[0]", round: 2}
+      checks: []
+    - when: [[$gt, v, 2], [$gt, v, 1]]
+      bindings:
+        - {unknown: w, at: "accepts.y[0]", round: 2}
+      blocks:
+        - {block: ["accepts.x[0]"], unknowns: [v], round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {at: "accepts.y[0].$add[1].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$ge, 2, v]]}
+    - {at: "accepts.y[0].$add[1].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$gt, v, 2], [$gt, v, 1]]}
+  call: []
+instances:
+  three: {outcome: instantiated}
+  zero:
+    outcome: unsolvable
+    free: [w]
+invocations:
+  low:
+    outcome: accepted
+    witness: {v: 1, w: 2}
+    shapes:
+      x: [3]
+      y: [7]
+  high:
+    outcome: accepted
+    witness: {v: 4, w: 1}
+    shapes:
+      x: [8]
+      y: [7]
