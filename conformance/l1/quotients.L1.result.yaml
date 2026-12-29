@@ -22,7 +22,7 @@ template:
     - {at: "rules.fixed.$eq[0].$ratio[1]", membership: {domain: rat, ne: 0}}
 instances:
   two: {outcome: instantiated}
-  zero: {outcome: vacuous, at: "rules.fixed.$eq[0]"}
+  zero: {outcome: refused, check: vacuous, at: "rules.fixed.$eq[0]"}
 invocations:
   fits:
     outcome: accepted

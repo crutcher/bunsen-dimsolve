@@ -21,7 +21,7 @@ template:
   call: []
 instances:
   singular:
-    outcome: undetermined
+    outcome: unsolvable
     free: [c, w]
   base: {outcome: instantiated}
 invocations:

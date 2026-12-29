@@ -26,9 +26,9 @@ template:
     - {at: "rules.two.$eq[0].$ratio[1]", membership: {domain: rat, ne: 0}}
 instances:
   both:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, w]
-  vacuous: {outcome: vacuous, at: "rules.one.$eq[0]"}
+  vacuous: {outcome: refused, check: vacuous, at: "rules.one.$eq[0]"}
   fine: {outcome: instantiated}
 invocations:
   fits:

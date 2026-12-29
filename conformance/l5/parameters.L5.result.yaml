@@ -31,13 +31,13 @@ template:
 instances:
   odd: {outcome: instantiated}
   even:
-    outcome: undetermined
+    outcome: unsolvable
     free: [w]
   zero:
-    outcome: undetermined
+    outcome: unsolvable
     free: [h, w]
   one:
-    outcome: undetermined
+    outcome: unsolvable
     free: [n]
 invocations:
   cubes:

@@ -20,7 +20,7 @@ contract:
 
 instances:
   base: {k: 2}
-  flat: {k: -1}                                # a₀ and a₁ are singular: undetermined
+  flat: {k: -1}                                # a₀ and a₁ are singular: unsolvable
 
 invocations:
   fits:     {instance: base, shapes: {a: [6, 3, 5], p: [4, 3]}}

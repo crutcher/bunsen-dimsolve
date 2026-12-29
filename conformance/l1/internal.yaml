@@ -2,7 +2,7 @@
 # so it is internal, and the rule binds it by inversion from h, under the
 # determinacy condition k ≠ 0.
 # - `zero`: k = 0 leaves u free, and nothing else: the instance is
-#   undetermined, and its `free`, which lists public variables only, is empty.
+#   unsolvable, and its `free`, which lists public variables only, is empty.
 # - `two`: k = 2. u is computed and checked as any variable, and is not in the
 #   witness: `even` is accepted with the witness {h: 6}, and `odd` is rejected,
 #   since u = 5/2 is not an integer.

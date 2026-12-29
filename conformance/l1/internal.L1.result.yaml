@@ -19,7 +19,7 @@ template:
     - {at: "rules.r.$eq[0].$mul[0]", membership: {domain: rat, ne: 0}}
   call: []
 instances:
-  zero: {outcome: undetermined, free: []}
+  zero: {outcome: unsolvable, free: []}
   two: {outcome: instantiated}
 invocations:
   even:

@@ -1,6 +1,6 @@
 # An if over a parameter: each instance drops the case whose guard is false.
 # Where [$le, pad, 0], h is solved from [$mul, s, h], so s != 0 is a determinacy
-# condition with that guard as its when: flat is undetermined, and padded,
+# condition with that guard as its when: flat is unsolvable, and padded,
 # where s is 0 too, is not.
 contract:
   params:

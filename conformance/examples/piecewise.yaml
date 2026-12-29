@@ -25,7 +25,7 @@ contract:
 instances:
   padded: {pad: 1, s: 0}                        # drops the cases where [$le, pad, 0], and with them s != 0
   bare: {pad: 0, s: 1}
-  flat: {pad: 0, s: 0}                          # undetermined: h is not determined where [$le, pad, 0]
+  flat: {pad: 0, s: 0}                          # unsolvable: h is not determined where [$le, pad, 0]
 
 invocations:
   fits: {instance: padded, shapes: {x: [7, 5, 2, 5]}}     # w = 9, or w = -1, which fails w's membership

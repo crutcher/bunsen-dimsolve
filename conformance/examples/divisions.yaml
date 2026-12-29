@@ -21,7 +21,7 @@ contract:
 
 instances:
   base: {tile: 32, s: 1}
-  flat: {tile: 32, s: 0}                        # undetermined: the defining equation doesn't determine h
+  flat: {tile: 32, s: 0}                        # unsolvable: the defining equation doesn't determine h
 
 invocations:
   fits: {instance: base, shapes: {x: [3, 5, 4]}}
