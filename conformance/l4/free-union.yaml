@@ -1,0 +1,19 @@
+# The free variables of an unsolvable instance are the union, over the cases
+# where a condition fails, of those each leaves free. With t = 0 and u = 1,
+# the case n > 0 leaves h free, through a, and the other leaves w free,
+# through b: free is [h, w]. With t = 2, every condition holds.
+contract:
+  params:
+    t: {domain: int}
+    u: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    m: [n]
+    a: [[$if, [$gt, n, 0], [$mul, t, h], [$mul, u, h]]]
+    b: [[$if, [$gt, n, 0], [$mul, u, w], [$mul, t, w]]]
+instances:
+  tzero: {t: 0, u: 1}
+  ok: {t: 2, u: 1}

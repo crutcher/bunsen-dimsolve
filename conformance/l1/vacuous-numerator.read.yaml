@@ -1,0 +1,21 @@
+# Read's output for vacuous-numerator.yaml.
+contract:
+  params:
+    u: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat, witness: public}
+  rules: {r: [$eq, [$ratio, [$sub, n, 6], h], u]}
+  accepts:
+    m: [n]
+instances:
+  zero: {u: 0}
+invocations:
+  six:
+    instance: zero
+    shapes:
+      m: [6]
+  seven:
+    instance: zero
+    shapes:
+      m: [7]

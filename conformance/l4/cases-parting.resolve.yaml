@@ -1,0 +1,41 @@
+# Resolve's output for cases-parting.yaml.
+outcome: valid
+system:
+  params: {}
+  variables:
+    w: {domain: int, ge: 8, le: 9}
+  accepts: {x: 1}
+  syms: []
+  terms:
+    "accepts.x[0]":
+      apply: $if
+      relation: [$gt, w, 10]
+      args:
+        - {term: "accepts.x[0].$if[1]"}
+        - {term: "accepts.x[0].$if[2]"}
+      time: call
+    "accepts.x[0].$if[1]":
+      apply: $add
+      args: [w, 100]
+      time: call
+    "accepts.x[0].$if[2]":
+      apply: $abs
+      args:
+        - {term: "accepts.x[0].$if[2].$abs[0]"}
+      time: call
+    "accepts.x[0].$if[2].$abs[0]":
+      apply: $sub
+      args: [w, 4]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 8, le: 9}}
+  requirements: []
+  invocations:
+    inner:
+      shapes:
+        x: [3]

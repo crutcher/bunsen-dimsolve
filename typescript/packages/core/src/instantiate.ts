@@ -18,9 +18,11 @@
  * is false is dropped (spec/levels.md, L4). In each case left, its inversions and blocks are settled: when a
  * determinacy condition fails, or a block condition's block is singular, the instance is unsolvable, with the public
  * variables whose defining equation or block needs it free, in every such case, and those defined from them, directly
- * or not, through a division's quotient and remainder too, which are never named free. Else a case in which a
- * quotient whose divisor is solved for must take the value 0 holds for no input, and is dropped; when every case is,
- * the instance is refused as vacuous, at the first such quotient in path order. Each case is settled over its own
+ * or not, through a division's quotient and remainder too, which are never named free. A guard read at the call
+ * drops no case here, so the conditions of its case are checked. Else a case in which a quotient whose divisor is
+ * solved for must take the value 0, with its numerator known here too, holds for no input, and is dropped; when
+ * every case is, the instance is refused as vacuous, at the first case's first such quotient in path order. Over a
+ * numerator read at the call, the call decides, since `0 / h` is 0 for every `h`. Each case is settled over its own
  * opened system (divisions.ts). The instance keeps the cases left.
  *
  * These checks are shared by every strategy. An instantiated instance then gets a section for each of its template's
@@ -37,7 +39,7 @@ import { compareText, type Path, VALUES, valuesPath } from "./path.js";
 import { type Problem, type StageProblem, sortProblems } from "./problems.js";
 import type { Rat } from "./rational.js";
 import { type InstanceSection, instantiateSections } from "./strategy.js";
-import { readsVariables } from "./system.js";
+import { readsVariables, type Term } from "./system.js";
 import type { ProcessTemplate } from "./template.js";
 
 /** A template with its parameter values, checked: what invoke runs. */
@@ -194,8 +196,9 @@ export function instantiate(template: ProcessTemplate, params: ReadonlyMap<strin
 /**
  * Settles the determination's cases on the parameter values (spec/stages.md, instantiate, steps 2 to 4): drops each
  * case with a guard over parameters that is false; then `unsolvable` when a determinacy condition fails in a case
- * left; else drops each case in which a quotient must take the value 0, and refuses the instance as `vacuous` when
- * every case is dropped; else gives the cases left, in case order.
+ * left, with the union of the public variables each such case leaves free; else drops each case in which a quotient
+ * must take the value 0 over a numerator known here, and refuses the instance as `vacuous` when every case is
+ * dropped; else gives the cases left, in case order.
  */
 function settle(template: ProcessTemplate, env: Env): InstanceOutcome | { cases: readonly DeterminedCase[] } {
   const d = template.determination;
@@ -219,7 +222,8 @@ function settle(template: ProcessTemplate, env: Env): InstanceOutcome | { cases:
     };
   }
 
-  // A case in which a quotient must take the value 0 holds for no input, and is dropped.
+  // A case in which a quotient must take the value 0, over a numerator known here, holds for no input, and is
+  // dropped. A refusal is reported at the first case's first such quotient.
   const vacuous: Path[] = [];
   const cases: DeterminedCase[] = [];
   for (const { c, ev } of left) {
@@ -227,7 +231,7 @@ function settle(template: ProcessTemplate, env: Env): InstanceOutcome | { cases:
     vacuous.push(...at);
     if (at.length === 0) cases.push(c);
   }
-  if (cases.length === 0) return { outcome: "refused", check: "vacuous", at: vacuous.sort(compareText)[0] };
+  if (cases.length === 0) return { outcome: "refused", check: "vacuous", at: vacuous[0] };
   return { cases };
 }
 
@@ -282,18 +286,23 @@ function freeIn(c: DeterminedCase, ev: Evaluator): Set<string> {
   return free;
 }
 
-/** The quotients of a case, by path, whose divisor is solved for and that must take the value 0 here. */
+/**
+ * The quotients of a case, by path, whose divisor is solved for and that must take the value 0 here, with the
+ * numerator known here too: over a numerator read at the call, `0 / h` may be 0 for every `h`, and the call decides.
+ */
 function vacuousIn(c: DeterminedCase, ev: Evaluator): Path[] {
   const out: Path[] = [];
+  const times = new BindingTimes(c.opened);
   for (const b of c.bindings) {
     if (b.source.kind !== "term") continue;
     const source = b.source.term;
     b.way.steps.forEach((step, k) => {
       if (step.node.op !== "$ratio" || step.index !== 1 || step.time === "call") return;
+      if (times.term(step.node.args[0] as Term) === "call") return;
       const top = ev.term(source);
       const v = top === undefined ? undefined : valuesDown(b.way, top, (t) => ev.term(t))[k];
       if (v?.isZero()) out.push(step.node.at);
     });
   }
-  return out;
+  return out.sort(compareText);
 }

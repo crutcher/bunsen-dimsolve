@@ -1840,9 +1840,38 @@ tests =
                         | i <- [0, 1]
                         , j <- [0, 1]
                         ]
-            , testCase "a piece with a guard false of constants is dropped" $
+            , testCase "a piece with a guard false of constants is dropped, and one piece left is no split" $
                 casesL4 ["for_some: {h: {domain: int}}", "accepts: {x: [[$if, [$gt, 3, 0], h, [$mul, 2, h]]]}"]
-                    @?= Right [([("accepts.x[0]", 0)], ([("h", 1, "accepts.x[0]")], []))]
+                    @?= Right [([], ([("h", 1, "accepts.x[0]")], []))]
+            , testCase "levels.md: a guard true of constants is left out of its piece's guards" $ do
+                let ls =
+                        [ "params: {t: {domain: int}}"
+                        , "for_some: {v: {domain: int}, w: {domain: int}}"
+                        , "accepts: {x: [[$add, v, [$max, 2, 1, v]]], y: [[$add, v, [$mul, t, w]]]}"
+                        ]
+                case determine SolveL4 (systemOf ls) of
+                    Solvable cases -> do
+                        [ [(renderPath (choiceAt ch), choicePiece ch, map renderExpr (choiceWhen ch)) | ch <- caseChoices c]
+                          | c <- foldr (:) [] cases
+                          ]
+                            @?= [ [("accepts.x[0].$add[1]", 0, ["[$ge, 2, v]"])]
+                                , [("accepts.x[0].$add[1]", 2, ["[$gt, v, 2]", "[$gt, v, 1]"])]
+                                ]
+                        [map renderExpr (publishedWhen q) | (q, _) <- determinacy cases]
+                            @?= [["[$ge, 2, v]"], ["[$gt, v, 2]", "[$gt, v, 1]"]]
+                    other -> assertFailure (show (summary other))
+            , testCase "levels.md: one piece left is the term, with no split, and its condition has no guards" $ do
+                let ls =
+                        [ "params: {t: {domain: int}}"
+                        , "for_some: {w: {domain: int}}"
+                        , "accepts: {x: [[$if, [$gt, 2, 1], [$mul, t, w], w]]}"
+                        ]
+                casesL4 ls @?= Right [([], ([("w", 1, "accepts.x[0]")], []))]
+                case determine SolveL4 (systemOf ls) of
+                    Solvable cases ->
+                        [(renderPath (publishedAt q), publishedWhen q) | (q, _) <- determinacy cases]
+                            @?= [("accepts.x[0].$if[1].$mul[0]", [])]
+                    other -> assertFailure (show (summary other))
             , testCase "levels.md: a case left under-determined needs propagate" $
                 beyondAt
                     SolveL4
@@ -1997,6 +2026,23 @@ tests =
                 withChoices (determineWith latentSolver (systemOf guards))
                     @?= Right [(["rules.r.$eq[1]"], []), (["rules.r.$eq[1]"], [])]
                 determineWith latentSolver (systemOf guards) @?= determine SolveL5 (systemOf guards)
+            , testCase "levels.md: internal variables never hold back a split, and are sealed after it" $ do
+                let ls =
+                        [ "for_some: {w: {domain: int}, g: " <> latentInt <> ", k: " <> latentInt <> "}"
+                        , "accepts: {x: [[$abs, [$sub, w, 4]]], y: [[$mul, g, k]]}"
+                        ]
+                case determineWith latentSolver (systemOf ls) of
+                    Solvable cases ->
+                        [ ( [(renderPath (choiceAt ch), choicePiece ch) | ch <- caseChoices c]
+                          , [ (renderPath (existenceAt x), all ((< existenceRound x) . choiceRound) (caseChoices c))
+                            | x <- caseExistence c
+                            ]
+                          )
+                        | c <- foldr (:) [] cases
+                        ]
+                            @?= [([("accepts.x[0]", i)], [("accepts.y[0]", True)]) | i <- [0, 1]]
+                    other -> assertFailure (show (summary other))
+                beyondAt SolveL4 ls L4 [Latent] "for_some.g"
             , testCase "an internal variable the rounds bind is computed, and nothing is sealed" $
                 existing
                     [ "for_some: {gh: " <> latentInt <> ", gw: " <> latentInt <> "}"

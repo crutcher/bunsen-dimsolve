@@ -1,0 +1,16 @@
+# A guard over a call-time value drops no case at instantiate: the case
+# n > 1 needs t nonzero to define h, and with t = 0 the instance is
+# unsolvable, with h free, though a call with n <= 1 would be determined.
+contract:
+  params:
+    t: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat}
+  accepts:
+    m: [n]
+    a: [[$if, [$gt, n, 1], [$mul, t, h], h]]
+instances:
+  zero: {t: 0}
+invocations:
+  low: {instance: zero, shapes: {m: [1], a: [4]}}

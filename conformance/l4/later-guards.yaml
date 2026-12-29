@@ -1,0 +1,14 @@
+# A case's guards are evaluated on its own values, with every piecewise term
+# split in it as its chosen piece, though that split comes after. In the case
+# of the $abs's first piece and the $max's second, w = 11, and the $abs's
+# guard reads the $max as 10 - w, -1: -5 >= 0 is false. Evaluated forward,
+# the $max would be 11, and the guard true. No case is taken, and each
+# reports its false guard at the $abs, so the call is rejected with rule
+# at accepts.x[0].$add[0].
+contract:
+  for_some:
+    w: {domain: rat}
+  accepts:
+    x: [[$add, [$abs, [$sub, [$max, w, [$sub, 10, w]], 4]], 10]]
+invocations:
+  none: {shapes: {x: [5]}}

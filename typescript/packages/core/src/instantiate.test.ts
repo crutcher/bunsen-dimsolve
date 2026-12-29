@@ -127,6 +127,22 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
     expect(instantiate(t, both)).toEqual({ outcome: "refused", check: "vacuous", at: "rules.other.$eq[0].$add[0]" });
   });
 
+  it("refuses no instance for a zero quotient over a numerator read at the call: the call decides", () => {
+    // conformance/l1/vacuous-numerator.yaml: (n - 6) / h = 0 holds for every h where n = 6.
+    const t1 = compile(
+      resolvedCase(`
+contract:
+  params: {u: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat, witness: public}}
+  rules: {r: [$eq, [$ratio, [$sub, n, 6], h], u]}
+  accepts: {m: [n]}
+instances: {i: {u: 0}}
+`),
+      { level: "L1", extensions: [] },
+    );
+    expect(outcome(t1, { u: 0n })).toBe("instantiated");
+  });
+
   it("settles the determinacy conditions before vacuity", () => {
     const both = new Map(Object.entries({ ...values, tile: 0n, k: 0n }).map(([k, v]) => [k, Rat.of(v)]));
     expect(instantiate(t, both).outcome).toBe("unsolvable");
@@ -251,6 +267,32 @@ instances: {i: {p: 1}}
     const both = compile4(text.replace("[$if, [$gt, n, 0], [$ratio, 6, h], [$add, h, 1]]", "[$abs, [$ratio, 6, h]]"));
     expect(cases(both, { p: 2n })).toEqual(["0", "1"]);
     expect(at(both, { p: 0n })).toEqual({ outcome: "refused", check: "vacuous", at: "rules.r.$eq[0].$abs[0]" });
+  });
+
+  it("drops no case for a zero quotient over a numerator read at the call, nor for a guard read there", () => {
+    // conformance/l4/vacuous-numerator.yaml: where h > 5, (n - 6) / h must be u, and n is read at the call.
+    const text = `
+contract:
+  params: {u: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat, witness: public}}
+  rules: {r: [$eq, [$if, [$gt, h, 5], [$ratio, [$sub, n, 6], h], [$add, h, 1]], u]}
+  accepts: {m: [n]}
+instances: {i: {u: 0}}
+`;
+    expect(cases(compile4(text), { u: 0n })).toEqual(["0", "1"]);
+    // conformance/l4/free-union.yaml: free is the union over the cases where a condition fails.
+    const union = compile4(`
+contract:
+  params: {t: {domain: int}, u: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat}, w: {domain: rat}}
+  accepts:
+    m: [n]
+    a: [[$if, [$gt, n, 0], [$mul, t, h], [$mul, u, h]]]
+    b: [[$if, [$gt, n, 0], [$mul, u, w], [$mul, t, w]]]
+instances: {i: {t: 2, u: 1}}
+`);
+    expect(at(union, { t: 0n, u: 1n })).toEqual({ outcome: "unsolvable", free: ["h", "w"] });
+    expect(cases(union, { t: 2n, u: 1n })).toEqual(["00", "01", "10", "11"]);
   });
 
   it("settles a block condition in its case, and passes over one with no value here", () => {

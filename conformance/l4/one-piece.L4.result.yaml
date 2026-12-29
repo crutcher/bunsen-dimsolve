@@ -1,0 +1,30 @@
+# The result of one-piece.yaml under L4.
+profile: {level: L4, extensions: []}
+outcome: valid
+signature:
+  params:
+    t: {domain: int}
+  rules: []
+  requires: []
+determination:
+  outcome: solvable
+  cases:
+    - bindings:
+        - {unknown: w, at: "accepts.x[0]", round: 1}
+      checks: []
+template:
+  implied: []
+  determinacy:
+    - {at: "accepts.x[0].$if[1].$mul[0]", membership: {domain: rat, ne: 0}}
+  call: []
+instances:
+  three: {outcome: instantiated}
+  zero:
+    outcome: unsolvable
+    free: [w]
+invocations:
+  one:
+    outcome: accepted
+    witness: {w: 2}
+    shapes:
+      x: [6]

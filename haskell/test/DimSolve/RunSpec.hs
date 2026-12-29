@@ -847,6 +847,28 @@ tests =
                 outcomesAt SolveL4 (contract "7") @?= [("none", ["cases at accepts.x[0]"])]
                 -- With w - 8, both cases are refuted, and h has a clean value in neither.
                 outcomesAt SolveL4 (contract "8") @?= [("none", ["cases at accepts.x[0]", "inadmissible h"])]
+            , testCase "levels.md: a cases failure parts at the first split where the taken cases' pieces differ" $
+                -- The $if's then piece is not taken; the $abs's two pieces are, and part the taken cases.
+                outcomesAt
+                    SolveL4
+                    [ "contract:"
+                    , "  for_some: {w: {domain: int, ge: 8, le: 9}}"
+                    , "  accepts: {x: [[$if, [$gt, w, 10], [$add, w, 100], [$abs, [$sub, w, 4]]]]}"
+                    , "invocations:"
+                    , "  inner: {shapes: {x: [3]}}"
+                    ]
+                    @?= [("inner", ["cases at accepts.x[0].$if[2]", "inadmissible w"])]
+            , testCase "with no case taken, a cases failure parts where any cases' pieces differ" $
+                -- The $if's then piece fails the $if's guard; a case of its else piece fails only the $abs's.
+                outcomesAt
+                    SolveL4
+                    [ "contract:"
+                    , "  for_some: {w: {domain: rat}}"
+                    , "  accepts: {x: [[$add, [$if, [$lt, w, 0], [$sub, w, 100], [$abs, [$sub, [$max, w, [$sub, 10, w]], 4]]], 10]]}"
+                    , "invocations:"
+                    , "  none: {shapes: {x: [5]}}"
+                    ]
+                    @?= [("none", ["cases at accepts.x[0].$add[0]"])]
             , testCase "a case dropped by a guard over parameters doesn't run" $
                 outcomesAt
                     SolveL4

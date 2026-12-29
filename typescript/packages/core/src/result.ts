@@ -97,8 +97,8 @@ function unknownData(key: string): ResultData {
 
 function caseData(c: DeterminedCase): ResultMap {
   return {
-    // A case's guards are written only when the determination is split (L4).
-    ...(c.choices.length > 0 ? { when: c.guards.map((g) => relData(g.rel)) } : {}),
+    // A case's guards are written only when it has some (L4): none is true of constants.
+    ...(c.guards.length > 0 ? { when: c.guards.map((g) => relData(g.rel)) } : {}),
     bindings: c.bindings.map((b) => ({
       unknown: unknownData(b.unknown),
       at: b.at,

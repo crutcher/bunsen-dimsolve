@@ -390,6 +390,53 @@ invocations:
     });
   });
 
+  it("writes no when for a case with no guards: a term with one piece left is not split", () => {
+    // conformance/l4/one-piece.yaml: the if over 2 > 1 is its then piece, and t's condition has no when either.
+    const text = `
+contract:
+  params: {t: {domain: int}}
+  for_some: {w: {domain: int}}
+  accepts: {x: [[$if, [$gt, 2, 1], [$mul, t, w], w]]}
+instances: {three: {t: 3}, zero: {t: 0}}
+invocations:
+  one: {instance: three, shapes: {x: [6]}}
+`;
+    const r = runCase(text, { level: "L4", extensions: [] });
+    expect(r.determination).toEqual({
+      outcome: "solvable",
+      cases: [{ bindings: [{ unknown: "w", at: "accepts.x[0]", round: Rat.ONE }], checks: [] }],
+    });
+    expect(r.template).toMatchObject({
+      determinacy: [{ at: "accepts.x[0].$if[1].$mul[0]", membership: { domain: "rat", ne: Rat.ZERO } }],
+    });
+    expect(r.instances).toEqual({ three: { outcome: "instantiated" }, zero: { outcome: "unsolvable", free: ["w"] } });
+    expect(r.invocations).toEqual({
+      one: { outcome: "accepted", witness: { w: Rat.of(2n) }, shapes: { x: [Rat.of(6n)] } },
+    });
+  });
+
+  it("decides a zero quotient over a numerator read at the call there, not at instantiate", () => {
+    // conformance/l1/vacuous-numerator.yaml: (n - 6) / h = 0 holds for every h where n = 6.
+    const text = `
+contract:
+  params: {u: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat, witness: public}}
+  accepts: {m: [n]}
+  rules: {r: [$eq, [$ratio, [$sub, n, 6], h], u]}
+instances: {zero: {u: 0}}
+invocations:
+  six: {instance: zero, shapes: {m: [6]}}
+  seven: {instance: zero, shapes: {m: [7]}}
+`;
+    const r = runCase(text, { level: "L1", extensions: [] });
+    expect(r.instances).toEqual({ zero: { outcome: "instantiated" } });
+    const zero = (at: string) => ({ check: "membership", at, value: Rat.ZERO });
+    expect(r.invocations).toEqual({
+      six: { outcome: "rejected", failures: [zero("rules.r.$eq[0]"), zero("rules.r.$eq[0].$ratio[0]")] },
+      seven: { outcome: "rejected", failures: [zero("rules.r.$eq[0]")] },
+    });
+  });
+
   it("writes forced and inadmissible with a cases failure, and only then", () => {
     const text = `
 contract:

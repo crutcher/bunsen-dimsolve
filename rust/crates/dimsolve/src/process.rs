@@ -408,9 +408,11 @@ impl ProcessTemplate {
     /// fail, the instance is unsolvable, and the variables left free are
     /// those whose defining equation or block needs one that fails, and those
     /// defined from them, directly or not. Last, the value each quotient must
-    /// take where its divisor is solved for, where the parameters give it: when
-    /// one is 0, the instance is refused as vacuous, at the first such
-    /// quotient in path order.
+    /// take where its divisor is solved for, where the parameters give it and
+    /// its numerator's: a case in which one is 0 is dropped, and when every
+    /// case is, the instance is refused as vacuous, at the first case's first
+    /// such quotient in path order. A quotient whose numerator is known only
+    /// at the call is left to the call.
     ///
     /// An instantiated instance has a section for each of the template's: a
     /// strategy that factors blocks factors them here ([`InstanceSection`]).
@@ -499,8 +501,8 @@ impl ProcessTemplate {
                 free: free.into_iter().collect(),
             };
         }
-        // A case in which a quotient that must be nonzero is 0 holds for no
-        // input, and is dropped.
+        // A case in which a quotient that must be nonzero is 0, with its
+        // numerator known here, holds for no input, and is dropped.
         let mut vacuous: Vec<Path> = Vec::new();
         live.retain(|c| {
             let case = &solved.cases[*c];
@@ -513,9 +515,10 @@ impl ProcessTemplate {
             }
         });
         if live.is_empty() {
+            // The first case in case order, at its first such quotient.
             let at = vacuous
                 .into_iter()
-                .min()
+                .next()
                 .expect("a case is dropped as vacuous");
             return InstanceOutcome::Refused(Refusal::Vacuous { at });
         }
@@ -937,7 +940,10 @@ fn dropped_under(
 }
 
 /// The first quotient in path order, among those whose divisor a reference
-/// solves for, that must take the value 0 under parameter values.
+/// solves for, that must take the value 0 under parameter values, with its
+/// numerator known under them too. With a numerator known only at the call,
+/// `0/h = 0` may hold for every `h`, and the call decides
+/// (`spec/levels.md`, L1).
 fn vacuous_under(
     sys: &System,
     reference: &Reference,
@@ -954,8 +960,10 @@ fn vacuous_under(
             _ => None,
         })
         .flat_map(|inv| ev.quotient_targets(inv))
-        .filter(|(_, v)| v.value.as_ref().is_some_and(Rat::is_zero))
-        .map(|(t, _)| sys.term(t).at.clone())
+        .filter(|q| {
+            q.quotient.value.as_ref().is_some_and(Rat::is_zero) && q.numerator.value.is_some()
+        })
+        .map(|q| sys.term(q.term).at.clone())
         .min()
 }
 
@@ -2574,17 +2582,105 @@ contract:
 contract:
   params: {tile: {domain: int}, k: {domain: rat}}
   for_some: {b: {domain: int}, h: {domain: rat}, n: {domain: rat, witness: public}, m: {domain: rat, witness: public}, q: {domain: rat}}
-  rules: {after: [$eq, n, [$add, h, 1]], twice: [$eq, [$mul, 2, m], n], ratio: [$eq, [$ratio, b, q], k]}
+  rules: {after: [$eq, n, [$add, h, 1]], twice: [$eq, [$mul, 2, m], n], ratio: [$eq, [$ratio, 6, q], k]}
   accepts: {a: [b, [$mul, h, tile]]}
 instances: {}
 ",
         );
         assert_eq!(instance_outcome(&t, &[1, 1]), "instantiated");
         assert_eq!(instance_outcome(&t, &[0, 1]), "unsolvable h m n");
-        // k = 0: the quotient must be 0, so no input is accepted.
+        // k = 0: the quotient must be 0, over 6, so no input is accepted.
         assert_eq!(instance_outcome(&t, &[1, 0]), "vacuous rules.ratio.$eq[0]");
         // The determinacy condition is checked first.
         assert_eq!(instance_outcome(&t, &[0, 0]), "unsolvable h m n");
+    }
+
+    #[test]
+    fn a_zero_quotient_over_a_call_time_numerator_is_left_to_the_call() {
+        // (n - 6)/h = k: with k = 0, 0/h = 0 holds for every h where n = 6,
+        // so the instance is not vacuous, and each call fails at the
+        // quotient: with n = 6, at the numerator too.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat, witness: public}}
+  rules: {r: [$eq, [$ratio, [$sub, n, 6], h], k]}
+  accepts: {m: [n]}
+instances: {}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::zero()]) else {
+            panic!()
+        };
+        assert_eq!(
+            failures(i.invoke(&given(&[&[6]]))),
+            [
+                "membership rules.r.$eq[0] 0",
+                "membership rules.r.$eq[0].$ratio[0] 0"
+            ]
+        );
+        assert_eq!(
+            failures(i.invoke(&given(&[&[7]]))),
+            ["membership rules.r.$eq[0] 0"]
+        );
+        // A numerator known at instantiate makes it vacuous.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}, c: {domain: int}}
+  for_some: {h: {domain: rat, witness: public}}
+  rules: {r: [$eq, [$ratio, c, h], k]}
+  yields: {y: [1]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[0, 3]), "vacuous rules.r.$eq[0]");
+        assert_eq!(instance_outcome(&t, &[1, 3]), "instantiated");
+    }
+
+    #[test]
+    fn a_case_whose_zero_quotient_has_a_call_time_numerator_is_kept() {
+        // With u = 0, the case h > 5 needs (n - 6)/h = 0: kept, and at n = 6
+        // undecided beside the case h = -1, which holds; at n = 7 refuted.
+        let (t, _) = template(
+            "
+contract:
+  params: {u: {domain: int}}
+  for_some: {n: {domain: int}, h: {domain: rat, witness: public}}
+  rules: {r: [$eq, [$if, [$gt, h, 5], [$ratio, [$sub, n, 6], h], [$add, h, 1]], u]}
+  accepts: {m: [n]}
+instances: {}
+",
+        );
+        let InstanceOutcome::Instantiated(i) = t.instantiate(vec![Rat::zero()]) else {
+            panic!()
+        };
+        assert_eq!(i.live(), [0, 1]);
+        assert_eq!(
+            failures(i.invoke(&given(&[&[6]]))),
+            ["determinacy rules.r.$eq[0]"]
+        );
+        assert_eq!(witness(i.invoke(&given(&[&[7]]))), ["h=-1", "n=7"]);
+    }
+
+    #[test]
+    fn vacuity_reports_the_first_case_in_case_order() {
+        // With k = 0, w's quotient at rules.b must be 0 in every case, and
+        // in the second, q's at rules.a too, which comes first in path
+        // order. The first case in case order is reported, at its quotient.
+        let (t, _) = template(
+            "
+contract:
+  params: {k: {domain: int}}
+  for_some: {n: {domain: int}, q: {domain: rat}, w: {domain: rat}}
+  rules: {a: [$eq, [$if, [$gt, n, 0], [$add, q, w], [$ratio, 6, q]], k], b: [$eq, [$ratio, 6, w], k]}
+  accepts: {x: [n]}
+instances: {}
+",
+        );
+        assert_eq!(instance_outcome(&t, &[0]), "vacuous rules.b.$eq[0]");
+        assert_eq!(instance_outcome(&t, &[1]), "instantiated");
     }
 
     #[test]

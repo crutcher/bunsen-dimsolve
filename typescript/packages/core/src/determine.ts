@@ -11,8 +11,10 @@
  * from the variables bound so far, from the first such equation in path order; then L0's rounds again, until a
  * round of inversion binds nothing. A round that binds nothing takes no number. Each "nonzero" that an inversion
  * needs is decided at its binding time: of a constant, a zero means the equation never defines the unknown; of a
- * parameter, it is a **determinacy condition**, which the template publishes and instantiate checks, or, for the
- * value a quotient must take, a vacuity check at instantiate; at a call, invoke checks it.
+ * parameter, it is a **determinacy condition**, which the template publishes and instantiate checks; at a call,
+ * invoke checks it. The value a quotient must take, with the unknown in its divisor, is decided with its numerator's,
+ * at the later of the two binding times: both constant, a zero means the equation never defines the unknown; both
+ * known at instantiate, it is a vacuity check there; otherwise invoke checks it, since `0 / h` is 0 for every `h`.
  *
  * **L2** adds blocks of affine equations, solved together (spec/levels.md, L2; affine.ts, elimination.ts). When a
  * round of inversion binds nothing, a **round of blocks** takes the affine equations that define nothing, in path
@@ -38,11 +40,14 @@
  * `$abs` or an `$if` over an unknown not yet bound. When L3's rounds bind nothing more, and the unknowns left have no
  * under-determined part, the first piecewise term in path order that reads an unknown not yet bound, and that an
  * equation defining nothing reads, is **split**: there is a {@link DeterminedCase} for each of its {@link pieces}, in
- * which the term is that piece ({@link replaceInSystem}), and the piece's guards are checks. A case with a guard false
- * of constants is dropped. In each case the rounds go on from the bindings made so far, and split again when they are
- * stuck, so the cases form a tree, in **case order**: by their {@link Choice}s, each split's pieces in order. A
- * determinacy condition or a block condition made after a split has its case's guards so far as its `when`, and the
- * determination publishes each once for each `when`. A case left with an under-determined part is beyond profile,
+ * which the term is that piece ({@link replaceInSystem}), and the piece's guards are checks. The under-determined part
+ * that decides holds the public variables, and the quotients and remainders, never an internal variable. A piece
+ * with a guard false of constants is dropped, with its case, and a guard true of constants is left out of its
+ * piece's guards. When one piece is left, the term is that piece, and no split is made: no case has a choice from
+ * it. In each case the rounds go on from the bindings made so far, and split again when they are stuck, so the cases
+ * form a tree, in **case order**: by their {@link Choice}s, each split's pieces in order. A determinacy condition or a
+ * block condition made after a split has its case's guards so far as its `when`, and the determination publishes
+ * each once for each `when`. A case left with an under-determined part is beyond profile,
  * needing `propagate`; one left with unknowns unbound, no under-determined part and nothing to split, as at L3.
  *
  * **L5** inverts `$pow` too, in L1's round (spec/levels.md, L5; invert.ts): by an exact root, with the unknown in the
@@ -591,7 +596,10 @@ class Inverter {
     for (const [k, step] of way.steps.entries()) {
       for (const r of stepRequirements(step)) {
         if (r.kind === "quotient") {
-          if (step.time === "constant" && held.source.kind === "term") {
+          // A constant zero quotient over a constant numerator: the equation never defines x. Over a numerator known
+          // later, 0 / h = 0 may hold for every h, and the call decides.
+          const numerator = step.node.args[0] as Term;
+          if (step.time === "constant" && this.times.term(numerator) === "constant" && held.source.kind === "term") {
             const other = this.constants.term(held.source.term);
             const v = other === undefined ? undefined : valuesDown(way, other, (t) => this.constants.term(t))[k];
             if (v?.isZero()) return undefined;
@@ -727,8 +735,9 @@ function piecewiseReading(
  * From L4, when the rounds bind nothing more and the unknowns left have no under-determined part, the first
  * piecewise term in path order that reads an unknown not yet bound, and that an equation defining nothing reads, is
  * split: a case for each piece, in which the term is that piece and the piece's guards are checks, and in which the
- * rounds go on from the bindings made so far. A case with a guard false of constants is dropped. A case left with an
- * under-determined part is beyond profile, needing `propagate`.
+ * rounds go on from the bindings made so far. Internal variables never hold back a split. A piece with a guard false
+ * of constants is dropped, a guard true of constants is left out, and a term with one piece left is that piece, with
+ * no split. A case left with an under-determined part is beyond profile, needing `propagate`.
  *
  * @example
  * ```ts
@@ -912,29 +921,32 @@ export function determine(system: System, profile: Profile): Determination {
     return { outcome: "beyond_profile", needs: { level: nextLevel(profile.level), extensions: [] }, at: first };
   };
 
-  // A case for one piece of the piecewise term `t`, or `undefined` when a guard of the piece is false of constants.
-  const splitInto = (n: Node, t: Term, index: number, piece: Piece): Node | undefined => {
+  // The pieces of the piecewise term `t` left in a node, each with its guards: a piece with a guard false of
+  // constants is dropped, and a guard true of constants is left out (spec/levels.md, L4).
+  const piecesLeft = (n: Node, t: Term): { index: number; piece: Piece; kept: Rel[] }[] => {
     const constants = new Evaluator(n.system, CONSTANTS_ONLY);
-    const kept: { rel: Rel; term: Path }[] = [];
-    for (const g of piece.guards) {
-      const v = constants.rel(g);
-      if (v === false) return undefined;
-      if (v === undefined) kept.push({ rel: g, term: t.at });
-    }
-    return {
-      ...nodeOver(replaceInSystem(n.system, t.at, piece.term), invertible),
-      bound: new Map(n.bound),
-      blocks: [...n.blocks],
-      boundNames: new Set(n.boundNames),
-      definers: new Set(n.definers),
-      forward: new Set(n.forward),
-      joined: n.joined,
-      next: n.next,
-      choices: [...n.choices, { term: t.at, piece: index }],
-      guards: [...n.guards, ...kept],
-      replacements: [...n.replacements, { at: t.at, by: piece.term }],
-    };
+    return pieces(t).flatMap((piece, index) => {
+      const values = piece.guards.map((g) => constants.rel(g));
+      if (values.includes(false)) return [];
+      return [{ index, piece, kept: piece.guards.filter((_, j) => values[j] === undefined) }];
+    });
   };
+
+  // A node in which the piecewise term `t` is `piece`: a case of its split, with the choice and the guards kept, or,
+  // when no choice is made, the same case.
+  const withPiece = (n: Node, t: Term, piece: Piece, choice: { index: number; kept: readonly Rel[] } | undefined) => ({
+    ...nodeOver(replaceInSystem(n.system, t.at, piece.term), invertible),
+    bound: new Map(n.bound),
+    blocks: [...n.blocks],
+    boundNames: new Set(n.boundNames),
+    definers: new Set(n.definers),
+    forward: new Set(n.forward),
+    joined: n.joined,
+    next: n.next,
+    choices: choice === undefined ? n.choices : [...n.choices, { term: t.at, piece: choice.index }],
+    guards: choice === undefined ? n.guards : [...n.guards, ...choice.kept.map((rel) => ({ rel, term: t.at }))],
+    replacements: [...n.replacements, { at: t.at, by: piece.term }],
+  });
 
   const caseOf = (n: Node): DeterminedCase => {
     const times = new BindingTimes(n.system);
@@ -974,17 +986,25 @@ export function determine(system: System, profile: Profile): Determination {
     }
     if (splits) {
       const names = new Set([...unboundVars.map((v) => v.name), ...unboundParts]);
+      // Internal variables never hold back a split: the under-determined part that decides holds the public
+      // variables, and the quotients and remainders.
+      const deciding = new Set([
+        ...unboundVars.filter((v) => v.witness !== "internal").map((v) => v.name),
+        ...unboundParts,
+      ]);
       const open = activeOf(n).filter((e) => !n.definers.has(e.at));
-      if (underPart(n, open, names).length === 0) {
+      if (underPart(n, open, deciding).length === 0) {
         const found = new Map<Path, Term>();
         for (const e of open) for (const s of sides(e)) piecewiseReading(n.system, s.side, names, found);
         const first = [...found.keys()].sort(compareText)[0];
         const t = first === undefined ? undefined : found.get(first);
         if (t !== undefined) {
-          for (const [i, piece] of pieces(t).entries()) {
-            const child = splitInto(n, t, i, piece);
-            if (child === undefined) continue;
-            const failed = solve(child);
+          const left = piecesLeft(n, t);
+          // One piece left is no split: the term is that piece, and no case has a choice from it.
+          const only = left.length === 1 ? left[0] : undefined;
+          if (only !== undefined) return solve(withPiece(n, t, only.piece, undefined));
+          for (const { index, piece, kept } of left) {
+            const failed = solve(withPiece(n, t, piece, { index, kept }));
             if (failed !== undefined) return failed;
           }
           return undefined;
