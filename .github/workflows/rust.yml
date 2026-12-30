@@ -1,11 +1,24 @@
 name: Rust
 
+# Only where its inputs change: the trial reads its own tree and the corpus. A
+# pull request is compared with its base, so a layer of a stack runs only for
+# what it changes itself.
 on:
   push:
     branches: ["main"]
+    paths:
+      - "rust/**"
+      - "conformance/**"
+      - ".github/workflows/rust.yml"
   # Every pull request, whatever its base: a layer of a stack targets the
   # layer below it, not main.
   pull_request:
+    paths:
+      - "rust/**"
+      - "conformance/**"
+      - ".github/workflows/rust.yml"
+  # A by-hand run, whatever changed.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}

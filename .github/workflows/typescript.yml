@@ -1,11 +1,24 @@
 name: TypeScript
 
+# Only where its inputs change: the trial reads its own tree and the corpus. A
+# pull request is compared with its base, so a layer of a stack runs only for
+# what it changes itself.
 on:
   push:
     branches: ["main"]
+    paths:
+      - "typescript/**"
+      - "conformance/**"
+      - ".github/workflows/typescript.yml"
   # Every pull request, whatever its base: a layer of a stack targets the
   # layer below it, not main.
   pull_request:
+    paths:
+      - "typescript/**"
+      - "conformance/**"
+      - ".github/workflows/typescript.yml"
+  # A by-hand run, whatever changed.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
