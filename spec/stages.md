@@ -23,7 +23,7 @@ given value (rule 4).
 
 A `ProcessTemplate` and a `ProcessInstance` each have a **shared part**, which this page defines and every
 implementation holds, and **strategy sections**: the plans of the strategies the compile chose, below, each named
-by its strategy, with contents that are the implementation's own ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)). Plans and schedules
+by its strategy, with contents that are the implementation's own ([#23](https://github.com/zspacelabs/caliper-contracts/issues/23)). Plans and schedules
 live in strategy sections, so conformance never compares them.
 
 | Object | Its shared part |
@@ -222,7 +222,7 @@ accepted shapes, and the solve gives its yields. Parameters count as *bound* her
 any call, but their values are not yet known. So `h_win * tile` is affine in `h_win`, and its
 inversion is admissible in L1.
 
-Determine decides everything that depends only on structure ([#4](https://github.com/crutcher/bunsen-dimsolve/issues/4)):
+Determine decides everything that depends only on structure ([#4](https://github.com/zspacelabs/caliper-contracts/issues/4)):
 
 - the reference determination: which equation defines each variable, in which order, as the level gives it
   ([`levels.md`](levels.md)), and so the block order. From L3, it solves for the quotients and remainders of the
@@ -333,7 +333,7 @@ beyond profile (The caller's operations).
    condition that fails, and those defined from them, directly or not. A condition with no value here is passed
    over, as a check is in step 1: a block's determinant has none when a divisor in its coefficients is 0, and that
    divisor's requirement, guarded at the call, fails there.
-4. Settle what else depends on numbers ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)):
+4. Settle what else depends on numbers ([#2](https://github.com/zspacelabs/caliper-contracts/issues/2)):
    - the value that a quotient must take when its divisor is solved for, where that value and the numerator's are
      known here: if it is 0, the instance is refused, as vacuous ([`levels.md`](levels.md), L1). The first such quotient in path order is
      reported. An instance that step 3 finds unsolvable is not checked for vacuity.
@@ -408,7 +408,7 @@ parameters is not among these: it ran at resolve or at instantiate (rule 1).
 
 fdl validates a flow after its contracts are instantiated, but before any call. One stage's `yields` feeds the
 next stage's `accepts` without concrete dims, so this is symbolic matching and propagation
-([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)), with the `symbolic` and `propagate` extensions. It is
+([#6](https://github.com/zspacelabs/caliper-contracts/issues/6)), with the `symbolic` and `propagate` extensions. It is
 still a forward solve: each stage's accepted shapes are bound, only less concretely. Its results are intermediate
 structures, such as the stride-interval of each node, or a dim known as a symbolic expression. A later stage, such
 as an invocation, consumes them.
@@ -472,7 +472,7 @@ failure again through a reference strategy to report it.
    - It runs assignments and checks. Where a level inverts by case split, it tries a fixed set of branches, each
      planned ahead, against their guards.
    - It never searches. Where a block is factored, once at instantiate or at each call, is the strategy's choice
-     ([#23](https://github.com/crutcher/bunsen-dimsolve/issues/23)): a plain elimination at each call is a
+     ([#23](https://github.com/zspacelabs/caliper-contracts/issues/23)): a plain elimination at each call is a
      reference for faster strategies, and gives the same outcomes.
    - An implementation always takes the two phases, even when it keeps no strategy section: it plans first, then
      runs the plan. A strategy section is a plan made ahead of time, and replaces only the planning. The outcome is

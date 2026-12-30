@@ -163,7 +163,7 @@ describe("the corpus's index files", () => {
   it("makes relative links absolute, and leaves the rest", () => {
     assert.equal(
       absoluteLinks("[a](../spec/levels.md#l2) [b](https://x.org/) [c](#here)", "conformance/README.md"),
-      "[a](https://github.com/crutcher/bunsen-dimsolve/blob/main/spec/levels.md#l2) [b](https://x.org/) [c](#here)",
+      "[a](https://github.com/zspacelabs/caliper-contracts/blob/main/spec/levels.md#l2) [b](https://x.org/) [c](#here)",
     );
   });
 

@@ -10,18 +10,18 @@ description language, [fdl](https://github.com/zspacelabs/bunsen-fdl-dev). Given
 variables, `such_that` definitions and per-dimension expressions, and a set of observed values, it produces the
 witness and the evaluated shapes, or a rejection that names the constraint that failed.
 
-The entry point is [issue #1](https://github.com/crutcher/bunsen-dimsolve/issues/1). It holds the working
+The entry point is [issue #1](https://github.com/zspacelabs/caliper-contracts/issues/1). It holds the working
 positions, and its sub-issues hold the open questions:
 
 | Issue | Topic |
 |----|----|
-| [#2](https://github.com/crutcher/bunsen-dimsolve/issues/2) | Value domain: exact rationals, integrality as membership |
-| [#3](https://github.com/crutcher/bunsen-dimsolve/issues/3) | Expression language: operators, classes, restrictions |
-| [#4](https://github.com/crutcher/bunsen-dimsolve/issues/4) | Scheduling: the forward solve compiled to a straight-line program |
-| [#5](https://github.com/crutcher/bunsen-dimsolve/issues/5) | Witness determinacy: determined vs latent variables |
-| [#6](https://github.com/crutcher/bunsen-dimsolve/issues/6) | Under-bound propagation and symbolic matching |
-| [#7](https://github.com/crutcher/bunsen-dimsolve/issues/7) | Rust building blocks, prior art, test oracles |
-| [#23](https://github.com/crutcher/bunsen-dimsolve/issues/23) | Solve strategies: plans, each implementation's own, within a target's permitted set |
+| [#2](https://github.com/zspacelabs/caliper-contracts/issues/2) | Value domain: exact rationals, integrality as membership |
+| [#3](https://github.com/zspacelabs/caliper-contracts/issues/3) | Expression language: operators, classes, restrictions |
+| [#4](https://github.com/zspacelabs/caliper-contracts/issues/4) | Scheduling: the forward solve compiled to a straight-line program |
+| [#5](https://github.com/zspacelabs/caliper-contracts/issues/5) | Witness determinacy: determined vs latent variables |
+| [#6](https://github.com/zspacelabs/caliper-contracts/issues/6) | Under-bound propagation and symbolic matching |
+| [#7](https://github.com/zspacelabs/caliper-contracts/issues/7) | Rust building blocks, prior art, test oracles |
+| [#23](https://github.com/zspacelabs/caliper-contracts/issues/23) | Solve strategies: plans, each implementation's own, within a target's permitted set |
 
 ## Goal: a spec, not just an implementation
 
@@ -47,9 +47,9 @@ settle on one implementation for bunsen. So:
 |----|----|----|
 | `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the conformance case and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
 | `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
-| `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/caliper-contracts` (the core: pure Rust, builds for wasm) and `crates/caliper-contracts-cli` (the `caliper` binary and the conformance runner) | started: `L5` with `latent`, guarantees `diagnostics`, `pruning`; strategies `reference`, `factored`, `fast-reject` |
-| `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
-| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@caliper-contracts/core` (pure, no Node APIs) and `@caliper-contracts/cli` | started: `L5`, `latent`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
+| `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/zspacelabs/caliper-contracts/issues/87)): a cargo workspace, `crates/caliper-contracts` (the core: pure Rust, builds for wasm) and `crates/caliper-contracts-cli` (the `caliper` binary and the conformance runner) | started: `L5` with `latent`, guarantees `diagnostics`, `pruning`; strategies `reference`, `factored`, `fast-reject` |
+| `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/zspacelabs/caliper-contracts/issues/17)) | started |
+| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/zspacelabs/caliper-contracts/issues/88)): a pnpm workspace, `@caliper-contracts/core` (pure, no Node APIs) and `@caliper-contracts/cli` | started: `L5`, `latent`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
 | `docs/` | The documentation site, for authors of contracts: VitePress pages whose examples are the corpus's `docs/` cases, a page per case of the corpus, generated at build time, and the guide, built from the template `docs/guide.yaml` | started: the index, Writing Contracts, the corpus's pages, and a seed of the guide |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
@@ -136,7 +136,7 @@ These are defaults until the first PR for each tree settles them. That PR update
   sit next to the code as `src/*.test.ts`; laws are fast-check properties, with shared arbitraries in
   `src/testing/`. Each `fc.assert` is awaited in an async test: fast-check 5 reports a failure as a rejected
   promise, which vitest otherwise counts against no test.
-- **Haskell** (the reference implementation, [#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)):
+- **Haskell** (the reference implementation, [#17](https://github.com/zspacelabs/caliper-contracts/issues/17)):
   - **Toolchain:** GHC 9.4 and cabal, with `GHC2021`, `-Wall` and no warnings left (`-Werror` in CI), formatted by
     fourmolu (`haskell/fourmolu.yaml`).
   - **Tests are QuickCheck properties** wherever a law can be stated, run under `tasty` (`tasty-quickcheck`).
@@ -206,9 +206,9 @@ pnpm build        # pnpm typecheck (tsc, strict), pnpm test (vitest), then vitep
   - **Before amending a layer below the top,** check every pull request's state in the stack. A layer merged in the
     meantime closes the stack, and further changes go on a new branch off `main`. After the amend, run that
     layer's own checks before pushing, not only the top's
-    ([#86](https://github.com/crutcher/bunsen-dimsolve/issues/86)).
+    ([#86](https://github.com/zspacelabs/caliper-contracts/issues/86)).
   - **Before `gh stack rebase`,** commit or set aside every new file, since it stops on untracked files, and check
-    that the rebase succeeded before the next step ([#109](https://github.com/crutcher/bunsen-dimsolve/issues/109)).
+    that the rebase succeeded before the next step ([#109](https://github.com/zspacelabs/caliper-contracts/issues/109)).
 - **A new or changed property law** runs at a high case count, several times, before it is pushed: CI draws a
   fresh random seed on every run, so a law with a gap in its precondition fails there, often on `main`.
 - **Commit messages** follow bunsen-fdl-dev's form: `type(scope): summary`, for example
@@ -254,7 +254,7 @@ rerunning CI, counts for the time it took. A layer that mixes kinds is split by 
   `scratch/spill/`, as `NNN-slug.md`: its kind, its cost, what was missed, how it was found, and the fix that would
   have prevented it.
 
-Each recurring review posts its result on [#80](https://github.com/crutcher/bunsen-dimsolve/issues/80):
+Each recurring review posts its result on [#80](https://github.com/zspacelabs/caliper-contracts/issues/80):
 
 | Review | When | What it does |
 |----|----|----|

@@ -18,7 +18,7 @@ import { verdict } from "./verdict.ts";
 import { onlyKeys, withoutKeys } from "./yamltext.ts";
 
 /** The repository, for links to the corpus's files and the spec. */
-export const REPO = "https://github.com/crutcher/bunsen-dimsolve";
+export const REPO = "https://github.com/zspacelabs/caliper-contracts";
 
 /** The corpus's root, `conformance/`. */
 export const CORPUS_ROOT = fileURLToPath(new URL("../../../conformance/", import.meta.url));
@@ -127,7 +127,7 @@ export function compareText(a: string, b: string): number {
  * @example
  * ```ts
  * absoluteLinks("[format](../spec/format.md#the-corpus)", "conformance/README.md");
- * // "[format](https://github.com/crutcher/bunsen-dimsolve/blob/main/spec/format.md#the-corpus)"
+ * // "[format](https://github.com/zspacelabs/caliper-contracts/blob/main/spec/format.md#the-corpus)"
  * ```
  */
 export function absoluteLinks(markdown: string, from: string): string {

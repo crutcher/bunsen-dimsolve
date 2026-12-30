@@ -10,7 +10,7 @@ variables' values (the **witness**) and evaluates the yielded shapes. If no valu
 names the constraint that failed.
 
 The documentation, with a guide to writing contracts and live examples, is at
-[zspacelabs.ai/bunsen-dimsolve](https://zspacelabs.ai/bunsen-dimsolve/).
+[zspacelabs.ai/caliper-contracts](https://zspacelabs.ai/caliper-contracts/).
 
 ```yaml
 contract:
@@ -37,7 +37,7 @@ The product is a **specification**, not a library:
   ([`haskell/`](haskell)), and trials in Rust ([`rust/`](rust)) and TypeScript ([`typescript/`](typescript)).
 
 One implementation is chosen for bunsen only after that. How the work is done is in [`AGENTS.md`](AGENTS.md),
-and the open questions start at [issue #1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
+and the open questions start at [issue #1](https://github.com/zspacelabs/caliper-contracts/issues/1).
 
 ## Status
 
@@ -93,7 +93,7 @@ contract itself (`accepts.x[0]`, not `contract.accepts.x[0]`), and operators are
 - Latent sums whose limits do get in the way, such as `3h + 5w` with both at least 1.
 - Two further extensions: solving under bounds (`propagate`) and matching symbolic shapes (`symbolic`).
 
-Each has an issue under [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1).
+Each has an issue under [#1](https://github.com/zspacelabs/caliper-contracts/issues/1).
 <!-- status:end -->
 
 ## Trying it

@@ -46,8 +46,8 @@ export default defineConfig({
   title: "caliper-contracts",
   description:
     "The satisfier for shape contracts' dimension expressions: a spec, a conformance suite and three implementations.",
-  // Served by GitHub Pages under the repository's name: zspacelabs.ai/bunsen-dimsolve/.
-  base: "/bunsen-dimsolve/",
+  // Served by GitHub Pages under the repository's name: zspacelabs.ai/caliper-contracts/.
+  base: "/caliper-contracts/",
   cleanUrls: true,
   lastUpdated: false,
   themeConfig: {

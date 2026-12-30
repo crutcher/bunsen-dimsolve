@@ -44,7 +44,7 @@ jobs:
     name: Deploy the docs site
     # Pages is served from zspacelabs, where the repository lives.
     if: >-
-      github.repository == 'zspacelabs/bunsen-dimsolve'
+      github.repository == 'zspacelabs/caliper-contracts'
       && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
