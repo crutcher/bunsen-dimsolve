@@ -1,5 +1,6 @@
 title: The latent extension
 entries:
+  - hidden_product
   - bound_internal
   - sealed_product
   - sealed_term

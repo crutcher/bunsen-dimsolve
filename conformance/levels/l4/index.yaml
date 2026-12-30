@@ -1,5 +1,8 @@
 title: "L4: piecewise quasi-affine"
 entries:
+  - piecewise
+  - two_abs
+  - dropped_unknown
   - forward_evaluation
   - abs_split
   - tie_breaking

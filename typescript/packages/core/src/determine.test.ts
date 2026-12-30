@@ -402,7 +402,7 @@ function blocks2(text: string): string[] {
 
 describe("determine at L2", () => {
   it("solves blocks after a round of inversion binds nothing, then runs L0's rounds again", () => {
-    // examples/blocks/, without its parameter.
+    // levels/l2/blocks/, without its parameter.
     const text = `
 contract:
   for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}
@@ -971,7 +971,7 @@ contract:
   });
 
   it("publishes a condition made after a split with its case's guards as its when, once for each when", () => {
-    // conformance/examples/piecewise/: s != 0 to solve h where [$le, pad, 0], in both cases of the abs below it.
+    // conformance/levels/l4/piecewise/: s != 0 to solve h where [$le, pad, 0], in both cases of the abs below it.
     const text = `
 contract:
   params: {pad: {domain: int, ge: 0}, s: {domain: int}}

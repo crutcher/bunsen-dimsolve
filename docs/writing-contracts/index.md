@@ -30,21 +30,21 @@ it needs, and doesn't reject the input.
   - *Undetermined*: no solver could, because the shapes don't hold enough information.
   - *Rejected*: at a call, the observed sizes don't fit the contract.
 
-Every example on these pages is a case in the conformance corpus, a folder under `conformance/docs/`. It shows the
+Every example on these pages is a case in the conformance corpus, a folder under `conformance/`. It shows the
 case's contract, and under it each of the case's tests: the shapes it gives, and the outcome it expects. The verdict
 is that case's expected result, which every implementation is tested against. The case's name, beside the verdict,
-links to [its own page](/reference/corpus/docs), with every test at each profile the case is pinned at.
+links to its own page in [the corpus](/reference/corpus/), with every test at each profile the case is pinned at.
 
 <p class="legend"><span class="ok">solvable at this level</span><span class="up">needs a higher level or an extension</span><span class="no">undetermined: no level solves it</span></p>
 
 </div>
 <div>
 
-<Snippet case="conv_forward" at="L0">Forward: n is read, and y is computed.</Snippet>
+<Snippet case="levels/l0/conv_forward" at="L0">Forward: n is read, and y is computed.</Snippet>
 
-<Snippet case="conv_backward" at="L3">Backward: the same formula, solved for n. With s = 2, two input sizes give each output size.</Snippet>
+<Snippet case="levels/l3/conv_backward" at="L3">Backward: the same formula, solved for n. With s = 2, two input sizes give each output size.</Snippet>
 
-<Snippet case="known_factor" at="L1">A product of unknowns, once h is known from a[1]: w := a[0] / h.</Snippet>
+<Snippet case="levels/l1/known_factor" at="L1">A product of unknowns, once h is known from a[1]: w := a[0] / h.</Snippet>
 
 </div>
 </div>

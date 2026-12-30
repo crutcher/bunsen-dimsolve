@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A docs case, conformance/docs/<case>/, its hand-written files editable, solved live in the browser by the
+// A case of the corpus, conformance/<case>/, its hand-written files editable, solved live in the browser by the
 // TypeScript trial's core. The case document is assembled from the files as every runner assembles it, by the
 // TypeScript CLI's corpus layout (assembleDocument). The levels and extensions offered are those the trial
 // implements, so a case above them shows its expected result only, from the corpus. `at` is a profile label, such
@@ -20,11 +20,11 @@ import {
 import { assembleDocument, testOrder } from "@caliper-contracts/layout";
 import { computed, reactive, ref } from "vue";
 import { onlyKeys, withoutKeys } from "../../corpus/yamltext";
-import { docsCase } from "../docsCases";
+import { corpusCase } from "../corpusCases";
 
 const props = defineProps<{ case: string; at: string }>();
 
-const folder = docsCase(props.case);
+const folder = corpusCase(props.case);
 
 // The files a reader edits, with only what the case document reads of them: the contract, less its name, label and
 // description; the instances; and each test's instance and given shapes, in the tests' order.

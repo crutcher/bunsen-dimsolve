@@ -174,7 +174,7 @@ instances: {i: {t: 4}}
   });
 
   it("fails a nonzero over a call-time value as membership at the operand, and taints the unknown", () => {
-    // examples/inversion/: s from [$mul, s, d], with d = 0.
+    // levels/l1/inversion/: s from [$mul, s, d], with d = 0.
     const text = `
 contract:
   for_some: {d: {domain: int, ge: 0}, s: {domain: rat}}
@@ -691,7 +691,7 @@ describe("invoke at L4", () => {
   });
 
   it("forces each public variable with one clean value in the taken cases, and taints nothing by a rule", () => {
-    // conformance/examples/piecewise's too_wide: w = 21 fails narrow, a rule, and w = -13 its membership.
+    // conformance/levels/l4/piecewise's too_wide: w = 21 fails narrow, a rule, and w = -13 its membership.
     const text = `
 contract:
   for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
@@ -709,7 +709,7 @@ contract:
     expect(run4(inst, { a: [4n, 2n] })).toEqual(["determinacy accepts.a[1]"]);
     // h = 6 or 2, and w = 9 alone: they part at a[0].
     expect(run4(inst, { a: [2n, 5n] })).toEqual(["determinacy accepts.a[0]"]);
-    // conformance/docs/two_abs/.
+    // conformance/levels/l4/two_abs/.
     expect(run4(inst, { a: [4n, 5n] })).toEqual(["h=8", "w=9"]);
   });
 
@@ -878,7 +878,7 @@ function instance5(text: string, params: Record<string, bigint> = {}): ProcessIn
 
 describe("invoke at L5", () => {
   it("solves by a root and a log, and fails as inverse at the power where there is no exact one (spec/levels.md, L5)", () => {
-    // conformance/examples/powers/.
+    // conformance/levels/l5/powers/.
     const inst = instance5(
       "contract: {for_some: {h: {domain: int, ge: 1}, n: {domain: int}}, accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}}",
     );

@@ -189,7 +189,7 @@ export function corpusGroups(root: GroupFolder): GroupFolder[] {
  *
  * @example
  * ```ts
- * corpusCases(corpusTree(files)).map((c) => c.id); // ["examples/ground", "examples/blocks", …]
+ * corpusCases(corpusTree(files)).map((c) => c.id); // ["levels/l0/ground", "levels/l2/blocks", …]
  * ```
  */
 export function corpusCases(root: GroupFolder): CaseFolder[] {

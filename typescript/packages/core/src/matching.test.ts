@@ -77,7 +77,7 @@ describe("underDetermined", () => {
 
 describe("decompose", () => {
   it("orders the well-determined part's blocks block-lower-triangularly, each after those it reads", () => {
-    // examples/blocks/'s first basis: a₀ and a₁ in h and w; p₁ in s and t; sum in n, h and w.
+    // levels/l2/blocks/'s first basis: a₀ and a₁ in h and w; p₁ in s and t; sum in n, h and w.
     const d = decompose(
       [
         ["h", "w"],

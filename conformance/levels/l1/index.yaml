@@ -1,5 +1,8 @@
 title: "L1: triangular inversion"
 entries:
+  - inversion
+  - known_factor
+  - tiled_dim
   - constant_zero_factor
   - undetermined_sum
   - division_in_yield

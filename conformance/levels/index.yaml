@@ -8,3 +8,6 @@ entries:
   - l5
   - forward_evaluation
   - max_of_unknowns
+  - unpinned_product
+  - yield_only
+  - polynomial

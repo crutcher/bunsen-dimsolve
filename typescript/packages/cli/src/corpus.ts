@@ -31,7 +31,7 @@ export function loadCorpus(dir: string): CorpusFile[] {
  *
  * @example
  * ```ts
- * loadCaseFolder("../conformance/examples/ground").get("contract.yaml"); // "name: ground\n…"
+ * loadCaseFolder("../conformance/levels/l0/ground").get("contract.yaml"); // "name: ground\n…"
  * ```
  */
 export function loadCaseFolder(dir: string): Map<string, string> {

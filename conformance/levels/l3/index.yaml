@@ -1,5 +1,10 @@
 title: "L3: quasi-affine"
 entries:
+  - divisions
+  - div_mod
+  - div_check
+  - lost_remainder
+  - conv_backward
   - known_dividend
   - quotient_and_remainder
   - division_ranges

@@ -50,7 +50,7 @@ settle on one implementation for bunsen. So:
 | `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/zspacelabs/caliper-contracts/issues/87)): a cargo workspace, `crates/caliper-contracts` (the core: pure Rust, builds for wasm) and `crates/caliper-contracts-cli` (the `caliper` binary and the conformance runner) | started: `L5` with `latent`, guarantees `diagnostics`, `pruning`; strategies `reference`, `factored`, `fast-reject` |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/zspacelabs/caliper-contracts/issues/17)) | started |
 | `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/zspacelabs/caliper-contracts/issues/88)): a pnpm workspace, `@caliper-contracts/core` (pure, no Node APIs) and `@caliper-contracts/cli` | started: `L5`, `latent`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
-| `docs/` | The documentation site, for authors of contracts: VitePress pages whose examples are the corpus's `docs/` cases, a page per case of the corpus, generated at build time, and the guide, built from the template `docs/guide.yaml` | started: the index, Writing Contracts, the corpus's pages, and a seed of the guide |
+| `docs/` | The documentation site, for authors of contracts: VitePress pages whose examples are the corpus's cases, a page per case of the corpus, generated at build time, and the guide, built from the template `docs/guide.yaml` | started: the index, Writing Contracts, the corpus's pages, and a seed of the guide |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
 

@@ -30,13 +30,13 @@ undetermined, with the free unknowns named.
 </div>
 <div>
 
-<Snippet case="product_of_unknowns" at="L1">One number, two unknowns, at every level.</Snippet>
+<Snippet case="levels/unpinned_product" at="L1">One number, two unknowns, at every level.</Snippet>
 
-<Snippet case="yield_only" at="L1">h is only computed, never observed.</Snippet>
+<Snippet case="levels/yield_only" at="L1">h is only computed, never observed.</Snippet>
 
-<Snippet case="polynomial" at="L5">A polynomial in h. The answer names monomial, the nearest extension, for information only: monomial never mixes products with $add, so no extension takes it.</Snippet>
+<Snippet case="levels/polynomial" at="L5">A polynomial in h. The answer names monomial, the nearest extension, for information only: monomial never mixes products with $add, so no extension takes it.</Snippet>
 
-<Snippet case="hidden_product" at="L2-latent">The fix for a product: the call only checks tokens ≥ 1.</Snippet>
+<Snippet case="extensions/latent/hidden_product" at="L2-latent">The fix for a product: the call only checks tokens ≥ 1.</Snippet>
 
 </div>
 </div>

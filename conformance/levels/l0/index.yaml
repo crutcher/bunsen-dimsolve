@@ -1,5 +1,8 @@
 title: "L0: ground evaluation"
 entries:
+  - ground
+  - conv_forward
+  - max_check
   - excluded_values
   - operator_words
   - dim_check

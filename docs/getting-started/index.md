@@ -13,12 +13,12 @@ dimensions. caliper-contracts takes a contract and the shapes observed at a call
 
 A first contract: a convolution's output size, from its input size.
 
-<Snippet case="conv_forward" at="L0" />
+<Snippet case="levels/l0/conv_forward" at="L0" />
 
-It is a case of the conformance corpus, the folder `conformance/docs/conv_forward/`: the contract in `contract.yaml`, its
+It is a case of the conformance corpus, the folder `conformance/levels/l0/conv_forward/`: the contract in `contract.yaml`, its
 instance in `instances.yaml`, and a test, the shapes of one call, in `tests/fits.yaml`. To run it with the
 reference, from `haskell/`:
 
 ```sh
-cabal run caliper -- run ../conformance/docs/conv_forward --profile L0
+cabal run caliper -- run ../conformance/levels/l0/conv_forward --profile L0
 ```
