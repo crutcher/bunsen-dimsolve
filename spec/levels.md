@@ -13,6 +13,13 @@ an implementation may add on top of a level it requires.
 
 An implementation's **profile** is its level plus its extensions. For example: `L2 + latent`.
 
+One profile is **below** another when its level is no higher and each of its extensions is the other's too: `L2` is
+below `L2 + latent` and `L3`, and neither of those is below the other. A profile solves every contract that a profile
+below it solves. The profiles **immediately below** a profile are the one with each of its extensions dropped, one at
+a time, and the one a level lower with all of its extensions, where they still have the level they require
+([Extensions](#extensions)). So `L5 + latent` has `L5` and `L4 + latent` immediately below it, `L2 + latent` only
+`L2`, since `latent` requires L2, and `L0` none.
+
 ## Principles
 
 - **One meaning.** Forward evaluation is total, apart from an operand outside the membership its operator puts on
@@ -583,8 +590,12 @@ its entry says so: a variable named in a dim is public by default.
 
 The conformance corpus is [`conformance/`](../conformance/README.md):
 
-- Each case names the profiles it is pinned at, in its `compiled.yaml`, and has an expected result at each. A case
-  may have several: a result whose outcome is *beyond profile* pins how far a lower profile gets, and a higher profile
-  may accept the same contract.
-- A runner runs each result at its own profile. It reports each result beyond its implementation's profile as
+- Each valid case states its **level**: a profile that solves it while no profile below it does, or `never`, where
+  no profile solves it ([Outside every profile](#outside-every-profile)). It is pinned at its level, and above it
+  only where its result changes; a case whose level no implementation reaches is pinned at the profiles below it that
+  show how far they get ([`format.md`](format.md#a-cases-level)).
+- A runner proves each level its profile reaches, by determining the case at each profile immediately below the
+  level, where it must be beyond profile. A level it doesn't reach, or `never`, it checks at its own profile, where
+  the case must not be solvable, and reports as checked that far, not proven.
+- A runner runs each pinned result at its own profile. It reports each result beyond its implementation's profile as
   skipped, with the reason, and gives the count.

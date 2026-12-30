@@ -723,25 +723,37 @@ stage makes of it, then the tests, a file each. A loader assembles the case docu
 and what those mean is the rest of this page's. Each file is YAML read by this page's rules
 ([Reading YAML](#reading-yaml)).
 
-### A topic's folder
+### Groups
 
-The corpus is a folder of **topics**, each a folder of cases. Each topic has an `INDEX.md` that lists every case in
-it once, a line each, in order: `* [<name>](<name>/) - <label>`, with the case's name and its contract's label. A
-topic's cases are in that order: a reader's, and a docs page's.
+The corpus is a tree of **groups** and **cases**. A folder that holds a `contract.yaml` is a case; any other folder
+is a group, the corpus's own folder included. The corpus's entries are groups, and any other group's are cases and
+groups, nested at most two deep: a case is at `<group>/<name>/` or `<group>/<group>/<name>/`. A case is identified by
+its **path**, its folder's from the corpus's: `levels/l3/known_dividend`. Groups are for a reader alone: nothing a
+case means depends on the group it is in.
+
+A group's folder holds its entries' folders, and:
+
+| File | Written by | Holds |
+|----|----|----|
+| `index.yaml` | hand | A map: `title`, one line, as a contract's `label`; and `entries`, the names of the group's cases and groups, each once, in order: a reader's, and a docs page's. |
+| `README.md` | hand | Optional: Markdown about the group, for a reader. A runner doesn't read it. |
+
+A group's name is its folder's, and keeps the rules of a name ([Syntax](#syntax)).
 
 ### A case's folder
 
-A case is the folder `<topic>/<name>/`:
+A case's folder is named by its contract's `name`, and holds:
 
 | File | Written by | Holds |
 |----|----|----|
 | `contract.yaml` | hand | The case's `contract`: its value alone, with no `contract:` around it. The corpus requires its `name`, `label` and `description`, and its `name` is the folder's name. |
 | `instances.yaml` | hand | The case's `instances`, where it has any: a map from each instance's name to its values. |
 | `tests/<name>.yaml` | hand, then bless | A test: one invocation, and its expected outcome (below). |
-| `tests/INDEX.md` | hand | Optional: the tests' order (below). |
+| `tests/index.yaml` | hand | Optional: the tests' order (below). |
+| `README.md` | hand | Optional: Markdown about the case, for a reader. A runner doesn't read it. |
 | `normalized.yaml` | bless | Read's output: [the tree](#the-tree), less its `invocations`; or `{outcome: invalid, problems}`, with read's problems. |
 | `resolved.yaml` | bless | Resolve's output: `{outcome: valid, system}`, with [the system](#the-system), less its `invocations`; or `{outcome: invalid, problems}`, with resolve's problems. Absent when read has problems. |
-| `compiled.yaml` | bless | What the results share: the case's outcome, its signature, and, at each profile the case is pinned at, the determination, the template and the instances' outcomes (below). |
+| `compiled.yaml` | bless | What the results share: the case's level, its outcome, its signature, and, at each profile the case is pinned at, the determination, the template and the instances' outcomes (below). |
 
 **The case document** is `contract.yaml`'s value as `contract`, `instances.yaml`'s as `instances`, and, as
 `invocations`, an invocation for each test, in the tests' order: `{instance, shapes}`, from the test's `instance`
@@ -765,14 +777,15 @@ A test **runs** at a pinned profile when the determination there is `solvable` a
 or it has no instance. Where its instance is not `instantiated`, its outcome is `not_run`, which a test never
 writes. A test's outcome is its claim: bless writes it for a new test, and never changes it.
 
-**Order.** `tests/INDEX.md`, where there is one, lists every test once, a line each, in order:
-`* [<name>](<name>.yaml) - <label>`, with the test's name and label. With no index, the tests are in their names'
-order, compared as text by code point. Their order is the invocations' order, and a docs page's.
+**Order.** `tests/index.yaml`, where there is one, is a map whose `entries` are the names of every test, each once,
+in order. With no index, the tests are in their names' order, compared as text by code point. Their order is the
+invocations' order, and a docs page's.
 
 **`compiled.yaml`:**
 
 | Key | Holds |
 |----|----|
+| `level` | Present only when `valid`, and first: the case's [level](#a-cases-level). Bless writes it for a new case where a profile the reference implements solves the case, and otherwise the case's author does. Bless never changes it. |
 | `outcome` | `valid` or `invalid`, as a [result](#the-document)'s. |
 | `problems` | Present only when `invalid`: the case's problems. |
 | `signature` | Present only when `valid`. |
@@ -790,31 +803,58 @@ or `signature`; that profile's `determination`, `template` and `instances`; and,
 every profile, and every runner compares it. A valid case's `outcome` and `signature` are the same at every
 profile, so a runner compares them once: at the first pinned profile it runs, or, where it runs none, at its own.
 
+### A case's level
+
+A valid case's **level** is a profile that solves it, while no profile
+[below](levels.md#language-levels) it does: its determination is `solvable` there, and nowhere below. `level` is
+that profile's label, or `never`, where no profile solves the case ([`levels.md`](levels.md#outside-every-profile)).
+Where two profiles solve the case and neither is below the other, with none below either solving it, the level is
+either; bless writes the first in profile order.
+
+**Pins.** A case's level is pinned where the reference reaches it. Then it is the lowest pin: every pin is at or above
+it, and its determination is `solvable`. Otherwise, where the level is `never` or a profile the reference doesn't
+reach, no pin is at or above it, none is `solvable`, and there is at least one: they show how far the profiles below
+get. Either way, each pin's result changes from every pin below it: its determination, template or instances differ,
+as results are compared ([Comparing results](#comparing-results)), so a `needs` or an `at` alone is no change.
+
+**Tests.** A case that is `solvable` at a pin, where it has no instances or one of them is `instantiated`, has at
+least one test: a call can run there.
+
+**Proof.** A runner proves the level of each valid case as far as its own profile reaches. Where the level is a
+profile at or below the runner's, the level must be pinned, and the runner determines the case at each profile
+[immediately below](levels.md#language-levels) it, where the determination must be `beyond_profile`; its
+determination at the level is a pin's, and compared as one. Otherwise, where the level is `never` or above the
+runner's reach, the runner determines the case at its own profile, and the determination must not be `solvable`.
+Since no profile below the runner's solves more than it does, that checks every profile the runner reaches, but not
+the rest: the runner reports, with its counts, each such level as checked up to its own profile, never as proven.
+
 ### Checking the corpus
 
 A runner first checks the corpus's own form, apart from any implementation:
 
-- **Indexes.** Each topic has an `INDEX.md` that agrees with its case folders both ways: every case is listed once,
-  every entry names a case, and each entry's name and label are its contract's. `tests/INDEX.md`, where there is one,
-  agrees with the tests the same way. An index may hold blank lines; any other line that is not an entry breaks the
-  form.
+- **Groups and indexes.** Each group has an `index.yaml`, a map with only `title` and `entries`, whose entries agree
+  with its folders both ways: each entry names a case or group in it, and each case and group in it is named once. The
+  corpus's entries are groups, and no group is more than two deep. `tests/index.yaml`, where there is one, is a map
+  with only `entries`, which agree with the tests the same way. An index that YAML can't read breaks the form.
 - **Files.** Each case's folder has `contract.yaml`, `normalized.yaml` and `compiled.yaml`, and `resolved.yaml`
   exactly when `normalized.yaml` holds no problems. A runner reads these, and each `tests/<name>.yaml`, under every
   guarantee, for the form alone; it compares them only as the kinds below say. Other files are not the corpus's, and
-  are not read: a file or folder whose name begins with `.`, and, in a case's folder or its `tests/`, any file the
-  layout doesn't name.
-- **Names and text.** Each `name` is its folder's or its file's, and each `label` and `description` keeps the rules
-  of [text](#contract); a contract's `label` and `description` are present, and a test's `label`.
+  are not read: a file or folder whose name begins with `.`, and, in a group's folder, a case's or its `tests/`, any
+  file the layout doesn't name.
+- **Names and text.** Each `name` is its folder's or its file's, each group's name keeps the rules of a name, and
+  each `title`, `label` and `description` keeps the rules of [text](#contract); a contract's `label` and
+  `description` are present, and a test's `label`.
 - **Input read refuses.** `contract.yaml` and `instances.yaml` are the case's input: one that YAML can't read is the
   case's `yaml` problem, at `$case`, and its case is held to no other rule of its contract. Likewise a contract's
   `name`, `label` or `description` at which `normalized.yaml` holds a problem (its `at` is that key) is held to no
-  rule, nor is a topic index's entry for it.
+  rule.
 - **Tests.** A test's file is a map with only the keys of its table above; a test's file that YAML can't read, or
   that is not such a map, breaks the form. A test has `expect` exactly when it runs at some pinned profile,
   `resolved` exactly when the case resolves (`compiled.yaml`'s `outcome` is `valid`), and an `except` key only for a
-  pinned profile at which it runs.
+  pinned profile at which it runs. A case has a test where [its level](#a-cases-level) asks for one.
 - **`compiled.yaml`** has the keys of its table above, `profiles` in profile order, and `instances` in a profile's
-  entry exactly when the case has `instances.yaml`.
+  entry exactly when the case has `instances.yaml`. `level` is a profile's label or `never`, and the pins keep the
+  rules of [a case's level](#a-cases-level).
 
 A folder that breaks any of these is a **malformed corpus**, which is a different failure from a wrong result.
 
@@ -827,6 +867,7 @@ results](#comparing-results)), and reports each difference by its **kind**:
 | `normalized` | `normalized.yaml`: read's output. Compared only under `stages`. |
 | `resolved` | `resolved.yaml`, or a test's `resolved`: resolve's output. Compared only under `stages`. |
 | `compiled` | `compiled.yaml`: the case's outcome, its signature, and each profile's determination, template and instances' outcomes. |
+| `level` | The case's level: a determination that isn't `beyond_profile` immediately below it, or that is `solvable` at the runner's own profile ([A case's level](#a-cases-level)). |
 | `outcome` | A test's outcome, and, for an accepted test, its witness and shapes. |
 | `report` | A report, wherever it is: `problems`, `free`, a refusal's `check`, `at` and `value`, a rejection's `failures`, `forced` and `inadmissible`. Compared only under `diagnostics`. |
 
@@ -842,7 +883,8 @@ since a stage file has none.
 2. loads the tree from `normalized.yaml`, with each test's `instance` and `given` as its invocation, resolves it,
    and compares the system, or resolve's problems, with `resolved.yaml` and each test's `resolved`;
 3. at each pinned profile, loads the system from `resolved.yaml`, with each test's `resolved` as its invocation,
-   runs determine and every stage after it, and compares the result.
+   runs determine and every stage after it, and compares the result; and proves the case's level from the same
+   system.
 
 Where `normalized.yaml` holds problems, steps 2 and 3 don't run; where `resolved.yaml` holds problems, step 3
 doesn't. So each stage is checked on the expected output of the one before it, and a disagreement points to one stage, even
@@ -989,24 +1031,23 @@ The spec's examples are in the conformance corpus, in [`conformance/examples/`](
 case's folder ([`conformance/README.md`](../conformance/README.md)):
 
 - [`all_features/`](../conformance/examples/all_features/) uses every feature of this page in one case; its
-  [`compiled.yaml`](../conformance/examples/all_features/compiled.yaml) pins it under `L5 + latent`.
+  [`compiled.yaml`](../conformance/examples/all_features/compiled.yaml) gives its level, `L2 + latent`.
 - [`ground/`](../conformance/examples/ground/) is a case that L0 solves whole, with refused and instantiated
-  instances, and accepted, rejected and unrun tests; [`compiled.yaml`](../conformance/examples/ground/compiled.yaml)
-  pins it under `L0`.
+  instances, and accepted, rejected and unrun tests; its level, in
+  [`compiled.yaml`](../conformance/examples/ground/compiled.yaml), is `L0`.
 - [`inversion/`](../conformance/examples/inversion/) is a case that needs L1: inversion, a determinacy condition, a
-  requirement checked at the call, and the reference determination; it is pinned under `L1`, and under `L0`, how far
-  L0 gets.
+  requirement checked at the call, and the reference determination; its level is `L1`.
 - [`blocks/`](../conformance/examples/blocks/) is a case that needs L2: blocks, a block condition, a block over a
-  call-time value, and a surplus equation; it is pinned under `L2`, and under `L1`, how far L1 gets.
+  call-time value, and a surplus equation; its level is `L2`.
 - [`divisions/`](../conformance/examples/divisions/) is a case that needs L3: an opened division, solved for its
   quotient and remainder, then for its dividend's variable, with a determinacy condition; divisions bound with their
-  dividends; and a remainder out of its range. It is pinned under `L3`, and under `L2`, how far L2 gets.
+  dividends; and a remainder out of its range. Its level is `L3`.
 - [`piecewise/`](../conformance/examples/piecewise/) is a case that needs L4: an `$if` split over a parameter, with a
   determinacy condition in one case; an `$abs` split over a call-time value, with one case that holds, two that do,
-  none with a failure they share, and none with nothing shared; and a `$max` evaluated forward. It is pinned under
-  `L4`, and under `L3`, how far L3 gets.
+  none with a failure they share, and none with nothing shared; and a `$max` evaluated forward. Its level is `L4`.
 - [`powers/`](../conformance/examples/powers/) is the example of [`levels.md`](levels.md), L5: a root and a log, and a
-  value with none of each. It is pinned under `L5`, and under `L4`, how far L4 gets.
+  value with none of each. Its level is `L5`.
+
 ## Not covered yet
 
 - **Partly given shapes**, where only some of an accepted shape's dims are known, and symbolic given values, as in
