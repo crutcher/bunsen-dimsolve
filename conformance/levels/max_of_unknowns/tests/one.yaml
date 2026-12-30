@@ -1,0 +1,6 @@
+name: one
+label: "Not run: no profile solves the contract"
+given: {x: [3]}
+resolved:
+  shapes:
+    x: [3]

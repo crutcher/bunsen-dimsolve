@@ -1,5 +1,5 @@
 name: octal
-label: octal
+label: "Accepted: `017` is 17, `0o17` is 15, and 17 + 16 is 33"
 instance: i
 given: {a: [017, 0o17, 33]}
 resolved:

@@ -1,0 +1,20 @@
+name: invalid_instances
+label: "An instance with bad values is invalid alone, and the case stays valid"
+description: |
+  The contract reads `h` from `a`, and checks `h`·`tile` and `h` + `k` against its other two dims, for
+  parameters `k` and `tile`, with `tile` at least 1. Its six instances give those parameters.
+
+  An instance's values are its caller's, so a mistake in them makes that instance invalid, with its problems at
+  its own path, and the case stays valid, with its other instances. `short` gives no `tile`, `given_mismatch`;
+  `typo` gives `tlie`, which is no parameter, and so lacks `tile` too; `word` gives `k` as the word `two`,
+  `not_a_number`; and `huge` gives `tile` past the bound, `bound`. `huge`'s value is quoted, since an unquoted
+  integer past the bound breaks the YAML of the whole case. `zero`'s values are well formed, but `tile`'s
+  membership rules 0 out, so it is refused, a different outcome. Only `ok` is instantiated, and only a test
+  under it runs.
+params:
+  k: {domain: int}
+  tile: {domain: int, ge: 1}
+for_some:
+  h: {domain: int}
+accepts:
+  a: [h, [$mul, h, tile], [$add, h, k]]

@@ -1,0 +1,13 @@
+name: fits
+label: "Accepted under `t32`: `h` is 2, and 2·32 is 64"
+instance: t32
+given: {x: [2, 64]}
+resolved:
+  instance: t32
+  shapes:
+    x: [2, 64]
+expect:
+  outcome: accepted
+  witness: {h: 2}
+  shapes:
+    x: [2, 64]

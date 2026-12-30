@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: `[4, 2, 3]` by `[4, 3, 5]` gives `[4, 2, 5]`"
 given: {a: [4, 2, 3], b: [4, 3, 5]}
 resolved:
   shapes:

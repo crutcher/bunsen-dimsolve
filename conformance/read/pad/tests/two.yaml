@@ -1,5 +1,5 @@
 name: two
-label: two
+label: "Accepted: `pad` is 2, so `u` is `[3]`"
 given: {t: [2]}
 resolved:
   shapes:

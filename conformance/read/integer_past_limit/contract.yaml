@@ -1,0 +1,13 @@
+name: integer_past_limit
+label: "An unquoted integer past 2⁵³ − 1 is a YAML problem for the whole case"
+description: |
+  The contract's shape `x` has a dim written as the YAML integer 9007199254740993, past 2⁵³ − 1.
+
+  A case's YAML may hold integers only within ±(2⁵³ − 1), the integers that every language here holds exactly.
+  An integer beyond breaks a rule of reading YAML, as a key written twice does: the problem is `yaml`, alone, at
+  `$case`, and nothing else in the case is read. Written in quotes, `"9007199254740993"`, it would be a number
+  in its place, and past the bound: `bound`, at its path.
+for_some:
+  a: {domain: int, ge: 1}
+accepts:
+  x: [a, 9007199254740993]

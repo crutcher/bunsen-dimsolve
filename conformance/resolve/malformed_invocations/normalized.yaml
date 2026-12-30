@@ -1,0 +1,22 @@
+contract:
+  name: malformed_invocations
+  label: "Invocations that name a missing instance, or give the wrong shapes"
+  description: |
+    The contract reads `h` from `a`, which has two dims, and yields `y`, under one instance, `one`. Each test
+    gives something an invocation may not.
+
+    An invocation names an instance of the case, and gives each accepted shape, with its declared number of dims,
+    and nothing else. Its mistakes are the case's problems, each at its path in the invocation: an instance the
+    case doesn't have, and a shape the contract doesn't have, are each `unknown_name`; a yielded shape, which is
+    what the solve gives, and a shape with too few dims are each `given_mismatch`. An instance's own mistakes are
+    different: they make only that instance invalid, and the case stays valid.
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+  accepts:
+    a: [h, [$add, h, k]]
+  yields:
+    y: [[$mul, 2, h]]
+instances:
+  one: {k: 1}

@@ -1,7 +1,0 @@
-name: off
-label: "two\nlines"
-description: "a\tb"
-for_some:
-  h: {domain: int}
-accepts:
-  t: [h]

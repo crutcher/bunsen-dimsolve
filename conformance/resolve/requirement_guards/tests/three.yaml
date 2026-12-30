@@ -1,0 +1,14 @@
+name: three
+label: "Accepted: `h` is 3, and `y` is `[6, 6, 1]`"
+instance: i
+given: {x: [3]}
+resolved:
+  instance: i
+  shapes:
+    x: [3]
+expect:
+  outcome: accepted
+  witness: {h: 3}
+  shapes:
+    x: [3]
+    y: [6, 6, 1]

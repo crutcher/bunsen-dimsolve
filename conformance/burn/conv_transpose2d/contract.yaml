@@ -1,10 +1,12 @@
 name: conv_transpose2d
-label: "burn's `conv_transpose2d`, without groups"
+label: "burn's `conv_transpose2d`: output sizes from stride, padding and dilation"
 description: |
-  burn's `conv_transpose2d`, without groups: x [b, c_in, h, w] and weight
-  [c_in, c_out, kh, kw] give [b, c_out, oh, ow], each spatial dim being
-  (in − 1)·stride + dilation·(k − 1) + 1 + pad_out − 2·pad
-  (burn-backend's calculate_conv_transpose_output_size).
+  The contract reads `x` as `[b, c_in, h, w]` and `weight` as `[c_in, c_out, kh, kw]`, and yields `[b, c_out,
+  oh, ow]`, for parameters `stride`, `pad`, `pad_out` and `dilation`. Its output height `oh` is (`h` −
+  1)·`stride` + `dilation`·(`kh` − 1) + 1 + `pad_out` − 2·`pad`, and its width `ow` likewise, from `w` and `kw`.
+
+  It is burn's `conv_transpose2d`, without groups, as burn's `calculate_conv_transpose_output_size` computes it.
+  `c_in` is written in both shapes, so L0 reads it from `weight`, and checks `x` against it.
 params:
   stride: {domain: int, ge: 1}
   pad: {domain: int, ge: 0}

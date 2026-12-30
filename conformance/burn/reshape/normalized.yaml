@@ -1,9 +1,12 @@
 contract:
   name: reshape
-  label: "burn's `reshape([d, -1])` from rank 3"
+  label: "burn's `reshape` with an inferred dim, which must divide evenly"
   description: |
-    burn's `reshape([d, -1])` from rank 3: the element count is kept, and the
-    -1 dim is inferred as a·b·c / d, which must be a whole number.
+    The contract reads `x` as `[a, b, c]`, and yields `[d, a·b·c/d]`, for a parameter `d`, at least 1.
+
+    It is burn's `reshape([d, -1])` from rank 3: the number of elements is kept, and burn infers the dim written
+    −1. Here that dim is the exact ratio of the number of elements to `d`, and a dim is a whole number at least 1,
+    so a call whose number of elements `d` doesn't divide is rejected, at the yielded dim.
   params:
     d: {domain: int, ge: 1}
   for_some:

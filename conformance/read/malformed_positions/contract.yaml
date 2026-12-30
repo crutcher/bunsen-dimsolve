@@ -1,0 +1,23 @@
+name: malformed_positions
+label: "A problem in each kind of position, each reported at its path"
+description: |
+  The contract writes something wrong in each kind of position. Its parameters give `j` an `ne` that is a map,
+  `k` a `ge` that is the word `two`, and `m` an `ne` list with `two` in it. Its variables give `h` a key,
+  `colour`, that no membership has; `w` a list where its membership goes; and `d` a membership with no `domain`.
+  Its shape `a` holds a string that is no expression, `"($add h"`; a `$x`, neither a name nor a number, as an
+  argument; a `$neg` with two arguments; and the bool `true` as an argument.
+
+  Every place in a contract holds one kind of thing, and read checks each against it, reporting each problem at
+  its path: `not_a_number`, `unknown_key`, `wrong_kind`, `missing_key`, `syntax`, `arity` and `reserved_name`.
+  It reports them all, in path order, so an author sees every mistake at once. With read's problems, resolve
+  doesn't run, so the instance, which gives `k` alone, is never checked against the parameters.
+params:
+  j: {domain: int, ne: {a: 1}}
+  k: {domain: int, ge: two}
+  m: {domain: int, ne: [1, two]}
+for_some:
+  h: {domain: int, colour: red}
+  w: [int]
+  d: {ge: 1}
+accepts:
+  a: ["($add h", [$add, h, w, $x], [$neg, h, w], [$add, h, true]]

@@ -947,7 +947,7 @@ contract:
 
   it("decides the under-determined part before any split, and a case left with one is beyond profile, needing propagate", () => {
     const at = (text: string) => determine(resolvedCase(text).system, L4);
-    // conformance/levels/stuck.yaml and l4/unread_variable/.
+    // conformance/levels/max_of_unknowns and l4/unread_variable.
     expect(at("contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$max, h, w]]}}")).toEqual({
       outcome: "undetermined",
       free: ["h", "w"],

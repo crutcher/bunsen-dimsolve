@@ -1,9 +1,13 @@
 contract:
   name: empty_params
-  label: "`params"
+  label: "An empty `params` still needs instances"
   description: |
-    `params: {}` is a contract with parameters, so it needs `instances`, even
-    with nothing to give.
+    The contract declares `params: {}`, an empty map, and reads its one variable, `a`, from `x`. The case gives no
+    instances.
+
+    A contract that has the key `params` has parameters, even none, so its case must give `instances`. Without
+    them, the case is invalid: `given_mismatch`, at `$case.instances`. A contract with no parameters leaves
+    `params` out.
   params: {}
   for_some:
     a: {domain: int}

@@ -1,0 +1,24 @@
+name: passing_constant_checks
+label: "Checks over constants that hold are decided at resolve, and never again"
+description: |
+  The contract has two rules: `one_is_less`, 1 < 2, and `tile_fits`, `tile` ≤ 64. It has two declared
+  requirements: `whole`, that 4/2 is an integer, and `small`, that `tile`·2 is an integer at most 128. Its shape
+  `x` reads `h`, and checks `h`·`tile`.
+
+  A rule or a declared requirement that reads only constants, and holds, is decided once, at resolve: it is not
+  in the contract's signature, and no instance or call checks it again. `one_is_less` and `whole` are such.
+  `tile_fits` reads a parameter, and `small` reads one through its term, so the signature lists both, and each
+  instance is checked against them. `t32` is instantiated. `t65` breaks both `tile_fits` and `small`, and is
+  refused by `tile_fits`, since the rules are checked before the declared requirements.
+params:
+  tile: {domain: int, ge: 1}
+for_some:
+  h: {domain: int, ge: 1}
+rules:
+  one_is_less: [$lt, 1, 2]
+  tile_fits: [$le, tile, 64]
+requires:
+  whole: {term: [$ratio, 4, 2], domain: int}
+  small: {term: [$mul, tile, 2], domain: int, le: 128}
+accepts:
+  x: [h, [$mul, h, tile]]

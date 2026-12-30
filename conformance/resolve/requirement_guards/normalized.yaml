@@ -1,0 +1,30 @@
+contract:
+  name: requirement_guards
+  label: "A requirement under a guard holds only where its guard does"
+  description: |
+    The contract declares `q`, that 1/`h` is a rational where `h`·2 > 0. Its yield `y` has two `$if`s that divide
+    6 by the parameter `t`: the first in its then branch, where `t` + 1 > 0; the second in its else branch, where
+    `t` + 1 < 0 doesn't hold. Its last dim is `h` to the power `h` − `h`.
+
+    An operator's requirement on an operand applies only where forward evaluation reaches the operand, so it
+    carries the guards on the way there, each a relation. A divisor in a declared requirement's term is guarded by
+    its `when`: `h` is not 0 where `h`·2 > 0. A divisor in an `$if`'s branch is guarded by the condition, as
+    written for the then branch and negated for the else branch: `t` is not 0 where `t` + 1 > 0, and where `t` + 1
+    ≥ 0. A power's base is not 0 where its exponent is negative. The contract publishes each, with its guards: as
+    an implied rule, checked at instantiate, where it reads parameters alone, and as a call requirement where it
+    reads a variable.
+  params:
+    t: {domain: rat}
+  for_some:
+    h: {domain: int}
+  requires:
+    q:
+      term: [$ratio, 1, h]
+      domain: rat
+      when: [[$gt, [$mul, h, 2], 0]]
+  accepts:
+    x: [h]
+  yields:
+    y: [[$if, [$gt, [$add, t, 1], 0], [$ratio, 6, t], 1], [$if, [$lt, [$add, t, 1], 0], 1, [$ratio, 6, t]], [$pow, h, [$sub, h, h]]]
+instances:
+  i: {t: 1}

@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: `[2, 3, 4]` flattens to `[2, 12]`"
 given: {x: [2, 3, 4]}
 resolved:
   shapes:

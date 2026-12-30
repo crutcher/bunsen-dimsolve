@@ -1,0 +1,4 @@
+name: yielded
+label: "Invalid: it gives the yielded shape `y`"
+instance: one
+given: {a: [1, 2], y: [2]}

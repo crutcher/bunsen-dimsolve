@@ -1,0 +1,11 @@
+# The contract's own name, label and description each break a rule of read. Its name, `off`, is a word that a
+# YAML 1.1 reader reads as a bool: `reserved_name`. Its label holds a line feed, and its description a tab: a label
+# holds no control character, and a description none but the line feed, so each is `text_form`. Read reports all
+# three, and resolve doesn't run.
+name: off
+label: "two\nlines"
+description: "a\tb"
+for_some:
+  h: {domain: int}
+accepts:
+  t: [h]

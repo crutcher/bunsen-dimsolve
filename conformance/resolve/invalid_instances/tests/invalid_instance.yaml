@@ -1,0 +1,8 @@
+name: invalid_instance
+label: "Not run: its instance, `short`, is invalid"
+instance: short
+given: {a: [3, 12, 5]}
+resolved:
+  instance: short
+  shapes:
+    a: [3, 12, 5]

@@ -1,11 +1,13 @@
 contract:
   name: unfold
-  label: "burn's `unfold(dim, size, step)` at rank 2, on dim 1"
+  label: "burn's `unfold`: windows along one dim, and how many there are"
   description: |
-    burn's `unfold(dim, size, step)` at rank 2, on dim 1: [n, len] gives
-    [n, windows, size], with windows = (len − size) div step + 1. burn gives 0
-    windows, an empty tensor, when len < size; here a dim is at least 1, so that
-    call is rejected (#127).
+    The contract reads `x` as `[n, len]`, and yields `[n, (len − size) div step + 1, size]`, for parameters `size`
+    and `step`, each at least 1.
+
+    It is burn's `unfold(1, size, step)` at rank 2: the windows of `size` elements along dim 1, `step` apart, and
+    the middle dim of the yield is how many there are. When `len` is less than `size`, burn gives 0 windows, an
+    empty tensor. Here every dim is at least 1, so that call is rejected.
   params:
     size: {domain: int, ge: 1}
     step: {domain: int, ge: 1}

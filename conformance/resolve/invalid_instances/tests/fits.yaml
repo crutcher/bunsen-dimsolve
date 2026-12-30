@@ -1,0 +1,13 @@
+name: fits
+label: "Accepted under `ok`: `h` is 3, and 3·4 is 12"
+instance: ok
+given: {a: [3, 12, 5]}
+resolved:
+  instance: ok
+  shapes:
+    a: [3, 12, 5]
+expect:
+  outcome: accepted
+  witness: {h: 3}
+  shapes:
+    a: [3, 12, 5]

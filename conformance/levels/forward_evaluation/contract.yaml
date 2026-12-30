@@ -1,0 +1,26 @@
+name: forward_evaluation
+label: "Every operator above L0 works at L0, where its operands are already known"
+description: |
+  The contract reads `h` and `w` directly from `x`, and checks four more dims against them: `h` div 4, the
+  `$max` of `h` and `w`, `w`², and an `$if` that is `h` − 4 where `h` > 4, and 1 otherwise. Its rules say that
+  `w` mod 2 is 0, and that `h` ≥ `w`. Its yield `y` is the `$ceil` of `h`/3, the `$abs` of `h` − `w`, and the
+  `$floor` of 3·`w`/4.
+
+  A level limits only what the solver solves through, never what a contract may write. Every operator and
+  relation is evaluated forward at every level, once the values it reads are known. Here `h` and `w` are read
+  directly, and every other dim, rule and yield is then a check or a value, so L0 solves the contract, and L5
+  gives the same outcomes. The division in `x[2]` is bound with `h`: its quotient and remainder are computed,
+  not solved for.
+
+  `fits` is accepted. `odd` gives `w` = 3, which breaks only the rule `even`. `mismatched_dims` gives three dims
+  that disagree with `h` and `w`, and each fails as an equality, with the value it should have.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+rules:
+  even: [$eq, 0, [$mod, w, 2]]
+  tall: [$ge, h, w]
+accepts:
+  x: [h, w, [$div, h, 4], [$max, h, w], [$pow, w, 2], [$if, [$gt, h, 4], [$sub, h, 4], 1]]
+yields:
+  y: [[$ceil, [$ratio, h, 3]], [$abs, [$sub, h, w]], [$floor, [$ratio, [$mul, w, 3], 4]]]

@@ -1,0 +1,18 @@
+contract:
+  name: partial_results
+  label: "A constant sum or product with a partial result past the bound"
+  description: |
+    The contract's yield `y` has three constant dims: 9007199254740991 + 1 − 1; the same sum, with its arguments
+    in another order, 9007199254740991 − 1 + 1; and 4503599627370496·2·1/2.
+
+    An `$add` or a `$mul` with more than two arguments is evaluated from the left, and each partial result is a
+    value of its node, bounded as its result is. So `y[0]` is past the bound at its first partial result,
+    9007199254740992, though its result, 9007199254740991, is within it: `bound`, at resolve, at the term. So is
+    `y[2]`, at the same value. In `y[1]`, every partial result is within the bound, and there is no problem: the
+    order of the arguments matters.
+  for_some:
+    h: {domain: int}
+  accepts:
+    x: [h]
+  yields:
+    y: [[$add, 9007199254740991, 1, -1], [$add, 9007199254740991, -1, 1], [$mul, 4503599627370496, 2, "1/2"]]

@@ -1,0 +1,4 @@
+name: stray
+label: "Invalid: it gives a shape, `b`, that the contract doesn't have"
+instance: one
+given: {a: [1, 2], b: [3]}

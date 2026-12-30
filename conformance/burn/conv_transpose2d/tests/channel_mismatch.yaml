@@ -1,0 +1,13 @@
+name: channel_mismatch
+label: "Rejected: `x` has 8 channels, and `weight` takes 6"
+instance: doubling
+given: {x: [1, 8, 16, 16], weight: [6, 4, 3, 3]}
+resolved:
+  instance: doubling
+  shapes:
+    x: [1, 8, 16, 16]
+    weight: [6, 4, 3, 3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.x[1]", value: 6}

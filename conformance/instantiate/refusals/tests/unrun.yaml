@@ -1,8 +1,0 @@
-name: unrun
-label: unrun
-instance: zero
-given: {a: [6, 3]}
-resolved:
-  instance: zero
-  shapes:
-    a: [6, 3]

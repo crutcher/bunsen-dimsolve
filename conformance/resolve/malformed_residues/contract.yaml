@@ -1,0 +1,17 @@
+name: malformed_residues
+label: "A `rem` is checked against its `mod` only where the `mod` is good"
+description: |
+  The contract gives four variables a residue class each: `a` a `mod` of 3/2 and a `rem` of 5; `b` a `mod` of 0
+  and a `rem` of −1; `c` a `mod` of 0 and a `rem` of 1/2; and `d` a `mod` of 2 and a `rem` of 3.
+
+  A `mod` is an integer at least 1, and a `rem` an integer in `[0, mod)`. `a`'s and `b`'s `mod`s are wrong, so
+  their `rem`s have no range to be checked against: each is checked only to be an integer, and 5 and −1 are.
+  `c`'s `rem`, 1/2, is not an integer, a second problem. `d`'s `mod` is good, and its `rem`, 3, is outside `[0,
+  2)`. So a wrong `mod` gives one problem, not two for the same mistake.
+for_some:
+  a: {domain: int, mod: 3/2, rem: 5}
+  b: {domain: int, mod: 0, rem: -1}
+  c: {domain: int, mod: 0, rem: 1/2}
+  d: {domain: int, mod: 2, rem: 3}
+accepts:
+  x: [a, b, c, d]
