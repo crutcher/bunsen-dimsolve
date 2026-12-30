@@ -1,0 +1,15 @@
+name: none_holds
+label: "Rejected: neither 9 nor -1 is from 1 to 6"
+description: |
+  Neither case holds, and they fail differently, so the call is rejected with `cases` at the `$abs`.
+  No value is forced, and `w` is inadmissible: no case gives it a value that fits.
+given: {x: [5]}
+resolved:
+  shapes:
+    x: [5]
+expect:
+  outcome: rejected
+  failures:                                   # both cases are taken, and they share no failure
+    - {check: cases, at: "accepts.x[0]"}
+  forced: {}
+  inadmissible: [w]                           # 9 and -1 both fail w's membership

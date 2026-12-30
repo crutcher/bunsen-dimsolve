@@ -1,0 +1,12 @@
+name: one_holds
+label: "Accepted: w is 1, since the other case's 7 is above 6"
+given: {x: [3]}
+resolved:
+  shapes:
+    x: [3]
+expect:
+  outcome: accepted
+  witness: {w: 1}
+  shapes:
+    x: [3]
+    y: [1]

@@ -1,0 +1,12 @@
+name: double_larger
+label: "Accepted: h is 3, and 2w is the larger, so w is 5"
+given: {x: [4, 10]}
+resolved:
+  shapes:
+    x: [4, 10]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 5}
+  shapes:
+    x: [4, 10]
+    y: [3]

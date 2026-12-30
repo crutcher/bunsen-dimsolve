@@ -1,0 +1,10 @@
+name: positive
+label: "Rejected: k is 2, and n could be 2 or -2"
+given: {x: [7]}
+resolved:
+  shapes:
+    x: [7]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "rules.r.$eq[1]"}

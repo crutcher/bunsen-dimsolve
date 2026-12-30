@@ -1,9 +1,12 @@
 name: logs
-label: Logs
+label: Logs, whose values are integers
 description: |
-  Logs. The exponent is the one integer n with c^n the value: by a base of 2,
-  of 1/2, whose logs are negative, and of 3, with no log of 6. A log of 1 is
-  0. A log's value is an integer, so the exponent's own membership holds.
+  `n` and `m` are integers, and `k` an integer of at least 0. Shape `x` gives 2 to the power `n`,
+  1/2 to the power `m`, and 3 to the power `k + 1`.
+
+  From L5, an exponent is solved by a log: the one integer exponent that gives the value. A base
+  must be positive and not 1, for there to be at most one. A base below 1 gives a negative log of a
+  value above 1, the log of 1 is 0, and a value that is no power of the base has no log.
 for_some:
   n: {domain: int}
   m: {domain: int}

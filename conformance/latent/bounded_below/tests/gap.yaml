@@ -1,0 +1,10 @@
+name: gap
+label: "Rejected: 12 is not 3h + 5w for any h and w of at least 1"
+given: {t: [12]}
+resolved:
+  shapes:
+    t: [12]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: let.s, value: 12}

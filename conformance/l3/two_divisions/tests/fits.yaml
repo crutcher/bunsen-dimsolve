@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: h is 10, and 11 is 4·2 + 3"
+given: {a: [2, 2, 2, 3]}
+resolved:
+  shapes:
+    a: [2, 2, 2, 3]
+expect:
+  outcome: accepted
+  witness: {h: 10}
+  shapes:
+    a: [2, 2, 2, 3]

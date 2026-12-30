@@ -1,0 +1,12 @@
+name: quotient_block
+label: A variable and its own quotient, solved together
+description: |
+  `h` is an integer. Shape `a` gives `h div 4 + 2h`, then `h div 4 + h`, then `h mod 4`.
+
+  The remainder comes from `a[2]`. `a[0]` then holds two unknowns, `h` and its quotient by 4, and so
+  does the division's equation, `h = 4·quotient + remainder`: L3 solves the two equations together,
+  as a block. `a[1]` is left as a check.
+for_some:
+  h: {domain: int}
+accepts:
+  a: [[$add, [$div, h, 4], [$mul, 2, h]], [$add, [$div, h, 4], h], [$mod, h, 4]]

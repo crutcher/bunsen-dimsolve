@@ -1,0 +1,12 @@
+name: negative_n
+label: "Rejected: a dim of -1"
+instance: one
+given: {m: [-1]}
+resolved:
+  instance: one
+  shapes:
+    m: [-1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.m[0]", value: -1}

@@ -1,12 +1,15 @@
 name: constant_guards
-label: A guard true of constants is left out of its piece's guards
+label: Guards that constants decide are dropped before the solve
 description: |
-  A guard true of constants is left out of its piece's guards. The $max's
-  first piece, 2, has the guards 2 >= 1, true of constants, and 2 >= v: its
-  case's when, and the determinacy condition of t in it, hold 2 >= v alone.
-  The piece 1 has the guard 1 > 2, false of constants, and is dropped.
-  - three: low (v = 1, w = 2) is in the piece 2; high (v = 4, w = 1) in v.
-  - zero: t = 0 fails the condition in both cases, and w is left free.
+  `t` is an integer parameter, and `v` and `w` are integers. Shape `x` gives `v` plus the max of 2,
+  1 and `v`; shape `y` gives `v + t·w`.
+
+  Each of the `$max`'s arguments is a piece, where it is the greatest. The piece 1 needs `1 > 2`,
+  false of constants, so it is dropped, with its case. The piece 2 needs `2 ≥ 1`, true of constants
+  and left out, and `2 ≥ v`. Two cases are left: `v + 2 = x[0]` where `2 ≥ v`, and `2v = x[0]` where
+  `v` is above 2 and 1. In both, `w` is solved by dividing by `t`, so `t ≠ 0` is a determinacy
+  condition in each, under that case's guards alone: the instance `zero` is unsolvable, with `w`
+  free.
 params:
   t: {domain: int}
 for_some:

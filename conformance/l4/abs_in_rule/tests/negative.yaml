@@ -1,0 +1,10 @@
+name: negative
+label: "Rejected: k is -2, and neither case's guard holds"
+given: {x: [3]}
+resolved:
+  shapes:
+    x: [3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: "rules.r.$eq[1]"}   # no case is taken: both cases' false guards, given once

@@ -1,0 +1,15 @@
+name: quotient_alone
+label: A quotient alone leaves a family of values, beyond L3
+description: |
+  `h` and `w` are integers. Shape `a` gives `h div 32`, and `w`.
+
+  The quotient alone doesn't say which of the 32 values of `h` with that quotient is meant: `h` and
+  the remainder are left with one equation between them. Only the remainder's range could narrow
+  them down, and L3 doesn't reason about ranges, so the contract is beyond profile, needing the
+  `propagate` extension. At L2, which doesn't open divisions, it is beyond profile too, needing L3.
+  To solve `h`, give it, or give its remainder as well.
+for_some:
+  h: {domain: int}
+  w: {domain: int}
+accepts:
+  a: [[$div, h, 32], w]

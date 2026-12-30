@@ -247,7 +247,7 @@ contract:
       needs: { level: "L2", extensions: ["latent"] },
       at: "for_some.z",
     });
-    // conformance/latent/bound.yaml: the rounds bind gh and gw, internal, so L1 solves it.
+    // conformance/latent/bound_internal/: the rounds bind gh and gw, internal, so L1 solves it.
     const bound = `
 contract:
   for_some: {b: {domain: int}, gh: {domain: int, ge: 1, witness: internal}, gw: {domain: int, ge: 1, witness: internal}}
@@ -627,7 +627,7 @@ describe("determine at L3", () => {
   });
 
   it("solves the variables first, and binds a quotient only by inversion or in a block, never by L0's rounds", () => {
-    // conformance/l3/ranges.yaml: half has the quotient alone on one side, but it binds it in the round of
+    // conformance/l3/division_ranges/: half has the quotient alone on one side, but it binds it in the round of
     // inversion, with the other parts; then L0 binds h, and inversion g.
     const text = `
 contract:
@@ -647,7 +647,7 @@ contract:
   });
 
   it("solves a variable and its quotient in one block, the variable first among its unknowns", () => {
-    // conformance/l3/block.yaml.
+    // conformance/l3/quotient_block/.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [[$add, [$div, h, 4], [$mul, 2, h]], [$add, [$div, h, 4], h], [$mod, h, 4]]}}`;
     expect(steps3(text)).toEqual([
       "1 remainder accepts.a[0].$add[0] accepts.a[2]",
@@ -673,7 +673,7 @@ instances: {i: {t: 4}}
   });
 
   it("is beyond L3, needing propagate, when the under-determined part holds a quotient or a remainder", () => {
-    // conformance/l3/stride.yaml, and a division in a yield alone, which is undetermined below L3.
+    // conformance/l3/quotient_alone/, and a division in a yield alone, which is undetermined below L3.
     const stride = resolvedCase(
       "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$div, h, 32], w]}}",
     ).system;
@@ -850,7 +850,7 @@ describe("determine at L4", () => {
     expect(cases4("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$max, h, 1]]}}")).toEqual([
       " | 0 h accepts.x[0]",
     ]);
-    // conformance/l4/lowest.yaml: h by inversion first, then the max, which reads only w.
+    // conformance/l4/inversion_before_split/: h by inversion first, then the max, which reads only w.
     const lowest = `contract: {for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}, accepts: {x: [[$add, h, 1], [$max, [$mul, 2, w], [$add, w, h]]]}}`;
     expect(cases4(lowest)).toEqual([
       "[$ge, [$mul, 2, w], [$add, w, h]] | 1 h accepts.x[0] | 2 w accepts.x[1]",
@@ -891,7 +891,8 @@ describe("determine at L4", () => {
   });
 
   it("splits a term in an equality rule, and through a sym", () => {
-    // conformance/l4/guards.yaml: k by inversion, then n by L0's round where the abs is n, by inversion where it is -n.
+    // conformance/l4/abs_in_rule/: k by inversion, then n by L0's round where the abs is n, by inversion where it
+    // is -n.
     const text = `contract: {for_some: {k: {domain: int}, n: {domain: int}}, rules: {r: [$eq, k, [$abs, n]]}, accepts: {x: [[$add, k, 5]]}}`;
     expect(cases4(text)).toEqual([
       "[$ge, n, 0] | 1 k accepts.x[0] | 2 n rules.r",
@@ -946,7 +947,7 @@ contract:
 
   it("decides the under-determined part before any split, and a case left with one is beyond profile, needing propagate", () => {
     const at = (text: string) => determine(resolvedCase(text).system, L4);
-    // conformance/levels/stuck.yaml and l4/free.yaml.
+    // conformance/levels/stuck.yaml and l4/unread_variable/.
     expect(at("contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$max, h, w]]}}")).toEqual({
       outcome: "undetermined",
       free: ["h", "w"],
@@ -954,7 +955,7 @@ contract:
     expect(
       at("contract: {for_some: {h: {domain: int}, w: {domain: int, witness: public}}, accepts: {x: [[$abs, h]]}}"),
     ).toEqual({ outcome: "undetermined", free: ["w"] });
-    // conformance/l4/open.yaml: where [$lt, h, 1], the max is 1, and reads nothing.
+    // conformance/l4/case_left_open/: where [$lt, h, 1], the max is 1, and reads nothing.
     expect(at("contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [[$max, h, 1]]}}")).toMatchObject({
       outcome: "beyond_profile",
       needs: { extensions: ["propagate"] },
@@ -1089,7 +1090,7 @@ describe("determine at L5", () => {
   });
 
   it("never defines an unknown by a requirement that fails of a constant: an even root of no sign, a log of base 1", () => {
-    // conformance/l5/unsigned.yaml: the exponent 2 fails {domain: int, mod: 2, rem: 1}.
+    // conformance/l5/unsigned_square/: the exponent 2 fails {domain: int, mod: 2, rem: 1}.
     expect(determine(resolvedCase(POWERS("{domain: int}")).system, L5)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L5", extensions: ["monomial"] },
@@ -1110,7 +1111,7 @@ describe("determine at L5", () => {
   });
 
   it("publishes a requirement over parameters as a determinacy condition, with its membership", () => {
-    // conformance/l5/parameters.yaml.
+    // conformance/l5/parameter_powers/.
     const text = `
 contract:
   params: {k: {domain: int}, c: {domain: rat}}
@@ -1198,7 +1199,7 @@ describe("determine with latent (spec/levels.md, latent)", () => {
   const G = "{domain: int, ge: 1, witness: internal}";
 
   it("seals one node a round, in the path order of the equations, and the rounds go on", () => {
-    // conformance/latent/term.yaml: the dim seals a term; the rule, then, a second.
+    // conformance/latent/sealed_term/: the dim seals a term; the rule, then, a second.
     const text = `
 contract:
   for_some: {b: {domain: int}, gh: {domain: rat, gt: 0, witness: internal}, gw: ${G}, gd: ${G}, ge: ${G}}
@@ -1243,7 +1244,7 @@ instances: {six: {n: 6}}
   });
 
   it("finds a choice of an internal variable's value exposed other than through a sealed node: undetermined", () => {
-    // conformance/latent/escape.yaml: z reads gh directly, and h is never bound.
+    // conformance/latent/exposed_internal/: z reads gh directly, and h is never bound.
     const text = `
 contract:
   for_some: {h: {domain: int}, gh: ${G}, gw: ${G}}

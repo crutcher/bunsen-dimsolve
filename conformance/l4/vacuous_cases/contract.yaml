@@ -1,15 +1,14 @@
 name: vacuous_cases
-label: Vacuity per case
+label: A case that no input can satisfy is dropped at instantiate
 description: |
-  Vacuity per case: a case whose quotient must be 0, with its numerator a
-  nonzero constant, holds for no input, and is dropped. With u = 0, the case
-  n > 0 needs 6/h = 0, and is dropped; the other needs 6/(h + 1) = -v.
-  - one (v = 1): instantiated, with the one case n <= 0, giving h = -7. A dim
-    is positive, so no call reaches it: pos, with n > 0, is rejected by that
-    case's guard, and neg and zero by the dim's membership.
-  - both (v = 0): both cases are dropped, and the instance is refused, as
-    vacuous, at the first case's quotient, rules.r.$eq[0].$if[1].
-  - none (u = 2): nothing is vacuous.
+  `u` and `v` are integer parameters. `n` is an integer, read from shape `m`, and `h` is a rational.
+  The rule `r` says that `6/h` where `n > 0`, and `6/(h + 1) + v` otherwise, is `u`.
+
+  With `u = 0`, the case `n > 0` needs `6/h = 0`, which no `h` gives: the case holds for no input,
+  and the instance drops it. When every case is dropped, no call could be accepted, and the instance
+  is refused as vacuous: `both`, with `v = 0`, is refused at the first case's quotient. `one`, with
+  `v = 1`, keeps the case `n ≤ 0`, where `h = -7`; but a dim is at least 1, so no call reaches it.
+  `none`, with `u = 2`, drops nothing.
 params:
   u: {domain: int}
   v: {domain: int}

@@ -1,12 +1,11 @@
 name: cases_parting
-label: A cases failure parts at the first split where the taken cases' pieces differ
+label: A rejection names the split where the cases taken part
 description: |
-  A cases failure parts at the first split where the taken cases' pieces
-  differ. The $if's then piece gives w = -97, whose guard w > 10 is false:
-  not taken. The else piece splits on the $abs, giving w = 7 and w = 1, both
-  taken, and both failing w's membership with different values. The taken
-  cases part at the $abs, not at the $if, so the failure is cases at
-  accepts.x[0].$if[2], with w inadmissible.
+  `w` is an integer from 8 to 9. Shape `x` gives `w + 100` where `w > 10`, and `|w - 4|` otherwise.
+
+  The `$if` is split, and its else piece is split again at the `$abs`, which gives three cases. When
+  no case holds and they fail differently, the call is rejected with `cases` at a piecewise term:
+  the first split where the cases taken choose different pieces. Cases not taken don't count.
 for_some:
   w: {domain: int, ge: 8, le: 9}
 accepts:

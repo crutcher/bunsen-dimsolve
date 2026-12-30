@@ -1,0 +1,20 @@
+name: sealed_term
+label: Sealed products written in a dim and in a rule
+description: |
+  `b` is an integer. `gh` is an internal positive rational, and `gw`, `gd` and `ge` are internal
+  integers of at least 1. Shape `t` gives `b`, then `gh·gw`, and the rule `half` says `gd·ge = b/2`.
+
+  A sealed node need not be a `let`: `t[1]` seals the term `gh·gw` written in it, and `half` seals
+  `gd·ge`. Each existence condition is at its term. `gh` is rational, so `gh·gw` takes every
+  positive rational, and `t[1]` need only be positive. `gd·ge` is a product of integers, so `b/2`
+  must be an integer of at least 1.
+for_some:
+  b: {domain: int}
+  gh: {domain: rat, gt: 0, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+  gd: {domain: int, ge: 1, witness: internal}
+  ge: {domain: int, ge: 1, witness: internal}
+rules:
+  half: [$eq, [$mul, gd, ge], [$ratio, b, 2]]
+accepts:
+  t: [b, [$mul, gh, gw]]

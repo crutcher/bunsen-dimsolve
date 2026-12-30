@@ -1,0 +1,12 @@
+name: positive_n
+label: "Rejected: n is 1, but the one case left needs n ≤ 0"
+instance: one
+given: {m: [1]}
+resolved:
+  instance: one
+  shapes:
+    m: [1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: "rules.r.$eq[0]"}

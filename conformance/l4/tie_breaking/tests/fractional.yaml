@@ -1,0 +1,10 @@
+name: fractional
+label: "Rejected: the one case taken gives v = 7/2"
+given: {x: [7, 7]}
+resolved:
+  shapes:
+    x: [7, 7]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.v, value: "7/2"}

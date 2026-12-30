@@ -1,0 +1,12 @@
+name: one_reached
+label: "Rejected: with t = 0, h is 4, and y[0] divides by 0"
+instance: zero
+given: {x: [4]}
+resolved:
+  instance: zero
+  shapes:
+    x: [4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "yields.y[0].$if[1].$div[1]", value: 0}

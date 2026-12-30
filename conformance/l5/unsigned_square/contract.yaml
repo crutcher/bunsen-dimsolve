@@ -1,0 +1,12 @@
+name: unsigned_square
+label: A square whose base has no known sign, beyond L5
+description: |
+  `h` is an integer, and shape `a` gives `h²`.
+
+  `h`'s membership allows both signs, so `a[0]` has two candidates for `h`, and nothing picks one:
+  without a known sign, an even power never defines its base. The contract is beyond profile at L5.
+  Declaring `h ≥ 0`, or `h ≤ 0`, makes it solvable.
+for_some:
+  h: {domain: int}
+accepts:
+  a: [[$pow, h, 2]]

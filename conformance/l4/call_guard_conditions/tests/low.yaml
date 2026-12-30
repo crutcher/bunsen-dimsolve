@@ -1,9 +1,0 @@
-name: low
-label: low
-instance: zero
-given: {m: [1], a: [4]}
-resolved:
-  instance: zero
-  shapes:
-    m: [1]
-    a: [4]

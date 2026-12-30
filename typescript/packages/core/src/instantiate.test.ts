@@ -316,7 +316,7 @@ describe("instantiate at L5", () => {
   const at = (t: ProcessTemplate, values: Record<string, bigint>) =>
     instantiate(t, new Map(Object.entries(values).map(([k, v]) => [k, Rat.of(v)])));
 
-  // conformance/l5/parameters.yaml: h's sign is known, so k must be nonzero; w's isn't, so k must be odd; c must be
+  // conformance/l5/parameter_powers/: h's sign is known, so k must be nonzero; w's isn't, so k must be odd; c must be
   // positive and not 1.
   const POWERS = compile(
     resolvedCase(`

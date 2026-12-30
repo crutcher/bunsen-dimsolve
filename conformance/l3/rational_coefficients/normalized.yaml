@@ -1,0 +1,27 @@
+contract:
+  name: rational_coefficients
+  label: "Coefficients that are rational functions of the parameters, beyond L3"
+  description: |
+    `k` and `s` are integer parameters. `a` is a rational, `b` an integer, and `c` an integer of at
+    least 1. Shape `x` gives the quotient plus the remainder of `c + a` by 3; `b` plus the floor of
+    `s·b`; the quotient of `c + a` by 3 alone; and the remainder of `-(a - b)/(k + 1)` by 1. The rule
+    `r1` sets `a` to the ceiling of `2c/k`, and the yield `y` reads `a mod 2` and `b div 3`.
+
+    Solving it eliminates over coefficients such as `s`, `1/(k + 1)` and `2/k`, which are known only
+    once an instance fixes the parameters, so they are kept as rational functions, in lowest terms.
+    After the elimination, the shapes still leave some quotients and remainders open, so the contract
+    is beyond profile at L3, needing `propagate`. The instance `i` is instantiated.
+  params:
+    k: {domain: int}
+    s: {domain: int}
+  for_some:
+    a: {domain: rat}
+    b: {domain: int}
+    c: {domain: int, ge: 1}
+  rules: {r1: [$eq, a, [$ceil, [$ratio, [$mul, 2, c], k]]]}
+  accepts:
+    x: [[$add, [$div, [$add, c, a], 3], [$mod, [$add, c, a], 3]], [$add, b, [$floor, [$mul, s, b]]], [$div, [$add, c, a], 3], [$mod, [$neg, [$ratio, [$sub, a, b], [$add, k, 1]]], 1]]
+  yields:
+    y: [[$add, [$mod, a, 2], [$div, b, 3], 1]]
+instances:
+  i: {k: 3, s: 2}

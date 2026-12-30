@@ -1,0 +1,10 @@
+name: even_exponent
+label: "Rejected: an exponent of 2 can't give w, whose sign isn't known"
+given: {x: [2, 2, 4, 16]}
+resolved:
+  shapes:
+    x: [2, 2, 4, 16]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.x[2].$pow[1]", value: 2}

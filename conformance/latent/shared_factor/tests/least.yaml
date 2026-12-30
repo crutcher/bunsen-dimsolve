@@ -1,0 +1,11 @@
+name: least
+label: "Accepted: 11, the least value"
+given: {t: [11]}
+resolved:
+  shapes:
+    t: [11]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    t: [11]

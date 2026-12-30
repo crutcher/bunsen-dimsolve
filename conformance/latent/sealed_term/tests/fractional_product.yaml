@@ -1,0 +1,10 @@
+name: fractional_product
+label: "Rejected: b/2 is 7/2, which no product of integers gives"
+given: {t: [7, 5]}
+resolved:
+  shapes:
+    t: [7, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "rules.half.$eq[0]", value: "7/2"}

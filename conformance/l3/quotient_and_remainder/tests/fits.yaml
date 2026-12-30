@@ -1,0 +1,14 @@
+name: fits
+label: "Accepted: 4 tiles of 8, and 3 over, make h 35"
+instance: base
+given: {a: [3, 4]}
+resolved:
+  instance: base
+  shapes:
+    a: [3, 4]
+expect:
+  outcome: accepted
+  witness: {h: 35}
+  shapes:
+    a: [3, 4]
+    y: [34]

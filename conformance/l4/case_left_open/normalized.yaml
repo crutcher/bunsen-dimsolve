@@ -1,0 +1,15 @@
+contract:
+  name: case_left_open
+  label: "A case that leaves its variable open, beyond L4"
+  description: |
+    `h` is an integer of at least 1, and shape `x` gives the max of `h` and 1.
+
+    Split, the `$max` gives two cases. Where `h ≥ 1`, `h = x[0]`. Where `h < 1`, the max is the
+    constant 1, which says nothing of `h`: that case leaves `h` open. Only `h`'s lower bound shows
+    that the case has no value at all, and L4 doesn't reason about bounds, so the contract is beyond
+    profile, needing the `propagate` extension. Since `h ≥ 1` already, writing `h` alone avoids the
+    `$max`.
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$max, h, 1]]

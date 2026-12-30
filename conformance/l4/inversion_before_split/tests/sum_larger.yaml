@@ -1,0 +1,12 @@
+name: sum_larger
+label: "Accepted: h is 3, and w + h is the larger, so w is 2"
+given: {x: [4, 5]}
+resolved:
+  shapes:
+    x: [4, 5]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 2}
+  shapes:
+    x: [4, 5]
+    y: [2]

@@ -1,0 +1,10 @@
+name: even
+label: "Rejected: 12 is even"
+given: {t: [12]}
+resolved:
+  shapes:
+    t: [12]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: let.s, value: 12}

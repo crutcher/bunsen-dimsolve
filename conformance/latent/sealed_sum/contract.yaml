@@ -1,0 +1,15 @@
+name: sealed_sum
+label: A sum of internal variables, sealed
+description: |
+  `gh` and `gw` are internal integers of at least 1, `s` is their sum, and shape `t` gives `s`.
+
+  `t[0]` seals `s`, a sealed affine node: a sum of internal variables with constant coefficients.
+  Each variable is at least 1, with no upper bound, so `s` takes every integer from 2 up, and
+  requires that. Without `latent`, the contract is beyond profile, even at L5, at `gh`.
+for_some:
+  gh: {domain: int, ge: 1, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+let:
+  s: [$add, gh, gw]
+accepts:
+  t: [s]

@@ -1,13 +1,15 @@
 name: guarded_block
-label: A block condition with no value at instantiate is passed over
+label: A block under a guard, whose condition may have no value
 description: |
-  A block condition with no value at instantiate is passed over. In the case
-  n > 1, a₀ is h + w/d: a block in h and w whose determinant, -(d + 1)/d,
-  reads only d, so it is a block condition under that case's guard. Its
-  divisor's requirement, d ≠ 0, is guarded by n > 1, so it is a call
-  requirement. Under d = 0 the determinant has no value: the instance is
-  instantiated, small takes the other case and is accepted, and big fails
-  the divisor's requirement at the call.
+  `d` is an integer parameter. `n` is an integer, and `h` and `w` are rationals. Shape `m` gives
+  `n`. Shape `a` gives `h + w/d` where `n > 1`, and `h + w` otherwise, then `h - w`.
+
+  In each case, `a`'s two dims are a block, two linear equations in `h` and `w` solved together.
+  Where `n > 1`, the block is singular when `d = -1`, so it has a block condition, under the guard
+  `n > 1`, checked per instance. `w/d` also needs `d ≠ 0`, but only where `n > 1`, which the call
+  decides. With `d = 0`, the block condition has no value at all: it is passed over, and the
+  instance is instantiated. A call with `n = 1` then takes the other case, and one with `n > 1`
+  fails on `1/d`.
 params:
   d: {domain: int}
 for_some:

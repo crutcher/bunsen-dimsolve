@@ -1,0 +1,11 @@
+name: two_hold
+label: "Rejected: w = 7, g = 2 and w = 1, g = 8 both fit"
+given: {x: [3], y: [9]}
+resolved:
+  shapes:
+    x: [3]
+    y: [9]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[0]"}

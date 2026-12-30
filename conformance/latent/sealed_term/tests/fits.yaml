@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: b is 8, and 5 and 4 are both products"
+given: {t: [8, 5]}
+resolved:
+  shapes:
+    t: [8, 5]
+expect:
+  outcome: accepted
+  witness: {b: 8}
+  shapes:
+    t: [8, 5]

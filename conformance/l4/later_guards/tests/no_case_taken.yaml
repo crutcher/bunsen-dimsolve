@@ -1,0 +1,15 @@
+name: no_case_taken
+label: "Rejected: no case is taken, as each fails its abs guard"
+description: |
+  `x[0] = 5` needs `|max(w, 10 - w) - 4| = -5`. Where the `$abs` is its argument and the `$max` is
+  `10 - w`, `w = 11`, and the `$abs`'s guard reads `(10 - w) - 4 ≥ 0`, which is `-5 ≥ 0`: false,
+  though evaluated forward, `max(11, -1) - 4` is 7. Every case fails its `$abs` guard, so the call
+  is rejected with `rule` at the `$abs`.
+given: {x: [5]}
+resolved:
+  shapes:
+    x: [5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: "accepts.x[0].$add[0]"}

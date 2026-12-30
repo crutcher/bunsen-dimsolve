@@ -1,0 +1,10 @@
+name: inconsistent
+label: "Rejected: h is 11, but 4·2 + 1 is not 12"
+given: {a: [2, 3, 2, 1]}
+resolved:
+  shapes:
+    a: [2, 3, 2, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.a[2].$div[0]", value: 12}

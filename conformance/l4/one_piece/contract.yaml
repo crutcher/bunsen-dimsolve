@@ -1,11 +1,12 @@
 name: one_piece
-label: "When the guards false of constants leave one piece, there is no split"
+label: An if that constants decide is no split
 description: |
-  When the guards false of constants leave one piece, there is no split: the
-  $if over 2 > 1 is its then piece, the one case has no when, and the
-  determinacy condition of t has none either.
-  - three: one gives w = 2.
-  - zero: t = 0 fails the condition, and w is left free.
+  `t` is an integer parameter, and `w` is an integer. Shape `x` gives `t·w` where `2 > 1`, and `w`
+  otherwise.
+
+  `2 > 1` is true of constants, so the else piece is dropped, and one piece is left: the `$if` is
+  `t·w`, and nothing is split. The one case has no guards, and neither does the determinacy
+  condition `t ≠ 0` for solving `w`: the instance `zero` is unsolvable, with `w` free.
 params:
   t: {domain: int}
 for_some:

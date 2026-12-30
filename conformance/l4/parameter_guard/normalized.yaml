@@ -1,0 +1,22 @@
+contract:
+  name: parameter_guard
+  label: "An if over a parameter, decided per instance"
+  description: |
+    `pad` is a parameter of at least 0, and `s` an integer parameter. `h` is an integer of at least 1.
+    Shape `x` gives `h + pad` where `pad > 0`, and `s·h` otherwise.
+
+    The `$if`'s condition reads only a parameter, so each instance keeps one case and drops the other.
+    Where `pad ≤ 0`, `h` is solved by dividing by `s`, which needs `s ≠ 0`: a determinacy condition,
+    under that case's guard, checked per instance. `flat`, with `pad` and `s` both 0, is unsolvable,
+    with `h` free. `padded`, whose `s` is 0 too, never divides by it, and is instantiated.
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$if, [$gt, pad, 0], [$add, h, pad], [$mul, s, h]]]
+instances:
+  padded: {pad: 2, s: 0}
+  scaled: {pad: 0, s: 3}
+  flat: {pad: 0, s: 0}

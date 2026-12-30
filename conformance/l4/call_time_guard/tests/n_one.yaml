@@ -1,0 +1,9 @@
+name: n_one
+label: "Not run: the instance is unsolvable, though n = 1 avoids t"
+instance: zero
+given: {m: [1], a: [4]}
+resolved:
+  instance: zero
+  shapes:
+    m: [1]
+    a: [4]

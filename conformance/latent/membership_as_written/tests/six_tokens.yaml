@@ -1,0 +1,6 @@
+name: six_tokens
+label: "Not run: the contract is beyond profile"
+given: {t: [2, 6]}
+resolved:
+  shapes:
+    t: [2, 6]

@@ -1,0 +1,17 @@
+name: call_time_powers
+label: Exponents and bases read at the call
+description: |
+  `k`, `c`, `w` and `n` are integers. Shape `x` gives `k`, `c`, `w` to the power `k`, and `c` to the
+  power `n`.
+
+  `k` and `c` are read directly, then `w` by a root and `n` by a log. What each inversion needs is
+  checked at the call, against the values given: `w`'s sign isn't known, so its exponent `k` must be
+  odd, and `c`, a log's base, must be positive and not 1. A failure is reported at the exponent or
+  the base, with its value.
+for_some:
+  k: {domain: int}
+  c: {domain: int}
+  w: {domain: int}
+  n: {domain: int}
+accepts:
+  x: [k, c, [$pow, w, k], [$pow, c, n]]

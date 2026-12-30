@@ -1,0 +1,17 @@
+contract:
+  name: abs_split
+  label: "An absolute value split into two cases"
+  description: |
+    `w` is an integer from 1 to 6. Shape `x` gives `|w - 4|`, and the yield `y` is `w`.
+
+    No level below L4 solves `w` from an absolute value. L4 splits the `$abs` into two cases: where
+    `w - 4 ≥ 0`, `w = x[0] + 4`, and where `w - 4 < 0`, `w = 4 - x[0]`. A call runs both. It is
+    accepted when one case holds and the other is refuted; when both hold, the shape doesn't say which
+    `w` is meant, and the call is rejected; when neither holds, it is rejected with what the cases
+    found.
+  for_some:
+    w: {domain: int, ge: 1, le: 6}
+  accepts:
+    x: [[$abs, [$sub, w, 4]]]
+  yields:
+    y: [w]

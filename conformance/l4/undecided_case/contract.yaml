@@ -1,0 +1,15 @@
+name: undecided_case
+label: A case that can't follow its way to a value blocks acceptance
+description: |
+  `c` is an integer, and `h` an integer of at least 1. Shape `x` gives `|c + 2|`, then `h` to the
+  power `c`, then `h·(c + 4) - 3c`.
+
+  The `$abs` is split, and each case gives `c`. Then `h` is solved: at L4 from `x[2]`, by dividing
+  by `c + 4`, and at L5 from `x[1]`, the power, which comes first. A case whose way to `h` fails, by
+  a zero factor at L4 or an exponent of 0 at L5, is undecided, not refuted: other values of `h` may
+  satisfy it. A case that holds is accepted only when every other case is refuted.
+for_some:
+  c: {domain: int}
+  h: {domain: int, ge: 1}
+accepts:
+  x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]

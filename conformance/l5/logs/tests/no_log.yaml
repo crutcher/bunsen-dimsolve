@@ -1,0 +1,10 @@
+name: no_log
+label: "Rejected: 6 is no power of 3"
+given: {x: [8, 4, 6]}
+resolved:
+  shapes:
+    x: [8, 4, 6]
+expect:
+  outcome: rejected
+  failures:
+    - {check: inverse, at: "accepts.x[2]", value: 6}

@@ -1,11 +1,16 @@
 contract:
   name: free_union
-  label: Free variables as the union over failing cases
+  label: "An unsolvable instance frees what every failing case frees"
   description: |
-    The free variables of an unsolvable instance are the union, over the cases
-    where a condition fails, of those each leaves free. With t = 0 and u = 1,
-    the case n > 0 leaves h free, through a, and the other leaves w free,
-    through b: free is [h, w]. With t = 2, every condition holds.
+    `t` and `u` are integer parameters. `n` is an integer, read from shape `m`, and `h` and `w` are
+    rationals. Shape `a` gives `t·h` where `n > 0`, and `u·h` otherwise; shape `b` gives `u·w` where
+    `n > 0`, and `t·w` otherwise.
+
+    Each case solves `h` and `w` by dividing by `t` or by `u`, so each has its own determinacy
+    conditions. With `t = 0` and `u = 1`, a case that takes `a`'s first piece can't solve `h`, and one
+    that takes `b`'s second can't solve `w`. The instance `tzero` is unsolvable, and its free
+    variables are those of every failing case together: `h` and `w`. With `t = 2`, the instance `ok`
+    is instantiated.
   params:
     t: {domain: int}
     u: {domain: int}

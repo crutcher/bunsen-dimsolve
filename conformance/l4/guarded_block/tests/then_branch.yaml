@@ -1,0 +1,15 @@
+name: then_branch
+label: "Accepted: with d = 2 and n = 2, h is 10/3 and w is 4/3"
+instance: two
+given: {m: [2], a: [4, 2]}
+resolved:
+  instance: two
+  shapes:
+    m: [2]
+    a: [4, 2]
+expect:
+  outcome: accepted
+  witness: {h: "10/3", n: 2, w: "4/3"}
+  shapes:
+    m: [2]
+    a: [4, 2]

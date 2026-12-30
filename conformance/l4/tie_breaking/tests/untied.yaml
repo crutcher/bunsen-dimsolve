@@ -1,0 +1,14 @@
+name: untied
+label: "Accepted: v is 5 by 2v, and u is 3 by u + 4"
+description: |
+  The other cases' values, `v = 7` and `u = 7/3`, fail their guards, so those cases are not taken,
+  and the fraction is never reported.
+given: {x: [10, 7]}
+resolved:
+  shapes:
+    x: [10, 7]
+expect:
+  outcome: accepted
+  witness: {u: 3, v: 5}                       # u = 7/3 where [$le, [$mul, 3, u], [$add, u, 4]]: not taken
+  shapes:
+    x: [10, 7]

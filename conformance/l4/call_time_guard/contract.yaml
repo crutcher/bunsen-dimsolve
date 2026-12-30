@@ -1,0 +1,18 @@
+name: call_time_guard
+label: A guard read at the call drops no case at instantiate
+description: |
+  `t` is an integer parameter. `n` is an integer, read from shape `m`, and `h` is a rational. Shape
+  `a` gives `t·h` where `n > 1`, and `h` otherwise.
+
+  Where `n > 1`, solving `h` divides by `t`, so `t ≠ 0` is a determinacy condition under that guard.
+  The guard reads `n`, which only a call gives, so instantiate can't drop the case, and checks its
+  condition. With `t = 0`, the instance is unsolvable, with `h` free, even for a call with `n = 1`,
+  which would never reach the product.
+params:
+  t: {domain: int}
+for_some:
+  n: {domain: int}
+  h: {domain: rat}
+accepts:
+  m: [n]
+  a: [[$if, [$gt, n, 1], [$mul, t, h], h]]

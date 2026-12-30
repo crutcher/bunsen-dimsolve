@@ -1,0 +1,10 @@
+name: zero_tokens
+label: "Rejected: tokens would be 0"
+given: {t: [3]}
+resolved:
+  shapes:
+    t: [3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: let.tokens, value: 0}

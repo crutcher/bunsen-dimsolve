@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: h is 9, and its quotient by 4 is 2"
+given: {a: [20, 11, 1]}
+resolved:
+  shapes:
+    a: [20, 11, 1]
+expect:
+  outcome: accepted
+  witness: {h: 9}
+  shapes:
+    a: [20, 11, 1]

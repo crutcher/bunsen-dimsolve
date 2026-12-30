@@ -1,0 +1,12 @@
+name: remainder_too_large
+label: "Rejected: a remainder of 8 is not below the tile, 8"
+instance: base
+given: {a: [8, 4]}
+resolved:
+  instance: base
+  shapes:
+    a: [8, 4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.a[0]", value: 8}

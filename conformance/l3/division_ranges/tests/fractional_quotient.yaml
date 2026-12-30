@@ -1,0 +1,11 @@
+name: fractional_quotient
+label: "Rejected: r is 3/2, which no quotient can be"
+given: {a: [3, 1], c: [2, 1]}
+resolved:
+  shapes:
+    a: [3, 1]
+    c: [2, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "rules.half.$eq[0]", value: "3/2"}

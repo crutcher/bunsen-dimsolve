@@ -1,23 +1,23 @@
-* [forward](forward/) - Piecewise terms over values already bound are evaluated forward, with no split
-* [split](split/) - levels.md's abs, split into two cases
-* [guards](guards/) - An abs in an equality rule, split after k is bound by inversion
-* [ties](ties/) - A max and a min of two multiples of a variable, each one-to-one
-* [parameters](parameters/) - An if over a parameter
-* [lowest](lowest/) - Lowest level first
-* [open](open/) - A case left under-determined
-* [free](free/) - A variable that no equation reads is undetermined, as at L3
-* [guarded_block](guarded_block/) - A block condition with no value at instantiate is passed over
-* [guarded_division](guarded_division/) - A division under an if
-* [undecided](undecided/) - A case that fails only by its way is undecided, not refuted, and a case that…
-* [undecided_none](undecided_none/) - When no case holds, an undecided case may still hold a solution its way didn't…
-* [undecided_zero](undecided_zero/) - A zero quotient over a zero numerator, undecided
-* [constant_guards](constant_guards/) - A guard true of constants is left out of its piece's guards
-* [one_piece](one_piece/) - When the guards false of constants leave one piece, there is no split
-* [cases_parting](cases_parting/) - A cases failure parts at the first split where the taken cases' pieces differ
-* [later_guards](later_guards/) - Guards read with later splits' pieces
-* [free_union](free_union/) - Free variables as the union over failing cases
-* [call_guard_conditions](call_guard_conditions/) - A guard over a call-time value drops no case at instantiate
-* [vacuous_cases](vacuous_cases/) - Vacuity per case
-* [vacuous_numerator](vacuous_numerator/) - A zero quotient over a call-time numerator doesn't drop its case
-* [internal_split](internal_split/) - Internal variables never hold back a split
-* [internal_gate](internal_gate/) - The under-determined part that decides whether to split is found with the…
+* [forward_evaluation](forward_evaluation/) - Piecewise terms over solved values are only checks
+* [abs_split](abs_split/) - An absolute value split into two cases
+* [tie_breaking](tie_breaking/) - A max and a min whose ties go to the first argument
+* [inversion_before_split](inversion_before_split/) - Inversion comes before any split
+* [abs_in_rule](abs_in_rule/) - An absolute value in a rule, split once its other side is known
+* [unread_variable](unread_variable/) - A variable nothing reads is undetermined, before any split
+* [case_left_open](case_left_open/) - A case that leaves its variable open, beyond L4
+* [parameter_guard](parameter_guard/) - An if over a parameter, decided per instance
+* [constant_guards](constant_guards/) - Guards that constants decide are dropped before the solve
+* [one_piece](one_piece/) - An if that constants decide is no split
+* [guarded_division](guarded_division/) - A division under an if is checked only where it is reached
+* [guarded_block](guarded_block/) - A block under a guard, whose condition may have no value
+* [call_time_guard](call_time_guard/) - A guard read at the call drops no case at instantiate
+* [free_union](free_union/) - An unsolvable instance frees what every failing case frees
+* [vacuous_cases](vacuous_cases/) - A case that no input can satisfy is dropped at instantiate
+* [vacuous_numerator](vacuous_numerator/) - A zero quotient over a numerator known at the call is left to the call
+* [undecided_case](undecided_case/) - A case that can't follow its way to a value blocks acceptance
+* [undecided_zero_quotient](undecided_zero_quotient/) - Zero over zero leaves a case undecided
+* [undecided_none_holds](undecided_none_holds/) - An undecided case keeps a variable from being ruled out
+* [cases_parting](cases_parting/) - A rejection names the split where the cases taken part
+* [later_guards](later_guards/) - A case's guards are read with its own later choices
+* [internal_split](internal_split/) - Internal variables don't hold back a split
+* [internal_gate](internal_gate/) - An internal variable doesn't count when deciding to split

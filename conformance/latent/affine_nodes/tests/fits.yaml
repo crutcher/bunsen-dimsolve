@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: h is 3 and w is 3, and 9 is odd"
+given: {x: [7, 5, 9]}
+resolved:
+  shapes:
+    x: [7, 5, 9]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    x: [7, 5, 9]
