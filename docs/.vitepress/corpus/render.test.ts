@@ -82,6 +82,14 @@ describe("a group's README on the site", () => {
     assert.throws(() => groupPage(inline.g, inline.corpus), /alone on its line/);
   });
 
+  it("leaves code as written: a code span, and a fenced block", () => {
+    const { corpus, g } = corpusWith('Write `[label](case/ "embed")` alone, as [a](a/).\n\n```md\n[x](a/ "embed")\n```\n');
+    assert.equal(
+      readmeOnSite(g, corpus).markdown,
+      'Write `[label](case/ "embed")` alone, as [a](/reference/corpus/g/a).\n\n```md\n[x](a/ "embed")\n```',
+    );
+  });
+
   it("lists a group's cases where it has no README", () => {
     const { corpus } = corpusWith("");
     const h = corpus.groups[1] as CorpusGroup;

@@ -1,7 +1,6 @@
 /**
- * The generated pages' Markdown, from the corpus (corpus.ts) and the guide's template (guide.ts): a page per case,
- * a page per group, which shows its README with the cases it embeds, then its other entries, and a page per chapter
- * of the guide, with the guide's contents. The dynamic routes under `reference/corpus/` and `guide/` give it to
+ * The generated pages' Markdown, from the corpus (corpus.ts): a page per case, and a page per group, which shows its
+ * README with the cases it embeds, then its other entries. The dynamic routes under `reference/corpus/` give it to
  * VitePress, which renders it as any page.
  *
  * Each page's body is in a `v-pre` container, so that no text of the corpus is read as a Vue template.
@@ -9,12 +8,9 @@
  * @module
  */
 import { type Claim, type Corpus, type CorpusCase, type CorpusGroup, type CorpusTest, REPO } from "./corpus.ts";
-import type { GuideChapter, GuideEntry } from "./guide.ts";
 
 /** Where the corpus's pages are, under the site's base. */
 export const CORPUS_BASE = "/reference/corpus/";
-/** Where the guide's pages are, under the site's base. */
-export const GUIDE_BASE = "/guide/";
 
 /** A case's page. */
 export const casePath = (id: string): string => `${CORPUS_BASE}${id}`;
@@ -24,8 +20,6 @@ export const groupPath = (name: string): string => `${CORPUS_BASE}${name}`;
 export const PLAYGROUND = "/playground/";
 /** The playground, with the case `id` loaded. */
 export const playgroundPath = (id: string): string => `${PLAYGROUND}?case=${encodeURIComponent(id)}`;
-/** A chapter's page. */
-export const chapterPath = (id: string): string => `${GUIDE_BASE}${id}`;
 
 /** A fenced code block, its fence longer than any run of backticks in the text. */
 function fence(text: string, lang: string, indent = ""): string {
@@ -96,10 +90,13 @@ interface CaseView {
   readonly at: string | undefined;
 }
 
-/** The case's contract, instances and tests, with sections at `level`, or as labelled paragraphs where it is 0. */
-function caseParts(c: CorpusCase, view: CaseView, level: number): string[] {
+/**
+ * The case's contract, instances and tests, with sections at `level`, or as labelled paragraphs where it is 0, and
+ * each test headed at `testLevel`.
+ */
+function caseParts(c: CorpusCase, view: CaseView, level: number, testLevel = level + 1): string[] {
   const section = (title: string) => (level === 0 ? `**${title}**` : `${"#".repeat(level)} ${title}`);
-  const testHeading = level === 0 ? "###" : "#".repeat(level + 1);
+  const testHeading = "#".repeat(testLevel);
   const out: string[] = [];
   if (c.description !== undefined) out.push(c.description.trim());
   out.push(verdicts(c, view.at));
@@ -177,23 +174,34 @@ const EMBED = /^\[([^\]]*)\]\(([^)\s]+) "embed"\)$/;
 export function readmeOnSite(g: CorpusGroup, corpus: Corpus): { markdown: string; embedded: Set<string> } {
   const where = ["conformance", ...(g.name === "" ? [] : [g.name]), "README.md"].join("/");
   const embedded = new Set<string>();
+  // Outside code: a link's target, as the site gives it, and an embed found where it isn't alone.
+  const prose = (text: string, line: string): string => {
+    if (/\]\([^)\s]+ "embed"\)/.test(text)) throw new Error(`${where}: an embed must be alone on its line: ${line}`);
+    return text.replace(/\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (whole, t: string, title: string | undefined) => {
+      if (/^([a-z]+:|#|\/)/i.test(t)) return whole;
+      const to = linkTarget(t, g.name, corpus);
+      const href = to.kind === "case" ? casePath(to.case.id) : to.kind === "group" ? groupPath(to.group.name) : to.url;
+      return `](${href}${title ?? ""})`;
+    });
+  };
+  let fenced = false;
   const lines = (g.readme ?? "").split("\n").map((line) => {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced || /^\s*(```|~~~)/.test(line)) return line;
     const m = EMBED.exec(line.trim());
     if (m === null) {
-      if (/\]\([^)\s]+ "embed"\)/.test(line)) throw new Error(`${where}: an embed must be alone on its line: ${line}`);
-      return line.replace(/\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (whole, t: string, title: string | undefined) => {
-        if (/^([a-z]+:|#|\/)/i.test(t)) return whole;
-        const to = linkTarget(t, g.name, corpus);
-        const href = to.kind === "case" ? casePath(to.case.id) : to.kind === "group" ? groupPath(to.group.name) : to.url;
-        return `](${href}${title ?? ""})`;
-      });
+      // Code spans are kept as written: the text between them is prose.
+      return line
+        .split(/(`+[^`]*`+)/)
+        .map((part, i) => (i % 2 === 1 ? part : prose(part, line)))
+        .join("");
     }
     const to = linkTarget(m[2] as string, g.name, corpus);
     if (to.kind !== "case") throw new Error(`${where}: the embed ${m[2]} names no case`);
     embedded.add(to.case.id);
     return [
       `### [${m[1] === "" ? to.case.label : m[1]}](${casePath(to.case.id)})`,
-      ...caseParts(to.case, { tests: undefined, at: undefined }, 0),
+      ...caseParts(to.case, { tests: undefined, at: undefined }, 0, 4),
       `[Open it in the playground](${playgroundPath(to.case.id)}).`,
     ].join("\n\n");
   });
@@ -218,33 +226,4 @@ export function groupPage(g: CorpusGroup, corpus: Corpus): string {
       rest.map((c) => `- [${code(c.name)}](${casePath(c.id)}): ${c.label}`).join("\n"),
     );
   return page(out);
-}
-
-function entryPage(e: GuideEntry, corpus: Corpus): string[] {
-  const c = corpus.cases.get(e.case) as CorpusCase;
-  const at = e.at === undefined ? "" : `, at ${e.at}`;
-  const some =
-    e.tests === undefined || e.tests.length === c.tests.length
-      ? ""
-      : `, ${e.tests.length} of its ${c.tests.length} tests`;
-  const from = `From the case [${code(c.id)}](${casePath(c.id)})${at}${some}.`;
-  return [`## ${c.label}`, from, ...caseParts(c, { tests: e.tests, at: e.at }, 0)];
-}
-
-/** A chapter of the guide: its title, its introduction, and each case it shows, with the tests it selects. */
-export function chapterPage(ch: GuideChapter, corpus: Corpus): string {
-  return page([
-    `# ${ch.title}`,
-    ...(ch.intro === undefined ? [] : [ch.intro.trim()]),
-    ...ch.cases.flatMap((e) => entryPage(e, corpus)),
-  ]);
-}
-
-/** The guide's contents: its chapters, in order. */
-export function guidePage(chapters: readonly GuideChapter[]): string {
-  return page([
-    "# The guide",
-    "The guide's chapters, each a page of cases from the corpus, with the tests that show the point.",
-    chapters.map((ch, i) => `${i + 1}. [${ch.title}](${chapterPath(ch.id)})`).join("\n"),
-  ]);
 }

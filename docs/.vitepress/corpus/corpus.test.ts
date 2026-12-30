@@ -6,8 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
 import { absoluteLinks, compareText, corpus, loadCorpus, readIndex, readmeBody } from "./corpus.ts";
-import { casePage, chapterPage } from "./render.ts";
-import { guide } from "./site.ts";
+import { casePage, groupPage } from "./render.ts";
 import { verdict } from "./verdict.ts";
 import { onlyKeys, topBlocks, withoutKeys } from "./yamltext.ts";
 
@@ -52,10 +51,8 @@ describe("the corpus", () => {
     for (const k of c.cases.values()) assert.ok(casePage(k).startsWith(`::: v-pre\n\n# ${k.label}\n`), k.id);
   });
 
-  it("reads the site's guide, and writes its chapters", () => {
-    const chapters = guide();
-    assert.ok(chapters.length > 0);
-    for (const ch of chapters) assert.ok(chapterPage(ch, c).includes(`# ${ch.title}`));
+  it("writes a page for every group, each embed of its README a case", () => {
+    for (const g of [c.root, ...c.groups]) assert.ok(groupPage(g, c).startsWith(`::: v-pre\n\n# ${g.title}\n`), g.name);
   });
 });
 

@@ -1,31 +1,26 @@
 import { fileURLToPath } from "node:url";
 import { type DefaultTheme, defineConfig } from "vitepress";
 import { REPO as repo } from "./corpus/corpus.ts";
-import { corpusSidebar, guideSidebar } from "./corpus/site.ts";
+import { corpusSidebar } from "./corpus/site.ts";
 
-/** The site's own pages, and the guide's chapters, generated from guide.yaml. */
+/** The site's own pages, and the corpus's groups that teach each level. */
 const sidebar: DefaultTheme.SidebarItem[] = [
   {
     text: "Getting started",
     items: [{ text: "What caliper-contracts does", link: "/getting-started/" }],
   },
   {
-    text: "Concepts",
-    items: [{ text: "Stages and outcomes", link: "/concepts/" }],
-  },
-  guideSidebar(),
-  {
     text: "Writing contracts",
     items: [
       { text: "Which contracts solve", link: "/writing-contracts/" },
-      { text: "L0: read and check", link: "/writing-contracts/l0" },
-      { text: "L1: one at a time", link: "/writing-contracts/l1" },
-      { text: "L2: linear systems", link: "/writing-contracts/l2" },
-      { text: "L3: division with remainder", link: "/writing-contracts/l3" },
-      { text: "L4: cases", link: "/writing-contracts/l4" },
-      { text: "L5: roots and logs", link: "/writing-contracts/l5" },
-      { text: "What no level solves", link: "/writing-contracts/no-level" },
-      { text: "Extensions", link: "/writing-contracts/extensions" },
+      { text: "L0: read and check", link: "/reference/corpus/levels/l0" },
+      { text: "L1: one at a time", link: "/reference/corpus/levels/l1" },
+      { text: "L2: linear systems", link: "/reference/corpus/levels/l2" },
+      { text: "L3: division with remainder", link: "/reference/corpus/levels/l3" },
+      { text: "L4: cases", link: "/reference/corpus/levels/l4" },
+      { text: "L5: roots and logs", link: "/reference/corpus/levels/l5" },
+      { text: "What no level solves", link: "/reference/corpus/levels" },
+      { text: "Extensions", link: "/reference/corpus/extensions" },
       { text: "Costs and habits", link: "/writing-contracts/costs" },
     ],
   },
@@ -56,7 +51,6 @@ export default defineConfig({
   lastUpdated: false,
   themeConfig: {
     nav: [
-      { text: "Guide", link: "/guide/" },
       { text: "Writing contracts", link: "/writing-contracts/" },
       { text: "Corpus", link: "/reference/corpus/" },
       { text: "Playground", link: "/playground/" },

@@ -52,13 +52,13 @@ links to its own page in [the corpus](/reference/corpus/), with every test at ea
 ## A quick test: take the first question that's yes
 
 Ask these for each unknown, in order, at the first place the solver can reach it. The contract needs the highest
-level any of its unknowns needs. If none is yes for some unknown, read [What no level solves](./no-level).
+level any of its unknowns needs. If none is yes for some unknown, read [What no level solves](/reference/corpus/levels).
 
 | | Question | Level |
 |----|----|----|
-| 1 | Does it stand alone in some dim? | [L0](./l0) |
-| 2 | Does it appear once in some dim, where all else is known? | [L1](./l1) |
-| 3 | Is it tangled with other unknowns, but only linearly? | [L2](./l2) |
-| 4 | Is it under `$div`, `$mod`, `$floor` or `$ceil` by a known divisor? | [L3](./l3) |
-| 5 | Is it under `$min`, `$max`, `$abs` or `$if`? | [L4](./l4) |
-| 6 | Is it under `$pow`? | [L5](./l5) |
+| 1 | Does it stand alone in some dim? | [L0](/reference/corpus/levels/l0) |
+| 2 | Does it appear once in some dim, where all else is known? | [L1](/reference/corpus/levels/l1) |
+| 3 | Is it tangled with other unknowns, but only linearly? | [L2](/reference/corpus/levels/l2) |
+| 4 | Is it under `$div`, `$mod`, `$floor` or `$ceil` by a known divisor? | [L3](/reference/corpus/levels/l3) |
+| 5 | Is it under `$min`, `$max`, `$abs` or `$if`? | [L4](/reference/corpus/levels/l4) |
+| 6 | Is it under `$pow`? | [L5](/reference/corpus/levels/l5) |

@@ -16,6 +16,11 @@ groups nest at most two deep. Each group has an `index.yaml`: its `title`, one l
 of its cases and groups, each once, in a reader's order. Its `README.md`, optional, says what the group is for; a
 runner doesn't read it. Groups are for a reader alone: nothing a case means depends on the group it is in.
 
+A README places a case with a link alone on its line, titled `embed`: `[label](case/ "embed")`, or `[](case/ "embed")`
+for the case's own label. On GitHub it is a link; on the [docs site](https://zspacelabs.ai/caliper-contracts/), the
+case itself, shown whole, and the docs build fails on an embed that names no case. A group's page lists the cases its
+README doesn't place after its text.
+
 Each case is a folder named by its contract's `name`, and identified by its path, such as `levels/l0/rounds`:
 
 | Path | Written by | What |
@@ -48,10 +53,11 @@ profile order: by level, then by extensions, fewer first.
 **A result is the reference's.** It holds the reference's outcomes, its reports, and pruning's marks in the complete
 template, so one set of files serves every implementation, whatever it guarantees.
 
-The groups, in [`index.yaml`](index.yaml)'s order, each with its own `README.md`: [`examples/`](examples/), the spec's
-examples, with [`examples/tensors/`](examples/tensors/); [`docs/`](docs/); [`stages/`](stages/), what read, resolve and
-instantiate keep and refuse; [`levels/`](levels/), with a group per level, [`levels/l0/`](levels/l0/) to
-[`levels/l5/`](levels/l5/); and [`extensions/`](extensions/), with [`extensions/latent/`](extensions/latent/).
+The groups, in [`index.yaml`](index.yaml)'s order, each with its own `README.md`: [`examples/`](examples/), with tensor
+operations in [`examples/tensors/`](examples/tensors/); [`stages/`](stages/), what read, resolve and instantiate keep
+and refuse; [`levels/`](levels/), with a group per level, [`levels/l0/`](levels/l0/) to [`levels/l5/`](levels/l5/), each
+opening with the spec's example of what its level adds; and [`extensions/`](extensions/), with
+[`extensions/latent/`](extensions/latent/).
 
 ## Reading YAML
 
@@ -199,8 +205,8 @@ contracts, in one voice: plain words, the present tense, and no history.
   ones before. A case's tests go from the common call to its edges, then to its failures; a `tests/index.yaml` gives
   that order where the names' order doesn't.
 - **Renaming** a case renames its folder, its contract's `name` and its group's `index.yaml` entry, and every reference
-  to it: `git grep` for its path across the repository, and, in `docs/`, a page's `case="<name>"` and
-  `docs/guide.yaml`. Then bless its `normalized.yaml`, which holds the name, label and description as read.
+  to it: `git grep` for its path across the repository, which finds a README's embeds and a docs page's
+  `case="<path>"`. Then bless its `normalized.yaml`, which holds the name, label and description as read.
 
 ## Adding a Case
 
