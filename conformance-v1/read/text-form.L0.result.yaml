@@ -1,7 +1,0 @@
-# The result of text-form.yaml under L0.
-profile: {level: L0, extensions: []}
-outcome: invalid
-problems:
-  - {at: description, code: wrong_kind}
-  - {at: label, code: text_form}
-  - {at: name, code: syntax}

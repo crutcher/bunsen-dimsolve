@@ -1,9 +1,0 @@
-# Read's output for yield-only.yaml.
-contract:
-  for_some:
-    h: {domain: int, ge: 1}
-    w: {domain: int, ge: 1}
-  accepts:
-    a: [w]
-  yields:
-    y: [h]

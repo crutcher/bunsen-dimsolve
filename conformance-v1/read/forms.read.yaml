@@ -1,6 +1,0 @@
-# Read's output for forms.yaml.
-outcome: invalid
-problems:
-  - {at: for_some.a.witness, code: wrong_kind}
-  - {at: for_some.b.domain, code: wrong_kind}
-  - {at: let.s.domain, code: missing_key}

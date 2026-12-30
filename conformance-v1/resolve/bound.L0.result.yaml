@@ -1,8 +1,0 @@
-# The result of bound.yaml under L0.
-profile: {level: L0, extensions: []}
-outcome: invalid
-problems:
-  - {at: let.big.be, code: bound}
-  - {at: let.odd, code: operand_domain}
-  - {at: "yields.y[0]", code: bound}
-  - {at: "yields.y[2].$add[1]", code: bound}

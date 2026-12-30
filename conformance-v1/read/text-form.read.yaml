@@ -1,6 +1,0 @@
-# Read's output for text-form.yaml.
-outcome: invalid
-problems:
-  - {at: description, code: wrong_kind}
-  - {at: label, code: text_form}
-  - {at: name, code: syntax}

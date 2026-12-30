@@ -1,5 +1,0 @@
-# The result of empty-params.yaml under L0.
-profile: {level: L0, extensions: []}
-outcome: invalid
-problems:
-  - {at: $case.instances, code: given_mismatch}

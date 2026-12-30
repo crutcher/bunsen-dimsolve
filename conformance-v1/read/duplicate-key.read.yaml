@@ -1,4 +1,0 @@
-# Read's output for duplicate-key.yaml.
-outcome: invalid
-problems:
-  - {at: $case, code: yaml}

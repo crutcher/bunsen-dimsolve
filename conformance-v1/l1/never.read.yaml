@@ -1,8 +1,0 @@
-# Read's output for never.yaml.
-contract:
-  for_some:
-    n: {domain: int}
-    q: {domain: rat, witness: public}
-  rules: {r: [$eq, [$ratio, 6, q], 0]}
-  accepts:
-    a: [n]

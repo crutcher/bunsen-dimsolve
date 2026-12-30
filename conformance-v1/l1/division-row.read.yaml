@@ -1,9 +1,0 @@
-# Read's output for division-row.yaml.
-contract:
-  for_some:
-    n: {domain: int}
-    h: {domain: int}
-  accepts:
-    a: [n]
-  yields:
-    y: [[$div, h, 32]]

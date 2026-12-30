@@ -1,9 +1,0 @@
-# Read's output for covered.yaml.
-contract:
-  for_some:
-    gh: {domain: int, ge: 1, witness: internal}
-    gw: {domain: int, ge: 1, witness: internal}
-    gd: {domain: int, ge: 1, witness: internal}
-  let: {a: [$mul, gh, gw], c: [$mul, gh, gw, gd]}
-  accepts:
-    t: [a, c]

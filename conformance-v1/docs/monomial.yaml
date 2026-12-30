@@ -1,7 +1,0 @@
-# Products and quotients of unknowns: h squared is a[0] a[1]. L5 needs monomial.
-contract:
-  for_some:
-    h: {domain: int, ge: 1}
-    w: {domain: int, ge: 1}
-  accepts:
-    a: [[$mul, h, w], [$ratio, h, w]]

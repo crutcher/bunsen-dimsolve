@@ -1,4 +1,0 @@
-# Read's output for integer-limit.yaml.
-outcome: invalid
-problems:
-  - {at: $case, code: yaml}

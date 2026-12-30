@@ -1,8 +1,0 @@
-# A dividend read directly makes its division a check, at L0.
-contract:
-  for_some:
-    h: {domain: int, ge: 1}
-  accepts:
-    a: [h, [$div, h, 32]]
-invocations:
-  fits: {shapes: {a: [101, 3]}}

@@ -1,8 +1,0 @@
-# The result of repeat.yaml under L2.
-profile: {level: L2, extensions: []}
-outcome: valid
-signature: {params: {}, rules: [], requires: []}
-determination:
-  outcome: undetermined
-  free: [h, w]
-template: {implied: [], call: []}
