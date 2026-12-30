@@ -123,6 +123,25 @@ impl Extension {
         Extension::ALL.into_iter().find(|e| e.name() == text)
     }
 
+    /// The level the extension requires: a profile has it only on top of
+    /// that level or a higher one (`spec/levels.md`, Extensions).
+    ///
+    /// ```
+    /// use caliper_contracts::profile::{
+    ///     Extension,
+    ///     Level,
+    /// };
+    ///
+    /// assert_eq!(Extension::Latent.requires(), Level::L2);
+    /// assert_eq!(Extension::Propagate.requires(), Level::L1);
+    /// ```
+    pub fn requires(self) -> Level {
+        match self {
+            Extension::Monomial | Extension::Latent | Extension::Symbolic => Level::L2,
+            Extension::Propagate => Level::L1,
+        }
+    }
+
     /// The extension's name, as a result writes it.
     pub fn name(self) -> &'static str {
         match self {
@@ -207,6 +226,83 @@ impl Profile {
         other: &Profile,
     ) -> bool {
         self.level <= other.level && self.extensions.is_subset(&other.extensions)
+    }
+
+    /// Whether the profile is below `other` (`spec/levels.md`): within it, and
+    /// not the same profile.
+    ///
+    /// ```
+    /// use caliper_contracts::profile::Profile;
+    ///
+    /// let label = |l: &str| Profile::parse_label(l).unwrap();
+    /// assert!(label("L2").below(&label("L2-latent")));
+    /// assert!(label("L2").below(&label("L3")));
+    /// assert!(!label("L3").below(&label("L2-latent")));
+    /// assert!(!label("L2-latent").below(&label("L3")));
+    /// assert!(!label("L3").below(&label("L3")));
+    /// ```
+    pub fn below(
+        &self,
+        other: &Profile,
+    ) -> bool {
+        self.within(other) && self != other
+    }
+
+    /// Whether each of the profile's extensions has the level it requires
+    /// ([`Extension::requires`]): `L2-latent` does, `L1-latent` doesn't.
+    ///
+    /// ```
+    /// use caliper_contracts::profile::Profile;
+    ///
+    /// assert!(
+    ///     Profile::parse_label("L2-latent")
+    ///         .unwrap()
+    ///         .keeps_requirements()
+    /// );
+    /// assert!(
+    ///     !Profile::parse_label("L1-latent")
+    ///         .unwrap()
+    ///         .keeps_requirements()
+    /// );
+    /// ```
+    pub fn keeps_requirements(&self) -> bool {
+        self.extensions.iter().all(|e| e.requires() <= self.level)
+    }
+
+    /// The profiles immediately below this one (`spec/levels.md`): the one
+    /// with each of its extensions dropped, one at a time, in the spec's
+    /// order of extensions; then the one a level lower with all of its
+    /// extensions, where they still have the level they require.
+    ///
+    /// ```
+    /// use caliper_contracts::profile::Profile;
+    ///
+    /// let below = |l: &str| -> Vec<String> {
+    ///     Profile::parse_label(l)
+    ///         .unwrap()
+    ///         .immediately_below()
+    ///         .iter()
+    ///         .map(Profile::label)
+    ///         .collect()
+    /// };
+    /// assert_eq!(below("L5-latent"), ["L5", "L4-latent"]);
+    /// assert_eq!(below("L2-latent"), ["L2"]);
+    /// assert_eq!(below("L3"), ["L2"]);
+    /// assert!(below("L0").is_empty());
+    /// ```
+    pub fn immediately_below(&self) -> Vec<Profile> {
+        let mut out: Vec<Profile> = self
+            .extensions
+            .iter()
+            .map(|dropped| Profile::new(self.level, self.extensions().filter(|e| e != dropped)))
+            .collect();
+        if let Some(lower) = Level::ALL.into_iter().rev().find(|l| *l < self.level) {
+            let lower = Profile::new(lower, self.extensions());
+            if lower.keeps_requirements() {
+                out.push(lower);
+            }
+        }
+        out
     }
 
     /// The profile's label: its level, then each extension in the spec's order,
@@ -301,6 +397,50 @@ mod tests {
         assert_eq!(Profile::parse_label("L2-latent-latent"), None);
         assert_eq!(Profile::parse_label("L9"), None);
         assert_eq!(Profile::parse_label("L2-x"), None);
+    }
+
+    /// Every profile that keeps its extensions' requirements.
+    fn every_profile() -> Vec<Profile> {
+        let mut out = Vec::new();
+        for level in Level::ALL {
+            for bits in 0..1u32 << Extension::ALL.len() {
+                let p = Profile::new(
+                    level,
+                    Extension::ALL
+                        .into_iter()
+                        .enumerate()
+                        .filter(|(i, _)| bits & (1 << i) != 0)
+                        .map(|(_, e)| e),
+                );
+                if p.keeps_requirements() {
+                    out.push(p);
+                }
+            }
+        }
+        out
+    }
+
+    /// The law, checked on every profile: the profiles immediately below a
+    /// profile keep their requirements and are below it, and every profile
+    /// below it is within one of them, so that being below is reaching it by
+    /// steps immediately below.
+    #[test]
+    fn immediately_below_steps_through_below() {
+        let all = every_profile();
+        assert!(all.len() > Level::ALL.len());
+        for p in &all {
+            let steps = p.immediately_below();
+            for q in &steps {
+                assert!(q.keeps_requirements() && q.below(p), "{q} from {p}");
+            }
+            for q in all.iter().filter(|q| q.below(p)) {
+                assert!(steps.iter().any(|s| q.within(s)), "{q} below {p}");
+            }
+            // No step is below another: each is immediately below.
+            for a in &steps {
+                assert!(!steps.iter().any(|b| a.below(b)), "{a} from {p}");
+            }
+        }
     }
 
     #[test]

@@ -22,6 +22,10 @@ pub enum Kind {
     /// `compiled.yaml`: the case's outcome, its signature, and each profile's
     /// determination, template and instances' outcomes.
     Compiled,
+    /// The case's level: a determination that isn't `beyond_profile`
+    /// immediately below it, or that is `solvable` at this implementation's
+    /// own profile, or a level within that profile that is not pinned.
+    Level,
     /// A test's outcome, and, for an accepted test, its witness and shapes.
     Outcome,
     /// A report, wherever it is.
@@ -30,11 +34,12 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the spec's order.
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 7] = [
         Kind::Index,
         Kind::Normalized,
         Kind::Resolved,
         Kind::Compiled,
+        Kind::Level,
         Kind::Outcome,
         Kind::Report,
     ];
@@ -52,6 +57,7 @@ impl Kind {
             Kind::Normalized => "normalized",
             Kind::Resolved => "resolved",
             Kind::Compiled => "compiled",
+            Kind::Level => "level",
             Kind::Outcome => "outcome",
             Kind::Report => "report",
         }
@@ -108,6 +114,38 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// A difference in the case's level (`spec/format.md`, A case's level),
+    /// in `compiled.yaml` at its `level`, found at a profile: what the level
+    /// requires there, and what this implementation gives.
+    ///
+    /// ```
+    /// use caliper_contracts_cli::conformance::Finding;
+    ///
+    /// let f =
+    ///     Finding::level("levels/l2/blocks", "L1", "beyond_profile", "solvable");
+    /// assert_eq!(
+    ///     f.to_string(),
+    ///     "compiled.yaml: level (at L1): expected beyond_profile, got solvable"
+    /// );
+    /// ```
+    pub fn level(
+        case: &str,
+        profile: &str,
+        expected: impl Into<String>,
+        got: impl Into<String>,
+    ) -> Finding {
+        Finding {
+            case: case.to_string(),
+            test: None,
+            kind: Kind::Level,
+            file: "compiled.yaml".to_string(),
+            profile: Some(profile.to_string()),
+            path: Some("level".to_string()),
+            expected: Some(Doc::Str(expected.into())),
+            got: Some(Doc::Str(got.into())),
+        }
+    }
+
     /// A difference in the corpus's form: what the form requires, and what
     /// is there.
     pub fn index(
@@ -201,7 +239,7 @@ impl fmt::Display for Finding {
     ) -> fmt::Result {
         let show = |d: &Option<Doc>| match d {
             None => "absent".to_string(),
-            Some(Doc::Str(s)) if self.kind == Kind::Index => s.clone(),
+            Some(Doc::Str(s)) if matches!(self.kind, Kind::Index | Kind::Level) => s.clone(),
             Some(d) => d.to_flow(),
         };
         write!(f, "{}", self.file)?;

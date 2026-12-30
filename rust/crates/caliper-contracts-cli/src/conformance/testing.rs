@@ -87,6 +87,7 @@ yields: {y: [[$mul, b, k]]}
         (
             "t/tiny/compiled.yaml",
             "\
+level: L0
 outcome: valid
 signature: {params: {k: {domain: int, ge: 1}}, rules: [], requires: []}
 profiles:
@@ -142,6 +143,53 @@ resolved: {instance: zero, shapes: {x: [3]}}
         .iter()
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect()
+}
+
+/// `tiny()` without its tests.
+pub fn untested() -> Vec<(String, String)> {
+    tiny()
+        .into_iter()
+        .filter(|(p, _)| !p.contains("/tests/"))
+        .collect()
+}
+
+/// A corpus of one group, `t`, with one case, `t/<name>`: its contract's
+/// `name`, `label` and `description`, then `body`; `compiled`, its
+/// `compiled.yaml`; and its tests, each a name and its file's text.
+pub fn one_case(
+    name: &str,
+    body: &str,
+    compiled: &str,
+    tests: &[(&str, &str)],
+) -> Vec<(String, String)> {
+    let dir = format!("t/{name}");
+    let mut files = vec![
+        (
+            "index.yaml".to_string(),
+            "title: The corpus\nentries: [t]\n".to_string(),
+        ),
+        (
+            "t/index.yaml".to_string(),
+            format!("title: One case\nentries: [{name}]\n"),
+        ),
+        (
+            format!("{dir}/contract.yaml"),
+            format!("name: {name}\nlabel: A case\ndescription: A case.\n{body}"),
+        ),
+        (
+            format!("{dir}/normalized.yaml"),
+            format!("contract: {{name: {name}}}\n"),
+        ),
+        (
+            format!("{dir}/resolved.yaml"),
+            "outcome: valid\nsystem: {}\n".to_string(),
+        ),
+        (format!("{dir}/compiled.yaml"), compiled.to_string()),
+    ];
+    for (test, text) in tests {
+        files.push((format!("{dir}/tests/{test}.yaml"), text.to_string()));
+    }
+    files
 }
 
 /// The files with one replaced, or added, or, with `None`, removed.

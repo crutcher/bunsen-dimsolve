@@ -169,8 +169,49 @@ impl Doc {
         &self,
         guarantees: &BTreeSet<Guarantee>,
     ) -> Doc {
-        let diagnostics = guarantees.contains(&Guarantee::Diagnostics);
-        let pruning = guarantees.contains(&Guarantee::Pruning);
+        self.kept(
+            guarantees.contains(&Guarantee::Diagnostics),
+            guarantees.contains(&Guarantee::Pruning),
+            false,
+        )
+    }
+
+    /// The document with only the parts that are never compared left out:
+    /// keys starting with `x_`, and the parts that are for information only
+    /// (a `beyond_profile` determination's `needs` and `at`, a vacuous
+    /// refusal's `at`). What every guarantee covers is kept, reports and the
+    /// determination's `cases` among it: the reference's whole result.
+    ///
+    /// ```
+    /// use caliper_contracts::{
+    ///     doc::Doc,
+    ///     yaml,
+    /// };
+    ///
+    /// let d = Doc::from_yaml(
+    ///     &yaml::read(
+    ///         "determination: {outcome: beyond_profile, needs: {level: L1, extensions: []}}\n\
+    ///          template: {call: []}\nx_note: hi",
+    ///     )
+    ///     .unwrap(),
+    /// );
+    /// assert_eq!(
+    ///     d.without_information().to_flow(),
+    ///     "{determination: {outcome: beyond_profile}, template: {call: []}}"
+    /// );
+    /// ```
+    pub fn without_information(&self) -> Doc {
+        self.kept(true, true, true)
+    }
+
+    /// The document with what is never compared left out, and what a missing
+    /// guarantee doesn't cover: `diagnostics`, `pruning` and `stages`.
+    fn kept(
+        &self,
+        diagnostics: bool,
+        pruning: bool,
+        stages: bool,
+    ) -> Doc {
         let Doc::Map(top) = strip_x(self) else {
             return strip_x(self);
         };
@@ -184,7 +225,7 @@ impl Doc {
                     drop_keys(&value, |k| {
                         (beyond && (k == "needs" || k == "at"))
                             || (!diagnostics && k == "free")
-                            || k == "cases"
+                            || (!stages && k == "cases")
                     })
                 }
                 "template" if !pruning => match value {

@@ -34,6 +34,7 @@ pub use check::{
 pub use corpus::{
     CaseFiles,
     CaseFolder,
+    CaseLevel,
     Compiled,
     Corpus,
     Entry,
