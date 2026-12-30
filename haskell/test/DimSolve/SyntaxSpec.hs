@@ -1,12 +1,12 @@
 -- | Tests of "DimSolve.Syntax".
-module DimSolve.SyntaxSpec (tests, genCase) where
+module DimSolve.SyntaxSpec (tests, genCase, genLabel, genDescription) where
 
 import Data.ByteString qualified as B
 import Data.Either (isLeft)
 import Data.Function (on)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..), toList)
-import Data.Maybe (isJust)
+import Data.Maybe (fromMaybe, isJust)
 import Data.Ratio (denominator, numerator, (%))
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -32,12 +32,14 @@ import DimSolve.Path (
  )
 import DimSolve.Syntax
 import DimSolve.Yaml (maxInteger)
+import Numeric (showHex)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
     Gen,
     Property,
     checkCoverage,
+    chooseInt,
     chooseInteger,
     counterexample,
     cover,
@@ -49,6 +51,7 @@ import Test.Tasty.QuickCheck (
     resize,
     suchThat,
     testProperty,
+    vectorOf,
     (===),
  )
 
@@ -99,12 +102,51 @@ genInvocation =
         <$> oneof [pure Nothing, Just <$> genName]
         <*> genNamed (resize 4 (listOf genRational))
 
+{- | A character a text position may hold: most often printable ASCII, the
+space and YAML's indicators among them, and sometimes past ASCII, characters
+a YAML writer must escape among them. Never a control character.
+-}
+genTextChar :: Gen Char
+genTextChar = frequency [(17, genWrittenChar), (1, elements "\x2028\x2029\xFEFF\xFFFE\xFFFF\xE000\x10FFFF")]
+
+-- | 'genTextChar', but only characters a YAML writer writes as themselves.
+genWrittenChar :: Gen Char
+genWrittenChar =
+    frequency
+        [ (12, elements [' ' .. '~'])
+        , (3, elements " :#'\"\\-|>")
+        , (2, elements "≥éß中\x00A0\x00A9\x1F600")
+        ]
+
+-- | A label: at most 80 characters, often near the limit, on one line.
+genLabel :: Gen Label
+genLabel = do
+    n <- frequency [(4, chooseInt (0, 20)), (1, chooseInt (60, 80)), (1, pure 80)]
+    t <- T.pack <$> vectorOf n genTextChar
+    pure (fromMaybe (error ("genLabel: not a label: " <> show t)) (mkLabel t))
+
+{- | A description: lines of text, some empty, some starting with a space,
+with or without final line breaks.
+-}
+genDescription :: Gen Description
+genDescription = do
+    char <- frequency [(3, pure genWrittenChar), (1, pure genTextChar)]
+    ls <- resize 5 (listOf (genLine char))
+    final <- elements ["", "", "\n", "\n\n"]
+    let t = T.intercalate "\n" ls <> final
+    pure (fromMaybe (error ("genDescription: not a description: " <> show t)) (mkDescription t))
+  where
+    genLine char = frequency [(1, pure ""), (4, T.pack <$> resize 30 (listOf char))]
+
 -- | Any case the read stage accepts.
 genCase :: Gen Case
 genCase = do
     contract <-
         Contract
-            <$> oneof [pure Nothing, Just <$> genNamed genMembership]
+            <$> oneof [pure Nothing, Just <$> genName]
+            <*> oneof [pure Nothing, Just <$> genLabel]
+            <*> oneof [pure Nothing, Just <$> genDescription]
+            <*> oneof [pure Nothing, Just <$> genNamed genMembership]
             <*> genNamed genMembership
             <*> genNamed genDefinition
             <*> genNamed genSmallExpr
@@ -175,6 +217,8 @@ data Doc
       DName Text
     | -- | A word position, as YAML text.
       DWord Text
+    | -- | A text position, as the string it holds.
+      DText Text
     deriving stock (Show)
 
 docCase :: Case -> Doc
@@ -218,9 +262,12 @@ docCase (Case c is ks) =
         Just m' -> DRecord (("be", expr e) : membershipFields m')
     declared (Declared t ws m) =
         DRecord (("term", expr t) : nonEmpty "when" (DList . map expr) ws <> membershipFields m)
-    docContract (Contract ps fs ls rs qs as ys) =
+    docContract (Contract n l d ps fs ls rs qs as ys) =
         DRecord $
-            maybe [] (\p -> [("params", names membership p)]) ps
+            [("name", DName (nameText x)) | Just x <- [n]]
+                <> [("label", DText (labelText x)) | Just x <- [l]]
+                <> [("description", DText (descriptionText x)) | Just x <- [d]]
+                <> maybe [] (\p -> [("params", names membership p)]) ps
                 <> [("for_some", names membership fs)]
                 <> nonEmpty "let" (names definition) ls
                 <> nonEmpty "rules" (names expr) rs
@@ -242,7 +289,13 @@ renderDoc = \case
     DNumber t -> t
     DName t -> t
     DWord t -> t
+    DText t -> "\"" <> T.concatMap escape t <> "\""
   where
+    -- Every character but printable ASCII escaped, by its code point.
+    escape c
+        | c == '"' || c == '\\' = T.pack ['\\', c]
+        | ' ' <= c && c <= '~' = T.singleton c
+        | otherwise = "\\U" <> T.justifyRight 8 '0' (T.pack (showHex (fromEnum c) ""))
     entries kvs = "{" <> T.intercalate ", " [k <> ": " <> renderDoc v | (k, v) <- kvs] <> "}"
 
 -- | Every node of a document, with its path.
@@ -365,6 +418,12 @@ tests =
             , testProperty "a name position holding no name" $
                 injected isName $
                     \path _ -> Just (DName "2x", path, Syntax)
+            , testProperty "a text position holding no string" $
+                injected isText $
+                    \path _ -> Just (DNumber "[text]", path, WrongKind)
+            , testProperty "a text position holding a string that breaks its rules" $
+                injected isText $
+                    \path _ -> Just (DText "a\tb", path, TextForm)
             , testProperty "a number position holding a number past the bound" $
                 injected isNumber $
                     \path _ -> Just (DNumber ("\"" <> pastAtom path <> "\""), path, Bound)
@@ -509,6 +568,51 @@ tests =
                     , "for_some.true: reserved_name"
                     , "for_some.yes: reserved_name"
                     ]
+            , testCase "text_form, and a text position's wrong_kind" $ do
+                hasProblems
+                    ( contractOf
+                        [ "label: \"" <> B.replicate 81 0x78 <> "\""
+                        , "description: \"a\\tb\""
+                        , "for_some: {}"
+                        , "yields: {y: [1]}"
+                        ]
+                    )
+                    ["description: text_form", "label: text_form"]
+                hasProblems
+                    (contractOf ["label: \"two\\nlines\"", "description: \"a\\rb\"", "for_some: {}", "yields: {y: [1]}"])
+                    ["description: text_form", "label: text_form"]
+                hasProblems
+                    (contractOf ["label: \"\\x85\"", "description: \"\\x7F\"", "for_some: {}", "yields: {y: [1]}"])
+                    ["description: text_form", "label: text_form"]
+                hasProblems
+                    (contractOf ["label: 3", "description: [a]", "for_some: {}", "yields: {y: [1]}"])
+                    ["description: wrong_kind", "label: wrong_kind"]
+                hasProblems
+                    (contractOf ["label: true", "description:", "for_some: {}", "yields: {y: [1]}"])
+                    ["description: wrong_kind", "label: wrong_kind"]
+            , testCase "a contract's name is a name position" $ do
+                hasProblems (contractOf ["name: Pad", "for_some: {}", "yields: {y: [1]}"]) ["name: syntax"]
+                hasProblems (contractOf ["name: off", "for_some: {}", "yields: {y: [1]}"]) ["name: reserved_name"]
+                hasProblems (contractOf ["name: [a]", "for_some: {}", "yields: {y: [1]}"]) ["name: syntax"]
+            , testCase "a name, a label and a description, read and kept" $ do
+                let doc =
+                        contractOf
+                            [ "name: pad"
+                            , "label: \"" <> encodeUtf8 (T.replicate 80 "≥") <> "\""
+                            , "description: |"
+                            , "  First line, a colon: kept."
+                            , ""
+                            , "  pad " <> encodeUtf8 "≥" <> " 1"
+                            , "for_some: {pad: {domain: int}}"
+                            , "accepts: {t: [pad]}"
+                            ]
+                case readCase doc of
+                    Left ds -> assertFailure (show (map renderDiagnostic ds))
+                    Right p -> do
+                        let c = caseContract p
+                        nameText <$> contractName c @?= Just "pad"
+                        labelText <$> contractLabel c @?= Just (T.replicate 80 "≥")
+                        descriptionText <$> contractDescription c @?= Just "First line, a colon: kept.\n\npad ≥ 1\n"
             , testCase "arity" $
                 hasProblems
                     (contractOf ["for_some: {}", "accepts: {a: [[$neg, a, b], [$lt, a]]}"])
@@ -562,6 +666,9 @@ roundTrip = forAll genCase $ \p ->
         . cover 30 (isJust (caseInstances p)) "instances"
         . cover 8 (any (isUnread . snd) (concat (caseInstances p))) "an instance whose values don't read"
         . cover 30 (any (isJust . definitionMembership . snd) (lets p)) "a long let"
+        . cover 30 (isJust (contractName (caseContract p))) "a name"
+        . cover 30 (isJust (contractLabel (caseContract p))) "a label"
+        . cover 30 (isJust (contractDescription (caseContract p))) "a description"
         $ readDoc (docCase p) === Right p
   where
     lets = contractLet . caseContract
@@ -638,7 +745,7 @@ isLetEntry path = case T.splitOn "." (renderPath (inDocument path)) of
     ["let", _] -> True
     _ -> False
 
-isRecord, isMap, isExpr, isNumber, isName :: Doc -> Bool
+isRecord, isMap, isExpr, isNumber, isName, isText :: Doc -> Bool
 isRecord = \case
     DRecord _ -> True
     _ -> False
@@ -654,4 +761,7 @@ isNumber = \case
     _ -> False
 isName = \case
     DName _ -> True
+    _ -> False
+isText = \case
+    DText _ -> True
     _ -> False

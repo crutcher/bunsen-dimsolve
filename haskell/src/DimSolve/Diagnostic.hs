@@ -62,6 +62,11 @@ data Code
       NotANumber
     | -- | A name that may not be used.
       ReservedName
+    | {- | A contract's @label@ longer than 80 characters or with a line break,
+      or a @label@ or @description@ with a control character other than, in a
+      @description@, the line feed.
+      -}
+      TextForm
     | -- | A name that is never defined.
       UnknownName
     | -- | A name defined more than once in its namespace.
@@ -94,6 +99,7 @@ codeName = \case
     Syntax -> "syntax"
     NotANumber -> "not_a_number"
     ReservedName -> "reserved_name"
+    TextForm -> "text_form"
     UnknownName -> "unknown_name"
     DuplicateName -> "duplicate_name"
     Arity -> "arity"
@@ -118,7 +124,7 @@ but for @bound@, which read reports for a written number, and resolve for a
 constant's value.
 
 >>> [c | c <- [minBound ..], Read `elem` codeStages c]
-[Yaml,WrongKind,UnknownKey,MissingKey,Syntax,NotANumber,ReservedName,Arity,Bound]
+[Yaml,WrongKind,UnknownKey,MissingKey,Syntax,NotANumber,ReservedName,TextForm,Arity,Bound]
 >>> codeStages Bound
 [Read,Resolve]
 -}
@@ -131,6 +137,7 @@ codeStages = \case
     Syntax -> [Read]
     NotANumber -> [Read]
     ReservedName -> [Read]
+    TextForm -> [Read]
     Arity -> [Read]
     UnknownName -> [Resolve]
     DuplicateName -> [Resolve]

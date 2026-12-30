@@ -167,6 +167,21 @@ contract:
   yields:
     y: [s]
 instances: {}
+
+A contract's @name@, @label@ and @description@ come first, a description over
+several lines as a literal block scalar:
+
+>>> let described = either (error . show) id (readCase "contract: {description: \"Two lines,\\nthe second.\\n\", label: \"Pad: one more\", name: pad, for_some: {}, yields: {y: [1]}}")
+>>> T.putStr (renderOut (treeOut described))
+contract:
+  name: pad
+  label: "Pad: one more"
+  description: |
+    Two lines,
+    the second.
+  for_some: {}
+  yields:
+    y: [1]
 -}
 treeOut :: Case -> Out
 treeOut (Case c instances invocations) =
@@ -177,7 +192,10 @@ treeOut (Case c instances invocations) =
   where
     contractOut =
         OMap $
-            [("params", names writtenOut ps) | Just ps <- [contractParams c]]
+            [("name", OText (nameText n)) | Just n <- [contractName c]]
+                <> [("label", OText (labelText l)) | Just l <- [contractLabel c]]
+                <> [("description", OText (descriptionText d)) | Just d <- [contractDescription c]]
+                <> [("params", names writtenOut ps) | Just ps <- [contractParams c]]
                 <> [("for_some", names writtenOut (contractForSome c))]
                 <> nonEmpty "let" (names definitionOut) (contractLet c)
                 <> nonEmpty "rules" (names exprOut) (contractRules c)
@@ -729,7 +747,10 @@ caseOf node = do
         Case
             { caseContract =
                 Contract
-                    { contractParams = if isJust' instances || not (null params) then Just params else Nothing
+                    { contractName = Nothing
+                    , contractLabel = Nothing
+                    , contractDescription = Nothing
+                    , contractParams = if isJust' instances || not (null params) then Just params else Nothing
                     , contractForSome = variables
                     , contractLet = syms
                     , contractRules = sortOn (nameText . fst) [(n, e) | RulePart n e <- parts]

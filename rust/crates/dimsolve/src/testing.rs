@@ -44,6 +44,12 @@
 //! `$ratio`'s own divisor; so that
 //! a case's way fails undecided at one level or another, beside a case that
 //! holds, and some inputs have two solutions.
+//!
+//! [`described`] generates a contract's `name`, `label` and `description`,
+//! which [`Described::in_case`] puts into a generated case: labels to 80
+//! characters, and descriptions over several lines, past ASCII, written as
+//! literal block scalars or double-quoted ones. [`bad_label`] and
+//! [`bad_description`] give strings that break the text rules.
 
 use proptest::prelude::*;
 
@@ -749,6 +755,226 @@ pub(crate) fn undecided() -> impl Strategy<Value = String> {
         })
 }
 
+/// A character for a label or a description: printable ASCII, YAML's
+/// indicators and quotes among it, most of the time; else one past ASCII,
+/// from two to four bytes in UTF-8, a combining mark, or a character that
+/// YAML 1.1 readers take for a line break but the text rules allow.
+fn text_char() -> impl Strategy<Value = char> {
+    prop_oneof![
+        12 => (0x20u32..0x7f).prop_map(|c| char::from_u32(c).unwrap()),
+        2 => prop::sample::select(vec!['"', '\\', ':', '#', '\'', '-', '|', '>', '&', '*', ' ']),
+        2 => (0xa0u32..0x100).prop_map(|c| char::from_u32(c).unwrap()),
+        1 => (0x391u32..0x3ca).prop_map(|c| char::from_u32(c).unwrap()),
+        1 => (0x300u32..0x370).prop_map(|c| char::from_u32(c).unwrap()),
+        1 => (0x4e00u32..0x5000).prop_map(|c| char::from_u32(c).unwrap()),
+        1 => (0x1f600u32..0x1f650).prop_map(|c| char::from_u32(c).unwrap()),
+        1 => prop::sample::select(vec!['≥', '∑', '\u{2028}', '\u{2029}', '\u{feff}', '\u{e000}']),
+    ]
+}
+
+/// A control character by the text rules: U+0000 to U+001F, or U+007F to
+/// U+009F.
+fn control_char() -> impl Strategy<Value = char> {
+    prop_oneof![
+        (0u32..0x20).prop_map(|c| char::from_u32(c).unwrap()),
+        (0x7fu32..0xa0).prop_map(|c| char::from_u32(c).unwrap()),
+    ]
+}
+
+/// A label that keeps the text rules: up to 80 characters, past ASCII
+/// now and then, with no control character.
+pub(crate) fn label() -> impl Strategy<Value = String> {
+    prop_oneof![
+        3 => prop::collection::vec(text_char(), 0..=20),
+        1 => prop::collection::vec(text_char(), 70..=80),
+    ]
+    .prop_map(|cs| cs.into_iter().collect())
+}
+
+/// A description that keeps the text rules: up to six lines, some of them
+/// empty, with a line feed at the end or not, and no other control
+/// character.
+pub(crate) fn description() -> impl Strategy<Value = String> {
+    (
+        prop::collection::vec(prop::collection::vec(text_char(), 0..30), 0..=6),
+        0usize..3,
+    )
+        .prop_map(|(lines, ends)| {
+            let lines: Vec<String> = lines.into_iter().map(|l| l.into_iter().collect()).collect();
+            let mut text = lines.join("\n");
+            text.push_str(&"\n".repeat(ends));
+            text
+        })
+}
+
+/// A string that breaks the text rules for a label: past 80 characters, or
+/// with a control character, the line feed among them.
+pub(crate) fn bad_label() -> impl Strategy<Value = String> {
+    prop_oneof![
+        prop::collection::vec(text_char(), 81..=100).prop_map(|cs| cs.into_iter().collect()),
+        with_control(label(), control_char().boxed()),
+    ]
+}
+
+/// A string that breaks the text rules for a description: a control
+/// character other than the line feed.
+pub(crate) fn bad_description() -> impl Strategy<Value = String> {
+    with_control(
+        description(),
+        control_char()
+            .prop_filter("not the line feed", |c| *c != '\n')
+            .boxed(),
+    )
+}
+
+/// A string from `text` with a character from `control` put in at some
+/// place.
+fn with_control(
+    text: impl Strategy<Value = String>,
+    control: BoxedStrategy<char>,
+) -> impl Strategy<Value = String> {
+    (text, control, any::<prop::sample::Index>()).prop_map(|(text, c, at)| {
+        let mut cs: Vec<char> = text.chars().collect();
+        let at = at.index(cs.len() + 1);
+        cs.insert(at, c);
+        cs.into_iter().collect()
+    })
+}
+
+/// Whether a character is escaped in a double-quoted scalar: it is not
+/// printable as written, or a YAML 1.1 reader takes it for a line break.
+fn is_escaped(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{feff}'
+    )
+}
+
+/// A string as a YAML double-quoted scalar, with each character that
+/// [`is_escaped`] escaped.
+pub(crate) fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c if is_escaped(c) => out.push_str(&format!("\\u{:04X}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// A description as the value of a key at `indent` spaces: a literal block
+/// scalar where one reads back the same, else a double-quoted scalar.
+fn description_value(
+    text: &str,
+    indent: usize,
+) -> String {
+    let body = text.trim_end_matches('\n');
+    // A literal block's indentation is its first line's that is not empty,
+    // and a line of spaces alone is read as empty.
+    let literal = body
+        .split('\n')
+        .find(|l| !l.is_empty())
+        .is_some_and(|first| !first.starts_with(' '))
+        && body
+            .split('\n')
+            .all(|l| l.is_empty() || l.chars().any(|c| c != ' '))
+        && !text.contains(|c| c != '\n' && is_escaped(c));
+    if !literal {
+        return format!(" {}", quoted(text));
+    }
+    let chomp = match text.len() - body.len() {
+        0 => "-",
+        1 => "",
+        _ => "+",
+    };
+    let pad = " ".repeat(indent + 2);
+    let mut out = format!(" |{chomp}\n");
+    for (i, line) in text.split('\n').enumerate() {
+        // The text's last split is the empty string after its last line
+        // feed, or its last line when there is none.
+        if i > 0 {
+            out.push('\n');
+        }
+        if !line.is_empty() {
+            out.push_str(&pad);
+            out.push_str(line);
+        }
+    }
+    if !text.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// A contract's `name`, `label` and `description`, each given or not, with
+/// the lines that write them first in `contract`.
+#[derive(Clone, Debug)]
+pub(crate) struct Described {
+    /// `name`.
+    pub name: Option<String>,
+    /// `label`.
+    pub label: Option<String>,
+    /// `description`.
+    pub description: Option<String>,
+}
+
+impl Described {
+    /// The keys' lines, at two spaces, as a case's `contract` holds them.
+    pub fn lines(&self) -> String {
+        let mut out = String::new();
+        if let Some(n) = &self.name {
+            out.push_str(&format!("  name: {n}\n"));
+        }
+        if let Some(l) = &self.label {
+            out.push_str(&format!("  label: {}\n", quoted(l)));
+        }
+        if let Some(d) = &self.description {
+            out.push_str(&format!("  description:{}", description_value(d, 2)));
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+        }
+        out
+    }
+
+    /// A case's text with these keys put first in its contract.
+    pub fn in_case(
+        &self,
+        text: &str,
+    ) -> String {
+        let rest = text
+            .strip_prefix("contract:\n")
+            .expect("a generated case starts with its contract");
+        format!("contract:\n{}{rest}", self.lines())
+    }
+}
+
+/// A name for a contract: a `name` that is not reserved.
+fn contract_name() -> impl Strategy<Value = String> {
+    "[a-z][a-z0-9]{0,5}(_[a-z0-9]{1,3}){0,2}"
+        .prop_filter("not reserved", |n| !crate::expr::is_reserved(n))
+}
+
+/// A contract's `name`, `label` and `description` that keep the rules, each
+/// given or not.
+pub(crate) fn described() -> impl Strategy<Value = Described> {
+    (
+        prop::option::of(contract_name()),
+        prop::option::of(label()),
+        prop::option::of(description()),
+    )
+        .prop_map(|(name, label, description)| Described {
+            name,
+            label,
+            description,
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::{
@@ -779,6 +1005,42 @@ mod tests {
         resolve::resolve_case,
         result::run_case,
     };
+
+    /// The text generators' coverage: of a fixed sample, enough labels are
+    /// past ASCII and near 80 characters, and enough descriptions are over
+    /// several lines and written as literal block scalars, under each
+    /// chomping, or as double-quoted ones.
+    #[test]
+    fn the_text_generators_cover_each_form() {
+        let mut runner = TestRunner::deterministic();
+        let (mut wide, mut long) = (0, 0);
+        for _ in 0..1000 {
+            let l = label().new_tree(&mut runner).unwrap().current();
+            let n = l.chars().count();
+            assert!(n <= 80, "{l}");
+            wide += usize::from(!l.is_ascii());
+            long += usize::from(n >= 70);
+        }
+        assert!(wide >= 300 && long >= 150, "{wide} {long}");
+        let mut forms = std::collections::BTreeMap::new();
+        let mut lines = 0;
+        for _ in 0..1000 {
+            let d = description().new_tree(&mut runner).unwrap().current();
+            lines += usize::from(d.trim_end_matches('\n').contains('\n'));
+            let written = description_value(&d, 2);
+            let form = written.split('\n').next().unwrap().trim().to_string();
+            let form = if form.starts_with('"') {
+                "\"".to_string()
+            } else {
+                form
+            };
+            *forms.entry(form).or_insert(0) += 1;
+        }
+        assert!(lines >= 400, "{lines}");
+        for form in ["|", "|-", "|+", "\""] {
+            assert!(forms.get(form).copied().unwrap_or(0) >= 50, "{forms:?}");
+        }
+    }
 
     /// The piecewise generator's coverage: of a fixed sample, enough
     /// contracts split into cases, some are beyond L4, enough instances drop

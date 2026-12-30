@@ -39,6 +39,7 @@ import Control.Monad (forM, forM_, unless, when)
 import Data.ByteString qualified as B
 import Data.List.NonEmpty (nonEmpty)
 import Data.Text qualified as T
+import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO qualified as T
 import DimSolve.Compare (renderDifference)
 import DimSolve.Conformance
@@ -76,13 +77,20 @@ import System.Directory (doesFileExist)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
 import System.FilePath (dropExtension, takeFileName)
-import System.IO (stderr)
+import System.IO (hSetEncoding, stderr, stdout, utf8)
 
--- | Runs the command.
+{- | Runs the command. Files and standard output are UTF-8, whatever the
+locale: a case's text may hold any character.
+-}
 main :: IO ()
-main =
+main = do
+    mapM_ (`hSetEncoding` utf8) [stdout, stderr]
     getArgs
         >>= either (failWith 2) command . options (Options (last solvers) [minBound ..] defaultTarget [])
+
+-- | Writes a file as UTF-8.
+writeUtf8 :: FilePath -> T.Text -> IO ()
+writeUtf8 f = B.writeFile f . encodeUtf8
 
 -- | What the arguments give: the solver, the guarantees to compare under, the target config, and the other arguments.
 data Options = Options Solver [Guarantee] TargetConfig [String]
@@ -147,7 +155,7 @@ command (Options l guarantees target args) = case args of
             text <- B.readFile file
             let out = dropExtension file <> "." <> label <> ".result.yaml"
                 (treeFile, systemFile) = stageFilesOf file
-            T.writeFile out (blessed (takeFileName file) l' text)
+            writeUtf8 out (blessed (takeFileName file) l' text)
             T.putStrLn ("blessed " <> T.pack out)
             forM_
                 [ (treeFile, Just (blessedTree (takeFileName file) text))
@@ -156,7 +164,7 @@ command (Options l guarantees target args) = case args of
                 $ \(f, written) -> do
                     present <- doesFileExist f
                     case written of
-                        Just t | not present -> T.writeFile f t >> T.putStrLn ("blessed " <> T.pack f)
+                        Just t | not present -> writeUtf8 f t >> T.putStrLn ("blessed " <> T.pack f)
                         _ -> pure ()
         _ -> failWith 2 ("not a label this implementation solves at: " <> T.pack label)
     _ -> failWith 2 usage
@@ -241,7 +249,7 @@ blessCorpus dir = do
             verdict <- checkResult [minBound ..] label text <$> B.readFile r
             case (verdict, parseLabel label) of
                 (Differs _, Just p) | Just l <- solverFor p -> do
-                    T.writeFile r (blessed (takeFileName c) l text)
+                    writeUtf8 r (blessed (takeFileName c) l text)
                     T.putStrLn ("blessed: " <> T.pack r)
                     pure False
                 (MalformedResult why, _) -> T.putStrLn ("malformed: " <> T.pack r <> ": " <> why) >> pure True
@@ -259,7 +267,7 @@ blessCorpus dir = do
             verdict <- if present then Just . check <$> B.readFile f else pure Nothing
             case verdict of
                 Just Passed -> pure ()
-                _ -> T.writeFile f written >> T.putStrLn ("blessed: " <> T.pack f)
+                _ -> writeUtf8 f written >> T.putStrLn ("blessed: " <> T.pack f)
 
 usage :: T.Text
 usage =

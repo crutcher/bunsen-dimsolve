@@ -91,6 +91,9 @@ genCase = do
     dims <- chooseInt (1, 3) >>= \k -> vectorOf k (genTerm (params <> variables <> syms))
     let contract =
             Contract
+                Nothing
+                Nothing
+                Nothing
                 (Just (zip params memberships))
                 [(v, toWritten unbounded) | v <- variables]
                 [(s, Definition e Nothing) | (s, e) <- zip syms lets]

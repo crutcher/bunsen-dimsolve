@@ -82,6 +82,14 @@ treeReadsBack = forAll genCase $ \c ->
             . cover 30 (not (null (caseInvocations c))) "invocations"
             . cover 5 (any shortIf (written c)) "an $if in a short form"
             . cover 30 (any (isJust . definitionMembership . snd) (contractLet (caseContract c))) "a long let"
+            . cover 30 (isJust (contractLabel (caseContract c))) "a label"
+            . cover 10 (T.isInfixOf "description: |" text) "a description as a literal block"
+            . cover
+                5
+                ( any (T.isInfixOf "\n" . descriptionText) (contractDescription (caseContract c))
+                    && not (T.isInfixOf "description: |" text)
+                )
+                "a description over lines, quoted"
             . counterexample (T.unpack text)
             $ readCase (encodeUtf8 text) === Right c
 

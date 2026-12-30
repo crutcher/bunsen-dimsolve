@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { compareStageData } from "./compare.js";
 import { Rat } from "./rational.js";
 import { type CaseTree, readCase } from "./read.js";
-import { writeYaml } from "./result.js";
-import { arbCaseTree } from "./testing/arbitraries.js";
+import { type ResultData, type ResultMap, writeYaml } from "./result.js";
+import { arbBadDescriptionText, arbBadLabelText, arbCaseTree } from "./testing/arbitraries.js";
 import { readStageData, treeData } from "./tree.js";
 
 const FULL = { diagnostics: true, pruning: true, stages: true };
@@ -137,6 +137,71 @@ instances: {ok: {k: "6/4"}, word: {k: two, j: "6/4"}, huge: {k: "900719925474099
         const r = readCase(text);
         expect(r.ok && printed(r.tree)).toBe(text);
         if (r.ok) expect(compareStageData(treeData(loose), treeData(r.tree), FULL)).toEqual([]);
+      }),
+    );
+  });
+
+  it("writes a contract's name, label and description first, a description over lines as a literal block", () => {
+    const t = tree(`
+contract:
+  for_some: {pad: {domain: int}}
+  accepts: {t: [pad]}
+  description: "The yielded dim, \u2265 1.\\n\\n  One past the accepted one.\\n"
+  label: "Padding: one past"
+  name: pad
+`);
+    expect(printed(t)).toBe(
+      [
+        "contract:",
+        "  name: pad",
+        '  label: "Padding: one past"',
+        "  description: |",
+        "    The yielded dim, \u2265 1.",
+        "",
+        "      One past the accepted one.",
+        "  for_some: {pad: {domain: int}}",
+        "  accepts: {t: [pad]}",
+        "",
+      ].join("\n"),
+    );
+    expect(tree(printed(t))).toEqual(t);
+  });
+
+  it("quotes a description that a literal block would not read back as the same, and keeps each one's line feeds", () => {
+    const shown = (d: string) => {
+      const t = tree(`contract: {description: ${JSON.stringify(d)}, for_some: {}, accepts: {t: [1]}}`);
+      expect(tree(printed(t)).contract.description?.value.text).toBe(d);
+      return writeYaml({ description: d }).split("\n").slice(0, -1);
+    };
+    expect(shown("  leading space\nx")).toEqual(['description: "  leading space\\nx"']);
+    expect(shown("\n\n")).toEqual(['description: "\\n\\n"']);
+    expect(shown("one line")).toEqual(['description: "one line"']);
+    expect(shown("a\u2028b\nc")).toEqual(['description: "a\\u2028b\\nc"']);
+    expect(shown("a\nb")).toEqual(["description: |-", "  a", "  b"]);
+    expect(shown("\na\n\n\n")).toEqual(["description: |+", "", "  a", "", ""]);
+  });
+
+  it("finds a fault written in a name or a text position as read's one problem, at its path", async () => {
+    const faults: fc.Arbitrary<[string, ResultData, string]> = fc.oneof(
+      fc.constantFrom<[string, ResultData, string]>(
+        ["name", "Pad", "syntax"],
+        ["name", "off", "reserved_name"],
+        ["name", true, "reserved_name"],
+        ["name", Rat.of(3n), "syntax"],
+        ["label", Rat.of(3n), "wrong_kind"],
+        ["label", [], "wrong_kind"],
+        ["description", false, "wrong_kind"],
+        ["description", {}, "wrong_kind"],
+      ),
+      arbBadLabelText.map((t): [string, ResultData, string] => ["label", t, "text_form"]),
+      arbBadDescriptionText.map((t): [string, ResultData, string] => ["description", t, "text_form"]),
+    );
+    await fc.assert(
+      fc.property(arbCaseTree, faults, (t, [key, value, code]) => {
+        const d = treeData(t);
+        const contract: ResultMap = { ...(d.contract as ResultMap), [key]: value };
+        const r = readCase(writeYaml({ ...d, contract }));
+        expect(r.ok ? [] : r.problems.map((p) => [p.at, p.code])).toEqual([[key, code]]);
       }),
     );
   });

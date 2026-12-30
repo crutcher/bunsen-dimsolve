@@ -19,6 +19,7 @@ import type {
   RequiresTree,
 } from "../read.js";
 import { arityOk, type Operator, RELATIONS, VALUE_OPERATORS } from "../syntax.js";
+import { Description, isControl, LABEL_LENGTH, Label } from "../text.js";
 import type { YNode } from "../yaml.js";
 
 /** Any rational, from small numerators and denominators, so that laws reach equal values often. */
@@ -95,8 +96,99 @@ const arbRequires: fc.Arbitrary<RequiresTree> = fc
 
 const arbDims = fc.array(arbExpr, { maxLength: 3 });
 
+/**
+ * One character of a label or a description, no control character: printable ASCII most often, YAML's indicators,
+ * and characters past ASCII, among them some a YAML 1.1 reader takes for a line break, the byte order mark, and
+ * characters beyond the Basic Multilingual Plane.
+ */
+const arbTextChar: fc.Arbitrary<string> = fc.oneof(
+  { arbitrary: fc.integer({ min: 0x20, max: 0x7e }).map((c) => String.fromCodePoint(c)), weight: 6 },
+  { arbitrary: fc.constantFrom(" ", ":", "#", '"', "'", "\\", "|", "-", "&", "*", "!", "%", "@", "`"), weight: 2 },
+  {
+    arbitrary: fc.constantFrom("é", "≥", "∀", "名", "😀", "\u00a0", "\u2028", "\u2029", "\ufeff", "\ufffd", "\ufffe"),
+    weight: 2,
+  },
+  {
+    arbitrary: fc
+      .integer({ min: 0xa0, max: 0x10ffff })
+      .filter((c) => c < 0xd800 || c > 0xdfff)
+      .map((c) => String.fromCodePoint(c)),
+    weight: 1,
+  },
+);
+
+/** The text of a label: up to {@link LABEL_LENGTH} characters, past ASCII, often near the limit. */
+export const arbLabelText: fc.Arbitrary<string> = fc.oneof(
+  fc.string({ unit: arbTextChar, maxLength: LABEL_LENGTH }),
+  fc.string({ unit: arbTextChar, minLength: LABEL_LENGTH - 2, maxLength: LABEL_LENGTH }),
+);
+
+/**
+ * The text of a description: lines, some empty, some with leading or trailing spaces, with none, one or several
+ * line feeds at the end, so that a printer writes some as literal block scalars and some quoted.
+ */
+export const arbDescriptionText: fc.Arbitrary<string> = fc
+  .tuple(
+    fc.array(
+      fc.oneof(
+        fc.string({ unit: arbTextChar, maxLength: 30 }),
+        fc.constant(""),
+        fc.string({ unit: arbTextChar, maxLength: 6 }).map((t) => `  ${t}`),
+      ),
+      { maxLength: 5 },
+    ),
+    fc.nat({ max: 3 }),
+  )
+  .map(([lines, ends]) => lines.join("\n") + "\n".repeat(ends));
+
+function parsed<T>(r: T | { readonly fault: string }): T {
+  if (typeof r === "object" && r !== null && "fault" in r) throw new Error(r.fault);
+  return r as T;
+}
+
+/** A label, by {@link arbLabelText}. */
+export const arbLabel: fc.Arbitrary<Label> = arbLabelText.map((t) => parsed(Label.parse(t)));
+
+/** A description, by {@link arbDescriptionText}. */
+export const arbDescription: fc.Arbitrary<Description> = arbDescriptionText.map((t) => parsed(Description.parse(t)));
+
+/** A control character: the line feed among them, which a description may hold and a label may not. */
+export const arbControl: fc.Arbitrary<string> = fc.oneof(
+  fc.constantFrom("\n", "\t", "\r", "\u0000", "\u007f", "\u0085", "\u009f"),
+  fc
+    .integer({ min: 0, max: 0x9f })
+    .filter(isControl)
+    .map((c) => String.fromCodePoint(c)),
+);
+
+/** A text that breaks the label rule: past {@link LABEL_LENGTH} characters, or with a control character. */
+export const arbBadLabelText: fc.Arbitrary<string> = fc.oneof(
+  fc.string({ unit: arbTextChar, minLength: LABEL_LENGTH + 1, maxLength: LABEL_LENGTH + 20 }),
+  fc.tuple(arbLabelText, arbControl, fc.nat()).map(([t, c, i]) => {
+    const cs = [...t];
+    const at = i % (cs.length + 1);
+    return [...cs.slice(0, at), c, ...cs.slice(at)].join("");
+  }),
+);
+
+/** A text that breaks the description rule: a control character other than the line feed. */
+export const arbBadDescriptionText: fc.Arbitrary<string> = fc
+  .tuple(
+    arbDescriptionText,
+    arbControl.filter((c) => c !== "\n"),
+    fc.nat(),
+  )
+  .map(([t, c, i]) => {
+    const cs = [...t];
+    const at = i % (cs.length + 1);
+    return [...cs.slice(0, at), c, ...cs.slice(at)].join("");
+  });
+
 const arbContract: fc.Arbitrary<ContractTree> = fc
   .record({
+    name: fc.option(fc.constantFrom(...NAMES), { nil: undefined }),
+    label: fc.option(arbLabel, { nil: undefined }),
+    description: fc.option(arbDescription, { nil: undefined }),
     params: fc.option(arbEntries(arbMembershipTree), { nil: undefined }),
     forSome: arbEntries(arbMembershipTree),
     let: arbEntries(arbLet, 2),
@@ -105,7 +197,14 @@ const arbContract: fc.Arbitrary<ContractTree> = fc
     accepts: arbEntries(arbDims, 2).filter((a) => a.length > 0),
     yields: arbEntries(arbDims, 2),
   })
-  .map((c) => c);
+  .map(
+    ({ name, label, description, ...rest }): ContractTree => ({
+      ...(name === undefined ? {} : { name: at(name) }),
+      ...(label === undefined ? {} : { label: at(label) }),
+      ...(description === undefined ? {} : { description: at(description) }),
+      ...rest,
+    }),
+  );
 
 const arbInvocation: fc.Arbitrary<InvocationTree> = fc
   .record(
@@ -166,7 +265,8 @@ const arbInstanceTree: fc.Arbitrary<InstanceTree> = fc.oneof(
 );
 
 /**
- * Any tree that read can give, with its paths left empty: names, keys and memberships of every form read accepts,
+ * Any tree that read can give, with its paths left empty: a contract's name, label and description, or none, and
+ * names, keys and memberships of every form read accepts,
  * whatever resolve would make of them, and instances with problems of their own, kept as written, with their
  * problems left out. Reading its printed text gives the same tree, with its paths and an invalid instance's
  * problems.

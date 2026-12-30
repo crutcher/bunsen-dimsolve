@@ -190,11 +190,20 @@ instanceClasses =
 
 -- * Written values
 
--- | Text with the characters that YAML treats specially, and words it reads as other things.
+{- | Text with the characters that YAML treats specially, words it reads as
+other things, and lines, control characters and characters past ASCII.
+-}
 genText :: Gen Text
 genText =
     frequency
         [ (3, T.pack <$> resize 6 (listOf (elements "ab09 -:#[]{},'\"\\$%&*!|>?@`./")))
+        ,
+            ( 2
+            , T.pack
+                <$> resize
+                    8
+                    (listOf (elements "ab \n\n\t\r\x00\x1F\x7F\x85\x9F\xA0≥\x2028\x2029\xFEFF\xFFFE\xFFFF\x10FFFF"))
+            )
         ,
             ( 2
             , elements

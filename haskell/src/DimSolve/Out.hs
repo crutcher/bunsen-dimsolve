@@ -43,6 +43,7 @@ import DimSolve.Yaml (
     maxInteger,
     resolvePlain,
  )
+import Numeric (showHex)
 
 {- $setup
 >>> import Data.Text.IO qualified as T
@@ -142,7 +143,10 @@ neOut = \case
 {- | Writes a value as a YAML document. A value that is a scalar, or holds only
 scalars, is written in flow style; so is each item of a list whose items hold
 nothing deeper than that. Anything deeper is written in block style, a map
-in a list starting on its item's line.
+in a list starting on its item's line. A string over several lines, as a
+map's value in block style, is a literal block scalar (@|@), where one reads
+it back the same; anywhere else, and where it does not, it is quoted, with
+its line breaks escaped.
 
 >>> T.putStr (renderOut (OMap [("a", OList [ONumber 1, ONumber (1 / 2)]), ("b", OMap [("c", OText "true")])]))
 a: [1, "1/2"]
@@ -151,6 +155,14 @@ b: {c: "true"}
 - k:
     - {v: [1]}
   n: 2
+>>> T.putStr (renderOut (OMap [("d", OText "Two lines,\n\nwith a gap.\n"), ("e", OText " indented\nfirst")]))
+d: |
+  Two lines,
+<BLANKLINE>
+  with a gap.
+e: " indented\nfirst"
+>>> T.putStr (renderOut (OMap [("flow", OMap [("d", OText "a\nb")])]))
+flow: {d: "a\nb"}
 -}
 renderOut :: Out -> Text
 renderOut = T.unlines . block 0
@@ -164,6 +176,9 @@ block i = \case
   where
     indent = T.replicate i " "
     entry (k, v)
+        | OText t <- v
+        , Just (indicator, ls) <- literal t =
+            (indent <> key k <> ": " <> indicator) : [if T.null l then l else indent <> "  " <> l | l <- ls]
         | depth v <= 1 = [indent <> key k <> ": " <> flow v]
         | otherwise = (indent <> key k <> ":") : block (i + 2) v
     item x
@@ -193,20 +208,61 @@ flow = \case
         | toRational (round q :: Integer) == q, abs (round q :: Integer) <= maxInteger -> renderNumber q
         | otherwise -> quoted (renderNumber q)
 
+{- | A string over several lines as a literal block scalar: its indicator,
+with the chomping that keeps its final line breaks, and its lines, unindented.
+Nothing when it is not over several lines, or a reader would not read it back
+the same: a character to escape, or a first line with text that starts with
+a space, which would set the block's indent.
+-}
+literal :: Text -> Maybe (Text, [Text])
+literal t
+    | T.any (== '\n') t
+    , T.all (\c -> c == '\n' || writable c) t
+    , first : _ <- filter (not . T.null) ls
+    , T.head first /= ' ' =
+        Just (indicator, ls)
+    | otherwise = Nothing
+  where
+    ls = T.lines t
+    finalBreaks = T.length (T.takeWhileEnd (== '\n') t)
+    indicator = case finalBreaks of
+        0 -> "|-"
+        1 -> "|"
+        _ -> "|+"
+
+{- | A character written as itself in a scalar: printable, as YAML gives it,
+and no line break, as YAML 1.1 readers such as libyaml give them.
+-}
+writable :: Char -> Bool
+writable c =
+    (' ' <= c && c <= '~')
+        || ('\xA0' <= c && c <= '\xD7FF' && c /= '\x2028' && c /= '\x2029')
+        || ('\xE000' <= c && c <= '\xFFFD' && c /= '\xFEFF')
+        || c >= '\x10000'
+
 -- | A string, plain when the core schema reads it back as that string and it holds no indicator.
 scalarText :: Text -> Text
 scalarText t
     | not (T.null t)
-    , T.all (\c -> c `notElem` (",[]{}#&*!|>'\"%@`:" :: String) && c > ' ') t
+    , T.all (\c -> c `notElem` (",[]{}#&*!|>'\"%@`:" :: String) && c > ' ' && writable c) t
     , T.head t `notElem` ("-?" :: String)
     , resolvePlain t == YStr t =
         t
     | otherwise = quoted t
 
+{- | A string, double-quoted: each character that is not 'writable' escaped,
+a line feed as @\\n@, and the rest by its code point.
+-}
 quoted :: Text -> Text
 quoted t = "\"" <> T.concatMap escape t <> "\""
   where
     escape = \case
         '"' -> "\\\""
         '\\' -> "\\\\"
-        c -> T.singleton c
+        '\n' -> "\\n"
+        c
+            | writable c -> T.singleton c
+            | c <= '\xFF' -> "\\x" <> hex 2 c
+            | c <= '\xFFFF' -> "\\u" <> hex 4 c
+            | otherwise -> "\\U" <> hex 8 c
+    hex n c = T.justifyRight n '0' (T.pack (showHex (fromEnum c) ""))

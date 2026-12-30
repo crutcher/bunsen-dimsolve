@@ -18,17 +18,31 @@ Every map that holds named things keeps its entries in document order, as a
 'Named' list: the order of @let@ matters, and results are written in a
 specified order, never a hash order.
 
+A contract's @name@, @label@ and @description@ describe it, and mean nothing
+to a solve: read checks them and keeps them, and resolve leaves them out of
+the system. @label@ and @description@ are __text__ positions (@spec/format.md@,
+Text): a 'Label' and a 'Description' each hold a string that keeps its
+rules, by its one constructor.
+
 >>> let doc = "contract: {for_some: {c: {domain: int}}, accepts: {a: [[$mul, c, 8]]}}"
 >>> either (error . show) (contractAccepts . caseContract) (readCase doc)
 [(Name "a",[Apply Mul [Ref (Name "c"),Number (8 % 1)]])]
 >>> let problems = either (map renderDiagnostic) (const []) . readCase
 >>> problems "contract: {accepts: {a: [[$mul, c]]}, for: 1}"
 ["accepts.a[0]: arity","for: unknown_key","for_some: missing_key"]
+>>> problems "contract: {name: Pad, label: \"two\\nlines\", description: 3, for_some: {}, yields: {y: [1]}}"
+["description: wrong_kind","label: text_form","name: syntax"]
 -}
 module DimSolve.Syntax (
     -- * Problems
     Case (..),
     Contract (..),
+    Label,
+    mkLabel,
+    labelText,
+    Description,
+    mkDescription,
+    descriptionText,
     Definition (..),
     Declared (..),
     Invocation (..),
@@ -56,6 +70,7 @@ import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 
 {- $setup
 >>> import Data.Ratio ((%))
+>>> import Data.Text qualified as T
 >>> import DimSolve.Expr (nameText)
 >>> import DimSolve.Diagnostic (renderDiagnostic)
 -}
@@ -99,7 +114,13 @@ givenValues = \case
 
 -- | A contract.
 data Contract = Contract
-    { contractParams :: Maybe (Named Written)
+    { contractName :: Maybe Name
+    -- ^ @name@, if given: in no namespace, so a variable may share it.
+    , contractLabel :: Maybe Label
+    -- ^ @label@, if given.
+    , contractDescription :: Maybe Description
+    -- ^ @description@, if given.
+    , contractParams :: Maybe (Named Written)
     -- ^ @params@, if present.
     , contractForSome :: Named Written
     -- ^ @for_some@.
@@ -115,6 +136,54 @@ data Contract = Contract
     -- ^ @yields@: each shape's dims, or none.
     }
     deriving stock (Eq, Show)
+
+{- | A contract's @label@: a one-line title, of at most 80 characters (code
+points), with no control character (@spec/format.md@, Text), so no line break.
+
+>>> labelText <$> mkLabel "Padding: one past the given dim"
+Just "Padding: one past the given dim"
+>>> mkLabel "two\nlines"
+Nothing
+>>> (fmap (T.length . labelText) (mkLabel (T.replicate 80 "≥")), mkLabel (T.replicate 81 "x"))
+(Just 80,Nothing)
+-}
+newtype Label = Label Text
+    deriving stock (Eq, Show)
+
+-- | A label, if the text keeps a label's rules.
+mkLabel :: Text -> Maybe Label
+mkLabel t
+    | T.length t <= 80, not (T.any isControlChar t) = Just (Label t)
+    | otherwise = Nothing
+
+-- | A label's text.
+labelText :: Label -> Text
+labelText (Label t) = t
+
+{- | A contract's @description@: free text over any number of lines, with no
+control character but the line feed (@spec/format.md@, Text).
+
+>>> descriptionText <$> mkDescription "The yielded dim is the accepted one, plus 1.\n\nOne line more.\n"
+Just "The yielded dim is the accepted one, plus 1.\n\nOne line more.\n"
+>>> (mkDescription "a\tb", mkDescription "a\r\nb", mkDescription "next\x85line")
+(Nothing,Nothing,Nothing)
+-}
+newtype Description = Description Text
+    deriving stock (Eq, Show)
+
+-- | A description, if the text keeps a description's rules.
+mkDescription :: Text -> Maybe Description
+mkDescription t
+    | T.any (\c -> isControlChar c && c /= '\n') t = Nothing
+    | otherwise = Just (Description t)
+
+-- | A description's text.
+descriptionText :: Description -> Text
+descriptionText (Description t) = t
+
+-- | A control character, as @spec/format.md@ (Text) gives them: U+0000 to U+001F, and U+007F to U+009F.
+isControlChar :: Char -> Bool
+isControlChar c = c <= '\x1F' || ('\x7F' <= c && c <= '\x9F')
 
 -- | A @let@ entry: its expression, and, in the long form, its membership.
 data Definition = Definition
@@ -242,6 +311,14 @@ name path (Node _ v) = case v of
     Scalar s -> nameKey path s
     _ -> problemAt path Syntax
 
+{- | A text position: a string, else 'WrongKind'; a string that breaks the
+position's rules is 'TextForm'.
+-}
+textOf :: (Text -> Maybe a) -> Reader a
+textOf make path (Node _ v) = case v of
+    Scalar (YStr t) -> maybe (problemAt path TextForm) pure (make t)
+    _ -> problemAt path WrongKind
+
 -- | A number position: a number past the bound, once reduced, is 'Bound'.
 number :: Reader Rational
 number path (Node _ v) = case v of
@@ -314,7 +391,7 @@ declared =
             <*> membershipFields fs
 
 contract :: Reader Contract
-contract = record ["params", "for_some", "let", "rules", "requires", "accepts", "yields"] $ \fs ->
+contract = record keys $ \fs ->
     let shapes = named (items expression)
         noShapes = all (maybe True (isEmptyMap . snd) . (`field` fs)) ["accepts", "yields"]
         atLeastOneShape
@@ -322,7 +399,10 @@ contract = record ["params", "for_some", "let", "rules", "requires", "accepts", 
             | otherwise = pure ()
      in atLeastOneShape
             *> ( Contract
-                    <$> optional "params" (named membership) fs
+                    <$> optional "name" name fs
+                    <*> optional "label" (textOf mkLabel) fs
+                    <*> optional "description" (textOf mkDescription) fs
+                    <*> optional "params" (named membership) fs
                     <*> required "for_some" (named membership) fs
                     <*> orNone "let" (named definition) fs
                     <*> orNone "rules" (named expression) fs
@@ -331,6 +411,18 @@ contract = record ["params", "for_some", "let", "rules", "requires", "accepts", 
                     <*> orNone "yields" shapes fs
                )
   where
+    keys =
+        [ "name"
+        , "label"
+        , "description"
+        , "params"
+        , "for_some"
+        , "let"
+        , "rules"
+        , "requires"
+        , "accepts"
+        , "yields"
+        ]
     isEmptyMap n = case nodeValue n of
         Mapping [] -> True
         _ -> False

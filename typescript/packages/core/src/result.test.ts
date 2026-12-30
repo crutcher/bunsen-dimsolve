@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { compareResults, compareStageData, keyedByName, yamlToData } from "./compare.js";
 import { Rat } from "./rational.js";
 import { type ResultData, type ResultMap, runCase, Written, writeYaml } from "./result.js";
-import { arbCaseText, arbL1CaseText, arbRat } from "./testing/arbitraries.js";
+import { arbCaseText, arbDescriptionText, arbL1CaseText, arbLabelText, arbRat } from "./testing/arbitraries.js";
 import { isYamlFailure, readYaml } from "./yaml.js";
 
 const FULL = { diagnostics: true, pruning: true, stages: false };
@@ -42,6 +42,37 @@ describe("writeYaml", () => {
       'i: {k: two, "7": "4", 8: 16, t: "9007199254740992", f: 1.5, "n": null, b: true, s: [1, "1/2"]}\n',
     );
     expect(compareResults(roundTrip({ i: new Written(y) }), { i: new Written(y) }, FULL)).toEqual([]);
+  });
+
+  it("writes any string, over lines or not, as YAML that reads back as the same string, in block and in flow style", async () => {
+    const arbText = fc.oneof(
+      fc.string({ unit: "binary" }),
+      fc.string({ unit: "binary-ascii" }),
+      arbLabelText,
+      arbDescriptionText,
+      fc
+        .array(fc.constantFrom("a", " ", "\n", "\r", "\t", "#", ":", "\u0085", "\u2028", "\ufeff", "é"))
+        .map((cs) => cs.join("")),
+    );
+    await fc.assert(
+      fc.property(arbText, (t) => {
+        for (const d of [{ a: t }, { a: { b: [t] } }, { a: [{ b: t, c: "x" }] }, { a: [t] }]) {
+          const text = writeYaml(d);
+          const y = readYaml(text);
+          if (isYamlFailure(y)) throw new Error(`${y.message}: ${JSON.stringify(text)}`);
+          // Compared as strings, never as the numbers some strings spell: a number reads as a Rat, never a string.
+          expect(yamlToData(y)).toStrictEqual(d);
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it("writes a string over lines as a value in block style as a literal block, never folded into flow style", () => {
+    expect(writeYaml({ d: { label: "x", description: "a\n\nb\n" } })).toBe(
+      "d:\n  label: x\n  description: |\n    a\n\n    b\n",
+    );
+    expect(writeYaml({ d: ["a\nb"] })).toBe("d:\n  - |-\n    a\n    b\n");
   });
 
   it("quotes paths with brackets, non-integers, and integers beyond 2^53 - 1", () => {
@@ -160,6 +191,22 @@ describe("compareStageData", () => {
 });
 
 describe("runCase", () => {
+  it("gives the same result with a contract's name, label and description as without: they have no meaning for a solve", async () => {
+    const arbHead = fc.record(
+      { name: fc.constantFrom("pad", "h", "p", "s0"), label: arbLabelText, description: arbDescriptionText },
+      { requiredKeys: [] },
+    );
+    await fc.assert(
+      fc.property(arbCaseText, arbHead, (text, head) => {
+        expect(text.startsWith("contract:\n")).toBe(true);
+        const lines = Object.keys(head).length === 0 ? "" : writeYaml(head).replace(/^(?=.)/gm, "  ");
+        const withHead = `contract:\n${lines}${text.slice("contract:\n".length)}`;
+        const profile = { level: "L1", extensions: [] } as const;
+        expect(runCase(withHead, profile)).toStrictEqual(runCase(text, profile));
+      }),
+    );
+  });
+
   it("leaves invocations out of the result of a case with none", () => {
     const contract = "contract: {for_some: {b: {domain: int, ge: 1}}, accepts: {x: [b, [$mul, b, 2]]}}";
     for (const text of [contract, `${contract}\ninvocations: {}`]) {
