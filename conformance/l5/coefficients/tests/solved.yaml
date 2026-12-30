@@ -1,0 +1,15 @@
+name: solved
+label: solved
+instance: cube
+given: {a: [5, 5], b: [9, 9]}
+resolved:
+  instance: cube
+  shapes:
+    a: [5, 5]
+    b: [9, 9]
+expect:
+  outcome: accepted
+  witness: {h: 1, w: 1}
+  shapes:
+    a: [5, 5]
+    b: [9, 9]

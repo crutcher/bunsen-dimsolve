@@ -1,0 +1,9 @@
+name: unsigned
+label: An even root whose base's sign isn't known
+description: |
+  An even root whose base's sign isn't known: the constant exponent 2 fails
+  {domain: int, mod: 2, rem: 1}, so a[0] never defines h. Beyond L5.
+for_some:
+  h: {domain: int}
+accepts:
+  a: [[$pow, h, 2]]

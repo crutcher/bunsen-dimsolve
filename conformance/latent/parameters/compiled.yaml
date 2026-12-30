@@ -1,0 +1,26 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    n: {domain: rat}
+  rules: []
+  requires: []
+profiles:
+  L5-latent:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings:
+            - {unknown: b, at: "accepts.t[0]", round: 0}
+          sealed:
+            - {node: tokens, at: rules.fit, round: 1}
+          checks: []
+    template:
+      implied:
+        - {at: let.tokens, membership: {domain: int, ge: 1}}
+      determinacy: []
+      call: []
+    instances:
+      six: {outcome: instantiated}
+      zero: {outcome: refused, check: membership, at: let.tokens, value: 0}
+      half: {outcome: refused, check: membership, at: let.tokens, value: "1/2"}

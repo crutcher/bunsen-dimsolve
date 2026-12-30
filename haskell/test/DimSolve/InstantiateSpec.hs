@@ -20,6 +20,7 @@ import DimSolve.Signature
 import DimSolve.SignatureSpec (genMember, genTerm)
 import DimSolve.Syntax
 import DimSolve.System
+import DimSolve.Testing.Corpus (corpusCase)
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -229,7 +230,7 @@ tests =
         , testGroup
             "refusals"
             [ testCase "the all-features example: a residue class, a rule, a bound" $ do
-                text <- B.readFile "../conformance/examples/all-features.yaml"
+                text <- corpusCase "examples/all_features"
                 refusals text
                     @?= [ ("base", Nothing)
                         , ("sparse", Nothing)

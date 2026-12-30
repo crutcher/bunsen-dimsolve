@@ -1,0 +1,14 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L1:
+    determination:
+      outcome: undetermined
+      free: [u, v]
+    template: {implied: [], call: []}
+  L2:
+    determination:
+      outcome: undetermined
+      free: [h, u, v, w]
+    template: {implied: [], call: []}

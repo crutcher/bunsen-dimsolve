@@ -1,0 +1,64 @@
+outcome: valid
+system:
+  params:
+    u: {domain: int}
+    v: {domain: int}
+  variables:
+    n: {domain: int}
+    h: {domain: rat, witness: internal}
+  accepts: {m: 1}
+  syms: []
+  terms:
+    "rules.r.$eq[0]":
+      apply: $if
+      relation: [$gt, n, 0]
+      args:
+        - {term: "rules.r.$eq[0].$if[1]"}
+        - {term: "rules.r.$eq[0].$if[2]"}
+      time: call
+    "rules.r.$eq[0].$if[1]":
+      apply: $ratio
+      args: [6, h]
+      time: call
+    "rules.r.$eq[0].$if[2]":
+      apply: $add
+      args:
+        - {term: "rules.r.$eq[0].$if[2].$add[0]"}
+        - v
+      time: call
+    "rules.r.$eq[0].$if[2].$add[0]":
+      apply: $ratio
+      args:
+        - 6
+        - {term: "rules.r.$eq[0].$if[2].$add[0].$ratio[1]"}
+      time: call
+    "rules.r.$eq[0].$if[2].$add[0].$ratio[1]":
+      apply: $add
+      args: [h, 1]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.m[0]", left: {given: "$accept.m[0]"}, right: n}
+    - {at: rules.r, left: {term: "rules.r.$eq[0]"}, right: u}
+  divisions: []
+  checks:
+    - {at: "accepts.m[0]", of: {given: "$accept.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: rat}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
+  requirements:
+    - at: "rules.r.$eq[0].$if[1].$ratio[1]"
+      of: h
+      membership: {domain: rat, ne: 0}
+      when:
+        - [$gt, n, 0]
+      time: call
+    - at: "rules.r.$eq[0].$if[2].$add[0].$ratio[1]"
+      of: {term: "rules.r.$eq[0].$if[2].$add[0].$ratio[1]"}
+      membership: {domain: rat, ne: 0}
+      when:
+        - [$le, n, 0]
+      time: call
+  instances:
+    one: {u: 0, v: 1}
+    both: {u: 0, v: 0}
+    none: {u: 2, v: 0}

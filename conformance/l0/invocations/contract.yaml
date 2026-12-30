@@ -1,0 +1,11 @@
+name: invocations
+label: An invocation's id is any name
+description: |
+  An invocation's id is any name: `fits_all` is accepted.
+  A dim that checks an equation is checked by `equality`, with its
+  expression's value: given [2, 3], x[1] is [$sub, 2, 5] = -3, and the
+  implicit membership on a dim is the given value's alone.
+for_some:
+  b: {domain: int, ge: 1}
+accepts:
+  x: [b, [$sub, b, 5]]

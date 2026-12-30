@@ -1,0 +1,4 @@
+name: yielded
+label: yielded
+instance: one
+given: {a: [1, 2], y: [2]}

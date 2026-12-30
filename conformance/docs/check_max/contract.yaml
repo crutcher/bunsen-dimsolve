@@ -1,0 +1,9 @@
+name: check_max
+label: "Unknowns read directly make a piecewise term a check, at L0"
+description: |
+  Unknowns read directly make a piecewise term a check, at L0.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [h, w, [$max, h, w]]

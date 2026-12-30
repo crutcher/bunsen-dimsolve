@@ -1,0 +1,4 @@
+outcome: invalid
+problems:
+  - {at: "accepts.x[1].$mul[1]", code: bound}
+  - {at: for_some.h.le, code: bound}

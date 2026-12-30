@@ -1,0 +1,34 @@
+outcome: valid
+system:
+  params:
+    t: {domain: int}
+  variables:
+    n: {domain: int}
+    h: {domain: rat}
+  accepts: {m: 1, a: 1}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $if
+      relation: [$gt, n, 1]
+      args:
+        - {term: "accepts.a[0].$if[1]"}
+        - h
+      time: call
+    "accepts.a[0].$if[1]":
+      apply: $mul
+      args: [t, h]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.m[0]", left: {given: "$accept.m[0]"}, right: n}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.m[0]", of: {given: "$accept.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: rat}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
+  requirements: []
+  instances:
+    zero: {t: 0}

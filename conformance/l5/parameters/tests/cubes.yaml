@@ -1,0 +1,13 @@
+name: cubes
+label: cubes
+instance: odd
+given: {x: [8, 27, 4]}
+resolved:
+  instance: odd
+  shapes:
+    x: [8, 27, 4]
+expect:
+  outcome: accepted
+  witness: {h: 2, n: 2, w: 3}
+  shapes:
+    x: [8, 27, 4]

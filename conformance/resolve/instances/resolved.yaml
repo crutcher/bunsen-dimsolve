@@ -1,0 +1,42 @@
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+    tile: {domain: int, ge: 1}
+  variables:
+    h: {domain: int}
+  accepts: {a: 3}
+  syms: []
+  terms:
+    "accepts.a[1]":
+      apply: $mul
+      args: [h, tile]
+      time: call
+    "accepts.a[2]":
+      apply: $add
+      args: [h, k]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: h}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[2]", of: {given: "$accept.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int}}
+  requirements: []
+  instances:
+    ok: {k: 2, tile: 4}
+    short:
+      - {at: $case.instances.short, code: given_mismatch}
+    typo:
+      - {at: $case.instances.typo, code: given_mismatch}
+      - {at: $case.instances.typo.tlie, code: given_mismatch}
+    word:
+      - {at: $case.instances.word.k, code: not_a_number}
+    huge:
+      - {at: $case.instances.huge.tile, code: bound}
+    zero: {k: 2, tile: 0}

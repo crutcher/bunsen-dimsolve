@@ -1,0 +1,12 @@
+name: untiled
+label: untiled
+instance: t4
+given: {a: [15]}
+resolved:
+  instance: t4
+  shapes:
+    a: [15]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "13/4"}

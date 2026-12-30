@@ -1,0 +1,11 @@
+name: logs
+label: logs
+given: {x: [8, 4, 27]}
+resolved:
+  shapes:
+    x: [8, 4, 27]
+expect:
+  outcome: accepted
+  witness: {k: 2, m: -2, n: 3}
+  shapes:
+    x: [8, 4, 27]

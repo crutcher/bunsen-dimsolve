@@ -30,7 +30,7 @@ it needs, and doesn't reject the input.
   - *Undetermined*: no solver could, because the shapes don't hold enough information.
   - *Rejected*: at a call, the observed sizes don't fit the contract.
 
-Every example on these pages is a case in the conformance corpus, under `conformance/docs/`, and its verdict is
+Every example on these pages is a case in the conformance corpus, under `conformance-v1/docs/`, and its verdict is
 that case's expected result, which every implementation is tested against.
 
 <p class="legend"><span class="ok">solvable at this level</span><span class="up">needs a higher level or an extension</span><span class="no">undetermined: no level solves it</span></p>

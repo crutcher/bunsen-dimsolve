@@ -1,0 +1,15 @@
+name: high
+label: high
+instance: three
+given: {x: [8], y: [7]}
+resolved:
+  instance: three
+  shapes:
+    x: [8]
+    y: [7]
+expect:
+  outcome: accepted
+  witness: {v: 4, w: 1}
+  shapes:
+    x: [8]
+    y: [7]

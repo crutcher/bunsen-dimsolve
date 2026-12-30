@@ -580,7 +580,8 @@ its entry says so: a variable named in a dim is public by default.
 
 The conformance corpus is [`conformance/`](../conformance/README.md):
 
-- Each expected result states the profile it was run under. A case may have several, one per profile: a result whose
-  outcome is *beyond profile* pins how far a lower profile gets, and a higher profile may accept the same contract.
+- Each case names the profiles it is pinned at, in its `compiled.yaml`, and has an expected result at each. A case
+  may have several: a result whose outcome is *beyond profile* pins how far a lower profile gets, and a higher profile
+  may accept the same contract.
 - A runner runs each result at its own profile. It reports each result beyond its implementation's profile as
   skipped, with the reason, and gives the count.

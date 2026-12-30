@@ -1,0 +1,4 @@
+odd: {k: 3, c: 2}
+even: {k: 2, c: 2}
+zero: {k: 0, c: 2}
+one: {k: 3, c: 1}

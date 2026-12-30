@@ -1,0 +1,10 @@
+name: square
+label: "L5 undoes a square by an exact root, the positive one since h >= 1"
+description: |
+  L5 undoes a square by an exact root, the positive one since h >= 1. 7 has
+  no integer root.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$pow, h, 2], w]

@@ -1,0 +1,7 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: invalid
+problems:
+  - {at: $case.invocations.lost.instance, code: unknown_name}
+  - {at: $case.invocations.narrow.shapes.a, code: given_mismatch}
+  - {at: $case.invocations.stray.shapes.b, code: unknown_name}
+  - {at: $case.invocations.yielded.shapes.y, code: given_mismatch}

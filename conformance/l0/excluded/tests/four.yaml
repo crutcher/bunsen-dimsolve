@@ -1,0 +1,11 @@
+name: four
+label: four
+given: {a: [4]}
+resolved:
+  shapes:
+    a: [4]
+expect:
+  outcome: accepted
+  witness: {h: 4}
+  shapes:
+    a: [4]

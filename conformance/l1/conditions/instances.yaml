@@ -1,0 +1,3 @@
+both: {c: 0, k: 0}
+vacuous: {c: 1, k: 0}
+fine: {c: 2, k: 3}

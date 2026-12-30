@@ -51,6 +51,7 @@ import DimSolve.Signature (ImpliedRule (..), Time (..))
 import DimSolve.Syntax
 import DimSolve.System
 import DimSolve.Template (Marked (..), Template (..), completeTemplate)
+import DimSolve.Testing.Corpus (corpusCase)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -1563,7 +1564,7 @@ tests =
                     [Latent]
                     "for_some.w"
             , testCase "the all-features example needs latent at L5: its internal gh and gw are left unbound" $ do
-                text <- B.readFile "../conformance/examples/all-features.yaml"
+                text <- corpusCase "examples/all_features"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
                     Right r -> case determine SolveL5 (purify r) of
@@ -2273,7 +2274,7 @@ casesL4 ls = case determine SolveL4 (systemOf ls) of
             )
     other -> either Left (error "not solvable") (summary other)
 
--- | The contract of @conformance/examples/blocks.yaml@.
+-- | The contract of @conformance/examples/blocks/@.
 blocksCase :: [Text]
 blocksCase =
     [ "params: {k: {domain: int}}"

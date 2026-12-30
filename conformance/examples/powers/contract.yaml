@@ -1,0 +1,12 @@
+name: powers
+label: "The example of levels.md, L5"
+description: |
+  The example of levels.md, L5: h by an exact root of a[0], whose sign h's
+  membership gives, and n by an exact log of a[1], both in L1's round of
+  inversion. A value with no root, or no log, is rejected as inverse at its
+  power.
+for_some:
+  h: {domain: int, ge: 1}
+  n: {domain: int}
+accepts:
+  a: [[$pow, h, 2], [$pow, 2, n]]

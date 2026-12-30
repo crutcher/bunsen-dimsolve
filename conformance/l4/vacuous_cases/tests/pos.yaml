@@ -1,0 +1,12 @@
+name: pos
+label: pos
+instance: one
+given: {m: [1]}
+resolved:
+  instance: one
+  shapes:
+    m: [1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: "rules.r.$eq[0]"}

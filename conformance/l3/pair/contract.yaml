@@ -1,0 +1,15 @@
+name: pair
+label: "A div and mod pair, by a parameter, in either order"
+description: |
+  A div and mod pair, by a parameter, in either order: the quotient and the
+  remainder from the dims, then h by the defining equation, at a[0].$mod[0]. The
+  remainder must lie in [0, tile), checked at the term that writes it; h,
+  which reads it, is then tainted. Under L2 it is beyond the profile.
+params:
+  tile: {domain: int, ge: 1}
+for_some:
+  h: {domain: int, ge: 1}
+accepts:
+  a: [[$mod, h, tile], [$div, h, tile]]
+yields:
+  y: [[$sub, h, 1]]

@@ -1,0 +1,12 @@
+name: sixone
+label: sixone
+instance: one
+given: {m: [6]}
+resolved:
+  instance: one
+  shapes:
+    m: [6]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "rules.r.$eq[0]"}

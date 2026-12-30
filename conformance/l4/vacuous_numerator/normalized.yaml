@@ -1,0 +1,25 @@
+contract:
+  name: vacuous_numerator
+  label: A zero quotient over a call-time numerator doesn't drop its case
+  description: |
+    A zero quotient over a call-time numerator doesn't drop its case: 0/h = 0
+    holds for every h, so the call decides. With u = 0, the case h > 5 needs
+    (n - 6)/h = 0, and the other h + 1 = 0, so h = -1.
+    - six (n = 6): the first case is undecided, its numerator and quotient both
+      0, and the second holds: rejected with determinacy at rules.r.$eq[0],
+      since every h > 5 is a solution too.
+    - seven (n = 7): the first case is refuted, a zero quotient over 1, and the
+      second holds: accepted, h = -1.
+    - sixone (u = 1, n = 6): the first case needs 0/h = 1, its numerator 0:
+      undecided. The second gives h = 0, which holds: rejected with determinacy.
+  params:
+    u: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat, witness: public}
+  rules: {r: [$eq, [$if, [$gt, h, 5], [$ratio, [$sub, n, 6], h], [$add, h, 1]], u]}
+  accepts:
+    m: [n]
+instances:
+  zero: {u: 0}
+  one: {u: 1}

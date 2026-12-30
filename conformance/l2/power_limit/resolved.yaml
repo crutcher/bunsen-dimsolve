@@ -1,0 +1,131 @@
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+    t: {domain: int}
+  variables:
+    h: {domain: rat}
+    w: {domain: rat}
+    p: {domain: rat}
+    q: {domain: rat}
+    r: {domain: rat}
+    s: {domain: rat}
+  accepts: {a: 2, b: 2, c: 2}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $add
+      args:
+        - h
+        - {term: "accepts.a[0].$add[1]"}
+      time: call
+    "accepts.a[0].$add[1]":
+      apply: $mul
+      args:
+        - {term: "accepts.a[0].$add[1].$mul[0]"}
+        - w
+      time: call
+    "accepts.a[0].$add[1].$mul[0]":
+      apply: $pow
+      args: [k, 70]
+      time: parameter
+    "accepts.a[1]":
+      apply: $add
+      args:
+        - h
+        - {term: "accepts.a[1].$add[1]"}
+      time: call
+    "accepts.a[1].$add[1]":
+      apply: $mul
+      args:
+        - {term: "accepts.a[1].$add[1].$mul[0]"}
+        - w
+      time: call
+    "accepts.a[1].$add[1].$mul[0]":
+      apply: $mul
+      args:
+        - {term: "accepts.a[1].$add[1].$mul[0].$mul[0]"}
+        - {term: "accepts.a[1].$add[1].$mul[0].$mul[1]"}
+      time: parameter
+    "accepts.a[1].$add[1].$mul[0].$mul[0]":
+      apply: $pow
+      args: [k, 35]
+      time: parameter
+    "accepts.a[1].$add[1].$mul[0].$mul[1]":
+      apply: $pow
+      args: [k, 35]
+      time: parameter
+    "accepts.b[0]":
+      apply: $add
+      args:
+        - p
+        - {term: "accepts.b[0].$add[1]"}
+      time: call
+    "accepts.b[0].$add[1]":
+      apply: $mul
+      args:
+        - {term: "accepts.b[0].$add[1].$mul[0]"}
+        - q
+      time: call
+    "accepts.b[0].$add[1].$mul[0]":
+      apply: $pow
+      args: [k, 71]
+      time: parameter
+    "accepts.b[1]":
+      apply: $sub
+      args: [p, q]
+      time: call
+    "accepts.c[0]":
+      apply: $add
+      args:
+        - r
+        - {term: "accepts.c[0].$add[1]"}
+      time: call
+    "accepts.c[0].$add[1]":
+      apply: $mul
+      args:
+        - {term: "accepts.c[0].$add[1].$mul[0]"}
+        - s
+      time: call
+    "accepts.c[0].$add[1].$mul[0]":
+      apply: $pow
+      args:
+        - t
+        - {term: "accepts.c[0].$add[1].$mul[0].$pow[1]"}
+      time: parameter
+    "accepts.c[0].$add[1].$mul[0].$pow[1]":
+      apply: $pow
+      args: [9, 9]
+      time: constant
+    "accepts.c[1]":
+      apply: $sub
+      args: [r, s]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: "accepts.b[0]", left: {given: "$accept.b[0]"}, right: {term: "accepts.b[0]"}}
+    - {at: "accepts.b[1]", left: {given: "$accept.b[1]"}, right: {term: "accepts.b[1]"}}
+    - {at: "accepts.c[0]", left: {given: "$accept.c[0]"}, right: {term: "accepts.c[0]"}}
+    - {at: "accepts.c[1]", left: {given: "$accept.c[1]"}, right: {term: "accepts.c[1]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[0]", of: {given: "$accept.b[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.b[1]", of: {given: "$accept.b[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.c[0]", of: {given: "$accept.c[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.c[1]", of: {given: "$accept.c[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: rat}}
+    - {at: for_some.p, of: p, membership: {domain: rat}}
+    - {at: for_some.q, of: q, membership: {domain: rat}}
+    - {at: for_some.r, of: r, membership: {domain: rat}}
+    - {at: for_some.s, of: s, membership: {domain: rat}}
+    - {at: for_some.w, of: w, membership: {domain: rat}}
+  requirements: []
+  instances:
+    zero: {k: 0, t: 0}
+    one: {k: 1, t: 1}
+    minus_one: {k: -1, t: -1}
+    two: {k: 2, t: 1}

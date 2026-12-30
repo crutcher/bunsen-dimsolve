@@ -1,0 +1,10 @@
+name: two
+label: w = 5 and w = 3 both hold
+given: {x: [1]}
+resolved:
+  shapes:
+    x: [1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[0]"}                  # where the two cases part

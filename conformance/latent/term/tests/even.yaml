@@ -1,0 +1,11 @@
+name: even
+label: even
+given: {t: [8, 5]}
+resolved:
+  shapes:
+    t: [8, 5]
+expect:
+  outcome: accepted
+  witness: {b: 8}
+  shapes:
+    t: [8, 5]

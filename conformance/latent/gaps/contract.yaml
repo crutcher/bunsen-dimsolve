@@ -1,0 +1,13 @@
+name: gaps
+label: A sealed affine node with too many gaps
+description: |
+  A sealed affine node with too many gaps: 13h + 17w, with h, w ≥ 1, misses
+  96 values past its least, more than the 64 that latent lists. Beyond
+  profile, at s.
+for_some:
+  h: {domain: int, ge: 1, witness: internal}
+  w: {domain: int, ge: 1, witness: internal}
+let:
+  s: [$add, [$mul, 13, h], [$mul, 17, w]]
+accepts:
+  t: [s]

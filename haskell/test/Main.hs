@@ -4,6 +4,10 @@ module Main (main) where
 import DimSolve.AlgebraSpec qualified
 import DimSolve.CompareSpec qualified
 import DimSolve.ConformanceSpec qualified
+import DimSolve.Corpus.IndexSpec qualified
+import DimSolve.Corpus.SelectSpec qualified
+import DimSolve.Corpus.SpliceSpec qualified
+import DimSolve.CorpusSpec qualified
 import DimSolve.DiagnosticSpec qualified
 import DimSolve.EvalSpec qualified
 import DimSolve.ExprSpec qualified
@@ -37,6 +41,10 @@ main =
             [ DimSolve.AlgebraSpec.tests
             , DimSolve.CompareSpec.tests
             , DimSolve.ConformanceSpec.tests
+            , DimSolve.Corpus.IndexSpec.tests
+            , DimSolve.Corpus.SelectSpec.tests
+            , DimSolve.Corpus.SpliceSpec.tests
+            , DimSolve.CorpusSpec.tests
             , DimSolve.DiagnosticSpec.tests
             , DimSolve.EvalSpec.tests
             , DimSolve.ExprSpec.tests

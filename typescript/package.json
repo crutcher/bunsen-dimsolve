@@ -11,7 +11,7 @@
     "check": "biome check",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "conformance": "pnpm -r build && node packages/cli/dist/main.js conformance ../conformance"
+    "conformance": "pnpm -r build && node packages/cli/dist/main.js conformance ../conformance-v1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

@@ -1,0 +1,12 @@
+name: six
+label: six
+given: {t: [9]}
+resolved:
+  shapes:
+    t: [9]
+expect:
+  outcome: accepted
+  witness: {b: 9}
+  shapes:
+    t: [9]
+    z: [12]

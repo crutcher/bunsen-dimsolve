@@ -1,0 +1,13 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: invalid
+problems:
+  - {at: for_some.g.witness, code: membership_form}
+  - {at: params.p.domain, code: membership_form}
+  - {at: params.q.mod, code: membership_form}
+  - {at: params.r.gt, code: membership_form}
+  - {at: params.s.rem, code: membership_form}
+  - {at: params.t.rem, code: membership_form}
+  - {at: params.u.ge, code: membership_form}
+  - {at: params.v.witness, code: membership_form}
+  - {at: params.w.ne, code: membership_form}
+  - {at: params.x.ne, code: membership_form}

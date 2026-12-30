@@ -1,0 +1,23 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    pad: {domain: int, ge: 1}
+  accepts: {t: 1}
+  syms: []
+  terms:
+    "yields.u[0]":
+      apply: $add
+      args: [pad, 1]
+      time: call
+  yields:
+    u:
+      - {term: "yields.u[0]"}
+  equations:
+    - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: pad}
+  divisions: []
+  checks:
+    - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.pad, of: pad, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "yields.u[0]", of: {term: "yields.u[0]"}, membership: {domain: int, ge: 1}, time: call}

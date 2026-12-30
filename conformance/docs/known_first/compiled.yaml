@@ -1,0 +1,19 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L0:
+    determination:
+      outcome: beyond_profile
+      needs: {level: L1, extensions: []}
+      at: for_some.w
+    template: {implied: [], call: []}
+  L1:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings:
+            - {unknown: h, at: "accepts.a[1]", round: 0}
+            - {unknown: w, at: "accepts.a[0]", round: 1}
+          checks: []
+    template: {implied: [], determinacy: [], call: []}

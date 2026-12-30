@@ -1,33 +1,44 @@
 {- |
 Module      : Main
-Description : The dimsolve command: solve a conformance case, check its result, print its stage files, and run the corpus
+Description : The dimsolve command: solve a conformance case, check its result, print read's and resolve's outputs, and check and bless the corpus
 
-@dimsolve run FILE@ writes the result of a conformance case (@spec/format.md@)
-as YAML. The file may also be a system file, @\<case\>.resolve.yaml@, and the
-result is then run from the system it holds. @dimsolve check CASE EXPECTED@
-compares the result with an expected one, by structure, at the expected
-result's profile, and lists where they differ. This implementation solves at
-L0 to L5, and at L2 to L5 with @latent@: @run@ solves at L5 with @latent@
-unless another @--profile@ is given, and @check@ skips an expected result at
-any other profile.
+@dimsolve run CASE@ writes the result of a conformance case (@spec/format.md@)
+as YAML. The case is a case document, or a case's folder of the corpus,
+whose case document is assembled from its files (@spec/format.md@, The
+corpus). The file may also be a system file, as @resolved.yaml@ holds one,
+and the result is then run from the system it holds. @dimsolve check CASE
+EXPECTED@ compares the result with an expected one, by structure, at the
+expected result's profile, and lists where they differ. This implementation
+solves at L0 to L5, and at L2 to L5 with @latent@: @run@ solves at L5 with
+@latent@ unless another @--profile@ is given, and @check@ skips an expected
+result at any other profile.
 
-@dimsolve read CASE@ and @dimsolve resolve CASE@ write a case's stage files
-(@spec/format.md@, Stage files): read's tree, and resolve's system.
+@dimsolve read CASE@ and @dimsolve resolve CASE@ write read's tree, and
+resolve's system, for a case document or a case's folder.
 
 @dimsolve conformance DIR@ runs the conformance corpus under a directory
-(@conformance/README.md@): it checks every result at its own profile, and,
-under the @stages@ guarantee, every stage file, each stage from the expected
-output of the one before it. It gives the counts, failing on a check that
-differs or a malformed corpus. @dimsolve bless DIR@ rewrites each result and
-each stage file that differs from this implementation's, and writes each
-stage file that is missing; @dimsolve bless CASE LABEL@ writes a new result of
-a case, at the profile its label names, and the case's stage files when they
-are missing.
+(@conformance/README.md@): it checks the corpus's own form, then each case's
+files against what this implementation gives, under the guarantees, and,
+under @stages@, each stage from the expected output of the one before it. It
+reports each difference with its kind, @index@, @normalized@, @resolved@,
+@compiled@, @outcome@ or @report@, grouped by case, then kind, and the
+counts, failing on any difference or malformed corpus. Selectors after
+@DIR@ narrow it to the cases and parts they name ("DimSolve.Corpus.Select"); @--only KIND@, repeated, to the kinds named;
+@--format yaml@ writes the differences as a YAML list, for agents.
+
+@dimsolve bless DIR [SEL]...@ writes the files bless writes, from the
+reference's outputs, in the cases and parts the selectors name: each stage
+file, @compiled.yaml@, each test's @resolved@, and a new test's @expect@
+and @except@. It rewrites a report in a test's claim, never an outcome; it
+writes nothing for a file that matches, and keeps every other line of a file
+it changes. Naming a profile, @CASE:compiled/LABEL@, pins the case there.
+What it leaves, it reports, and then fails.
 
 @run@, @check@ and @conformance@ compile each case for a target config
 ("DimSolve.Strategy"): the reference strategy alone, unless
-@--strategies@ lists others, in order, joined by commas, and @--select@ keeps
-the @first@ sufficient one's section, the default, or @all@. An instance or an
+@--strategies@ lists others, in order, joined by commas, and @--select
+first@, the default, or @--select all@ keeps the first sufficient section, or
+every one. An instance or an
 invocation runs the first section kept. A rejection that section gives with no
 report, as @fast-reject@ does, is run again through the reference strategy, so
 every result written has the reference's reports. @bless@ always writes the
@@ -35,14 +46,16 @@ reference's results.
 -}
 module Main (main) where
 
-import Control.Monad (forM, forM_, unless, when)
+import Control.Monad (forM_, unless, when)
 import Data.ByteString qualified as B
 import Data.List.NonEmpty (nonEmpty)
 import Data.Text qualified as T
-import Data.Text.Encoding (encodeUtf8)
 import Data.Text.IO qualified as T
 import DimSolve.Compare (renderDifference)
 import DimSolve.Conformance
+import DimSolve.Corpus (CaseId (..), caseDocument, loadCase, readCaseFolder)
+import DimSolve.Corpus.Select (Selector, parseSelector)
+import DimSolve.Diagnostic (Diagnostic)
 import DimSolve.Plan (Solver, solverFor, solverProfile, solvers)
 import DimSolve.Profile (
     Guarantee,
@@ -58,10 +71,10 @@ import DimSolve.Result (
     checkCaseWith,
     renderOut,
     resultOut,
-    solveCaseWith,
+    solveReadWith,
     stagedOutWith,
  )
-import DimSolve.Stages (loadSystem, problemsOut, readOut, resolveOut)
+import DimSolve.Stages (loadSystem, problemsOut, resolveOut, treeOut)
 import DimSolve.Strategy (
     Restrictions (..),
     TargetConfig (..),
@@ -71,12 +84,12 @@ import DimSolve.Strategy (
     selectName,
     strategyName,
  )
-import DimSolve.Syntax (readCase)
+import DimSolve.Syntax (Case, readCase, readCaseNode)
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
-import System.Directory (doesFileExist)
+import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
-import System.FilePath (dropExtension, takeFileName)
+import System.FilePath (splitDirectories, takeFileName)
 import System.IO (hSetEncoding, stderr, stdout, utf8)
 
 {- | Runs the command. Files and standard output are UTF-8, whatever the
@@ -85,55 +98,83 @@ locale: a case's text may hold any character.
 main :: IO ()
 main = do
     mapM_ (`hSetEncoding` utf8) [stdout, stderr]
-    getArgs
-        >>= either (failWith 2) command . options (Options (last solvers) [minBound ..] defaultTarget [])
+    getArgs >>= either (failWith 2) command . options defaultOptions
 
--- | Writes a file as UTF-8.
-writeUtf8 :: FilePath -> T.Text -> IO ()
-writeUtf8 f = B.writeFile f . encodeUtf8
+-- | How a report is written.
+data Format = TextFormat | YamlFormat
+    deriving stock (Eq)
 
--- | What the arguments give: the solver, the guarantees to compare under, the target config, and the other arguments.
-data Options = Options Solver [Guarantee] TargetConfig [String]
+-- | What the arguments give.
+data Options = Options
+    { optSolver :: Solver
+    -- ^ The solver @run@ solves with.
+    , optGuarantees :: [Guarantee]
+    -- ^ The guarantees to compare under.
+    , optTarget :: TargetConfig
+    -- ^ The target config.
+    , optSelectors :: [Selector]
+    -- ^ The selectors of @--select@, and @bless@'s own.
+    , optKinds :: [ItemKind]
+    -- ^ The kinds of @--only@.
+    , optFormat :: Format
+    -- ^ The format of @--format@.
+    , optArgs :: [String]
+    -- ^ The other arguments, in order.
+    }
 
-{- | The options, from the arguments in order. The reference makes every
-guarantee, so it compares under all of them unless told otherwise.
+{- | The defaults. The reference makes every guarantee, so it compares under
+all of them unless told otherwise.
 -}
+defaultOptions :: Options
+defaultOptions = Options (last solvers) [minBound ..] defaultTarget [] [] TextFormat []
+
+-- | The options, from the arguments in order.
 options :: Options -> [String] -> Either T.Text Options
-options o@(Options l guarantees target args) = \case
+options o = \case
     [] -> Right o
     "--profile" : p : rest -> case solverFor =<< parseLabel (T.pack p) of
-        Just l' -> options (Options l' guarantees target args) rest
+        Just l -> options o{optSolver = l} rest
         Nothing -> Left ("this implementation solves at " <> labels <> ", not " <> T.pack p)
     "--guarantees" : gs : rest
-        | gs == "none" -> options (Options l [] target args) rest
+        | gs == "none" -> options o{optGuarantees = []} rest
         | Just gs' <- traverse (parseGuarantee . T.unpack) (T.splitOn "," (T.pack gs)) ->
-            options (Options l gs' target args) rest
+            options o{optGuarantees = gs'} rest
         | otherwise ->
             Left
                 ("guarantees are diagnostics, pruning and stages, joined by commas, or none, not " <> T.pack gs)
     "--strategies" : xs : rest
         | Just xs' <- nonEmpty =<< traverse parseStrategy (T.splitOn "," (T.pack xs)) ->
-            options (Options l guarantees target{targetStrategies = fmap (,NoRestrictions) xs'} args) rest
+            options o{optTarget = (optTarget o){targetStrategies = fmap (,NoRestrictions) xs'}} rest
         | otherwise -> Left ("strategies are " <> strategies <> ", joined by commas, not " <> T.pack xs)
     "--select" : x : rest
-        | Just x' <- parseSelect (T.pack x) ->
-            options (Options l guarantees target{targetSelect = x'} args) rest
-        | otherwise -> Left ("select is first or all, not " <> T.pack x)
-    a : rest -> options (Options l guarantees target (args <> [a])) rest
+        | Just x' <- parseSelect (T.pack x) -> options o{optTarget = (optTarget o){targetSelect = x'}} rest
+        | otherwise -> Left ("--select is first or all, not " <> T.pack x)
+    "--only" : k : rest -> case parseKind (T.pack k) of
+        Just k' -> options o{optKinds = optKinds o <> [k']} rest
+        Nothing -> Left ("kinds are " <> T.intercalate ", " (map kindName [minBound ..]) <> ", not " <> T.pack k)
+    "--format" : f : rest -> case f of
+        "text" -> options o{optFormat = TextFormat} rest
+        "yaml" -> options o{optFormat = YamlFormat} rest
+        _ -> Left ("formats are text and yaml, not " <> T.pack f)
+    a : rest -> options o{optArgs = optArgs o <> [a]} rest
 
 command :: Options -> IO ()
-command (Options l guarantees target args) = case args of
+command o = case optArgs o of
     ["run", file] -> do
-        text <- B.readFile file
-        if isSystemFile text
-            then either (failWith 2) (T.putStr . renderOut . stagedOutWith target l) (loadSystem text)
-            else T.putStr (renderOut (resultOut (solveCaseWith target l text)))
-    ["read", file] -> T.putStr . renderOut . readOut =<< B.readFile file
-    ["resolve", file] -> T.putStr . renderOut . either problemsOut resolveOut . readCase =<< B.readFile file
+        isDir <- doesDirectoryExist file
+        if isDir
+            then T.putStr . renderOut . resultOut . solveReadWith target l =<< readFolder file
+            else do
+                text <- B.readFile file
+                if isSystemFile text
+                    then either (failWith 2) (T.putStr . renderOut . stagedOutWith target l) (loadSystem text)
+                    else T.putStr (renderOut (resultOut (solveReadWith target l (readCase text))))
+    ["read", file] -> T.putStr . renderOut . either problemsOut treeOut =<< readAny file
+    ["resolve", file] -> T.putStr . renderOut . either problemsOut resolveOut =<< readAny file
     ["check", file, expected] -> do
         text <- B.readFile file
         expectedText <- B.readFile expected
-        case checkCaseWith target guarantees text expectedText of
+        case checkCaseWith target (optGuarantees o) text expectedText of
             Left problem -> failWith 2 problem
             Right (Skipped p) ->
                 T.putStrLn
@@ -148,139 +189,124 @@ command (Options l guarantees target args) = case args of
             Right (Compared ds) -> do
                 mapM_ (T.putStrLn . renderDifference) ds
                 exitWith (ExitFailure 1)
-    ["conformance", dir] -> runCorpus target guarantees dir
-    ["bless", dir] -> blessCorpus dir
-    ["bless", file, label] -> case parseLabel (T.pack label) of
-        Just p | Just l' <- solverFor p -> do
-            text <- B.readFile file
-            let out = dropExtension file <> "." <> label <> ".result.yaml"
-                (treeFile, systemFile) = stageFilesOf file
-            writeUtf8 out (blessed (takeFileName file) l' text)
-            T.putStrLn ("blessed " <> T.pack out)
-            forM_
-                [ (treeFile, Just (blessedTree (takeFileName file) text))
-                , (systemFile, blessedSystem (takeFileName file) text)
-                ]
-                $ \(f, written) -> do
-                    present <- doesFileExist f
-                    case written of
-                        Just t | not present -> writeUtf8 f t >> T.putStrLn ("blessed " <> T.pack f)
-                        _ -> pure ()
-        _ -> failWith 2 ("not a label this implementation solves at: " <> T.pack label)
+    "conformance" : dir : sels -> case traverse (parseSelector . T.pack) sels of
+        Right sels' -> runCorpus o{optSelectors = sels'} dir
+        Left why -> failWith 2 why
+    "bless" : dir : sels -> case traverse (parseSelector . T.pack) sels of
+        Right sels' -> runBless (optKinds o) sels' dir
+        Left why -> failWith 2 why
     _ -> failWith 2 usage
+  where
+    l = optSolver o
+    target = optTarget o
 
-{- | Whether a file's text is a system file, @\<case\>.resolve.yaml@, rather
-than a case: its document has an @outcome@, which no case has.
+-- | What read gives for a case document, or a case's folder.
+readAny :: FilePath -> IO (Either [Diagnostic] Case)
+readAny file = do
+    isDir <- doesDirectoryExist file
+    if isDir then readFolder file else readCase <$> B.readFile file
+
+-- | What read gives for a case's folder: its case document, assembled from its files.
+readFolder :: FilePath -> IO (Either [Diagnostic] Case)
+readFolder dir = do
+    let topic = case reverse (splitDirectories dir) of
+            _ : t : _ -> t
+            _ -> ""
+    folder <- readCaseFolder (CaseId (T.pack topic) (T.pack (takeFileName dir))) dir
+    pure (readCaseNode =<< caseDocument (fst (loadCase folder)))
+
+{- | Whether a file's text is a system file, as @resolved.yaml@ holds one,
+rather than a case: its document has an @outcome@, which no case has.
 -}
 isSystemFile :: B.ByteString -> Bool
 isSystemFile text = case readYaml text of
     Right (Node _ (Mapping es)) -> YStr "outcome" `elem` [k | Entry _ k _ <- es]
     _ -> False
 
-{- | Checks every result of the corpus under a directory, under the
-guarantees, and every stage file under @stages@, and gives the counts.
--}
-runCorpus :: TargetConfig -> [Guarantee] -> FilePath -> IO ()
-runCorpus target guarantees dir = do
-    T.putStrLn
-        ( "guarantees: "
-            <> if null guarantees then "none" else T.intercalate ", " (map (T.pack . guaranteeName) guarantees)
-        )
-    T.putStrLn
-        ( "strategies: "
-            <> T.intercalate ", " [strategyName x | (x, _) <- foldr (:) [] (targetStrategies target)]
-            <> " (select "
-            <> selectName (targetSelect target)
-            <> ")"
-        )
-    (malformed, checks) <- checkCorpusWith target guarantees dir
-    mapM_ (T.putStrLn . ("malformed: " <>) . renderMalformed) malformed
-    forM_ checks $ \(FileCheck _ f verdict) -> case verdict of
-        Passed -> T.putStrLn ("ok: " <> T.pack f)
-        Beyond p ->
-            T.putStrLn
-                ( "skipped: "
-                    <> T.pack f
-                    <> ", under "
-                    <> profileText p
-                    <> ", which this implementation doesn't solve at"
-                )
-        Differs ds -> do
-            T.putStrLn ("FAILED: " <> T.pack f)
-            mapM_ (T.putStrLn . ("  " <>) . renderDifference) ds
-        MalformedResult why -> T.putStrLn ("malformed: " <> T.pack f <> ": " <> why)
-    let verdicts = map checkedVerdict checks
-        count f = length (filter f verdicts)
-        failed = count (\case Differs _ -> True; _ -> False)
-        bad = length malformed + count (\case MalformedResult _ -> True; _ -> False)
-        ofKind k = T.pack (show (length [() | FileCheck k' _ _ <- checks, k' == k]))
-    T.putStrLn
-        ( T.intercalate
-            ", "
-            [ T.pack (show (count (== Passed))) <> " passed"
-            , T.pack (show (count (\case Beyond _ -> True; _ -> False))) <> " skipped"
-            , T.pack (show failed) <> " failed"
-            , T.pack (show bad) <> " malformed"
+-- | Checks the corpus under a directory, and writes what differs, and the counts.
+runCorpus :: Options -> FilePath -> IO ()
+runCorpus o dir = do
+    let target = optTarget o
+        guarantees = optGuarantees o
+        header =
+            [ "guarantees: "
+                <> if null guarantees then "none" else T.intercalate ", " (map (T.pack . guaranteeName) guarantees)
+            , "strategies: "
+                <> T.intercalate ", " [strategyName x | (x, _) <- foldr (:) [] (targetStrategies target)]
+                <> " (select "
+                <> selectName (targetSelect target)
+                <> ")"
             ]
-            <> " (files checked: "
-            <> ofKind ResultFile
-            <> " results, "
-            <> ofKind TreeFile
-            <> " trees, "
-            <> ofKind SystemFile
-            <> " systems)"
-        )
-    when (failed + bad > 0) (exitWith (ExitFailure 1))
+    result <- checkCorpus (Settings target guarantees (optKinds o)) (optSelectors o) dir
+    let items = corpusItems result
+        counts = [(k, length [() | i <- items, itemKind i == k]) | k <- [minBound ..]]
+        summary =
+            [ T.pack (show (corpusCases result))
+                <> " cases: "
+                <> T.pack (show (corpusPassed result))
+                <> " passed, "
+                <> T.pack (show (corpusCases result - corpusPassed result - corpusMalformed result))
+                <> " differ, "
+                <> T.pack (show (corpusMalformed result))
+                <> " malformed; "
+                <> T.pack (show (corpusTopicsMalformed result))
+                <> " topic indexes malformed; "
+                <> T.pack (show (length (corpusSkipped result)))
+                <> " profiles skipped"
+            , "differences: " <> T.intercalate ", " [kindName k <> " " <> T.pack (show n) | (k, n) <- counts]
+            ]
+        skips =
+            [ "skipped: " <> c <> " at " <> resultLabel p <> ", which this implementation doesn't solve at"
+            | (c, p) <- corpusSkipped result
+            ]
+    case optFormat o of
+        TextFormat -> do
+            mapM_ T.putStrLn header
+            T.putStr (renderText items)
+            mapM_ T.putStrLn (skips <> summary)
+        YamlFormat -> do
+            mapM_ (T.putStrLn . ("# " <>)) (header <> skips)
+            T.putStr (renderYaml items)
+            mapM_ (T.putStrLn . ("# " <>)) summary
+    unless
+        (null items && corpusMalformed result == 0 && corpusTopicsMalformed result == 0)
+        (exitWith (ExitFailure 1))
 
-{- | Rewrites each result and each stage file of the corpus under a directory
-that differs from this implementation's, and writes each stage file missing.
--}
-blessCorpus :: FilePath -> IO ()
-blessCorpus dir = do
-    files <- findCorpus dir
-    let (malformed, cases) = corpusOf files
-    mapM_ (T.putStrLn . ("malformed: " <>) . renderMalformed) [m | m <- malformed, not (stageless m)]
-    bad <- fmap concat . forM cases $ \(c, results) -> do
-        text <- B.readFile c
-        let (treeFile, systemFile) = stageFilesOf c
-        blessStage (checkTree [minBound ..] text) treeFile (Just (blessedTree (takeFileName c) text))
-        blessStage (checkSystem [minBound ..] text) systemFile (blessedSystem (takeFileName c) text)
-        forM results $ \(r, label) -> do
-            verdict <- checkResult [minBound ..] label text <$> B.readFile r
-            case (verdict, parseLabel label) of
-                (Differs _, Just p) | Just l <- solverFor p -> do
-                    writeUtf8 r (blessed (takeFileName c) l text)
-                    T.putStrLn ("blessed: " <> T.pack r)
-                    pure False
-                (MalformedResult why, _) -> T.putStrLn ("malformed: " <> T.pack r <> ": " <> why) >> pure True
-                _ -> pure False
-    unless (all stageless malformed && not (or bad)) (exitWith (ExitFailure 1))
-  where
-    -- A stage file that bless writes is no longer missing.
-    stageless = \case
-        NoTree _ -> True
-        _ -> False
-    blessStage check f = \case
-        Nothing -> pure ()
-        Just written -> do
-            present <- doesFileExist f
-            verdict <- if present then Just . check <$> B.readFile f else pure Nothing
-            case verdict of
-                Just Passed -> pure ()
-                _ -> writeUtf8 f written >> T.putStrLn ("blessed: " <> T.pack f)
+-- | Blesses the corpus under a directory, and writes what it wrote, and what it left.
+runBless :: [ItemKind] -> [Selector] -> FilePath -> IO ()
+runBless kinds selectors dir = do
+    blessed <- blessCorpus kinds selectors dir
+    forM_ blessed $ \(c, b) ->
+        forM_ (blessWrites b) $ \w -> T.putStrLn ("blessed: " <> c <> "/" <> T.pack (writeFile' w) <> ": " <> writeWhat w)
+    let left = concatMap (blessLeft . snd) blessed
+    unless (null left) $ do
+        T.putStrLn "left, for a person to settle:"
+        T.putStr (renderText left)
+    T.putStrLn
+        ( T.pack (show (length (concatMap (blessWrites . snd) blessed)))
+            <> " files written in "
+            <> T.pack (show (length blessed))
+            <> " cases; "
+            <> T.pack (show (length left))
+            <> " left"
+        )
+    when (not (null left)) (exitWith (ExitFailure 1))
 
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE|SYSTEM_FILE [--profile " <> labels <> "] [TARGET]"
-        , "       dimsolve read CASE"
-        , "       dimsolve resolve CASE"
+        [ "usage: dimsolve run CASE|CASE_DIR|SYSTEM_FILE [--profile " <> labels <> "] [TARGET]"
+        , "       dimsolve read CASE|CASE_DIR"
+        , "       dimsolve resolve CASE|CASE_DIR"
         , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning,stages|none] [TARGET]"
-        , "       dimsolve conformance DIR [--guarantees diagnostics,pruning,stages|none] [TARGET]"
-        , "       dimsolve bless DIR"
-        , "       dimsolve bless CASE LABEL"
+        , "       dimsolve conformance DIR [SEL]... [--only KIND]... [--format text|yaml]"
+        , "                [--guarantees diagnostics,pruning,stages|none] [TARGET]"
+        , "       dimsolve bless DIR [SEL]... [--only KIND]..."
         , ""
         , "TARGET: [--strategies " <> strategies <> ", joined by commas] [--select first|all]"
+        , "SEL:    a glob over case ids, <topic>/<name> (*, ?, {a,b}), then, optionally,"
+        , "        :normalized, :resolved, :compiled, :compiled/<label>, :tests or :tests/<glob>"
+        , "KIND:   " <> T.intercalate ", " (map kindName [minBound ..])
         ]
 
 failWith :: Int -> T.Text -> IO a

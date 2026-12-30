@@ -1,0 +1,11 @@
+contract:
+  name: repeat
+  label: A dim that repeats another adds no rank
+  description: |
+    A dim that repeats another adds no rank: one equation, two unknowns, so the
+    contract is undetermined.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$add, h, w], [$add, h, w]]

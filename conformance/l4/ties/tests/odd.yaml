@@ -1,0 +1,10 @@
+name: odd
+label: v = 7/2 in the one case taken
+given: {x: [7, 7]}
+resolved:
+  shapes:
+    x: [7, 7]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.v, value: "7/2"}

@@ -1,0 +1,12 @@
+name: tile
+label: L1 undoes one equation
+description: |
+  L1 undoes one equation: h := (a[0] - 2 pad) / tile, with tile != 0 a
+  determinacy condition, checked for each instance.
+params:
+  tile: {domain: int}
+  pad: {domain: int, ge: 0}
+for_some:
+  h: {domain: int, ge: 1}
+accepts:
+  a: [[$add, [$mul, h, tile], [$mul, 2, pad]]]

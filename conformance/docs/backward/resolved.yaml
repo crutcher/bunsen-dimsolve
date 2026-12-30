@@ -1,0 +1,51 @@
+outcome: valid
+system:
+  params:
+    k: {domain: int, ge: 1}
+    s: {domain: int, ge: 1}
+    p: {domain: int, ge: 0}
+  variables:
+    n: {domain: int, ge: 1}
+  accepts: {y: 1}
+  syms: []
+  terms:
+    "accepts.y[0]":
+      apply: $add
+      args:
+        - {term: "accepts.y[0].$add[0]"}
+        - 1
+      time: call
+    "accepts.y[0].$add[0]":
+      apply: $div
+      args:
+        - {term: "accepts.y[0].$add[0].$div[0]"}
+        - s
+      value: {quotient: "accepts.y[0].$add[0]"}
+      time: call
+    "accepts.y[0].$add[0].$div[0]":
+      apply: $add
+      args:
+        - n
+        - {term: "accepts.y[0].$add[0].$div[0].$add[1]"}
+        - {term: "accepts.y[0].$add[0].$div[0].$add[2]"}
+      time: call
+    "accepts.y[0].$add[0].$div[0].$add[1]":
+      apply: $mul
+      args: [2, p]
+      time: parameter
+    "accepts.y[0].$add[0].$div[0].$add[2]":
+      apply: $neg
+      args: [k]
+      time: parameter
+  yields: {}
+  equations:
+    - {at: "accepts.y[0]", left: {given: "$accept.y[0]"}, right: {term: "accepts.y[0]"}}
+  divisions:
+    - {at: "accepts.y[0].$add[0]", dividend: {term: "accepts.y[0].$add[0].$div[0]"}, divisor: s}
+  checks:
+    - {at: "accepts.y[0]", of: {given: "$accept.y[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.n, of: n, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "accepts.y[0].$add[0].$div[1]", of: s, membership: {domain: rat, gt: 0}, time: parameter}
+  instances:
+    k3: {k: 3, s: 2, p: 1}

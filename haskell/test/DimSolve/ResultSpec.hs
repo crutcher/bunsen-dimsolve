@@ -17,6 +17,7 @@ import DimSolve.Resolve (invocationInstanceOf, resolve, resolvedInvocations)
 import DimSolve.ResolveSpec (genInvalidated, genResolvable, validGiven)
 import DimSolve.Result
 import DimSolve.Run (Failure (..), Outcome (..))
+import DimSolve.Testing.Corpus (corpusCase, corpusResult)
 import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase, (@?=))
@@ -267,11 +268,11 @@ differencesUnder guarantees l caseText expected =
         a <- readYaml (encodeUtf8 (renderOut (resultOut (solveCase (atLevel l) caseText))))
         pure (compareResults guarantees e a)
 
--- | Checks an example of @conformance/examples@ against its expected result with a label.
-golden :: FilePath -> FilePath -> IO (Either Text Comparison)
+-- | Checks an example of @conformance/examples@ against its expected result at a profile, by its label.
+golden :: FilePath -> Text -> IO (Either Text Comparison)
 golden example label = do
-    text <- B.readFile ("../conformance/examples/" <> example <> ".yaml")
-    expected <- B.readFile ("../conformance/examples/" <> example <> "." <> label <> ".result.yaml")
+    text <- corpusCase ("examples/" <> example)
+    expected <- corpusResult ("examples/" <> example) label
     pure (checkCase [minBound ..] text expected)
 
 -- | A section of a result.
@@ -316,7 +317,7 @@ tests =
         [ testProperty "a value written reads back as itself" readsBack
         , testProperty "one value pushed past the bound gives bound at its stage, at its node" pushedPastBound
         , testCase "golden: all-features.yaml, under L5 and latent" $
-            golden "all-features" "L5-latent" >>= (@?= Right (Compared []))
+            golden "all_features" "L5-latent" >>= (@?= Right (Compared []))
         , testCase "format.md's running example, at L1: format.md's result, which leaves out the cases" $
             differencesUnder
                 [DiagnosticsGuarantee, PruningGuarantee]
@@ -432,8 +433,8 @@ tests =
                 )
                 @?= []
         , testCase "all-features at L1: its result's signature, instances and implied" $ do
-            caseText <- B.readFile "../conformance/examples/all-features.yaml"
-            expected <- B.readFile "../conformance/examples/all-features.L5-latent.result.yaml"
+            caseText <- corpusCase "examples/all_features"
+            expected <- corpusResult "examples/all_features" "L5-latent"
             let actual = renderOut (resultOut (solveCase (atLevel SolveL1) caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->

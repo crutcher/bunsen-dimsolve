@@ -1,0 +1,22 @@
+contract:
+  name: affine
+  label: Affine nodes over internal variables
+  description: |
+    Affine nodes over internal variables. rows, 2h + 1 with h ≥ 1, and cols,
+    14 - 3w with w ≤ 4, a negative coefficient on an upper bound, each read
+    one internal variable once, so L1's inversion binds it from its dim before
+    anything is sealed: it is computed and checked, and never in a witness.
+    mix, 2p + 6q + 1, reads two, so the rounds leave them unbound, and its
+    dim seals it: a sealed affine node. p is unbounded, and 2 divides 6, so
+    mix takes every odd integer, whatever q's bounds: its existence
+    condition, {int, mod: 2, rem: 1}, is a call requirement at mix. fits is
+    accepted; even fails h, which is 3/2; strides fails w, which is 11/3,
+    and mix, at the sealed node, with 8.
+  for_some:
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, le: 4, witness: internal}
+    p: {domain: int, witness: internal}
+    q: {domain: int, ge: 1, le: 3, witness: internal}
+  let: {rows: [$add, [$mul, 2, h], 1], cols: [$sub, 14, [$mul, 3, w]], mix: [$add, [$mul, 2, p], [$mul, 6, q], 1]}
+  accepts:
+    x: [rows, cols, mix]

@@ -26,6 +26,7 @@ import DimSolve.Signature
 import DimSolve.Syntax
 import DimSolve.System (purify)
 import DimSolve.Template (Marked (..), Template (..), completeTemplate)
+import DimSolve.Testing.Corpus (corpusCase)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -397,7 +398,7 @@ tests =
                     @?= [ConstantTime, ParameterTime, CallTime, ParameterTime]
             ]
         , testCase "the spec's example: its signature" $ do
-            text <- B.readFile "../conformance/examples/all-features.yaml"
+            text <- corpusCase "examples/all_features"
             case readCase text >>= resolve of
                 Left ds -> assertFailure (show (map renderDiagnostic ds))
                 Right r -> do

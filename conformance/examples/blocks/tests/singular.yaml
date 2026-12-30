@@ -1,0 +1,13 @@
+name: singular
+label: n is 4
+instance: base
+given: {a: [5, 2, 4], p: [3, 2]}
+resolved:
+  instance: base
+  shapes:
+    a: [5, 2, 4]
+    p: [3, 2]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.p[0]"}

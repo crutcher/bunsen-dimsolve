@@ -1,0 +1,18 @@
+name: groups
+label: groups
+instance: grouped
+given: {x: [1, 4, 10, 10], weight: [6, 2, 3, 3], bias: [6]}
+resolved:
+  instance: grouped
+  shapes:
+    x: [1, 4, 10, 10]
+    weight: [6, 2, 3, 3]
+    bias: [6]
+expect:
+  outcome: accepted
+  witness: {b: 1, c_out: 6, cg: 2, h: 10, kh: 3, kw: 3, w: 10}
+  shapes:
+    x: [1, 4, 10, 10]
+    weight: [6, 2, 3, 3]
+    bias: [6]
+    y: [1, 6, 8, 8]

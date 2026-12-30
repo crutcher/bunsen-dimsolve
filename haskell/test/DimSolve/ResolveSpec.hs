@@ -22,6 +22,7 @@ import DimSolve.Out (Out (..), membershipOut, renderOut)
 import DimSolve.Path (DocPath, docRoot, inDocument, inTerm, (.!), (./))
 import DimSolve.Resolve
 import DimSolve.Syntax
+import DimSolve.Testing.Corpus (corpusCase)
 import Test.Tasty (TestTree, localOption, mkTimeout, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -361,7 +362,7 @@ tests =
             , testProperty "an invalid instance's problems are its own, and change nothing else" invalidIsItsOwn
             , testProperty "a membership written as YAML reads and resolves back to itself" writtenBack
             , testCase "the spec's example problem resolves" $ do
-                text <- B.readFile "../conformance/examples/all-features.yaml"
+                text <- corpusCase "examples/all_features"
                 case readCase text >>= resolve of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> do

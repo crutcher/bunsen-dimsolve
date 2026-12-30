@@ -1,0 +1,35 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    w: {domain: int}
+    g: {domain: int, ge: 1, witness: internal}
+    k: {domain: int, ge: 1, witness: internal}
+  accepts: {x: 1, y: 1}
+  syms: []
+  terms:
+    "accepts.x[0]":
+      apply: $abs
+      args:
+        - {term: "accepts.x[0].$abs[0]"}
+      time: call
+    "accepts.x[0].$abs[0]":
+      apply: $sub
+      args: [w, 4]
+      time: call
+    "accepts.y[0]":
+      apply: $mul
+      args: [g, k]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+    - {at: "accepts.y[0]", left: {given: "$accept.y[0]"}, right: {term: "accepts.y[0]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.y[0]", of: {given: "$accept.y[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.g, of: g, membership: {domain: int, ge: 1}}
+    - {at: for_some.k, of: k, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int}}
+  requirements: []

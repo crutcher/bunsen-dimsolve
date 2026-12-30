@@ -1,0 +1,14 @@
+name: fits
+label: fits
+instance: middle
+given: {x: [4, 8]}
+resolved:
+  instance: middle
+  shapes:
+    x: [4, 8]
+expect:
+  outcome: accepted
+  witness: {len: 8, n: 4}
+  shapes:
+    x: [4, 8]
+    y: [4, 3]

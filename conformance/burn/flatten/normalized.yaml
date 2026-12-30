@@ -1,0 +1,13 @@
+contract:
+  name: flatten
+  label: "burn's `flatten(1, 2)` at rank 3"
+  description: |
+    burn's `flatten(1, 2)` at rank 3: [a, b, c] gives [a, b·c].
+  for_some:
+    a: {domain: int}
+    b: {domain: int}
+    c: {domain: int}
+  accepts:
+    x: [a, b, c]
+  yields:
+    y: [a, [$mul, b, c]]

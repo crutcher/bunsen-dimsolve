@@ -1,0 +1,12 @@
+name: wrong
+label: wrong
+given: {x: [9, 4, 3, 4, 16, 1]}
+resolved:
+  shapes:
+    x: [9, 4, 3, 4, 16, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.x[2]", value: 2}
+    - {check: equality, at: "accepts.x[3]", value: 9}
+    - {check: equality, at: "accepts.x[5]", value: 5}

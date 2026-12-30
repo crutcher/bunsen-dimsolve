@@ -3,6 +3,9 @@
 
 Usage: scripts/probe CASE PROFILE [--strategies LIST] [--select first|all] [--build]
 
+CASE is a case document, such as conformance-v1/l0/rounds.yaml, which every
+CLI reads.
+
 The reference's result is printed in full; each other implementation's is printed
 only where it differs. Before comparing, each result drops what its
 implementation doesn't guarantee (spec/stages.md, Outcomes and reports): the

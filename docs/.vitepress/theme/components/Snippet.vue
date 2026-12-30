@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // One docs case from the conformance corpus, with the verdict its expected
 // result gives at one profile. The case and the result are read from
-// conformance/docs/, so a page shows what every implementation is tested on.
+// conformance-v1/docs/, so a page shows what every implementation is tested on.
 import { computed } from "vue";
 import { parse } from "yaml";
 
-const files = import.meta.glob("../../../../conformance/docs/*.yaml", {
+const files = import.meta.glob("../../../../conformance-v1/docs/*.yaml", {
   query: "?raw",
   import: "default",
   eager: true,
@@ -14,7 +14,7 @@ const files = import.meta.glob("../../../../conformance/docs/*.yaml", {
 const props = defineProps<{ case: string; at: string }>();
 
 const file = (name: string): string => {
-  const text = files[`../../../../conformance/docs/${name}`];
+  const text = files[`../../../../conformance-v1/docs/${name}`];
   if (text === undefined) throw new Error(`no corpus file docs/${name}`);
   return text;
 };

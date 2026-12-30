@@ -1,0 +1,15 @@
+name: factored_taint
+label: One that an implementation may factor at instantiate
+description: |
+  A block whose coefficients read only k, a parameter, so an implementation
+  may factor it at instantiate, reads a tainted given value. In zero, a₀ is
+  0, which fails the implicit membership of dims: h and w are tainted, and
+  nothing else is reported. In fits, h + 2w = 4 and h - w = 1 give h = 2
+  and w = 1.
+params:
+  k: {domain: int}
+for_some:
+  h: {domain: rat}
+  w: {domain: rat}
+accepts:
+  a: [[$add, h, [$mul, k, w]], [$sub, h, w]]

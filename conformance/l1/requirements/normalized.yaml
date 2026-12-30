@@ -1,0 +1,28 @@
+contract:
+  name: requirements
+  label: "What inverting needs nonzero, by binding time"
+  description: |
+    What inverting needs nonzero, by binding time: tile, a parameter, is a
+    determinacy condition, which h needs; tile's membership (int) doesn't imply
+    it, so it is published, and an instance with tile = 0 leaves h free, and n,
+    defined from it. A quotient whose divisor is the unknown must not be 0: with
+    k = 0, [$ratio, 6, q] can't be k, so the instance flat is vacuous: refused. The condition on
+    scale, which its membership implies, is published too, and marked pruned.
+  params:
+    tile: {domain: int}
+    scale: {domain: int, ge: 1}
+    k: {domain: rat}
+  for_some:
+    h: {domain: rat}
+    n: {domain: rat}
+    s: {domain: rat}
+    q: {domain: rat}
+  rules: {after: [$eq, n, [$add, h, 1]], ratio: [$eq, [$ratio, 6, q], k]}
+  accepts:
+    a: [[$mul, h, tile], [$mul, s, scale]]
+  yields:
+    y: [n, q]
+instances:
+  base: {tile: 4, scale: 2, k: 3}
+  flat: {tile: 4, scale: 2, k: 0}
+  free: {tile: 0, scale: 2, k: 3}

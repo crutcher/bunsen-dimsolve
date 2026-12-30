@@ -1,0 +1,16 @@
+name: shared
+label: Two sealed products that share gh
+description: |
+  Two sealed products that share gh: a and c are each sealed, and gh is read by
+  both. gh is {int, ge: 1}, and each node has a private variable, gw and gd, so
+  with gh = 1 each node's value is its private variable's: each requires
+  {int, ge: 1}, at let.a and let.c. fits is accepted, with an empty witness.
+for_some:
+  gh: {domain: int, ge: 1, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+  gd: {domain: int, ge: 1, witness: internal}
+let:
+  a: [$mul, gh, gw]
+  c: [$mul, gh, gd]
+accepts:
+  t: [a, c]

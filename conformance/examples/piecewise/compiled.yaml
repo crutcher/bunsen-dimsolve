@@ -1,0 +1,62 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  rules: []                                     # narrow reads variables
+  requires: []
+profiles:
+  L3:
+    determination:
+      outcome: beyond_profile
+      needs: {level: L4, extensions: []}
+      at: "accepts.x[0]"
+    template:
+      implied: []
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    instances:
+      padded: {outcome: instantiated}
+      bare: {outcome: instantiated}
+      flat: {outcome: instantiated}
+  L4:
+    determination:
+      outcome: solvable                             # four cases: two pieces of the if, then two of the abs
+      cases:
+        - when: [[$gt, pad, 0], [$ge, [$sub, w, 4], 0]]
+          bindings:
+            - {unknown: c, at: "accepts.x[2]", round: 0}
+            - {unknown: h, at: "accepts.x[0]", round: 1}
+            - {unknown: w, at: "accepts.x[1]", round: 2}
+          checks: ["accepts.x[3]"]
+        - when: [[$gt, pad, 0], [$lt, [$sub, w, 4], 0]]
+          bindings:
+            - {unknown: c, at: "accepts.x[2]", round: 0}
+            - {unknown: h, at: "accepts.x[0]", round: 1}
+            - {unknown: w, at: "accepts.x[1]", round: 2}
+          checks: ["accepts.x[3]"]
+        - when: [[$le, pad, 0], [$ge, [$sub, w, 4], 0]]
+          bindings:
+            - {unknown: c, at: "accepts.x[2]", round: 0}
+            - {unknown: h, at: "accepts.x[0]", round: 1}
+            - {unknown: w, at: "accepts.x[1]", round: 2}
+          checks: ["accepts.x[3]"]
+        - when: [[$le, pad, 0], [$lt, [$sub, w, 4], 0]]
+          bindings:
+            - {unknown: c, at: "accepts.x[2]", round: 0}
+            - {unknown: h, at: "accepts.x[0]", round: 1}
+            - {unknown: w, at: "accepts.x[1]", round: 2}
+          checks: ["accepts.x[3]"]
+    template:
+      implied: []
+      determinacy:
+        - {at: "accepts.x[0].$if[2].$mul[0]", membership: {domain: rat, ne: 0}, when: [[$le, pad, 0]]}   # s, to solve h
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+    instances:
+      padded: {outcome: instantiated}
+      bare: {outcome: instantiated}
+      flat: {outcome: unsolvable, free: [h]}

@@ -214,8 +214,8 @@ data Guarantee
     | -- | Its pruned template is the one the cover rule gives.
       PruningGuarantee
     | {- | Its tree, its system and its reference determination are the
-      reference's, and its resolve and determine run from the stage files
-      that hold them (@spec/format.md@, Stage files).
+      reference's, and its resolve and determine run from the files
+      that hold them (@spec/format.md@, Checking the corpus).
       -}
       StagesGuarantee
     deriving stock (Eq, Ord, Show, Enum, Bounded)

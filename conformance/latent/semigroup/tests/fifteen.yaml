@@ -1,0 +1,11 @@
+name: fifteen
+label: fifteen
+given: {t: [15]}
+resolved:
+  shapes:
+    t: [15]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    t: [15]

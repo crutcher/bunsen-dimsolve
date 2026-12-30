@@ -1,0 +1,12 @@
+name: zero
+label: zero
+instance: one
+given: {m: [0]}
+resolved:
+  instance: one
+  shapes:
+    m: [0]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.m[0]", value: 0}

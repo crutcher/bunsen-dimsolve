@@ -1,0 +1,3 @@
+padded: {pad: 1, s: 0}                        # drops the cases where [$le, pad, 0], and with them s != 0
+bare: {pad: 0, s: 1}
+flat: {pad: 0, s: 0}                          # unsolvable: h is not determined where [$le, pad, 0]

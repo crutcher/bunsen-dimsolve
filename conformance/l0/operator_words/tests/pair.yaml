@@ -1,0 +1,12 @@
+name: pair
+label: pair
+given: {x: [3, 5]}
+resolved:
+  shapes:
+    x: [3, 5]
+expect:
+  outcome: accepted
+  witness: {div: 5, max: 3}
+  shapes:
+    x: [3, 5]
+    y: [5, 8]

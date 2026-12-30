@@ -1,0 +1,10 @@
+name: odd
+label: odd
+given: {t: [7, 5]}
+resolved:
+  shapes:
+    t: [7, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "rules.half.$eq[0]", value: "7/2"}

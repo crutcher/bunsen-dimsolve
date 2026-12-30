@@ -1,0 +1,11 @@
+contract:
+  name: product
+  label: A product of unknowns with nothing else
+  description: |
+    A product of unknowns with nothing else: one number, two unknowns, at every
+    level from L1.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$mul, h, w]]

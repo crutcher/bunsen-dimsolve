@@ -1,0 +1,14 @@
+name: fits
+label: "[6, 4]"
+instance: rows
+given: {x: [2, 3, 4]}
+resolved:
+  instance: rows
+  shapes:
+    x: [2, 3, 4]
+expect:
+  outcome: accepted
+  witness: {a: 2, b: 3, c: 4}
+  shapes:
+    x: [2, 3, 4]
+    y: [6, 4]

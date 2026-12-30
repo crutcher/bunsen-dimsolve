@@ -34,7 +34,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features
       - run: cargo test --workspace
       - name: Run the conformance corpus
-        run: cargo run --bin dimsolve -- conformance ../conformance
+        run: cargo run --bin dimsolve -- conformance ../conformance-v1
       - name: Document
         run: cargo doc --no-deps --workspace
         env:

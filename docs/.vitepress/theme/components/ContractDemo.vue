@@ -17,7 +17,7 @@ import {
 } from "@dimsolve/core";
 import { computed, ref } from "vue";
 
-const files = import.meta.glob("../../../../conformance/docs/*.yaml", {
+const files = import.meta.glob("../../../../conformance-v1/docs/*.yaml", {
   query: "?raw",
   import: "default",
   eager: true,
@@ -25,7 +25,7 @@ const files = import.meta.glob("../../../../conformance/docs/*.yaml", {
 
 const props = defineProps<{ case: string; at: string }>();
 
-const original = files[`../../../../conformance/docs/${props.case}.yaml`] ?? "";
+const original = files[`../../../../conformance-v1/docs/${props.case}.yaml`] ?? "";
 const [atLevel, ...atExtensions] = props.at.split("-");
 const asked = { level: atLevel as Level, extensions: atExtensions.filter(isExtension) };
 const levels = LEVELS.filter((l) => levelRank(l) <= levelRank(IMPLEMENTED.level));

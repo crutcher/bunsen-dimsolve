@@ -1,0 +1,25 @@
+contract:
+  name: piecewise
+  label: What L4 adds
+  description: |
+    What L4 adds: min, max, abs and if, and the comparison relations. A piecewise
+    term over an unknown not yet bound is split into cases, one for each of its
+    pieces, when the rounds of L3 are stuck. Its result under L4 is
+    piecewise.L4.result.yaml, and under L3, where it is beyond the profile,
+    piecewise.L3.result.yaml.
+  params:
+    pad: {domain: int, ge: 0}
+    s: {domain: int}
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+    c: {domain: int, ge: 1}
+  rules: {narrow: [$lt, w, [$mul, 4, h]]}
+  accepts:
+    x: [[$if, [$gt, pad, 0], [$add, h, [$mul, 2, pad]], [$mul, s, h]], [$abs, [$sub, w, 4]], c, [$max, c, h]]
+  yields:
+    y: [[$min, h, w], [$mul, c, 2]]
+instances:
+  padded: {pad: 1, s: 0}
+  bare: {pad: 0, s: 1}
+  flat: {pad: 0, s: 0}

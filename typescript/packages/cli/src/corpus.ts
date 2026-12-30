@@ -12,7 +12,7 @@ import type { CorpusFile } from "@dimsolve/core";
  *
  * @example
  * ```ts
- * loadCorpus("../conformance").find((f) => f.path === "l0/rounds.yaml");
+ * loadCorpus("../conformance-v1").find((f) => f.path === "l0/rounds.yaml");
  * ```
  */
 export function loadCorpus(dir: string): CorpusFile[] {

@@ -1,0 +1,13 @@
+name: twos
+label: twos
+instance: i
+given: {x: [3, 2, 2]}
+resolved:
+  instance: i
+  shapes:
+    x: [3, 2, 2]
+expect:
+  outcome: accepted
+  witness: {h: 3}
+  shapes:
+    x: [3, 2, 2]

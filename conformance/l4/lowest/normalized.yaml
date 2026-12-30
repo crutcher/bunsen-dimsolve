@@ -1,0 +1,13 @@
+contract:
+  name: lowest
+  label: Lowest level first
+  description: |
+    Lowest level first: h is bound by inversion before the max is split, and
+    the max then reads only w. The min in the yields is evaluated forward.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    x: [[$add, h, 1], [$max, [$mul, 2, w], [$add, w, h]]]
+  yields:
+    y: [[$min, h, w]]

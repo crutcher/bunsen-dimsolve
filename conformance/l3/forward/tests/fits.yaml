@@ -1,0 +1,14 @@
+name: fits
+label: fits
+given: {x: [8], y: [3]}
+resolved:
+  shapes:
+    x: [8]
+    y: [3]
+expect:
+  outcome: accepted
+  witness: {n: 7}
+  shapes:
+    x: [8]
+    y: [3]
+    z: [2]

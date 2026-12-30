@@ -1,0 +1,6 @@
+name: one
+label: one
+given: {x: [3]}
+resolved:
+  shapes:
+    x: [3]

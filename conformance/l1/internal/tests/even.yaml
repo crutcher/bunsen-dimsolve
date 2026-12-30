@@ -1,0 +1,13 @@
+name: even
+label: even
+instance: two
+given: {a: [6]}
+resolved:
+  instance: two
+  shapes:
+    a: [6]
+expect:
+  outcome: accepted
+  witness: {h: 6}
+  shapes:
+    a: [6]

@@ -1,0 +1,44 @@
+outcome: valid
+system:
+  params:
+    t: {domain: int}
+  variables:
+    v: {domain: int}
+    w: {domain: int}
+  accepts: {x: 1, y: 1}
+  syms: []
+  terms:
+    "accepts.x[0]":
+      apply: $add
+      args:
+        - v
+        - {term: "accepts.x[0].$add[1]"}
+      time: call
+    "accepts.x[0].$add[1]":
+      apply: $max
+      args: [2, 1, v]
+      time: call
+    "accepts.y[0]":
+      apply: $add
+      args:
+        - v
+        - {term: "accepts.y[0].$add[1]"}
+      time: call
+    "accepts.y[0].$add[1]":
+      apply: $mul
+      args: [t, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+    - {at: "accepts.y[0]", left: {given: "$accept.y[0]"}, right: {term: "accepts.y[0]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.y[0]", of: {given: "$accept.y[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.v, of: v, membership: {domain: int}}
+    - {at: for_some.w, of: w, membership: {domain: int}}
+  requirements: []
+  instances:
+    three: {t: 3}
+    zero: {t: 0}

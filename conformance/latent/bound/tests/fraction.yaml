@@ -1,0 +1,10 @@
+name: fraction
+label: fraction
+given: {t: [4, 6, 4]}
+resolved:
+  shapes:
+    t: [4, 6, 4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.gw, value: "3/2"}

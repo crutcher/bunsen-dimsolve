@@ -1,0 +1,9 @@
+contract:
+  name: div_check
+  label: "A dividend read directly makes its division a check, at L0"
+  description: |
+    A dividend read directly makes its division a check, at L0.
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: [h, [$div, h, 32]]

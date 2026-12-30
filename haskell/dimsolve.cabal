@@ -35,6 +35,10 @@ library
     DimSolve.Algebra
     DimSolve.Compare
     DimSolve.Conformance
+    DimSolve.Corpus
+    DimSolve.Corpus.Index
+    DimSolve.Corpus.Select
+    DimSolve.Corpus.Splice
     DimSolve.Diagnostic
     DimSolve.Eval
     DimSolve.Expr
@@ -91,6 +95,10 @@ test-suite spec
     DimSolve.AlgebraSpec
     DimSolve.CompareSpec
     DimSolve.ConformanceSpec
+    DimSolve.Corpus.IndexSpec
+    DimSolve.Corpus.SelectSpec
+    DimSolve.Corpus.SpliceSpec
+    DimSolve.CorpusSpec
     DimSolve.DiagnosticSpec
     DimSolve.EvalSpec
     DimSolve.ExprSpec
@@ -112,6 +120,7 @@ test-suite spec
     DimSolve.SyntaxSpec
     DimSolve.SystemSpec
     DimSolve.TemplateSpec
+    DimSolve.Testing.Corpus
     DimSolve.YamlSpec
 
   ghc-options:    -threaded -rtsopts -with-rtsopts=-N
@@ -120,7 +129,6 @@ test-suite spec
     , containers
     , dimsolve
     , bytestring
-    , directory
     , filepath
     , tasty             >=1.4  && <1.6
     , tasty-hunit       >=0.10 && <0.11

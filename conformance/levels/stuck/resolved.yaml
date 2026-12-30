@@ -1,0 +1,22 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts: {x: 1}
+  syms: []
+  terms:
+    "accepts.x[0]":
+      apply: $max
+      args: [h, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements: []

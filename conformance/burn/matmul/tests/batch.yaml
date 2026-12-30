@@ -1,0 +1,11 @@
+name: batch
+label: the batch dims differ
+given: {a: [4, 2, 3], b: [2, 3, 5]}
+resolved:
+  shapes:
+    a: [4, 2, 3]
+    b: [2, 3, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.b[0]", value: 4}

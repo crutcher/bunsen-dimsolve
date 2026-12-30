@@ -5,7 +5,7 @@ import { compareStageData, isYamlFailure, readYaml, yamlToData } from "@dimsolve
 import { describe, expect, it } from "vitest";
 import { GUARANTEES, main, parseLabel } from "./main.js";
 
-const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance");
+const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance-v1");
 
 function run(...args: string[]): { code: number; out: string; err: string } {
   let out = "";

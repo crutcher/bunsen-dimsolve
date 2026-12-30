@@ -1,0 +1,4 @@
+name: stray
+label: stray
+instance: one
+given: {a: [1, 2], b: [3]}

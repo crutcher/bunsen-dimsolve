@@ -40,7 +40,7 @@ instances:
 
 'solveResolved' solves a case from its resolve stage's output, and
 'stagedOut' writes what a result run by stages gives (@spec/format.md@,
-Stage files).
+Checking the corpus).
 -}
 module DimSolve.Result (
     -- * Results
@@ -53,6 +53,7 @@ module DimSolve.Result (
     InvocationOutcome (..),
     solveCase,
     solveCaseWith,
+    solveReadWith,
     solveResolved,
     solveResolvedWith,
 
@@ -100,7 +101,7 @@ import DimSolve.Strategy (
     processDetermination,
     processSignature,
  )
-import DimSolve.Syntax (Named, readCase)
+import DimSolve.Syntax (Case, Named, readCase)
 import DimSolve.System (Equation (..))
 import DimSolve.Template (Marked (..), Template (..))
 import DimSolve.Yaml (
@@ -118,7 +119,7 @@ import DimSolve.Yaml (
 >>> import Data.Foldable (toList)
 >>> import DimSolve.Resolve (resolve)
 >>> import DimSolve.Stages (Staged (..))
->>> import DimSolve.Strategy (Strategy (..), onlyStrategy)
+>>> import DimSolve.Strategy (Strategy (..), defaultTarget, onlyStrategy)
 >>> import DimSolve.Syntax (readCase)
 >>> import DimSolve.Path (inValues)
 >>> import DimSolve.Instantiate (Unsettled (..))
@@ -219,7 +220,17 @@ compile kept, each rejection with the reference's report.
 True
 -}
 solveCaseWith :: TargetConfig -> Solver -> ByteString -> Result
-solveCaseWith target l text = Result l $ case resolve =<< readCase text of
+solveCaseWith target l = solveReadWith target l . readCase
+
+{- | Solves a case from what read gives for it, its problems or the case, with
+a solver, for a target config, as 'solveCaseWith' does.
+
+>>> let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}"
+>>> solveReadWith defaultTarget (atLevel SolveL0) (readCase text) == solveCase (atLevel SolveL0) text
+True
+-}
+solveReadWith :: TargetConfig -> Solver -> Either [Diagnostic] Case -> Result
+solveReadWith target l read' = Result l $ case resolve =<< read' of
     Left ds -> Left (sortDiagnostics ds)
     Right r -> Right (solved target l r)
 
@@ -444,7 +455,7 @@ checkWith guarantees given expectedText = do
             Right actual -> Right (Compared (compareResults guarantees expected actual))
 
 {- | The result a solver gives from a resolve stage's output
-(@spec/format.md@, Stage files): read's or resolve's problems, as the stage
+(@spec/format.md@, Checking the corpus): read's or resolve's problems, as the
 file writes them, or what the resolved case gives.
 
 >>> T.putStr (renderOut (stagedOut (atLevel SolveL0) (StagedProblems (OList [OMap [("at", OText "$case"), ("code", OText "yaml")]]))))

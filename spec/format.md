@@ -966,36 +966,28 @@ with, so that a result compared without one is never mistaken for one compared i
 
 ## Examples
 
-The spec's examples are in the conformance corpus, in [`conformance/examples/`](../conformance/examples/), each next to its results
-([`conformance/README.md`](../conformance/README.md)):
+The spec's examples are in the conformance corpus, in [`conformance/examples/`](../conformance/examples/), each a
+case's folder ([`conformance/README.md`](../conformance/README.md)):
 
-- [`all-features.yaml`](../conformance/examples/all-features.yaml) uses every feature of this page in one case;
-  [`all-features.L5-latent.result.yaml`](../conformance/examples/all-features.L5-latent.result.yaml) is its result under `L5 + latent`.
-- [`ground.yaml`](../conformance/examples/ground.yaml) is a case that L0 solves whole, with refused and instantiated instances, and
-  accepted, rejected and unrun invocations; [`ground.L0.result.yaml`](../conformance/examples/ground.L0.result.yaml) is its result under
-  `L0`.
-- [`inversion.yaml`](../conformance/examples/inversion.yaml) is a case that needs L1: inversion, a determinacy condition, a requirement
-  checked at the call, and the reference determination;
-  [`inversion.L1.result.yaml`](../conformance/examples/inversion.L1.result.yaml) is its result under `L1`, and
-  [`inversion.L0.result.yaml`](../conformance/examples/inversion.L0.result.yaml) how far L0 gets.
-- [`blocks.yaml`](../conformance/examples/blocks.yaml) is a case that needs L2: blocks, a block condition, a block over a call-time value,
-  and a surplus equation; [`blocks.L2.result.yaml`](../conformance/examples/blocks.L2.result.yaml) is its result under `L2`, and
-  [`blocks.L1.result.yaml`](../conformance/examples/blocks.L1.result.yaml) how far L1 gets.
-- [`divisions.yaml`](../conformance/examples/divisions.yaml) is a case that needs L3: an opened division, solved
-  for its quotient and remainder, then for its dividend's variable, with a determinacy condition; divisions bound
-  with their dividends; and a remainder out of its range.
-  [`divisions.L3.result.yaml`](../conformance/examples/divisions.L3.result.yaml) is its result under `L3`, and
-  [`divisions.L2.result.yaml`](../conformance/examples/divisions.L2.result.yaml) how far L2 gets.
-- [`piecewise.yaml`](../conformance/examples/piecewise.yaml) is a case that needs L4: an `$if` split over a
-  parameter, with a determinacy condition in one case; an `$abs` split over a call-time value, with one case that
-  holds, two that do, none with a failure they share, and none with nothing shared; and a `$max` evaluated forward.
-  [`piecewise.L4.result.yaml`](../conformance/examples/piecewise.L4.result.yaml) is its result under `L4`, and
-  [`piecewise.L3.result.yaml`](../conformance/examples/piecewise.L3.result.yaml) how far L3 gets.
-- [`powers.yaml`](../conformance/examples/powers.yaml) is the example of [`levels.md`](levels.md), L5: a root and a
-  log, and a value with none of each. [`powers.L5.result.yaml`](../conformance/examples/powers.L5.result.yaml) is
-  its result under `L5`, and [`powers.L4.result.yaml`](../conformance/examples/powers.L4.result.yaml) how far L4
-  gets.
-
+- [`all_features/`](../conformance/examples/all_features/) uses every feature of this page in one case; its
+  [`compiled.yaml`](../conformance/examples/all_features/compiled.yaml) pins it under `L5 + latent`.
+- [`ground/`](../conformance/examples/ground/) is a case that L0 solves whole, with refused and instantiated
+  instances, and accepted, rejected and unrun tests; [`compiled.yaml`](../conformance/examples/ground/compiled.yaml)
+  pins it under `L0`.
+- [`inversion/`](../conformance/examples/inversion/) is a case that needs L1: inversion, a determinacy condition, a
+  requirement checked at the call, and the reference determination; it is pinned under `L1`, and under `L0`, how far
+  L0 gets.
+- [`blocks/`](../conformance/examples/blocks/) is a case that needs L2: blocks, a block condition, a block over a
+  call-time value, and a surplus equation; it is pinned under `L2`, and under `L1`, how far L1 gets.
+- [`divisions/`](../conformance/examples/divisions/) is a case that needs L3: an opened division, solved for its
+  quotient and remainder, then for its dividend's variable, with a determinacy condition; divisions bound with their
+  dividends; and a remainder out of its range. It is pinned under `L3`, and under `L2`, how far L2 gets.
+- [`piecewise/`](../conformance/examples/piecewise/) is a case that needs L4: an `$if` split over a parameter, with a
+  determinacy condition in one case; an `$abs` split over a call-time value, with one case that holds, two that do,
+  none with a failure they share, and none with nothing shared; and a `$max` evaluated forward. It is pinned under
+  `L4`, and under `L3`, how far L3 gets.
+- [`powers/`](../conformance/examples/powers/) is the example of [`levels.md`](levels.md), L5: a root and a log, and a
+  value with none of each. It is pinned under `L5`, and under `L4`, how far L4 gets.
 ## Not covered yet
 
 - **Partly given shapes**, where only some of an accepted shape's dims are known, and symbolic given values, as in

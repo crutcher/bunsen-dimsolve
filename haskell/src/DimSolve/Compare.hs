@@ -76,7 +76,7 @@ compareResults :: [Guarantee] -> Node -> Node -> [Difference]
 compareResults guarantees = go AResult guarantees []
 
 {- | The differences between an expected stage file and an actual one, under
-the guarantees an implementation makes (@spec/format.md@, Stage files): as
+the guarantees an implementation makes (@spec/format.md@, Checking the corpus): as
 'compareResults' gives them, and where the keys a map shares with the other are
 in another order; with no key skipped but the problems, without
 'DiagnosticsGuarantee'.

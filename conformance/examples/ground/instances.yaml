@@ -1,0 +1,2 @@
+base: {tile: 4, scale: 2}
+flat: {tile: 4, scale: 0}                    # refused: scale is step's divisor

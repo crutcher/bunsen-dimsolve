@@ -1,0 +1,23 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+  accepts: {t: 1}
+  syms:
+    - {name: s, be: {term: let.s}, time: call}
+  terms:
+    let.s:
+      apply: $add
+      args: [gh, gw]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: s}
+  divisions: []
+  checks:
+    - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.gh, of: gh, membership: {domain: int, ge: 1}}
+    - {at: for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+  requirements: []

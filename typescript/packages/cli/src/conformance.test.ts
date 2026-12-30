@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { loadCorpus } from "./corpus.js";
 import { GUARANTEES } from "./main.js";
 
-const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance");
+const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance-v1");
 
 describe("the conformance corpus, by stages", () => {
   const report = runCorpus(loadCorpus(CORPUS), IMPLEMENTED, GUARANTEES);

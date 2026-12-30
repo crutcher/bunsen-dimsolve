@@ -1,0 +1,16 @@
+name: fits
+label: fits
+instance: doubling
+given: {x: [1, 8, 16, 16], weight: [8, 4, 3, 3]}
+resolved:
+  instance: doubling
+  shapes:
+    x: [1, 8, 16, 16]
+    weight: [8, 4, 3, 3]
+expect:
+  outcome: accepted
+  witness: {b: 1, c_in: 8, c_out: 4, h: 16, kh: 3, kw: 3, w: 16}
+  shapes:
+    x: [1, 8, 16, 16]
+    weight: [8, 4, 3, 3]
+    y: [1, 4, 32, 32]

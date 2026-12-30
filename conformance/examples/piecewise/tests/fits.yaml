@@ -1,0 +1,14 @@
+name: fits
+label: "w = 9, or w = -1, which fails w's membership"
+instance: padded
+given: {x: [7, 5, 2, 5]}
+resolved:
+  instance: padded
+  shapes:
+    x: [7, 5, 2, 5]
+expect:
+  outcome: accepted
+  witness: {c: 2, h: 5, w: 9}                 # h = 7 - 2·1
+  shapes:
+    x: [7, 5, 2, 5]
+    y: [5, 4]

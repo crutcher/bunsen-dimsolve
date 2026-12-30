@@ -1,0 +1,26 @@
+contract:
+  name: vacuous_cases
+  label: Vacuity per case
+  description: |
+    Vacuity per case: a case whose quotient must be 0, with its numerator a
+    nonzero constant, holds for no input, and is dropped. With u = 0, the case
+    n > 0 needs 6/h = 0, and is dropped; the other needs 6/(h + 1) = -v.
+    - one (v = 1): instantiated, with the one case n <= 0, giving h = -7. A dim
+      is positive, so no call reaches it: pos, with n > 0, is rejected by that
+      case's guard, and neg and zero by the dim's membership.
+    - both (v = 0): both cases are dropped, and the instance is refused, as
+      vacuous, at the first case's quotient, rules.r.$eq[0].$if[1].
+    - none (u = 2): nothing is vacuous.
+  params:
+    u: {domain: int}
+    v: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat}
+  rules: {r: [$eq, [$if, [$gt, n, 0], [$ratio, 6, h], [$add, [$ratio, 6, [$add, h, 1]], v]], u]}
+  accepts:
+    m: [n]
+instances:
+  one: {u: 0, v: 1}
+  both: {u: 0, v: 0}
+  none: {u: 2, v: 0}

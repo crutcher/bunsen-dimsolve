@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Migrate the conformance corpus from one file per case to a folder per case (#212).
+
+Text in, text out: each block is copied as written, comments and all, so the
+reference's check, not this script, decides that nothing changed. Usage:
+
+    scripts/migrate-corpus OLD_DIR NEW_DIR
+
+Needs Python 3 and PyYAML. A case's folder is its contract's name: the one it
+writes, or else its file's name with each `-` as `_`; a case whose name read
+refuses keeps its file's. Labels are derived: a contract's from its leading
+comment's first sentence, or the README's phrase for it; a test's from its
+trailing comment, or its name. Each one this script had to cut or invent is
+listed on stderr. Each topic gets an INDEX.md, in the order the README's
+topic table names its cases, then the rest by name.
+"""
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+ORDER_EXT = ["latent", "propagate", "monomial", "symbolic"]
+LIMIT = 80
+
+
+def profile_key(label):
+    parts = label.split("-")
+    return (int(parts[0][1:]), len(parts) - 1, [ORDER_EXT.index(p) for p in parts[1:]])
+
+
+def scalar(s):
+    """A YAML scalar for s, quoted only where a plain one would read otherwise."""
+    plain = (
+        s
+        and not re.search(r"[:#]\s|\s#|:$|^[\s\-?:,\[\]{}#&*!|>'\"%@`]|\s$|[\[\]{},]", s)
+        and not re.fullmatch(r"[-+]?(\d[\d_]*|0o[0-7]+|0x[0-9a-fA-F]+|\d*\.\d+(e[-+]?\d+)?)|true|false|null|~|"
+                             r"[Tt]rue|[Ff]alse|[Nn]ull|TRUE|FALSE|NULL|\.inf|\.nan|y|n|yes|no|on|off", s)
+    )
+    return s if plain else json.dumps(s, ensure_ascii=False)
+
+
+def leading_comment(text):
+    lines = []
+    for line in text.split("\n"):
+        if line.startswith("#"):
+            lines.append(line[1:].removeprefix(" "))
+        else:
+            break
+    return lines
+
+
+def blocks(text):
+    """Top-level keys to their blocks: the key's line and every line after it, up to the next top-level key."""
+    out, key, cur = {}, None, []
+    for line in text.split("\n"):
+        m = re.match(r"^([a-z_]+):(.*)$", line)
+        if m:
+            if key:
+                out[key] = cur
+            key, cur = m.group(1), [line]
+        elif key:
+            cur.append(line)
+    if key:
+        out[key] = cur
+    for k in out:
+        while out[k] and (not out[k][-1].strip() or out[k][-1].startswith("#")):
+            out[k].pop()
+    return out
+
+
+def entries(lines, indent):
+    """A map's entries at an indent: each name to its lines, the first holding `name: …`."""
+    out, name, cur = {}, None, []
+    pad = " " * indent
+    for line in lines:
+        m = re.match(rf"^{pad}([a-z0-9_]+):(.*)$", line)
+        if m and not line.startswith(pad + " "):
+            if name:
+                out[name] = cur
+            name, cur = m.group(1), [line]
+        elif name is not None:
+            cur.append(line)
+    if name:
+        out[name] = cur
+    for k in out:
+        while out[k] and not out[k][-1].strip():
+            out[k].pop()
+    return out
+
+
+def dedent(lines, n):
+    return [l[n:] if l.startswith(" " * n) else l.lstrip() if not l.strip() or l.lstrip().startswith("#") else l for l in lines]
+
+
+def reindent(lines, n):
+    return [(" " * n + l) if l.strip() else l for l in lines]
+
+
+def keyed(key, entry_lines, indent):
+    """An entry `name: value…` at indent, rewritten as `key: value…` at column 0."""
+    first = entry_lines[0][indent:]
+    rest = dedent(entry_lines[1:], indent)
+    value = first.split(":", 1)[1]
+    return [key + ":" + value] + rest
+
+
+def sentence(text):
+    m = re.match(r"(.+?[.:;])(\s|$)", text)
+    return (m.group(1) if m else text).rstrip(".:;")
+
+
+def cut(s):
+    if len(s) <= LIMIT:
+        return s
+    w = s[: LIMIT - 1].rsplit(" ", 1)[0].rstrip(",;:")
+    return w + "…"
+
+
+def readme_phrases(readme):
+    out = {}
+    for row in readme.split("\n"):
+        m = re.match(r"^\| `([a-z0-9-]+)/` \| (.*) \|$", row)
+        if not m:
+            continue
+        topic = m.group(1)
+        for phrase, names in re.findall(r"([^;(]+?)\s*\(((?:`[a-z0-9-]+`(?:,\s*)?)+)\)", m.group(2)):
+            phrase = re.sub(r"^(and|,|:|\s)+", "", phrase.strip()).strip(" ,.")
+            for n in re.findall(r"`([a-z0-9-]+)`", names):
+                out[f"{topic}/{n}"] = phrase[0].upper() + phrase[1:] if phrase else phrase
+    return out
+
+
+def readme_order(readme):
+    """Each topic's cases, in the order its row of the README's table names them."""
+    out = {}
+    for row in readme.split("\n"):
+        m = re.match(r"^\| `([a-z0-9-]+)/` \| (.*) \|$", row)
+        if not m:
+            continue
+        names = []
+        for group in re.findall(r"\(((?:`[a-z0-9-]+`(?:,\s*)?)+)\)", m.group(2)):
+            names += [n for n in re.findall(r"`([a-z0-9-]+)`", group) if n not in names]
+        out[m.group(1)] = names
+    return out
+
+
+def read_problem_at(read_text, key):
+    """Whether a read file's problems hold one at a contract key."""
+    r = yaml.safe_load(read_text)
+    return r.get("outcome") == "invalid" and any(p.get("at") == key for p in r.get("problems") or [])
+
+
+def main(old, new):
+    old, new = Path(old), Path(new)
+    phrases = readme_phrases((old / "README.md").read_text())
+    order_of = readme_order((old / "README.md").read_text())
+    topics = {}
+    notes = []
+    cases = sorted(p for p in old.glob("*/*.yaml") if not re.search(r"\.(read|resolve|result)\.yaml$", p.name))
+    for case in cases:
+        topic, name = case.parent.name, case.stem
+        cid = f"{topic}/{name}"
+        ident = name.replace("-", "_")
+        text = case.read_text()
+        top = blocks(text)
+        comment = leading_comment(text)
+        description = "\n".join(comment).strip("\n")
+        first = sentence(" ".join(l for l in comment if l.strip()))
+        if len(first) <= LIMIT:
+            label = first
+        elif cid in phrases and len(phrases[cid]) <= LIMIT:
+            label = phrases[cid]
+            notes.append(f"label from README: {cid}: {label}")
+        else:
+            label = cut(first)
+            notes.append(f"label cut: {cid}: {label}")
+        # contract.yaml
+        body = dedent(top["contract"][1:], 2)
+        own = yaml.safe_load(text)["contract"]
+        read_text = case.with_name(f"{name}.read.yaml").read_text()
+        if "name" in own:
+            if not read_problem_at(read_text, "name"):
+                ident = own["name"]
+            if not read_problem_at(read_text, "label"):
+                label = own.get("label", label)
+            description = own.get("description", description)
+            out = body
+        else:
+            desc = reindent(description.split("\n"), 2)
+            out = [f"name: {ident}", f"label: {scalar(label)}", "description: |", *desc, *body]
+        folder = new / topic / ident
+        (folder / "tests").mkdir(parents=True, exist_ok=True)
+        (folder / "contract.yaml").write_text("\n".join(out) + "\n")
+
+        # instances.yaml
+        if "instances" in top:
+            ins = top["instances"]
+            first_line = ins[0].split(":", 1)[1].strip()
+            lines = [first_line] if first_line else dedent(ins[1:], 2)
+            (folder / "instances.yaml").write_text("\n".join(lines) + "\n")
+
+        # results, by profile
+        results = {}
+        for r in case.parent.glob(f"{name}.L*.result.yaml"):
+            label_p = r.name[len(name) + 1 : -len(".result.yaml")]
+            results[label_p] = r.read_text()
+        profiles = sorted(results, key=profile_key)
+        if not profiles:
+            notes.append(f"no results, left out: {cid}")
+            import shutil
+            shutil.rmtree(folder)
+            continue
+        topics.setdefault(topic, {})[name] = (ident, label)
+        parsed = {p: yaml.safe_load(results[p]) for p in profiles}
+        rblocks = {p: blocks(results[p]) for p in profiles}
+
+        # compiled.yaml
+        outcomes = {parsed[p]["outcome"] for p in profiles}
+        assert len(outcomes) == 1, cid
+        comp = ["# What every profile's result shares, and each pinned profile's own parts."]
+        if outcomes == {"invalid"}:
+            p0 = profiles[0]
+            comp += ["outcome: invalid", *rblocks[p0]["problems"]]
+            assert len({yaml.safe_dump(parsed[p]["problems"]) for p in profiles}) == 1, cid
+        else:
+            sigs = {yaml.safe_dump(parsed[p]["signature"]) for p in profiles}
+            assert len(sigs) == 1, cid
+            comp += ["outcome: valid", *rblocks[profiles[0]]["signature"], "profiles:"]
+            for p in profiles:
+                comp.append(f"  {p}:")
+                for k in ("determination", "template", "instances"):
+                    if k in rblocks[p]:
+                        comp += reindent(rblocks[p][k], 4)
+        (folder / "compiled.yaml").write_text("\n".join(comp) + "\n")
+
+        # normalized.yaml and resolved.yaml
+        read = case.with_name(f"{name}.read.yaml").read_text()
+        rb = blocks(read)
+        if "contract" in rb:
+            norm = rb["contract"]
+            if "name" not in (yaml.safe_load(read).get("contract") or {}):
+                ident_lines = [f"  name: {ident}", f"  label: {scalar(label)}", "  description: |", *reindent(description.split("\n"), 4)]
+                norm = [rb["contract"][0], *ident_lines, *rb["contract"][1:]]
+            if "instances" in rb:
+                norm += rb["instances"]
+        else:
+            norm = [l for l in read.split("\n") if not l.startswith("# Read's output")]
+            while norm and not norm[-1].strip():
+                norm.pop()
+        (folder / "normalized.yaml").write_text("\n".join(norm) + "\n")
+        resolve_p = case.with_name(f"{name}.resolve.yaml")
+        res_inv = {}
+        if resolve_p.exists():
+            res = [l for l in resolve_p.read_text().split("\n") if not l.startswith("# Resolve's output")]
+            while res and not res[-1].strip():
+                res.pop()
+            try:
+                i = res.index("  invocations:")
+                j = i + 1
+                while j < len(res) and (res[j].startswith("    ") or not res[j].strip()):
+                    j += 1
+                res_inv = entries(res[i + 1 : j], 4)
+                res = res[:i] + res[j:]
+            except ValueError:
+                inline = [k for k, l in enumerate(res) if l.startswith("  invocations: ")]
+                for k in inline:
+                    assert res[k].strip() == "invocations: {}", cid
+                    del res[k]
+            (folder / "resolved.yaml").write_text("\n".join(res) + "\n")
+
+        # tests
+        order = []
+        if "invocations" in top:
+            inv = entries(top["invocations"][1:], 2)
+            for tname, lines in inv.items():
+                assert len(lines) == 1, (cid, tname)
+                line = lines[0]
+                m = re.match(r"^  [a-z0-9_]+:\s*(\{.*\})\s*(#\s?(.*))?$", line)
+                assert m, (cid, line)
+                flow, tcomment = m.group(1), (m.group(3) or "").strip()
+                val = yaml.safe_load(flow)
+                tlabel = tcomment if tcomment and len(tcomment) <= LIMIT else tname.replace("_", " ")
+                if not tcomment:
+                    notes.append(f"test label from name: {cid}/{tname}")
+                elif len(tcomment) > LIMIT:
+                    notes.append(f"test label too long, from name: {cid}/{tname}")
+                tdesc = tcomment if tcomment and len(tcomment) > LIMIT else None
+                t = [f"name: {tname}", f"label: {scalar(tlabel)}"]
+                if tdesc:
+                    t += ["description: |", f"  {tdesc}"]
+                mi = re.search(r"instance:\s*([a-z0-9_]+)", flow)
+                if "instance" in val:
+                    t.append(f"instance: {mi.group(1)}")
+                ms = re.search(r"shapes:\s*(\{.*\})\s*\}\s*$", flow)
+                if "shapes" in val:
+                    assert ms, (cid, flow)
+                    t.append(f"given: {ms.group(1)}")
+                if tname in res_inv:
+                    t += keyed("resolved", res_inv[tname], 4)
+                # expect, and except
+                outs = {}
+                for p in profiles:
+                    ri = rblocks[p].get("invocations")
+                    if not ri:
+                        continue
+                    e = entries(ri[1:], 2).get(tname)
+                    if e is None:
+                        continue
+                    pv = (parsed[p].get("invocations") or {}).get(tname)
+                    if pv == {"outcome": "not_run"}:
+                        continue
+                    outs[p] = (pv, e)
+                if outs:
+                    base_p = next(iter(outs))
+                    base = outs[base_p][0]
+                    t += keyed("expect", outs[base_p][1], 2)
+                    ex = [(p, e) for p, (v, e) in outs.items() if v != base]
+                    if ex:
+                        t.append("except:")
+                        for p, e in ex:
+                            t += reindent(keyed(p, e, 2), 2)
+                        notes.append(f"except: {cid}/{tname}: {[p for p, _ in ex]}")
+                (folder / "tests" / f"{tname}.yaml").write_text("\n".join(t) + "\n")
+                order.append((tname, tlabel))
+        if order and [n for n, _ in order] != sorted(n for n, _ in order):
+            (folder / "tests" / "INDEX.md").write_text("".join(f"* [{n}]({n}.yaml) - {l}\n" for n, l in order))
+        if not order:
+            (folder / "tests").rmdir()
+    for topic, cases_in in sorted(topics.items()):
+        named = [n for n in order_of.get(topic, []) if n in cases_in]
+        for n in order_of.get(topic, []):
+            if n not in cases_in:
+                notes.append(f"README names no case: {topic}/{n}")
+        rest = sorted((n for n in cases_in if n not in named), key=lambda n: cases_in[n][0])
+        lines = [f"* [{cases_in[n][0]}]({cases_in[n][0]}/) - {cases_in[n][1]}\n" for n in named + rest]
+        (new / topic / "INDEX.md").write_text("".join(lines))
+    for n in notes:
+        print(n, file=sys.stderr)
+    print(f"{len(cases)} cases migrated", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

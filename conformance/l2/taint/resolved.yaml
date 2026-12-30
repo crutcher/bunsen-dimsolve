@@ -1,0 +1,44 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    n: {domain: int, le: 4}
+    s: {domain: int}
+    t: {domain: int}
+  accepts: {m: 1, p: 2}
+  syms: []
+  terms:
+    "accepts.p[0]":
+      apply: $add
+      args:
+        - s
+        - {term: "accepts.p[0].$add[1]"}
+      time: call
+    "accepts.p[0].$add[1]":
+      apply: $mul
+      args:
+        - {term: "accepts.p[0].$add[1].$mul[0]"}
+        - t
+      time: call
+    "accepts.p[0].$add[1].$mul[0]":
+      apply: $sub
+      args: [n, 4]
+      time: call
+    "accepts.p[1]":
+      apply: $add
+      args: [s, t]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.m[0]", left: {given: "$accept.m[0]"}, right: n}
+    - {at: "accepts.p[0]", left: {given: "$accept.p[0]"}, right: {term: "accepts.p[0]"}}
+    - {at: "accepts.p[1]", left: {given: "$accept.p[1]"}, right: {term: "accepts.p[1]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.m[0]", of: {given: "$accept.m[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.p[0]", of: {given: "$accept.p[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.p[1]", of: {given: "$accept.p[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.n, of: n, membership: {domain: int, le: 4}}
+    - {at: for_some.s, of: s, membership: {domain: int}}
+    - {at: for_some.t, of: t, membership: {domain: int}}
+  requirements: []

@@ -1,0 +1,14 @@
+name: fits
+label: fits
+instance: base
+given: {a: [3, 4]}
+resolved:
+  instance: base
+  shapes:
+    a: [3, 4]
+expect:
+  outcome: accepted
+  witness: {h: 35}
+  shapes:
+    a: [3, 4]
+    y: [34]

@@ -1,0 +1,11 @@
+name: free
+label: "A variable that no equation reads is undetermined, as at L3"
+description: |
+  A variable that no equation reads is undetermined, as at L3: that is found
+  before any split. w is marked public: named in no dim, it would be internal,
+  and beyond profile without `latent`.
+for_some:
+  h: {domain: int}
+  w: {domain: int, witness: public}
+accepts:
+  x: [[$abs, h]]

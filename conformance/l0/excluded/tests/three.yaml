@@ -1,0 +1,10 @@
+name: three
+label: three
+given: {a: [3]}
+resolved:
+  shapes:
+    a: [3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: 3}

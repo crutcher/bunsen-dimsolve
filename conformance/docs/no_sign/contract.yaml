@@ -1,0 +1,9 @@
+name: no_sign
+label: A square of an unknown whose sign isn't given
+description: |
+  A square of an unknown whose sign isn't given: 9 has the roots 3 and -3, so
+  a[0] never defines h.
+for_some:
+  h: {domain: int}
+accepts:
+  a: [[$pow, h, 2]]

@@ -1,6 +1,6 @@
 {- |
 Module      : DimSolve.Out
-Description : YAML values to write: results and stage files, as spec/format.md writes them
+Description : YAML values to write: results and a case's files, as spec/format.md writes them
 
 Everything this implementation writes, a result ("DimSolve.Result") or a stage
 file ("DimSolve.Stages"), is built as an 'Out' tree, and 'renderOut' writes

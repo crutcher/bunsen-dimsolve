@@ -1,0 +1,15 @@
+name: small
+label: small
+instance: zero
+given: {m: [1], a: [4, 2]}
+resolved:
+  instance: zero
+  shapes:
+    m: [1]
+    a: [4, 2]
+expect:
+  outcome: accepted
+  witness: {h: 3, n: 1, w: 1}
+  shapes:
+    m: [1]
+    a: [4, 2]

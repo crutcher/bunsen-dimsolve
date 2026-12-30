@@ -1,0 +1,24 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1}
+  accepts: {a: 2}
+  syms: []
+  terms:
+    "accepts.a[1]":
+      apply: $div
+      args: [h, 32]
+      value: {quotient: "accepts.a[1]"}
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: h}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+  divisions:
+    - {at: "accepts.a[1]", dividend: h, divisor: 32}
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+  requirements: []

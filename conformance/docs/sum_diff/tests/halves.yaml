@@ -1,0 +1,11 @@
+name: halves
+label: halves
+given: {a: [6, 3]}
+resolved:
+  shapes:
+    a: [6, 3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "9/2"}
+    - {check: membership, at: for_some.w, value: "3/2"}

@@ -1382,7 +1382,7 @@ contract:
         }
         let mut out = Vec::new();
         walk(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance"),
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance-v1"),
             &mut out,
         );
         out.sort();

@@ -1,0 +1,19 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L5-latent:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings:
+            - {unknown: h, at: "accepts.x[0]", round: 1}
+            - {unknown: w, at: "accepts.x[1]", round: 1}
+          sealed:
+            - {node: mix, at: "accepts.x[2]", round: 2}
+          checks: []
+    template:
+      implied: []
+      determinacy: []
+      call:
+        - {at: let.mix, membership: {domain: int, mod: 2, rem: 1}}

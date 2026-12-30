@@ -1,0 +1,16 @@
+name: escape
+label: Non-escape
+description: |
+  Non-escape: the yield z[0] reads gh other than through tokens, so it
+  exposes a choice of gh's value. The contract is undetermined, with gh
+  free, and h, which nothing binds.
+for_some:
+  h: {domain: int}
+  gh: {domain: int, ge: 1, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+let:
+  tokens: [$mul, gh, gw]
+accepts:
+  t: [tokens]
+yields:
+  z: [[$add, gh, h]]

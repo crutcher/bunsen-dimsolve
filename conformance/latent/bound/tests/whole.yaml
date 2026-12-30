@@ -1,0 +1,11 @@
+name: whole
+label: whole
+given: {t: [2, 6, 4]}
+resolved:
+  shapes:
+    t: [2, 6, 4]
+expect:
+  outcome: accepted
+  witness: {b: 4}
+  shapes:
+    t: [2, 6, 4]

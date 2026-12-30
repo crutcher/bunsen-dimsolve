@@ -1,0 +1,15 @@
+name: fits
+label: fits
+instance: two
+given: {m: [2], a: [4, 2]}
+resolved:
+  instance: two
+  shapes:
+    m: [2]
+    a: [4, 2]
+expect:
+  outcome: accepted
+  witness: {h: "10/3", n: 2, w: "4/3"}
+  shapes:
+    m: [2]
+    a: [4, 2]

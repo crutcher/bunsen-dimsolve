@@ -1,0 +1,63 @@
+outcome: valid
+system:
+  params:
+    m: {domain: int}
+  variables:
+    n: {domain: int}
+  accepts: {x: 1}
+  syms: []
+  terms:
+    "yields.y[0]":
+      apply: $mul
+      args:
+        - n
+        - n
+        - {term: "yields.y[0].$mul[2]"}
+      time: call
+    "yields.y[0].$mul[2]":
+      apply: $ratio
+      args: [1, n]
+      time: call
+    "yields.y[1]":
+      apply: $mul
+      args:
+        - {term: "yields.y[1].$mul[0]"}
+        - n
+        - n
+      time: call
+    "yields.y[1].$mul[0]":
+      apply: $ratio
+      args: [1, n]
+      time: call
+    "yields.z[0]":
+      apply: $add
+      args:
+        - m
+        - m
+        - {term: "yields.z[0].$add[2]"}
+      time: parameter
+    "yields.z[0].$add[2]":
+      apply: $sub
+      args: [0, m]
+      time: parameter
+  yields:
+    y:
+      - {term: "yields.y[0]"}
+      - {term: "yields.y[1]"}
+    z:
+      - {term: "yields.z[0]"}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: n}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
+  requirements:
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[0].$mul[2].$ratio[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1].$mul[0].$ratio[1]", of: n, membership: {domain: rat, ne: 0}, time: call}
+    - {at: "yields.z[0]", of: {term: "yields.z[0]"}, membership: {domain: int, ge: 1}, time: parameter}
+  instances:
+    fits: {m: 3}
+    past: {m: 4503599627370496}

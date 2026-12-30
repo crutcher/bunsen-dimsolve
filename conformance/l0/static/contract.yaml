@@ -1,0 +1,9 @@
+name: static
+label: A case with no invocations asks only the static questions
+description: |
+  A case with no invocations asks only the static questions: its result has
+  no `invocations`, whether the case leaves the key out or writes it empty.
+for_some:
+  b: {domain: int, ge: 1}
+accepts:
+  x: [b, [$mul, b, 2]]

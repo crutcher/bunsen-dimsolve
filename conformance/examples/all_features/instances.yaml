@@ -1,0 +1,5 @@
+base:     {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}
+sparse:   {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/32}
+odd_tile: {tile: 31, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}   # refused: tile's residue class
+tight:    {tile: 2,  pad: 1, stride: 2, levels: 3, scale: 3/2, offset: -1, r: 1/4}   # refused: rule pad_fits
+far:      {tile: 32, pad: 1, stride: 2, levels: 3, scale: 3/2, offset: 3,  r: 1/4}   # refused: offset's bound

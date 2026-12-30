@@ -1,0 +1,19 @@
+name: guarded_block
+label: A block condition with no value at instantiate is passed over
+description: |
+  A block condition with no value at instantiate is passed over. In the case
+  n > 1, a₀ is h + w/d: a block in h and w whose determinant, -(d + 1)/d,
+  reads only d, so it is a block condition under that case's guard. Its
+  divisor's requirement, d ≠ 0, is guarded by n > 1, so it is a call
+  requirement. Under d = 0 the determinant has no value: the instance is
+  instantiated, small takes the other case and is accepted, and big fails
+  the divisor's requirement at the call.
+params:
+  d: {domain: int}
+for_some:
+  n: {domain: int}
+  h: {domain: rat}
+  w: {domain: rat}
+accepts:
+  m: [n]
+  a: [[$if, [$gt, n, 1], [$add, h, [$mul, [$ratio, 1, d], w]], [$add, h, w]], [$sub, h, w]]

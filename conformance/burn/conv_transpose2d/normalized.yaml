@@ -1,0 +1,29 @@
+contract:
+  name: conv_transpose2d
+  label: "burn's `conv_transpose2d`, without groups"
+  description: |
+    burn's `conv_transpose2d`, without groups: x [b, c_in, h, w] and weight
+    [c_in, c_out, kh, kw] give [b, c_out, oh, ow], each spatial dim being
+    (in − 1)·stride + dilation·(k − 1) + 1 + pad_out − 2·pad
+    (burn-backend's calculate_conv_transpose_output_size).
+  params:
+    stride: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    pad_out: {domain: int, ge: 0}
+    dilation: {domain: int, ge: 1}
+  for_some:
+    b: {domain: int}
+    c_in: {domain: int}
+    c_out: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    kh: {domain: int}
+    kw: {domain: int}
+  let: {oh: [$sub, [$add, [$add, [$mul, [$sub, h, 1], stride], [$mul, dilation, [$sub, kh, 1]]], [$add, 1, pad_out]], [$mul, 2, pad]], ow: [$sub, [$add, [$add, [$mul, [$sub, w, 1], stride], [$mul, dilation, [$sub, kw, 1]]], [$add, 1, pad_out]], [$mul, 2, pad]]}
+  accepts:
+    x: [b, c_in, h, w]
+    weight: [c_in, c_out, kh, kw]
+  yields:
+    y: [b, c_out, oh, ow]
+instances:
+  doubling: {stride: 2, pad: 1, pad_out: 1, dilation: 1}

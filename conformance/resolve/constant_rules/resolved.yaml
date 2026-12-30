@@ -1,0 +1,32 @@
+outcome: valid
+system:
+  params:
+    tile: {domain: int, ge: 1}
+  variables:
+    h: {domain: int, ge: 1}
+  accepts: {x: 2}
+  syms: []
+  terms:
+    "accepts.x[1]":
+      apply: $mul
+      args: [h, tile]
+      time: call
+    requires.small.term:
+      apply: $mul
+      args: [tile, 2]
+      time: parameter
+  yields: {}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: h}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: {term: "accepts.x[1]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: requires.small, of: {term: requires.small.term}, membership: {domain: int, le: 128}}
+    - {at: rules.tile_fits, relation: [$le, tile, 64]}
+  requirements: []
+  instances:
+    t32: {tile: 32}
+    t65: {tile: 65}

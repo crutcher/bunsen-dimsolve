@@ -1,0 +1,24 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+profiles:
+  L4:
+    determination:
+      outcome: solvable  # two cases
+      cases:
+        - when: [[$ge, [$sub, w, 4], 0]]
+          bindings:
+            - {unknown: w, at: "accepts.x[0]", round: 1}
+          checks: []
+        - when: [[$lt, [$sub, w, 4], 0]]
+          bindings:
+            - {unknown: w, at: "accepts.x[0]", round: 1}
+          checks: []
+    template:
+      implied: []
+      determinacy: []
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}

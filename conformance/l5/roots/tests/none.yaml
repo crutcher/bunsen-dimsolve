@@ -1,0 +1,11 @@
+name: none
+label: none
+given: {x: [10, 15, 2, 1, 4]}
+resolved:
+  shapes:
+    x: [10, 15, 2, 1, 4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: inverse, at: "accepts.x[1]", value: 15}
+    - {check: inverse, at: "accepts.x[3].$add[0]", value: 0}

@@ -1,0 +1,41 @@
+outcome: valid
+system:
+  params:
+    tile: {domain: int, ge: 1}
+  variables:
+    h: {domain: int, ge: 1}
+  accepts: {a: 2}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $mod
+      args: [h, tile]
+      value: {remainder: "accepts.a[0]"}
+      time: call
+    "accepts.a[1]":
+      apply: $div
+      args: [h, tile]
+      value: {quotient: "accepts.a[0]"}
+      time: call
+    "yields.y[0]":
+      apply: $sub
+      args: [h, 1]
+      time: call
+  yields:
+    y:
+      - {term: "yields.y[0]"}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+  divisions:
+    - {at: "accepts.a[0]", dividend: h, divisor: tile}
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "accepts.a[0].$mod[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "accepts.a[1].$div[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: {term: "yields.y[0]"}, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    base: {tile: 8}

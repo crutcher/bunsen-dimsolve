@@ -1,0 +1,9 @@
+name: log
+label: L5 undoes a power of 2 by an exact log
+description: |
+  L5 undoes a power of 2 by an exact log.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$pow, 2, h], w]

@@ -1,0 +1,18 @@
+contract:
+  name: reshape
+  label: "burn's `reshape([d, -1])` from rank 3"
+  description: |
+    burn's `reshape([d, -1])` from rank 3: the element count is kept, and the
+    -1 dim is inferred as a·b·c / d, which must be a whole number.
+  params:
+    d: {domain: int, ge: 1}
+  for_some:
+    a: {domain: int}
+    b: {domain: int}
+    c: {domain: int}
+  accepts:
+    x: [a, b, c]
+  yields:
+    y: [d, [$ratio, [$mul, a, b, c], d]]
+instances:
+  rows: {d: 6}

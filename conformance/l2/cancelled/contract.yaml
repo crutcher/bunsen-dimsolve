@@ -1,0 +1,11 @@
+name: cancelled
+label: A coefficient that cancels is no edge
+description: |
+  A coefficient that cancels is no edge. a₁ is h + w - w: its coefficient for
+  w is 0, so the first basis matches a₁ to h alone, and w is free.
+for_some:
+  n: {domain: int}
+  h: {domain: int}
+  w: {domain: int}
+accepts:
+  a: [n, [$sub, [$add, h, w], w]]

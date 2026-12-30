@@ -1,0 +1,13 @@
+name: fits
+label: fits
+instance: t32
+given: {x: [2, 64]}
+resolved:
+  instance: t32
+  shapes:
+    x: [2, 64]
+expect:
+  outcome: accepted
+  witness: {h: 2}
+  shapes:
+    x: [2, 64]

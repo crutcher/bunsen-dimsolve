@@ -1,0 +1,20 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L5-latent:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings:
+            - {unknown: b, at: "accepts.t[0]", round: 0}
+          sealed:
+            - {node: {term: "accepts.t[1]"}, at: "accepts.t[1]", round: 1}
+            - {node: {term: "rules.half.$eq[0]"}, at: rules.half, round: 2}
+          checks: []
+    template:
+      implied: []
+      determinacy: []
+      call:
+        - {at: "accepts.t[1]", membership: {domain: rat, gt: 0}}
+        - {at: "rules.half.$eq[0]", membership: {domain: int, ge: 1}}

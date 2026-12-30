@@ -1,0 +1,12 @@
+name: wide
+label: "w = 5 where [$ge, [$mul, 2, w], [$add, w, h]]"
+given: {x: [4, 10]}
+resolved:
+  shapes:
+    x: [4, 10]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 5}
+  shapes:
+    x: [4, 10]
+    y: [3]
