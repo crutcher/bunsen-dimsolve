@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: 5 is the max of 3 and 5"
+given: {a: [3, 5, 5]}
+resolved:
+  shapes:
+    a: [3, 5, 5]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 5}
+  shapes:
+    a: [3, 5, 5]

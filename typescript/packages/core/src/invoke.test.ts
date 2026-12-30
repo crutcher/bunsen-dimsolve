@@ -691,7 +691,7 @@ describe("invoke at L4", () => {
   });
 
   it("forces each public variable with one clean value in the taken cases, and taints nothing by a rule", () => {
-    // conformance/examples/piecewise.yaml's long: w = 21 fails narrow, a rule, and w = -13 its membership.
+    // conformance/examples/piecewise's too_wide: w = 21 fails narrow, a rule, and w = -13 its membership.
     const text = `
 contract:
   for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}

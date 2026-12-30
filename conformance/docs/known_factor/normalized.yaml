@@ -1,0 +1,15 @@
+contract:
+  name: known_factor
+  label: "A product of unknowns, solved once one factor is known"
+  description: |
+    The contract accepts `a: [h * w, h]`: an area, and one of its sides.
+
+    `h` is read directly from `a[1]`. Then L1 solves `a[0] = h * w` for `w`, dividing by `h`, which is
+    now known. L0 never solves an equation for an unknown, so there `w` is left unbound, and the
+    contract needs L1. A product of two unknowns is solvable when another dim pins all of its factors
+    but one.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$mul, h, w], h]

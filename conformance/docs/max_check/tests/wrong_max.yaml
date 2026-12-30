@@ -1,0 +1,10 @@
+name: wrong_max
+label: "Rejected: the max of 3 and 5 is 5, not 3"
+given: {a: [3, 5, 3]}
+resolved:
+  shapes:
+    a: [3, 5, 3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.a[2]", value: 5}

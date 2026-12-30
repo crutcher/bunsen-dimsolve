@@ -22,7 +22,7 @@ describe("the corpus", () => {
     );
     assert.deepEqual(
       c.topics.find((t) => t.name === "examples")?.cases.map((x) => x.name),
-      ["all_features", "ground", "inversion", "blocks", "divisions", "piecewise", "powers"],
+      ["ground", "inversion", "blocks", "divisions", "piecewise", "powers", "all_features"],
     );
   });
 
@@ -38,7 +38,7 @@ describe("the corpus", () => {
   });
 
   it("reads where a test doesn't run, and where it does", () => {
-    const fits = c.cases.get("docs/known_first")?.tests.find((t) => t.name === "fits");
+    const fits = c.cases.get("docs/known_factor")?.tests.find((t) => t.name === "fits");
     assert.deepEqual(fits?.claims.get("L0"), { kind: "no_run", determination: "needs L1" });
     assert.deepEqual(fits?.claims.get("L1"), {
       kind: "runs",

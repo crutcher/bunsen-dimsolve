@@ -1,7 +1,11 @@
 name: div_check
-label: "A dividend read directly makes its division a check, at L0"
+label: "A division of a size already read, which is only a check"
 description: |
-  A dividend read directly makes its division a check, at L0.
+  The contract accepts `a: [h, h div 32]`: a size, and how many whole blocks of 32 it holds.
+
+  `h` is read directly from `a[0]`, so L0 solves the contract. The division is computed from `h`,
+  and `a[1]` is checked against it. `$div` is an L3 operator, but only solving through it needs L3:
+  evaluating it doesn't.
 for_some:
   h: {domain: int, ge: 1}
 accepts:

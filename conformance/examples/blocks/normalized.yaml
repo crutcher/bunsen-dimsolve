@@ -1,10 +1,20 @@
 contract:
   name: blocks
-  label: What L2 adds
+  label: "What L2 adds: blocks of equations solved together"
   description: |
-    What L2 adds: blocks of affine equations, solved together. Its result under
-    L2 is blocks.L2.result.yaml, and under L1, where it is beyond the profile,
-    blocks.L1.result.yaml.
+    The contract takes a coefficient `k`, any integer, as a parameter. It accepts
+    `a: [h + k * w, h - w, h + w]` and `p: [s + (n - 5) * t, s - t]`, binds `n` by the rule `sum`,
+    `n = h + w`, and yields `y: [n]`. `s` and `t` are rationals.
+
+    No dim gives an unknown on its own, so L1 is stuck, and the contract needs L2. L2 takes the affine
+    equations that raise the rank: `a[0]` and `a[1]` are a block in `h` and `w`, solved together, and
+    `a[2]` adds no rank, so it is a check. Then L0's rule `sum` binds `n`, and a second block, `p[0]`
+    and `p[1]`, binds `s` and `t`, with coefficients that read `n`.
+
+    A block must be nonsingular, and that is checked at the earliest stage that has its coefficients.
+    The first block's reads `k`, a parameter: it is a block condition, checked once for each instance,
+    and `k = -1` makes it singular, so the instance `flat` is unsolvable. The second's reads `n`,
+    known only at the call: `n = 4` makes it singular there, and the call is rejected.
   params:
     k: {domain: int}
   for_some:

@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: 8 is 2^3, so h = 3"
+given: {a: [8, 1]}
+resolved:
+  shapes:
+    a: [8, 1]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 1}
+  shapes:
+    a: [8, 1]

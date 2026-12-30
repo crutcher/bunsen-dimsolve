@@ -1,8 +1,12 @@
 name: hidden_sum
-label: "A sealed sum 3h + 5w, with h, w >= 1"
+label: "A sum of internal unknowns, sealed with its gaps"
 description: |
-  A sealed sum 3h + 5w, with h, w >= 1: every integer from 8 but 9, 10, 12
-  and 15.
+  The contract accepts `t: [3h + 5w]`, with `h` and `w` internal integers, each at least 1.
+
+  With the `latent` extension, `t[0]` seals the sum, and the contract asserts only that some `h` and
+  `w` give it. Those sums are 8, 11, 13, 14 and every integer from 16 on, so a call requires `t[0]`
+  to be at least 8, and not 9, 10, 12 or 15. That requirement is worked out once, from the contract
+  alone; each call checks one membership.
 for_some:
   h: {domain: int, ge: 1, witness: internal}
   w: {domain: int, ge: 1, witness: internal}

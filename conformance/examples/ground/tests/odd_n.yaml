@@ -1,0 +1,14 @@
+name: odd_n
+label: "Rejected: half is 5/2, not an integer"
+description: |
+  Only `half` is reported: `y[2]` reads it, so a failure there would only repeat it.
+instance: base
+given: {x: [2, 2, 5]}
+resolved:
+  instance: base
+  shapes:
+    x: [2, 2, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: let.half, value: "5/2"}

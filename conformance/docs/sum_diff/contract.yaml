@@ -1,8 +1,13 @@
 name: sum_diff
-label: Two unknowns tangled in both dims
+label: "Two unknowns in both dims, solved together"
 description: |
-  Two unknowns tangled in both dims: L2 solves them as one block. halves has
-  no integer solution.
+  The contract accepts `a: [h + w, h - w]`: each dim reads both unknowns.
+
+  No dim gives either unknown on its own, so L1, which solves one equation for one unknown at a
+  time, is stuck, and the contract needs L2. L2 takes the two dims as one block of affine equations
+  and solves them together, by exact elimination: `h = (a[0] + a[1]) / 2` and
+  `w = (a[0] - a[1]) / 2`. The solution is exact and may be a fraction; the memberships then check
+  that each value is a whole number at least 1.
 for_some:
   h: {domain: int, ge: 1}
   w: {domain: int, ge: 1}

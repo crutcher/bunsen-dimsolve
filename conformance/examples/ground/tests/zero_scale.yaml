@@ -1,0 +1,8 @@
+name: zero_scale
+label: "Refused: the instance divides by a scale of 0"
+instance: flat
+given: {x: [2, 2, 6]}
+resolved:
+  instance: flat
+  shapes:
+    x: [2, 2, 6]

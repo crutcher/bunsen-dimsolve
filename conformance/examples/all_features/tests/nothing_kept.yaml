@@ -1,5 +1,5 @@
 name: nothing_kept
-label: nothing kept
+label: "Rejected: with r = 1/32, kept is 0, which is no dim"
 instance: sparse
 given: {x: [2, 130, 130, 16], t: [2, 12, 16]}
 resolved:

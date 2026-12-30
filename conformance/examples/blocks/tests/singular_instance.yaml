@@ -1,0 +1,9 @@
+name: singular_instance
+label: "Not run: k = -1 makes the first block singular, so the instance is unsolvable"
+instance: flat
+given: {a: [6, 3, 5], p: [4, 3]}
+resolved:
+  instance: flat
+  shapes:
+    a: [6, 3, 5]
+    p: [4, 3]

@@ -1,0 +1,28 @@
+contract:
+  name: conv_forward
+  label: "A convolution's output size, computed from its input"
+  description: |
+    The contract takes a convolution's kernel size `k`, stride `s` and padding `p` as parameters. It
+    accepts the input size `n` alone in `x`, and yields the output size, `(n + 2p - k) div s + 1`, in
+    `y`.
+
+    L0 solves it, since `n` stands alone in a dim: it is read from `x[0]`, and `y` is computed from
+    it. This is the shape to aim for. An unknown that some accepted dim gives directly needs no
+    solving at all, and every other term, `$div` included, is only evaluated. The template checks at
+    each call that the yielded size is at least 1; the stride's `s > 0`, which `$div` requires, is
+    already implied by `s`'s membership.
+
+    With the instance `k3`, a kernel of 3, a stride of 2 and a padding of 1, an input of 32 gives an
+    output of 16.
+  params:
+    k: {domain: int, ge: 1}
+    s: {domain: int, ge: 1}
+    p: {domain: int, ge: 0}
+  for_some:
+    n: {domain: int, ge: 1}
+  accepts:
+    x: [n]
+  yields:
+    y: [[$add, [$div, [$add, n, [$mul, 2, p], [$neg, k]], s], 1]]
+instances:
+  k3: {k: 3, s: 2, p: 1}

@@ -1,0 +1,14 @@
+name: two_solutions
+label: "Rejected: c = 0 gives h = 3, and the case c = -4 is undecided"
+description: |
+  Both `{c: 0, h: 3}` and `{c: -4, h: 1}` satisfy the contract. In the case `c = -4`, the factor
+  `c + 4` is 0, so the solve can't find `h` there, nor rule the case out: the call is rejected as
+  `determinacy`, at the `$abs` where the cases part.
+given: {x: [2, 1, 12]}
+resolved:
+  shapes:
+    x: [2, 1, 12]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[0]"}

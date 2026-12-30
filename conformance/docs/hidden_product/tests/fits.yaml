@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: b = 2, and 12 tokens, from some grid"
 given: {t: [2, 12]}
 resolved:
   shapes:

@@ -1,9 +1,13 @@
 contract:
   name: two_abs
-  label: "Two splits give four cases, and each runs at the call"
+  label: "Two absolute values, split into four cases"
   description: |
-    Two splits give four cases, and each runs at the call: [4, 5] leaves one,
-    h = 8 and w = 9, since 0 and -1 fail their memberships.
+    The contract accepts `a: [abs(h - 4), abs(w - 4)]`, with `h` and `w` each at least 1.
+
+    L4 splits each `$abs` in turn, so two splits give four cases, one for each choice of sign, and
+    every case runs at every call. Each split doubles the cases, so k of them give up to 2^k. Here
+    each dim decides its own split: given `[4, 5]`, `h` is 8 or 0 and `w` is 9 or -1, and only the
+    case `h = 8`, `w = 9` meets the memberships.
   for_some:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}

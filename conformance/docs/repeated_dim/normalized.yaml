@@ -1,0 +1,15 @@
+contract:
+  name: repeated_dim
+  label: "A dim that repeats another, which pins nothing more"
+  description: |
+    The contract accepts `a: [h + w, h + w]`: the same sum, twice.
+
+    L2 counts the equations by their rank, not by how many there are: the second dim is the first
+    again, so there is one equation in two unknowns, and no level can split one sum into its parts.
+    The contract is undetermined at L2, with `h` and `w` free. Seeing `undetermined`, an author looks
+    for a dim that would give one of the free unknowns on its own.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$add, h, w], [$add, h, w]]

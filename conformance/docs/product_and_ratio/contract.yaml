@@ -1,0 +1,14 @@
+name: product_and_ratio
+label: "A product and a quotient of the same two unknowns"
+description: |
+  The contract accepts `a: [h * w, h / w]`.
+
+  Together the dims pin both unknowns: their product is `h^2`, so `h` is the square root of
+  `a[0] * a[1]`, and `w` is `a[0] / h`. But that takes multiplying equations together, not adding
+  them, and no level does it. The contract is beyond profile at L5, needing the `monomial`
+  extension, which solves systems of products and quotients of unknowns.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$mul, h, w], [$ratio, h, w]]

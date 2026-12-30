@@ -1,0 +1,15 @@
+name: zero_dim
+label: "Rejected: x[2] is 0, which is no dim"
+description: |
+  Only `x[2]` is reported: `n`, `w`, `half` and the requirement `ordered` all read it, so a failure
+  of theirs would only repeat it.
+instance: base
+given: {x: [2, 2, 0]}
+resolved:
+  instance: base
+  shapes:
+    x: [2, 2, 0]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.x[2]", value: 0}

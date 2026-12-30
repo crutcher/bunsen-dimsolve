@@ -1,9 +1,21 @@
 name: inversion
-label: What L1 adds
+label: "What L1 adds: one equation solved for one unknown"
 description: |
-  What L1 adds: inversion, each variable defined by one equation, from values
-  already bound. Its result under L1 is inversion.L1.result.yaml, and under L0,
-  where it is beyond the profile, inversion.L0.result.yaml.
+  The contract takes a tile size `tile`, any integer, and a padding `pad` as parameters. It accepts
+  `a: [b, h * tile + 2 * pad, d + 1]`, `x: [n - 1]` and `p: [s * d]`, binds `n` by the rule `after`,
+  `n = b + 1`, and yields `y: [h, n, 2s]`.
+
+  L1 inverts an equation for an unknown that occurs in it once, when everything else it reads is
+  bound. `b` is read from `a[0]`, and L0's rule `after` binds `n` before any inversion, though
+  `x[0]` comes first in path order. Then inversion gives `h := (a[1] - 2 * pad) / tile` and
+  `d := a[2] - 1`, and, once `d` is bound, `s := p[0] / d`. `x[0]` binds nothing, so it is a check.
+  Below L1 the contract is beyond profile, needing L1.
+
+  Solving through `$mul` divides by the other factor, which must not be 0, and that is checked at
+  the earliest stage that has its value: `tile != 0` reads a parameter, so it is a determinacy
+  condition, checked once for each instance; `d != 0` is checked at the call. The tests run under
+  `base`, tiles of 4 padded by 1, and under `flat`, whose `tile` of 0 leaves `h` free, so it is
+  unsolvable.
 params:
   tile: {domain: int}                         # may be 0, so tile != 0 is a determinacy condition
   pad: {domain: int, ge: 0}

@@ -1,0 +1,16 @@
+contract:
+  name: abs_split
+  label: "An absolute value, split into its two cases"
+  description: |
+    The contract accepts `x: [abs(w - 4)]`: how far `w` is from 4, in either direction, with `w` at
+    least 1.
+
+    Two values of `w` can give one distance, so no single inversion undoes `$abs`, and below L4 the
+    contract is beyond profile. L4 splits the term into two cases: where `w - 4 >= 0`, `w = x[0] + 4`,
+    and where `w - 4 < 0`, `w = 4 - x[0]`. At each call both cases run, and the call is accepted only
+    when exactly one of them holds. Memberships are what rule cases out, so declaring them tightly
+    keeps a split from being ambiguous.
+  for_some:
+    w: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, [$sub, w, 4]]]

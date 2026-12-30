@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: h = 8 and w = 9, the one case whose values are at least 1"
 given: {a: [4, 5]}
 resolved:
   shapes:

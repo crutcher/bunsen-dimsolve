@@ -1,0 +1,19 @@
+name: tiled_dim
+label: "A padded, tiled dim, solved for its number of tiles"
+description: |
+  The contract takes a tile size `tile`, any integer, and a padding `pad`, at least 0, as
+  parameters. It accepts one dim, `h * tile + 2 * pad`: `h` tiles, with `pad` on each side.
+
+  L1 inverts the dim: `h := (a[0] - 2 * pad) / tile`. Dividing by `tile` needs `tile != 0`, and
+  `tile`'s membership allows 0, so that is a determinacy condition: it reads only a parameter, so it
+  is checked once for each instance, never at a call. `h`'s membership then checks that the number
+  of tiles is a whole number. Below L1, `h` stands alone in no dim, and the contract needs L1.
+
+  The tests run under `t4`: tiles of 4, padded by 1.
+params:
+  tile: {domain: int}
+  pad: {domain: int, ge: 0}
+for_some:
+  h: {domain: int, ge: 1}
+accepts:
+  a: [[$add, [$mul, h, tile], [$mul, 2, pad]]]

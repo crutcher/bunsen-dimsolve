@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: h = 4 and w = 1, then n = 5, then s = 4 and t = 1"
 instance: base
 given: {a: [6, 3, 5], p: [4, 3]}
 resolved:

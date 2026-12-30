@@ -1,12 +1,21 @@
 contract:
   name: piecewise
-  label: What L4 adds
+  label: "What L4 adds: piecewise terms split into cases"
   description: |
-    What L4 adds: min, max, abs and if, and the comparison relations. A piecewise
-    term over an unknown not yet bound is split into cases, one for each of its
-    pieces, when the rounds of L3 are stuck. Its result under L4 is
-    piecewise.L4.result.yaml, and under L3, where it is beyond the profile,
-    piecewise.L3.result.yaml.
+    The contract takes a padding `pad`, at least 0, and a factor `s`, any integer, as parameters. It
+    accepts `x: [if(pad > 0, h + 2 * pad, s * h), abs(w - 4), c, max(c, h)]`, requires by the rule
+    `narrow` that `w` is less than `4h`, and yields `y: [min(h, w), 2c]`.
+
+    `c` is read from `x[2]`, and then the rounds are stuck. L4 splits the first piecewise term that
+    reads an unknown, the `$if` at `x[0]`: where `pad > 0`, `h := x[0] - 2 * pad`, and otherwise
+    `h := x[0] / s`. Its condition reads only a parameter, so each instance keeps only the cases its
+    `pad` selects. Then the `$abs` at `x[1]` is split: `w := x[1] + 4` or `w := 4 - x[1]`. The `$max`
+    at `x[3]` reads only values already bound, so it is a check, as is `narrow`. Below L4 the contract
+    is beyond profile, needing L4.
+
+    `s != 0`, to solve `h`, is needed only where `pad <= 0`, so it is a determinacy condition under
+    that guard. The instance `padded`, with `pad` 1, drops those cases and the condition with them;
+    `bare` has `pad` 0 and `s` 1; `flat`, with `pad` 0 and `s` 0, is unsolvable.
   params:
     pad: {domain: int, ge: 0}
     s: {domain: int}

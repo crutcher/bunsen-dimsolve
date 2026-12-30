@@ -1,8 +1,13 @@
 contract:
   name: yield_only
-  label: An unknown that only a yield reads is never solved for
+  label: "An unknown that only a yield reads"
   description: |
-    An unknown that only a yield reads is never solved for.
+    The contract accepts `a: [w]`, and yields `y: [h]`.
+
+    A solve goes forward, from the accepted shapes to the yields: a yield is computed from the
+    unknowns, and never solved from. Nothing accepted reads `h`, so no call can give it a value, and
+    the contract is undetermined, with `h` free. Each unknown a yield reads must be pinned by an
+    accepted dim or a rule.
   for_some:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}

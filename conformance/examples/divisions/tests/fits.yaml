@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: 3 tiles of 32 and 5 more give h = 101"
 instance: base
 given: {x: [3, 5, 4]}
 resolved:

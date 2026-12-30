@@ -1,0 +1,10 @@
+name: wide_remainder
+label: "Rejected: a remainder of 40 is out of [0, 32)"
+given: {a: [3, 40, 1]}
+resolved:
+  shapes:
+    a: [3, 40, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.a[1]", value: 40}

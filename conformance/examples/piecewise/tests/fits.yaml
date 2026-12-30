@@ -1,5 +1,5 @@
 name: fits
-label: "w = 9, or w = -1, which fails w's membership"
+label: "Accepted: w = 9, since w = -1 fails w >= 1"
 instance: padded
 given: {x: [7, 5, 2, 5]}
 resolved:

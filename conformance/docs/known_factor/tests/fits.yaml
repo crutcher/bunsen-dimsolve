@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: an area of 12 with a side of 3 gives w = 4"
+given: {a: [12, 3]}
+resolved:
+  shapes:
+    a: [12, 3]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 4}
+  shapes:
+    a: [12, 3]

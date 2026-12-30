@@ -1,5 +1,5 @@
 name: halves
-label: halves
+label: "Rejected: h = 9/2 and w = 3/2 are not whole numbers"
 given: {a: [6, 3]}
 resolved:
   shapes:

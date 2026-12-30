@@ -1,0 +1,15 @@
+name: max_check
+label: "A max of unknowns already read, which is only a check"
+description: |
+  The contract accepts `a: [h, w, max(h, w)]`: two sizes, each alone in its dim, and a third that
+  must be the larger of them.
+
+  `$max` is an L4 operator, but L0 solves this contract. `h` and `w` are read directly from `a[0]`
+  and `a[1]`, so every unknown that `a[2]` reads is bound before it is reached, and `$max` is only
+  evaluated and compared. A level is needed to solve through an operator, never to evaluate one:
+  read the unknowns first, and a piecewise term needs no level of its own.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [h, w, [$max, h, w]]

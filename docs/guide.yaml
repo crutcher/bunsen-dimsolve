@@ -15,15 +15,15 @@
     those equations, and each level, L0 to L5, untangles one more kind. So the question for an author is where each
     unknown sits, the first time the solver can get at it.
   cases:
-    - {case: docs/forward, at: L0}
-    - docs/backward
-    - {case: docs/known_first, tests: [fits], at: L1}
+    - {case: docs/conv_forward, at: L0}
+    - docs/conv_backward
+    - {case: docs/known_factor, tests: [fits], at: L1}
 - id: l0
   title: "L0: read and check"
   intro: |
     L0 reads each unknown directly from a dim where it stands alone, then computes everything else and checks it
     against what was observed. Nothing is solved for.
   cases:
-    - docs/check_max
-    - {case: docs/forward, tests: [fits], at: L0}
-    - {case: docs/known_first, at: L0}
+    - docs/max_check
+    - {case: docs/conv_forward, tests: [fits], at: L0}
+    - {case: docs/known_factor, at: L0}
