@@ -37,6 +37,7 @@ module Caliper.Profile (
     extension,
     ProfileError (..),
     covers,
+    immediatelyBelow,
 
     -- * Guarantees
     Guarantee (..),
@@ -194,6 +195,28 @@ covers :: Profile -> Profile -> Bool
 covers p q =
     profileLevel q <= profileLevel p
         && profileExtensions q `Set.isSubsetOf` profileExtensions p
+
+{- | The profiles immediately below a profile (@spec/levels.md@): each with
+one of its extensions dropped, in 'Extension' order, then the one a level
+lower with all its extensions, where they still have the level they need.
+Every profile below it, and not it, is at or below one of them.
+
+>>> let p l es = either (error . show) id (mkProfile l es)
+>>> immediatelyBelow (p L5 [Latent]) == [p L5 [], p L4 [Latent]]
+True
+>>> immediatelyBelow (p L2 [Latent]) == [level L2]
+True
+>>> immediatelyBelow (level L0)
+[]
+-}
+immediatelyBelow :: Profile -> [Profile]
+immediatelyBelow (Profile l es) =
+    [Profile l (Set.delete e es) | e <- Set.toAscList es]
+        <> [ Profile l' es
+           | l /= minBound
+           , let l' = pred l
+           , all ((<= l') . extensionRequires) (Set.toList es)
+           ]
 
 -- | The join: the least profile that covers both.
 instance Semigroup Profile where

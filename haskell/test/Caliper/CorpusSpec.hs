@@ -72,7 +72,8 @@ groundFiles =
     compiled =
         encodeUtf8 $
             T.unlines
-                [ "outcome: valid"
+                [ "level: L0"
+                , "outcome: valid"
                 , "signature: {params: {}, rules: [], requires: []}"
                 , "profiles:"
                 , "  L0:"
@@ -80,7 +81,7 @@ groundFiles =
                 , "    template: {implied: [], determinacy: [], call: []}"
                 , "  L1:"
                 , "    determination: {outcome: solvable}"
-                , "    template: {implied: [], determinacy: [], call: []}"
+                , "    template: {implied: [], determinacy: [{at: \"accepts.x[0]\"}], call: []}"
                 ]
 
 -- | A case's folder, @l0/ground@, of its files.
@@ -114,7 +115,7 @@ claimsRoundTrip = forAll genRuns $ \runs ->
                 then ""
                 else "except:\n" <> T.concat ["  " <> l <> ": {outcome: " <> o <> "}\n" | (l, o) <- excepts]
         compiled =
-            "outcome: valid\nsignature: {}\nprofiles:\n"
+            "level: never\noutcome: valid\nsignature: {}\nprofiles:\n"
                 <> T.concat
                     [ "  "
                         <> l
@@ -274,18 +275,74 @@ tests =
                 malformed
                     "compiled.yaml"
                     ( Just
-                        "outcome: valid\nsignature: {}\nprofiles: {L1: {determination: {}, template: {}}, L0: {determination: {}, template: {}}}\n"
+                        "level: L0\noutcome: valid\nsignature: {}\nprofiles: {L1: {determination: {}, template: {}}, L0: {determination: {}, template: {}}}\n"
                     )
                     [NotOfForm "profiles" "labels in profile order"]
                 malformed
                     "compiled.yaml"
-                    (Just "outcome: valid\nsignature: {}\nprofiles: {L0-x: {determination: {}, template: {}}}\n")
+                    ( Just
+                        "level: L0\noutcome: valid\nsignature: {}\nprofiles: {L0-x: {determination: {}, template: {}}}\n"
+                    )
                     [NotOfForm "profiles.L0-x" "a profile's label"]
                 malformed "compiled.yaml" (Just "outcome: maybe\n") [NotOfForm "outcome" "valid or invalid"]
                 malformed
                     "compiled.yaml"
                     (Just "outcome: invalid\nproblems: []\nsignature: {}\n")
                     [NotOfForm "" "an invalid case's: outcome and problems"]
+                malformed
+                    "compiled.yaml"
+                    (Just "level: L0\noutcome: invalid\nproblems: []\n")
+                    [NotOfForm "" "an invalid case's: outcome and problems"]
+                let valid = "outcome: valid\nsignature: {}\nprofiles: {L0: {determination: {}, template: {}}}\n"
+                malformed "compiled.yaml" (Just valid) [MissingField "level"]
+                malformed "compiled.yaml" (Just (valid <> "level: L0\n")) [NotOfForm "level" "the first key"]
+                malformed
+                    "compiled.yaml"
+                    (Just ("level: L0-x\n" <> valid))
+                    [NotOfForm "level" "a profile's label, or never"]
+            , testCase "a case's level and its pins" $ do
+                let compiled lvl pins =
+                        Just . encodeUtf8 . T.unlines $
+                            [ "level: " <> lvl
+                            , "outcome: valid"
+                            , "signature: {params: {}, rules: [], requires: []}"
+                            , "profiles:"
+                            ]
+                                <> concat
+                                    [ [ "  " <> l <> ":"
+                                      , "    determination: {outcome: " <> o <> "}"
+                                      , "    template: {implied: [], determinacy: [" <> d <> "], call: []}"
+                                      ]
+                                    | (l, o, d) <- pins
+                                    ]
+                    l0 = ("L0", "solvable", "")
+                    l1 = ("L1", "solvable", "{at: \"accepts.x[0]\"}")
+                malformed "compiled.yaml" (compiled "L0" [l0, l1]) []
+                malformed "compiled.yaml" (compiled "L1" [l0, l1]) [PinBelowLevel "L0"]
+                malformed
+                    "compiled.yaml"
+                    (compiled "L0" [("L0", "undetermined", ""), l1])
+                    [LevelNotSolvable "undetermined"]
+                malformed "compiled.yaml" (compiled "L0" [l1]) [LevelUnpinned "L1", SolvableBelowLevel "L1"]
+                malformed
+                    "compiled.yaml"
+                    (compiled "L2" [l0, l1])
+                    [SolvableBelowLevel "L0", SolvableBelowLevel "L1"]
+                malformed
+                    "compiled.yaml"
+                    (compiled "never" [l0, l1])
+                    [SolvableBelowLevel "L0", SolvableBelowLevel "L1"]
+                malformed "compiled.yaml" (compiled "L0" [l0, ("L1", "solvable", "")]) [PinUnchanged "L1" "L0"]
+                problemsOf
+                    ( Map.insert
+                        "compiled.yaml"
+                        (fromMaybe "" (compiled "never" [("L0", "beyond_profile", ""), ("L1", "undetermined", "")]))
+                        . Map.filterWithKey (\f _ -> take 6 f /= "tests/")
+                        $ groundFiles
+                    )
+                    @?= []
+                problemsOf (Map.filterWithKey (\f _ -> take 6 f /= "tests/") groundFiles)
+                    @?= [Malformed "tests/" NoTest]
             , testCase "a topic's INDEX.md agrees with its cases both ways" $ do
                 checkTopic Nothing [] @?= [Malformed "INDEX.md" MissingFile]
                 checkTopic

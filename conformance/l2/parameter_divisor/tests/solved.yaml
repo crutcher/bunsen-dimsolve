@@ -1,0 +1,13 @@
+name: solved
+label: "Accepted: at `two`, the block gives h = 8 and w = 2"
+instance: two
+given: {a: [10, 2]}
+resolved:
+  instance: two
+  shapes:
+    a: [10, 2]
+expect:
+  outcome: accepted
+  witness: {h: 8, w: 2}
+  shapes:
+    a: [10, 2]

@@ -269,7 +269,10 @@ runCorpus o dir = do
                 <> T.pack (show (corpusTopicsMalformed result))
                 <> " topic indexes malformed; "
                 <> T.pack (show (length (corpusSkipped result)))
-                <> " profiles skipped"
+                <> " profiles skipped; "
+                <> T.pack (show (length (corpusLevelsUpTo result)))
+                <> " levels checked, not proven"
+                <> T.concat [" (up to " <> resultLabel p <> ")" | p <- take 1 (map snd (corpusLevelsUpTo result))]
             , "differences: " <> T.intercalate ", " [kindName k <> " " <> T.pack (show n) | (k, n) <- counts]
             ]
         skips =

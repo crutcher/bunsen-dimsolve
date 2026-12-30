@@ -1,18 +1,19 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L2-latent
 outcome: valid
 signature:
   params:
-    tile:   {domain: int, ge: 2, mod: 2}
-    pad:    {domain: int, ge: 0, lt: 4}
+    tile: {domain: int, ge: 2, mod: 2}
+    pad: {domain: int, ge: 0, lt: 4}
     stride: {domain: int, ge: 1, le: 4}
     levels: {domain: int, ge: 0, le: 6}
-    scale:  {domain: rat, gt: 0, lt: 4}
+    scale: {domain: rat, gt: 0, lt: 4}
     offset: {domain: int, ge: -2, le: 2}
-    r:      {domain: rat, ge: 0, le: 1}
+    r: {domain: rat, ge: 0, le: 1}
   rules: [centred, pad_fits]
   requires: [margin_fits]
 profiles:
-  L5-latent:
+  L2-latent:
     determination:
       outcome: solvable
       cases:
@@ -25,20 +26,20 @@ profiles:
             - {node: tokens, at: "accepts.t[1]", round: 2}
           checks: ["accepts.x[0]", "accepts.x[3]", "let.kept.$floor[0]", "let.pooled.$ceil[0]", rules.edge, "rules.edge.$eq[0].$mod[0]", rules.square, rules.square_area]
     template:
-      implied:                     # pruned: those a parameter's membership covers, and y[4], which pyramid's covers
+      implied:
         - {at: "let.pooled.$ceil[0].$ratio[1]", membership: {domain: rat, ne: 0}, pruned: true}
-        - {at: let.pyramid, membership: {domain: int, ge: 1, le: 64}}   # a sym's declared membership
+        - {at: let.pyramid, membership: {domain: int, ge: 1, le: 64}}
         - {at: "let.pyramid.be.$pow[1]", membership: {domain: int}, pruned: true}
         - {at: "rules.edge.$eq[0].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
         - {at: "rules.whole.$ge[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
         - {at: "yields.y[4]", membership: {domain: int, ge: 1}, pruned: true}
-        - {at: "yields.z[3]", membership: {domain: int, ge: 1}}   # margin is 0 when pad is 0 and offset >= 0
-      determinacy:                 # tile ≠ 0, for h_win and w_win, is implied by tile's membership
+        - {at: "yields.z[3]", membership: {domain: int, ge: 1}}
+      determinacy:
         - {at: "let.side.$add[0].$mul[1]", membership: {domain: rat, ne: 0}, pruned: true}
         - {at: "let.width.be.$add[0].$mul[1]", membership: {domain: rat, ne: 0}, pruned: true}
-      call:                        # y[0] and z[0] are b, whose membership covers them
+      call:
         - {at: let.area, membership: {domain: int, ge: 1, le: 1048576}}
-        - {at: let.tokens, membership: {domain: int, ge: 1}}   # tokens' existence condition
+        - {at: let.tokens, membership: {domain: int, ge: 1}}
         - {at: let.up_h, membership: {domain: int}}
         - {at: let.width, membership: {domain: int, mod: 4, rem: 2}}
         - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
@@ -47,23 +48,12 @@ profiles:
         - {at: "yields.y[3]", membership: {domain: int, ge: 1}}
         - {at: "yields.y[5]", membership: {domain: int, ge: 1}}
         - {at: "yields.z[0]", membership: {domain: int, ge: 1}, pruned: true}
-        - {at: "yields.z[1]", membership: {domain: int, ge: 1}, pruned: true}   # tokens: covered
+        - {at: "yields.z[1]", membership: {domain: int, ge: 1}, pruned: true}
         - {at: "yields.z[2]", membership: {domain: int, ge: 1}}
         - {at: "yields.z[4]", membership: {domain: int, ge: 1}}
     instances:
       base: {outcome: instantiated}
       sparse: {outcome: instantiated}
-      odd_tile:
-        outcome: refused
-        check: membership
-        at: $values.tile
-        value: 31
-      tight:
-        outcome: refused
-        check: rule
-        at: rules.pad_fits
-      far:
-        outcome: refused
-        check: membership
-        at: $values.offset
-        value: 3
+      odd_tile: {outcome: refused, check: membership, at: $values.tile, value: 31}
+      tight: {outcome: refused, check: rule, at: rules.pad_fits}
+      far: {outcome: refused, check: membership, at: $values.offset, value: 3}

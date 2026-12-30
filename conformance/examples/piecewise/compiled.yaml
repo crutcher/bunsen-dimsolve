@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L4
 outcome: valid
 signature:
   params:
@@ -7,20 +8,6 @@ signature:
   rules: []                                     # narrow reads variables
   requires: []
 profiles:
-  L3:
-    determination:
-      outcome: beyond_profile
-      needs: {level: L4, extensions: []}
-      at: "accepts.x[0]"
-    template:
-      implied: []
-      call:
-        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
-    instances:
-      padded: {outcome: instantiated}
-      bare: {outcome: instantiated}
-      flat: {outcome: instantiated}
   L4:
     determination:
       outcome: solvable                             # four cases: two pieces of the if, then two of the abs

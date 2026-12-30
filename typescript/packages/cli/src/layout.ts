@@ -384,7 +384,7 @@ export interface LoadedCase {
 }
 
 const TEST_KEYS = ["name", "label", "description", "instance", "given", "resolved", "expect", "except"];
-const COMPILED_KEYS = ["outcome", "problems", "signature", "profiles"];
+const COMPILED_KEYS = ["level", "outcome", "problems", "signature", "profiles"];
 const PROFILE_KEYS = ["determination", "template", "instances"];
 
 /** Whether a stage file holds `{outcome: invalid, problems}`: its problems, or `undefined` for a tree or a system. */

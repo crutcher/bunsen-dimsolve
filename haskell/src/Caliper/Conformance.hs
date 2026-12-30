@@ -10,7 +10,9 @@ assembled from it, are "Caliper.Corpus"'s.
   is malformed, what this implementation gives against its files, under the
   guarantees and the target config of 'Settings'. Each difference is an
   'Item', of an 'ItemKind': @index@, @normalized@, @resolved@, @compiled@,
-  @outcome@ or @report@. A 'Scope' ("Caliper.Corpus.Select") narrows the
+  @level@, @outcome@ or @report@. It proves the case's level as far as the
+  reference's own profile reaches: at each profile immediately below it, or,
+  past that reach, at the reference's own. A 'Scope' ("Caliper.Corpus.Select") narrows the
   parts compared; the kinds of 'Settings' narrow the items reported.
 * 'checkCorpus' checks every case under a directory that the selectors
   cover, in topic order, and each topic's @INDEX.md@.
@@ -76,7 +78,7 @@ import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
 import Data.List (nub, sortOn)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
+import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
@@ -104,6 +106,8 @@ data ItemKind
       ResolvedKind
     | -- | @compiled.yaml@: the case's outcome, its signature, and each pinned profile's entry.
       CompiledKind
+    | -- | The case's level, proved below it, or checked at the implementation's own profile.
+      LevelKind
     | -- | A test's outcome, and an accepted test's witness and shapes.
       OutcomeKind
     | -- | A report, wherever it is.
@@ -113,7 +117,7 @@ data ItemKind
 {- | A kind's name, as the format writes it.
 
 >>> map kindName [minBound ..]
-["index","normalized","resolved","compiled","outcome","report"]
+["index","normalized","resolved","compiled","level","outcome","report"]
 -}
 kindName :: ItemKind -> Text
 kindName = \case
@@ -121,6 +125,7 @@ kindName = \case
     NormalizedKind -> "normalized"
     ResolvedKind -> "resolved"
     CompiledKind -> "compiled"
+    LevelKind -> "level"
     OutcomeKind -> "outcome"
     ReportKind -> "report"
 
@@ -173,6 +178,8 @@ data CaseCheck = CaseCheck
     -- ^ The pinned profiles beyond this implementation's, which are not compared.
     , caseMalformed :: Bool
     -- ^ Whether the case's folder breaks the corpus's form, and so was not compared.
+    , caseLevelUpTo :: Maybe Profile
+    -- ^ The profile its level was checked up to, where it was checked, and not proven.
     }
     deriving stock (Eq, Show)
 
@@ -180,7 +187,7 @@ data CaseCheck = CaseCheck
 that holds, what this implementation gives against its files.
 
 >>> let contract = "name: ground\nlabel: Ground\ndescription: A case.\nfor_some: {b: {domain: int}}\naccepts: {x: [b]}\n"
->>> let compiled = "outcome: valid\nsignature: {params: {}, rules: [], requires: []}\nprofiles:\n  L0:\n    determination: {outcome: solvable}\n    template: {implied: [], determinacy: [], call: []}\n"
+>>> let compiled = "level: L0\noutcome: valid\nsignature: {params: {}, rules: [], requires: []}\nprofiles:\n  L0:\n    determination: {outcome: solvable}\n    template: {implied: [], determinacy: [], call: []}\n"
 >>> let test = "name: three\nlabel: Three\ngiven: {x: [3]}\nresolved: {shapes: {x: [3]}}\nexpect: {outcome: accepted, witness: {b: 4}, shapes: {x: [3]}}\n"
 >>> let files = Map.fromList [("contract.yaml", contract), ("compiled.yaml", compiled), ("tests/three.yaml", test), ("normalized.yaml", "contract: {}"), ("resolved.yaml", "{outcome: valid, system: {}}")]
 >>> let check = checkFolder defaultSettings{settingsGuarantees = []} fullScope (loadCase (CaseFolder (CaseId "l0" "ground") files))
@@ -189,8 +196,8 @@ outcome tests/three.yaml expect.witness.b 4 3
 -}
 checkFolder :: Settings -> Scope -> (CaseFiles, [Malformed]) -> CaseCheck
 checkFolder settings scope (c, malformed)
-    | not (null malformed) = CaseCheck (keep (map (malformedItem cid) malformed)) [] True
-    | otherwise = CaseCheck (keep (stageItems <> resultItems)) skipped False
+    | not (null malformed) = CaseCheck (keep (map (malformedItem cid) malformed)) [] True Nothing
+    | otherwise = CaseCheck (keep (stageItems <> resultItems <> levelItems)) skipped False levelUpTo
   where
     cid = renderCaseId (filesId c)
     keep = filter (\i -> null (settingsKinds settings) || itemKind i `elem` settingsKinds settings)
@@ -265,7 +272,7 @@ checkFolder settings scope (c, malformed)
         Just compiled@(CompiledInvalid _)
             | compiledCovered scope -> (atProfile compiled Nothing, [])
             | otherwise -> ([], [])
-        Just compiled@(CompiledValid _ pinned) ->
+        Just compiled@(CompiledValid _ _ pinned) ->
             let covered =
                     [ (p, e)
                     | (p, e) <- pinned
@@ -317,6 +324,41 @@ checkFolder settings scope (c, malformed)
         ClaimExpect o -> Just o
         ClaimExcept _ o -> Just o
         ClaimNone -> Nothing
+
+    -- The level: proved at each profile immediately below it, where the
+    -- reference reaches it, and otherwise checked at the reference's own.
+    (levelItems, levelUpTo) = case filesCompiled c of
+        Just (CompiledValid lvl _ pins)
+            | compiledCovered scope -> case lvl of
+                LevelAt p
+                    | ownProfile `covers` p ->
+                        ( [ levelItem p "a pin at the level, which this implementation reaches" "none"
+                          | isNothing (lookup p pins)
+                          ]
+                            <> [ levelItem q ("beyond_profile, immediately below the level, " <> resultLabel p) got
+                               | q <- immediatelyBelow p
+                               , Just s <- [solverFor q]
+                               , let got = outcomeWith s
+                               , got /= "beyond_profile"
+                               ]
+                        , Nothing
+                        )
+                _ ->
+                    ( [ levelItem ownProfile ("not solvable, since the level is " <> levelText lvl) got
+                      | Just s <- [solverFor ownProfile]
+                      , let got = outcomeWith s
+                      , got == "solvable"
+                      ]
+                    , Just ownProfile
+                    )
+        _ -> ([], Nothing)
+    levelItem q = Item cid Nothing LevelKind "compiled.yaml" (Just q) "level"
+    outcomeWith s = case run s of
+        Left why -> why
+        Right out -> case outLookup "outcome" =<< outLookup "determination" out of
+            Just (OText o) -> o
+            _ -> "no determination"
+
     -- A difference in a test's outcome, at its place in the test's file.
     claimPath claim (Difference at expected got) =
         let rest = T.drop 1 (T.dropWhile (/= '.') (T.drop (T.length "invocations.") at))
@@ -343,6 +385,10 @@ checkFolder settings scope (c, malformed)
     shared i =
         itemFile i == "compiled.yaml" && firstKey (itemPath i) `elem` ["outcome", "problems", "signature"]
     sameShared i j = shared j && (itemPath i, itemExpected i, itemGot i) == (itemPath j, itemExpected j, itemGot j)
+
+-- | The reference's own profile: the join of every profile it solves at.
+ownProfile :: Profile
+ownProfile = foldMap solverProfile solvers
 
 -- | A test's invocation, alone in a result's @invocations@, so that it is compared as a result's is.
 asInvocation :: Text -> Maybe Node -> Node
@@ -446,6 +492,8 @@ data CorpusCheck = CorpusCheck
     -- ^ The topics whose @INDEX.md@ breaks the corpus's form.
     , corpusSkipped :: [(Text, Profile)]
     -- ^ Each case's pinned profiles beyond this implementation's.
+    , corpusLevelsUpTo :: [(Text, Profile)]
+    -- ^ Each case whose level was checked up to a profile, and not proven, with the profile.
     }
     deriving stock (Eq, Show)
 
@@ -489,6 +537,7 @@ checkCorpus settings selectors dir = do
             , corpusMalformed = length [() | (_, k) <- caseChecks, caseMalformed k]
             , corpusTopicsMalformed = length (nub (map itemCase topicProblems))
             , corpusSkipped = [(renderCaseId cid, p) | (cid, k) <- caseChecks, p <- caseSkipped k]
+            , corpusLevelsUpTo = [(renderCaseId cid, p) | (cid, k) <- caseChecks, Just p <- [caseLevelUpTo k]]
             }
 
 -- * Blessing
@@ -539,7 +588,9 @@ blessFolder :: [ItemKind] -> Scope -> (CaseFiles, [Malformed]) -> Blessing
 blessFolder kinds scope (c, malformed)
     | not (null hand) = Blessing [] (map (malformedItem cid) hand)
     | otherwise =
-        Blessing (stageWrites <> compiledWrites <> testWrites) (badLabels <> beyondItems <> leftItems)
+        Blessing
+            (stageWrites <> compiledWrites <> testWrites)
+            (badLabels <> beyondItems <> levelLeft <> leftItems)
   where
     cid = renderCaseId (filesId c)
     hand = filter (not . blessable) malformed
@@ -593,16 +644,49 @@ blessFolder kinds scope (c, malformed)
         , isNothing (parseLabel l)
         ]
     existingPinned = case filesCompiled c of
-        Just (CompiledValid _ ps) -> map fst ps
+        Just (CompiledValid _ _ ps) -> map fst ps
         _ -> []
+    -- The pins: the level, where the reference reaches it, then those
+    -- compiled.yaml has and those named; with none of these, the first
+    -- profile the case isn't beyond.
+    levelPin = [p | Just (LevelAt p) <- [levelToWrite], isJust (solverFor p)]
     pinned =
         sortOn profileOrder . nub $
-            case existingPinned <> mapMaybe parseLabel named of
+            case levelPin <> existingPinned <> mapMaybe parseLabel named of
                 [] ->
                     take
                         1
                         [p | l <- sortOn (profileOrder . solverProfile) solvers, let p = solverProfile l, notBeyond p]
                 ps -> ps
+    -- The level: as written, where compiled.yaml names one, and otherwise the
+    -- first, in profile order, of the profiles that solve the case while none
+    -- below them does.
+    solvesAt p = (outLookup "outcome" =<< outLookup "determination" =<< resultAt p) == Just (OText "solvable")
+    solving = [p | l <- solvers, let p = solverProfile l, solvesAt p]
+    computedLevel =
+        listToMaybe
+            (sortOn profileOrder [p | p <- solving, not (any (\q -> q /= p && p `covers` q) solving)])
+    writtenLevel =
+        parseCaseLevel
+            =<< textOf
+            =<< lookupKey "level"
+            =<< either (const Nothing) Just . readYaml
+            =<< text "compiled.yaml"
+    levelToWrite = maybe (LevelAt <$> computedLevel) Just writtenLevel
+    levelLeft =
+        [ Item
+            cid
+            Nothing
+            CompiledKind
+            "compiled.yaml"
+            Nothing
+            "level"
+            "a profile's label, or never, written by hand"
+            "none"
+        | valid
+        , compiledCovered scope
+        , isNothing levelToWrite
+        ]
     notBeyond p =
         (outLookup "outcome" =<< outLookup "determination" =<< resultAt p) /= Just (OText "beyond_profile")
     beyondItems =
@@ -632,7 +716,11 @@ blessFolder kinds scope (c, malformed)
             [(k, v) | (k, v) <- maybe [] outEntries firstResult, k `elem` ["outcome", "problems", "signature"]]
     compiledOut
         | valid =
-            OMap (outEntries sharedOut <> [("profiles", OMap [(resultLabel p, entryOut p) | p <- solved])])
+            OMap
+                ( [("level", OText (levelText l)) | Just l <- [levelToWrite]]
+                    <> outEntries sharedOut
+                    <> [("profiles", OMap [(resultLabel p, entryOut p) | p <- solved])]
+                )
         | otherwise = sharedOut
     wholeCompiled =
         Write
@@ -642,7 +730,7 @@ blessFolder kinds scope (c, malformed)
     compiledWrites
         | not (compiledCovered scope) = []
         | otherwise = case filesCompiled c of
-            Just existing@(CompiledValid sig entries)
+            Just existing@(CompiledValid _ sig entries)
                 | valid
                 , Just old <- decoded =<< text "compiled.yaml" ->
                     splicedCompiled existing sig entries old
@@ -708,7 +796,7 @@ blessFolder kinds scope (c, malformed)
             ( [("determination", pinnedDetermination e), ("template", pinnedTemplate e)]
                 <> [("instances", i) | Just i <- [pinnedInstances e]]
             )
-    compiledKeys = ["outcome", "problems", "signature", "profiles"]
+    compiledKeys = ["level", "outcome", "problems", "signature", "profiles"]
 
     -- The tests: resolved, expect and except.
     testWrites = concatMap testWrite [t | t <- tests, testInScope scope (testName t) || scopeResolved scope]

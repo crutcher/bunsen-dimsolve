@@ -316,8 +316,8 @@ tests =
         "Caliper.Result"
         [ testProperty "a value written reads back as itself" readsBack
         , testProperty "one value pushed past the bound gives bound at its stage, at its node" pushedPastBound
-        , testCase "golden: all-features.yaml, under L5 and latent" $
-            golden "all_features" "L5-latent" >>= (@?= Right (Compared []))
+        , testCase "golden: all-features.yaml, at its level, L2 and latent" $
+            golden "all_features" "L2-latent" >>= (@?= Right (Compared []))
         , testCase "format.md's running example, at L1: format.md's result, which leaves out the cases" $
             differencesUnder
                 [DiagnosticsGuarantee, PruningGuarantee]
@@ -434,7 +434,7 @@ tests =
                 @?= []
         , testCase "all-features at L1: its result's signature, instances and implied" $ do
             caseText <- corpusCase "examples/all_features"
-            expected <- corpusResult "examples/all_features" "L5-latent"
+            expected <- corpusResult "examples/all_features" "L2-latent"
             let actual = renderOut (resultOut (solveCase (atLevel SolveL1) caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->

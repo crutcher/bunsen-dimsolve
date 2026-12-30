@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L3
 outcome: valid
 signature:
   params:
@@ -6,19 +7,6 @@ signature:
   rules: []
   requires: []
 profiles:
-  L2:
-    determination:
-      outcome: beyond_profile
-      needs: {level: L3, extensions: []}
-      at: "accepts.a[0]"
-    template:
-      implied:
-        - {at: "accepts.a[0].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
-        - {at: "accepts.a[1].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
-      call:
-        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-    instances:
-      base: {outcome: instantiated}
   L3:
     determination:
       outcome: solvable

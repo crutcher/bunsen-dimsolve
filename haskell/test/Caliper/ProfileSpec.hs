@@ -106,7 +106,36 @@ tests =
             , testProperty "is idempotent" $ \p -> p <> p === (p :: Profile)
             , testProperty "has mempty as its identity" $ \p -> p <> mempty === (p :: Profile)
             ]
+        , testGroup
+            "immediatelyBelow"
+            [ testProperty "gives profiles below, not the profile itself" $ \p ->
+                all (\q -> p `covers` q && q /= p) (immediatelyBelow p)
+            , testProperty "covers every profile below, through one of them" . checkCoverage $ \p ->
+                forAll (coveredBy p) $ \r ->
+                    cover 20 (r /= p) "strictly below" $
+                        r == p || any (`covers` r) (immediatelyBelow p)
+            , testProperty "has no profile strictly between" $ \p ->
+                and
+                    [ not (p `covers` r && r `covers` q)
+                    | q <- immediatelyBelow p
+                    , r <- allProfiles
+                    , r /= p
+                    , r /= q
+                    ]
+            , testCase "the examples of spec/levels.md" $ do
+                immediatelyBelow (raised L5 [Latent]) @?= [level L5, raised L4 [Latent]]
+                immediatelyBelow (raised L2 [Latent]) @?= [level L2]
+                immediatelyBelow (level L0) @?= []
+            ]
         ]
+
+-- | Every profile.
+allProfiles :: [Profile]
+allProfiles =
+    Set.toList
+        (Set.fromList [raised l es | l <- [minBound .. maxBound], es <- subsets [minBound .. maxBound]])
+  where
+    subsets = foldr (\x acc -> acc <> map (x :) acc) [[]]
 
 {- | 'mkProfile' accepts a level and extensions exactly when the level is at
 least what each extension needs, and keeps both as given. Both outcomes must

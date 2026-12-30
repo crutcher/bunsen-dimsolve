@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L3-propagate
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
 profiles:
@@ -7,12 +8,4 @@ profiles:
       outcome: beyond_profile
       needs: {level: L3, extensions: []}
       at: "accepts.a[0]"
-    template: {implied: [], call: []}
-  L3:
-    determination:
-      outcome: beyond_profile
-      needs:
-        level: L3
-        extensions: [propagate]
-      at: for_some.h
     template: {implied: [], call: []}

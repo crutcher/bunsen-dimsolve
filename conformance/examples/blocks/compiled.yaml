@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L2
 outcome: valid
 signature:
   params:
@@ -6,18 +7,6 @@ signature:
   rules: []
   requires: []
 profiles:
-  L1:
-    determination:
-      outcome: beyond_profile
-      needs: {level: L2, extensions: []}
-      at: for_some.h
-    template:
-      implied: []
-      call:
-        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-    instances:
-      base: {outcome: instantiated}
-      flat: {outcome: instantiated}
   L2:
     determination:
       outcome: solvable                            # h and w by a block, n by sum, then s and t by a block

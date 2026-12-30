@@ -1,8 +1,9 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L2-latent
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
 profiles:
-  L5-latent:
+  L2-latent:
     determination:
       outcome: solvable
       cases:

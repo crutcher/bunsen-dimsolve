@@ -1,0 +1,17 @@
+name: first_piece
+label: "Accepted: at `ok`, with n > 0, h = 3 and w = 5"
+instance: ok
+given: {m: [1], a: [6], b: [5]}
+resolved:
+  instance: ok
+  shapes:
+    m: [1]
+    a: [6]
+    b: [5]
+expect:
+  outcome: accepted
+  witness: {h: 3, n: 1, w: 5}
+  shapes:
+    m: [1]
+    a: [6]
+    b: [5]

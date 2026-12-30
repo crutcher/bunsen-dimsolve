@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L1
 outcome: valid
 signature:
   params:
@@ -7,14 +8,6 @@ signature:
   rules: []
   requires: []
 profiles:
-  L0:
-    determination:
-      outcome: beyond_profile
-      needs: {level: L1, extensions: []}
-      at: for_some.h
-    template: {implied: [], call: []}
-    instances:
-      t4: {outcome: instantiated}
   L1:
     determination:
       outcome: solvable
