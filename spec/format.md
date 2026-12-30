@@ -716,38 +716,121 @@ A failure that reads a value tainted by another failure is not reported. `at` is
 as for problems. Which equation defines each variable is the level's reference determination
 ([`levels.md`](levels.md)).
 
-## Stage files
+## The corpus
 
-Read and resolve are each a conformance operation of their own, run from the previous stage's expected output
-([`stages.md`](stages.md)). They are the same at every level, so each case has one file for each:
+The conformance corpus keeps each case in a folder of its own, laid out for a reader: the contract, then what each
+stage makes of it, then the tests, a file each. A loader assembles the case document and its results from the files,
+and what those mean is the rest of this page's. Each file is YAML read by this page's rules
+([Reading YAML](#reading-yaml)).
 
-| File | Holds |
+### A topic's folder
+
+The corpus is a folder of **topics**, each a folder of cases. Each topic has an `INDEX.md` that lists every case in
+it once, a line each, in order: `* [<name>](<name>/) - <label>`, with the case's name and its contract's label. A
+topic's cases are in that order: a reader's, and a docs page's.
+
+### A case's folder
+
+A case is the folder `<topic>/<name>/`:
+
+| File | Written by | Holds |
+|----|----|----|
+| `contract.yaml` | hand | The case's `contract`: its value alone, with no `contract:` around it. The corpus requires its `name`, `label` and `description`, and its `name` is the folder's name. |
+| `instances.yaml` | hand | The case's `instances`, where it has any: a map from each instance's name to its values. |
+| `tests/<name>.yaml` | hand, then bless | A test: one invocation, and its expected outcome (below). |
+| `tests/INDEX.md` | hand | Optional: the tests' order (below). |
+| `normalized.yaml` | bless | Read's output: [the tree](#the-tree), less its `invocations`; or `{outcome: invalid, problems}`, with read's problems. |
+| `resolved.yaml` | bless | Resolve's output: `{outcome: valid, system}`, with [the system](#the-system), less its `invocations`; or `{outcome: invalid, problems}`, with resolve's problems. Absent when read has problems. |
+| `compiled.yaml` | bless | What the results share: the case's outcome, its signature, and, at each profile the case is pinned at, the determination, the template and the instances' outcomes (below). |
+
+**The case document** is `contract.yaml`'s value as `contract`, `instances.yaml`'s as `instances`, and, as
+`invocations`, an invocation for each test, in the tests' order: `{instance, shapes}`, from the test's `instance`
+and `given`. Problems are reported at its paths, as for any case: `$case.invocations.<name>.shapes.a` is a test's
+given shape `a`. A file that YAML can't read is `yaml`, at `$case`.
+
+**A test** is `tests/<name>.yaml`:
+
+| Key | Written by | Holds |
+|----|----|----|
+| `name` | hand | The test's name: its file's name, and its invocation's. Names are unique in a case. |
+| `label` | hand | One line, as a contract's `label`. |
+| `description` | hand | Optional: free text, as a contract's `description`. |
+| `instance` | hand | The invocation's `instance`, where the case has instances. |
+| `given` | hand | The invocation's `shapes`: the accepted shapes' values. |
+| `resolved` | bless | The invocation as resolve gives it in the system. Absent when the case doesn't resolve. |
+| `expect` | hand or bless | The test's outcome, an [invocation's outcome](#an-invocations-outcome), at every pinned profile where the test runs. Absent when it runs at none. |
+| `except` | hand or bless | Optional: a map from a pinned profile's label to the test's outcome there, where it differs from `expect`. |
+
+A test **runs** at a pinned profile when the determination there is `solvable` and its instance is `instantiated`,
+or it has no instance. Where its instance is not `instantiated`, its outcome is `not_run`, which a test never
+writes. A test's outcome is its claim: bless writes it for a new test, and never changes it.
+
+**Order.** `tests/INDEX.md`, where there is one, lists every test once, a line each, in order:
+`* [<name>](<name>.yaml) - <label>`, with the test's name and label. With no index, the tests are in their names'
+order, compared as text by code point. Their order is the invocations' order, and a docs page's.
+
+**`compiled.yaml`:**
+
+| Key | Holds |
 |----|----|
-| `<case>.read.yaml` | Read's output: [the tree](#the-tree), or `{outcome: invalid, problems}` with read's problems. |
-| `<case>.resolve.yaml` | Resolve's output: `{outcome: valid, system}`, with [the system](#the-system), or `{outcome: invalid, problems}` with resolve's problems. Absent when read has problems. |
+| `outcome` | `valid` or `invalid`, as a [result](#the-document)'s. |
+| `problems` | Present only when `invalid`: the case's problems. |
+| `signature` | Present only when `valid`. |
+| `profiles` | Present only when `valid`: a map from the label of each profile the case is pinned at, in profile order, to `{determination, template, instances}`, each as a result at that profile holds it. `instances` is present only when the case has instances. |
 
-Each starts with a comment naming its case. A result's `problems` are read's, or else resolve's, as these give them.
-A `<case>.resolve.yaml` beside a `<case>.read.yaml` that holds problems is a malformed corpus, as a missing stage
-file is.
+A **label** is a profile written as its level, then each of its extensions in the order of
+[`levels.md`](levels.md#extensions), joined by `-`: `L2`, `L5-latent`. **Profile order** is by level, then by
+extensions in that order, fewer first.
 
-**Comparing a stage file** follows [Comparing results](#comparing-results), with two differences: the keys of every
-map are compared in order too, since normal form fixes their order and a `let`'s order is part of its meaning; and no
-key is skipped as an implementation's own, since a stage file has none. Its `problems` are compared only under
-`diagnostics`, as a result's are.
+**A case's results.** The result at a pinned profile is its `profile`; `compiled.yaml`'s `outcome`, and `problems`
+or `signature`; that profile's `determination`, `template` and `instances`; and, where the determination is
+`solvable` and the case has a test, `invocations`: for each test, its `except` entry for the profile, or else its
+`expect`, or `not_run` where it doesn't run. An `invalid` case is pinned at no profile: its result is the same at
+every profile, and every runner compares it.
+
+### Checking the corpus
+
+A runner first checks the corpus's own form, apart from any implementation. Each topic has an `INDEX.md` that agrees
+with its case folders both ways: every case is listed once, every line names a case, and each line's name and label
+are its contract's. Each case's folder has `contract.yaml`,
+`normalized.yaml` and `compiled.yaml`, and `resolved.yaml` exactly when `normalized.yaml` holds no problems. Each
+`name` is its folder's or its file's, and each `label` and `description` keeps the rules of
+[text](#contract). `tests/INDEX.md`, where there is one, agrees with the tests both ways: every test is listed once,
+every line names a test, and each line's name and label are its test's. A test has `expect` exactly when it runs at
+some pinned profile, `resolved` exactly when the case resolves, and an `except` key only for a pinned profile. A
+folder that breaks any of these is a **malformed corpus**, which is a different failure from a wrong result.
+
+A runner then compares what its implementation gives with the files, by structure ([Comparing
+results](#comparing-results)), and reports each difference by its **kind**:
+
+| Kind | A difference in |
+|----|----|
+| `index` | The corpus's own form, above. |
+| `normalized` | `normalized.yaml`: read's output. Compared only under `stages`. |
+| `resolved` | `resolved.yaml`, or a test's `resolved`: resolve's output. Compared only under `stages`. |
+| `compiled` | `compiled.yaml`: the case's outcome, its signature, and each profile's determination, template and instances' outcomes. |
+| `outcome` | A test's outcome, and, for an accepted test, its witness and shapes. |
+| `report` | A report, wherever it is: `problems`, `free`, a refusal's `check`, `at` and `value`, a rejection's `failures`, `forced` and `inadmissible`. Compared only under `diagnostics`. |
+
+**Comparing a stage file**, `normalized.yaml`, `resolved.yaml` or a test's `resolved`, follows [Comparing
+results](#comparing-results), with two differences: the keys of every map are compared in order too, since normal
+form fixes their order and a `let`'s order is part of its meaning; and no key is skipped as an implementation's own,
+since a stage file has none.
 
 **Running a case by stages.** Under the `stages` guarantee, a runner, for each case:
 
-1. reads the case, and compares the tree, or read's problems, with `<case>.read.yaml`;
-2. loads the tree from `<case>.read.yaml`, resolves it, and compares the system, or resolve's problems, with
-   `<case>.resolve.yaml`;
-3. for each result, loads the system from `<case>.resolve.yaml`, runs determine and every stage after it at the
-   result's profile, and compares the result.
+1. reads the case document, and compares the tree, less its invocations, or read's problems, with
+   `normalized.yaml`;
+2. loads the tree from `normalized.yaml`, with each test's `instance` and `given` as its invocation, resolves it,
+   and compares the system, or resolve's problems, with `resolved.yaml` and each test's `resolved`;
+3. at each pinned profile, loads the system from `resolved.yaml`, with each test's `resolved` as its invocation,
+   runs determine and every stage after it, and compares the result.
 
 So each stage is checked on the expected output of the one before it, and a disagreement points to one stage, even
 where an earlier stage disagrees too. **Loading** takes a file as written: determine and the stages after it run on
 the system the file holds, not on one its own resolve gives from the case. A loader that builds the system some
 other way, such as by resolving again what the file holds, must give that same system, or report the file as one it
-can't load. Without `stages`, a result is run from the case alone.
+can't load. Without `stages`, each result is run from the case document alone.
 
 ### The tree
 
@@ -851,7 +934,8 @@ system:
 ```
 
 `[$div, 64, tile]` reads no variable, so its division is not opened. The example is written compactly, in flow style;
-an implementation's layout may differ, since a stage file is compared by structure, not as text.
+an implementation's layout may differ, since a stage file is compared by structure, not as text ([Comparing a
+stage file](#checking-the-corpus)).
 
 ## Comparing results
 
@@ -875,7 +959,7 @@ implementation guarantees ([`stages.md`](stages.md), Outcomes and reports), and 
 |----|----|
 | `diagnostics` | The reports: `problems`, an `invalid` case's or instance's; an `undetermined` determination's or an `unsolvable` instance's `free`; a `refused` instance's `check`, `at` and `value`; a `rejected` invocation's `failures`, `forced` and `inadmissible`. |
 | `pruning` | Every `pruned` mark in `template`. |
-| `stages` | The determination's `cases`, and the stage files: without `stages`, a runner neither reads nor compares them, and runs each result from its case alone ([Stage files](#stage-files)). |
+| `stages` | The determination's `cases`, and the stage files, `normalized.yaml`, `resolved.yaml` and each test's `resolved`: without `stages`, a runner neither reads nor compares them, and runs each result from its case alone ([Checking the corpus](#checking-the-corpus)). |
 
 Everything else is an outcome, and is compared whatever the guarantees. A runner reports which guarantees it ran
 with, so that a result compared without one is never mistaken for one compared in full.
