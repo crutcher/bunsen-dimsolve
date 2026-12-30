@@ -30,8 +30,10 @@ it needs, and doesn't reject the input.
   - *Undetermined*: no solver could, because the shapes don't hold enough information.
   - *Rejected*: at a call, the observed sizes don't fit the contract.
 
-Every example on these pages is a case in the conformance corpus, under `conformance-v1/docs/`, and its verdict is
-that case's expected result, which every implementation is tested against.
+Every example on these pages is a case in the conformance corpus, a folder under `conformance/docs/`. It shows the
+case's contract, and under it each of the case's tests: the shapes it gives, and the outcome it expects. The verdict
+is that case's expected result, which every implementation is tested against. The case's name, beside the verdict,
+links to [its own page](/reference/corpus/docs), with every test at each profile the case is pinned at.
 
 <p class="legend"><span class="ok">solvable at this level</span><span class="up">needs a higher level or an extension</span><span class="no">undetermined: no level solves it</span></p>
 
@@ -42,7 +44,7 @@ that case's expected result, which every implementation is tested against.
 
 <Snippet case="backward" at="L3">Backward: the same formula, solved for n. With s = 2, two input sizes give each output size.</Snippet>
 
-<Snippet case="known-first" at="L1">A product of unknowns, once h is known from a[1]: w := a[0] / h.</Snippet>
+<Snippet case="known_first" at="L1">A product of unknowns, once h is known from a[1]: w := a[0] / h.</Snippet>
 
 </div>
 </div>

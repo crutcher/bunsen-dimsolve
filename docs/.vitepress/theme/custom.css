@@ -179,3 +179,43 @@
   border-inline-start: 1px solid var(--vp-c-divider);
   max-height: 520px;
 }
+.demo-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 12px 0;
+  border-bottom: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+}
+.demo-files button {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 6px 6px 0 0;
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}
+.demo-files button.on {
+  border-color: var(--vp-c-divider);
+  background: var(--vp-code-block-bg);
+  color: var(--vp-c-text-1);
+}
+.demo-files button.changed::after {
+  content: " •";
+  color: var(--ds-up);
+}
+.snippet pre.part {
+  border-top: 1px dashed var(--vp-c-divider);
+}
+.snippet .part-name {
+  color: var(--vp-c-text-3);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+}
+a.file {
+  text-decoration: none;
+}
+a.file:hover {
+  text-decoration: underline;
+}

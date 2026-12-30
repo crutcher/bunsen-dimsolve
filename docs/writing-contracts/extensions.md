@@ -24,11 +24,11 @@ An extension adds one solving technique to a level, for a kind of contract the l
 </div>
 <div>
 
-<Snippet case="hidden-sum" at="L2-latent">The call checks the gaps: 16 is 3·2 + 5·2, and 12 is no such sum.</Snippet>
+<Snippet case="hidden_sum" at="L2-latent">The call checks the gaps: 16 is 3·2 + 5·2, and 12 is no such sum.</Snippet>
 
-<Snippet case="hidden-product" at="L2">Without latent, the internal factors are beyond profile.</Snippet>
+<Snippet case="hidden_product" at="L2">Without latent, the internal factors are beyond profile.</Snippet>
 
-<Snippet case="max-one" at="L4">With bounds, h ≥ 1 makes this just h.</Snippet>
+<Snippet case="max_one" at="L4">With bounds, h ≥ 1 makes this just h.</Snippet>
 
 <Snippet case="monomial" at="L5">h² = a[0] · a[1], then w = a[0] / h.</Snippet>
 
@@ -39,4 +39,4 @@ An extension adds one solving technique to a level, for a kind of contract the l
 
 Edit the case, pick a level, or turn `latent` off, and the solver runs as you type.
 
-<ContractDemo case="hidden-sum" at="L2-latent" />
+<ContractDemo case="hidden_sum" at="L2-latent" />
