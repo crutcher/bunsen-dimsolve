@@ -21,7 +21,7 @@ import type { Membership } from "./membership.js";
 import type { StageProblem } from "./problems.js";
 import type { Profile } from "./profile.js";
 import { Rat } from "./rational.js";
-import { readCase } from "./read.js";
+import { type ReadOutcome, readCase } from "./read.js";
 import { type ResolvedCase, resolveCase } from "./resolve.js";
 import { DEFAULT_TARGET, type TargetConfig } from "./strategy.js";
 import { isOperator } from "./syntax.js";
@@ -199,7 +199,21 @@ function invocationData(o: InvocationOutcome | undefined): ResultMap {
  * ```
  */
 export function runCase(text: string, profile: Profile, target: TargetConfig = DEFAULT_TARGET): ResultMap {
-  const read = readCase(text);
+  return runRead(readCase(text), profile, target);
+}
+
+/**
+ * Runs every stage after read on what read gave, at a profile within this implementation's, for a target config:
+ * the result of an invalid case, read's problems, or else the result {@link runCase} gives. A case document read
+ * from parts ({@link readCaseNode}) runs so.
+ *
+ * @example
+ * ```ts
+ * runRead(readCaseNode({ message: "not YAML" }), { level: "L0", extensions: [] }).problems;
+ * // [{ at: "$case", code: "yaml" }]
+ * ```
+ */
+export function runRead(read: ReadOutcome, profile: Profile, target: TargetConfig = DEFAULT_TARGET): ResultMap {
   if (!read.ok) return invalidResult(read.problems, profile);
   const resolved = resolveCase(read.tree);
   if (!resolved.ok) return invalidResult(resolved.problems, profile);

@@ -1,54 +1,53 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { formatCorpusReport, IMPLEMENTED, runCorpus } from "@caliper-contracts/core";
+import { IMPLEMENTED } from "@caliper-contracts/core";
 import { describe, expect, it } from "vitest";
+import { checkCorpus, corpusCounts } from "./check.js";
 import { loadCorpus } from "./corpus.js";
 import { GUARANTEES } from "./main.js";
+import { formatText } from "./report.js";
 
-const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance-v1");
+const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance");
 
 describe("the conformance corpus, by stages", () => {
-  const report = runCorpus(loadCorpus(CORPUS), IMPLEMENTED, GUARANTEES);
+  const files = loadCorpus(CORPUS);
+  const check = checkCorpus(files, { implemented: IMPLEMENTED, guarantees: GUARANTEES });
+  const counts = corpusCounts(check);
 
   it("runs under diagnostics, pruning and stages", () => {
     expect(GUARANTEES).toEqual({ diagnostics: true, pruning: true, stages: true });
   });
 
-  it("is well formed", () => {
-    expect(report.malformed).toEqual([]);
+  it("is well formed, every topic's index and every case's folder", () => {
+    expect(counts.malformed, formatText(check)).toBe(0);
+    expect(counts.topicsMalformed, formatText(check)).toBe(0);
+    expect(counts.kinds.index).toBe(0);
   });
 
-  it("passes the stage files of every case, whatever its results' profiles", () => {
-    const failed = report.stageFiles.filter((r) => r.status === "failed");
-    expect(failed.length, formatCorpusReport(report)).toBe(0);
-    const cases = loadCorpus(CORPUS).filter((f) => f.path.endsWith(".read.yaml"));
-    expect(report.stageFiles.filter((s) => s.file.endsWith(".read.yaml")).length).toBe(cases.length);
-    expect(report.counts.stagesPassed).toBeGreaterThan(cases.length);
+  it("passes every case: its stage files, and each result within L5 with latent, run from its system file", () => {
+    expect(counts.differ, formatText(check)).toBe(0);
+    const cases = new Set(
+      files.filter((f) => f.path.endsWith("/contract.yaml")).map((f) => f.path.split("/").slice(0, 2).join("/")),
+    );
+    expect(counts.cases).toBe(cases.size);
+    expect(counts.cases).toBeGreaterThan(150);
+    expect(counts.passed).toBe(counts.cases);
   });
 
-  it("passes every result within L5 with latent, L0's to L4's among them, run from its system file, and skips the rest", () => {
-    const failed = report.results.filter((r) => r.status === "failed");
-    expect(failed.length, formatCorpusReport(report)).toBe(0);
+  it("skips no profile, since every one pinned is within L5 with latent", () => {
     expect(IMPLEMENTED).toEqual({ level: "L5", extensions: ["latent"] });
-    const levels = ["L0", "L1", "L2", "L3", "L4", "L5"];
-    const within = [...levels, ...levels.slice(2).map((l) => `${l}-latent`)];
-    for (const label of [...levels, "L2-latent", "L4-latent", "L5-latent"]) {
-      expect(report.results.filter((r) => r.label === label && r.status === "passed").length).toBeGreaterThan(0);
-    }
-    for (const r of report.results) {
-      if (r.status === "skipped") expect(within).not.toContain(r.label);
-      else expect(within).toContain(r.label);
-    }
+    expect(counts.skipped).toBe(0);
   });
 });
 
 describe("the conformance corpus, without stages", () => {
-  const report = runCorpus(loadCorpus(CORPUS), IMPLEMENTED, { ...GUARANTEES, stages: false });
-
-  it("passes every result within L5 with latent, run from its case, and reads no stage file", () => {
-    expect(report.malformed).toEqual([]);
-    expect(report.results.filter((r) => r.status === "failed")).toEqual([]);
-    expect(report.stageFiles).toEqual([]);
-    expect(formatCorpusReport(report)).toMatch(/stage files: not checked, without stages\n$/);
+  it("passes every case, each result run from its case document", () => {
+    const check = checkCorpus(loadCorpus(CORPUS), {
+      implemented: IMPLEMENTED,
+      guarantees: { ...GUARANTEES, stages: false },
+    });
+    const counts = corpusCounts(check);
+    expect(counts.passed, formatText(check)).toBe(counts.cases);
+    expect(formatText(check)).toMatch(/guarantees: diagnostics, pruning\n/);
   });
 });

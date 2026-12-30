@@ -9,7 +9,6 @@
 export * from "./affine.js";
 export * from "./bound.js";
 export * from "./compare.js";
-export * from "./conformance.js";
 export * from "./determine.js";
 export * from "./elimination.js";
 export * from "./evaluate.js";

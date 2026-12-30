@@ -30,8 +30,12 @@ export interface Guarantees {
 
 /** One place where two results differ, at a dotted path into the result. */
 export interface Difference {
-  /** Where, as keys and `[i]` joined by `.`. */
+  /** Where, as keys and `[i]` joined by `.`, with ` (key order)` after a map whose keys differ only in order. */
   readonly at: string;
+  /** Where, as its steps: each a key, or `[i]` for a list's item. Empty at the root. */
+  readonly path: readonly string[];
+  /** Whether the difference is in the order of the keys of the map at {@link Difference.path}. */
+  readonly keyOrder?: true;
   /** What the expected result holds there, as YAML flow text, or `(absent)`. */
   readonly expected: string;
   /** What the actual result holds there. */
@@ -157,7 +161,7 @@ function compareAt(
   const a = asRead(given);
   const at = path.join(".") || "(root)";
   const differ = (): void => {
-    out.push({ at, expected: show(e), actual: show(a) });
+    out.push({ at, path, expected: show(e), actual: show(a) });
   };
   if (e === undefined || a === undefined) {
     if (e !== a) differ();
@@ -191,7 +195,13 @@ function compareAt(
       const ek = Object.keys(e).filter(kept);
       const ak = Object.keys(a).filter(kept);
       if (ek.length === ak.length && ek.every((k) => k in a) && ek.some((k, i) => ak[i] !== k)) {
-        out.push({ at: `${path.join(".") || "(root)"} (key order)`, expected: ek.join(", "), actual: ak.join(", ") });
+        out.push({
+          at: `${path.join(".") || "(root)"} (key order)`,
+          path,
+          keyOrder: true,
+          expected: ek.join(", "),
+          actual: ak.join(", "),
+        });
       }
     }
     return;
@@ -226,7 +236,7 @@ export function compareResults(expected: ResultData, actual: ResultData, g: Guar
  * @example
  * ```ts
  * compareStageData({ contract: { for_some: { b: {}, a: {} } } }, { contract: { for_some: { a: {}, b: {} } } }, g);
- * // [{ at: "contract.for_some (key order)", expected: "b, a", actual: "a, b" }]
+ * // [{ at: "contract.for_some (key order)", path: ["contract", "for_some"], keyOrder: true, expected: "b, a", actual: "a, b" }]
  * ```
  */
 export function compareStageData(expected: ResultData, actual: ResultData, g: Guarantees): Difference[] {

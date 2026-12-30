@@ -104,7 +104,7 @@ Runners today:
 |----|----|----|----|----|
 | Haskell, the reference ([`haskell/`](../haskell)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | `cabal run caliper -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run caliper -- bless ../conformance [SEL]...` |
 | Rust ([`rust/`](../rust)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning` | `cargo run --bin caliper -- conformance ../conformance [SEL]... [--only KIND]... [--format text\|yaml]`, from `rust/`, with the reference's selectors; also a test of `cargo test` | none |
-| TypeScript ([`typescript/`](../typescript)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | Check only, on [`conformance-v1/`](../conformance-v1), until its runner reads this one: `pnpm conformance`, from `typescript/`; also a test of `pnpm test` | none |
+| TypeScript ([`typescript/`](../typescript)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | Check only: `pnpm conformance [SEL]... [--only KIND]... [--format text\|yaml]`, from `typescript/`, which runs `caliper conformance ../conformance`; also a test of `pnpm test`, under each strategy | none |
 
 ### The reference's check
 

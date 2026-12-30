@@ -4,48 +4,54 @@
  *
  * - `caliper run CASE [LABEL]`: runs a case at a profile (by its label, default this implementation's, `L5-latent`),
  *   and prints its result as YAML.
- * - `caliper read CASE`: prints the case's tree file, read's output (spec/format.md, Stage files).
- * - `caliper resolve CASE`: prints the case's system file, resolve's output. A case that read has problems with
- *   has none: the command says so, and exits 1.
- * - `caliper conformance DIR`: runs the conformance corpus under `DIR`, by stages, prints a report, and exits
- *   nonzero when a result or a stage file fails, or the corpus is malformed.
+ * - `caliper read CASE`: prints the case's tree, read's output (spec/format.md, The tree).
+ * - `caliper resolve CASE`: prints the case's system, resolve's output. A case that read has problems with has
+ *   none: the command says so, and exits 1.
+ * - `caliper conformance DIR [SEL]... [--only KIND]... [--format text|yaml]`: checks the conformance corpus under
+ *   `DIR`, by stages (check.ts), or the cases and parts the selectors name (select.ts); prints each difference, or
+ *   only those of the kinds named; and exits nonzero on any difference or malformed corpus.
  *
- * `run` and `conformance` take a target config (strategy.ts in `@caliper-contracts/core`): `--strategies LIST`, the
- * strategies' names, in order, joined by `,` (`reference`, `factored`, `fast-reject`; default `reference`), and
- * `--select first|all` (default `first`). A result is the same under each.
+ * A CASE is a case document's file, or a case's folder in the corpus's layout, whose files give its case document
+ * (layout.ts). `run` and `conformance` take a target config (strategy.ts in `@caliper-contracts/core`):
+ * `--strategies LIST`, the strategies' names, in order, joined by `,` (`reference`, `factored`, `fast-reject`;
+ * default `reference`), and `--select first|all` (default `first`). A result is the same under each.
  *
  * @module
  */
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type Extension,
-  formatCorpusReport,
   type Guarantees,
   IMPLEMENTED,
-  isExtension,
-  isLevel,
   type Profile,
+  parseProfileLabel,
   profileLabel,
+  type ReadOutcome,
   readCase,
+  readCaseNode,
   readStageData,
   resolveCase,
   resolveStageData,
-  runCase,
-  runCorpus,
+  runRead,
   type Select,
   type TargetConfig,
   targetConfig,
   withinProfile,
   writeYaml,
 } from "@caliper-contracts/core";
-import { loadCorpus } from "./corpus.js";
+import { checkCorpus, checkPassed, isKind, KINDS, type Kind } from "./check.js";
+import { loadCaseFolder, loadCorpus } from "./corpus.js";
+import { assembleDocument } from "./layout.js";
+import { formatText, formatYaml } from "./report.js";
+import { parseSelector, type Selector } from "./select.js";
 
 const USAGE = [
   "usage: caliper run CASE [LABEL] [TARGET] | caliper read CASE | caliper resolve CASE",
-  "       | caliper conformance DIR [TARGET]",
+  "       | caliper conformance DIR [SEL]... [--only KIND]... [--format text|yaml] [TARGET]",
+  "CASE: a case document's file, or a case's folder",
   "TARGET: [--strategies reference,factored,fast-reject] [--select first|all]",
+  `KIND: ${KINDS.join(", ")}`,
 ].join("\n");
 
 /**
@@ -54,12 +60,70 @@ const USAGE = [
  */
 export const GUARANTEES: Guarantees = { diagnostics: true, pruning: true, stages: true };
 
-/** Reads a profile label, `L2` or `L5-latent`, or gives `undefined`. */
+/**
+ * Reads a profile label, `L2` or `L5-latent`, or gives `undefined`.
+ *
+ * @example
+ * ```ts
+ * parseLabel("L5-latent"); // { level: "L5", extensions: ["latent"] }
+ * ```
+ */
 export function parseLabel(label: string): Profile | undefined {
-  const [level, ...rest] = label.split("-");
-  if (level === undefined || !isLevel(level) || !rest.every(isExtension)) return undefined;
-  const p: Profile = { level, extensions: rest as Extension[] };
-  return profileLabel(p) === label ? p : undefined;
+  return parseProfileLabel(label);
+}
+
+/** Reads a CASE: a case document's file, or a case's folder, whose files give the case document. */
+function readCaseAt(path: string): ReadOutcome {
+  if (statSync(path).isDirectory()) return readCaseNode(assembleDocument(loadCaseFolder(path)));
+  return readCase(readFileSync(path, "utf8"));
+}
+
+/** The options of `conformance`, after its directory: the selectors, the kinds to report, and the format. */
+export interface ConformanceArgs {
+  /** The selectors, in order. */
+  readonly selectors: Selector[];
+  /** The kinds named by `--only`: none reports every kind. */
+  readonly only: Kind[];
+  /** The report's format. */
+  readonly format: "text" | "yaml";
+}
+
+/**
+ * Reads `conformance`'s words after its directory: selectors, `--only KIND`, repeated, and `--format text|yaml`, at
+ * most once; or why they are wrong.
+ *
+ * @example
+ * ```ts
+ * parseConformanceArgs(["l2/*", "--only", "compiled", "--format", "yaml"]);
+ * // { selectors: [l2/*], only: ["compiled"], format: "yaml" }
+ * parseConformanceArgs(["--only", "witness"]); // "--only takes a kind: index, normalized, …"
+ * ```
+ */
+export function parseConformanceArgs(words: readonly string[]): ConformanceArgs | string {
+  const selectors: Selector[] = [];
+  const only: Kind[] = [];
+  let format: "text" | "yaml" | undefined;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i] as string;
+    if (w === "--only" || w === "--format") {
+      const v = words[++i];
+      if (v === undefined) return `${w} takes a value`;
+      if (w === "--only") {
+        if (!isKind(v)) return `--only takes a kind: ${KINDS.join(", ")}; not '${v}'`;
+        only.push(v);
+      } else {
+        if (format !== undefined) return "--format is given twice";
+        if (v !== "text" && v !== "yaml") return `--format takes text or yaml, not '${v}'`;
+        format = v;
+      }
+      continue;
+    }
+    if (w.startsWith("--")) return `'${w}' is not an option of conformance`;
+    const s = parseSelector(w);
+    if (typeof s === "string") return s;
+    selectors.push(s);
+  }
+  return { selectors, only, format: format ?? "text" };
 }
 
 /**
@@ -107,8 +171,8 @@ export function parseTarget(
  *
  * @example
  * ```ts
- * stageFile("Read", "l0/rounds.yaml", { outcome: "invalid", problems: [] });
- * // "# Read's output for rounds.yaml.\noutcome: invalid\nproblems: []\n"
+ * stageFile("Read", "../conformance/l0/rounds", { outcome: "invalid", problems: [] });
+ * // "# Read's output for rounds.\noutcome: invalid\nproblems: []\n"
  * ```
  */
 export function stageFile(stage: "Read" | "Resolve", casePath: string, data: Parameters<typeof writeYaml>[0]): string {
@@ -143,15 +207,15 @@ export function main(
       err(`the profile ${label} is beyond this implementation's, ${profileLabel(IMPLEMENTED)}\n`);
       return 2;
     }
-    out(writeYaml(runCase(readFileSync(target, "utf8"), profile, config)));
+    out(writeYaml(runRead(readCaseAt(target), profile, config)));
     return 0;
   }
   if (command === "read" && target !== undefined && words.length === 2) {
-    out(stageFile("Read", target, readStageData(readCase(readFileSync(target, "utf8")))));
+    out(stageFile("Read", target, readStageData(readCaseAt(target))));
     return 0;
   }
   if (command === "resolve" && target !== undefined && words.length === 2) {
-    const read = readCase(readFileSync(target, "utf8"));
+    const read = readCaseAt(target);
     if (!read.ok) {
       err(`read has problems with ${target}, so it has no resolve stage: see \`caliper read\`\n`);
       return 1;
@@ -159,11 +223,25 @@ export function main(
     out(stageFile("Resolve", target, resolveStageData(resolveCase(read.tree))));
     return 0;
   }
-  if (command === "conformance" && target !== undefined && words.length === 2) {
-    const report = runCorpus(loadCorpus(target), IMPLEMENTED, guarantees, config);
-    out(formatCorpusReport(report));
-    const c = report.counts;
-    return c.failed === 0 && c.malformed === 0 && c.stagesFailed === 0 ? 0 : 1;
+  if (command === "conformance" && target !== undefined) {
+    const options = parseConformanceArgs(words.slice(2));
+    if (typeof options === "string") {
+      err(`${options}\n${USAGE}\n`);
+      return 2;
+    }
+    const check = checkCorpus(loadCorpus(target), {
+      implemented: IMPLEMENTED,
+      guarantees,
+      target: config,
+      selectors: options.selectors,
+      only: options.only,
+    });
+    if (check.unmatched.length > 0) {
+      err(`no case matches ${check.unmatched.map((s) => `'${s}'`).join(", ")}\n`);
+      return 2;
+    }
+    out(options.format === "yaml" ? formatYaml(check) : formatText(check));
+    return checkPassed(check) ? 0 : 1;
   }
   err(`${USAGE}\n`);
   return 2;

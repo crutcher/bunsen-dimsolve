@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareStageData, isYamlFailure, readYaml, yamlToData } from "@caliper-contracts/core";
+import { compareStageData, isYamlFailure, type ResultMap, readYaml, yamlToData } from "@caliper-contracts/core";
 import { describe, expect, it } from "vitest";
-import { GUARANTEES, main, parseLabel } from "./main.js";
+import { GUARANTEES, main, parseConformanceArgs, parseLabel } from "./main.js";
 
-const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance-v1");
+const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance");
 
 function run(...args: string[]): { code: number; out: string; err: string } {
   let out = "";
@@ -22,33 +22,46 @@ function run(...args: string[]): { code: number; out: string; err: string } {
   return { code, out, err };
 }
 
+/** A printed stage's data, less its invocations, which a corpus's stage file leaves to the tests. */
+function lessInvocations(d: ResultMap): ResultMap {
+  const { invocations: _, ...rest } = d;
+  const system = rest.system as ResultMap | undefined;
+  return system === undefined ? rest : { ...rest, system: lessInvocations(system) };
+}
+
 function sameStageFile(printed: string, expectedPath: string): void {
   const a = readYaml(printed);
   const e = readYaml(readFileSync(expectedPath, "utf8"));
   if (isYamlFailure(a) || isYamlFailure(e)) throw new Error("not YAML");
-  expect(compareStageData(yamlToData(e), yamlToData(a), GUARANTEES)).toEqual([]);
+  const actual = lessInvocations(yamlToData(a) as ResultMap);
+  expect(compareStageData(yamlToData(e), actual, GUARANTEES)).toEqual([]);
 }
 
 describe("caliper read and resolve", () => {
-  it("prints a case's tree file, with a comment naming its case", () => {
-    const r = run("read", `${CORPUS}/l0/rounds.yaml`);
+  it("prints a case folder's tree, with a comment naming its case", () => {
+    const r = run("read", `${CORPUS}/l0/rounds`);
     expect(r.code).toBe(0);
-    expect(r.out.split("\n")[0]).toBe("# Read's output for rounds.yaml.");
-    sameStageFile(r.out, `${CORPUS}/l0/rounds.read.yaml`);
+    expect(r.out.split("\n")[0]).toBe("# Read's output for rounds.");
+    expect(r.out).toMatch(/\ninvocations: {fits: /);
+    sameStageFile(r.out, `${CORPUS}/l0/rounds/normalized.yaml`);
   });
 
-  it("prints a case's system file", () => {
-    const r = run("resolve", `${CORPUS}/examples/ground.yaml`);
+  it("prints a case folder's system", () => {
+    const r = run("resolve", `${CORPUS}/examples/ground`);
     expect(r.code).toBe(0);
-    expect(r.out.split("\n")[0]).toBe("# Resolve's output for ground.yaml.");
-    sameStageFile(r.out, `${CORPUS}/examples/ground.resolve.yaml`);
+    expect(r.out.split("\n")[0]).toBe("# Resolve's output for ground.");
+    sameStageFile(r.out, `${CORPUS}/examples/ground/resolved.yaml`);
+  });
+
+  it("reads a case document's file as well as a case's folder", () => {
+    const r = run("read", `${CORPUS}/examples/ground/normalized.yaml`);
+    expect(r.code).toBe(0);
+    sameStageFile(r.out, `${CORPUS}/examples/ground/normalized.yaml`);
   });
 
   it("prints read's problems, and no system, for a case read has problems with", () => {
-    expect(run("read", `${CORPUS}/read/problems.yaml`).out).toMatch(
-      /^# Read's output for problems.yaml.\noutcome: invalid\n/,
-    );
-    const r = run("resolve", `${CORPUS}/read/problems.yaml`);
+    expect(run("read", `${CORPUS}/read/problems`).out).toMatch(/^# Read's output for problems.\noutcome: invalid\n/);
+    const r = run("resolve", `${CORPUS}/read/problems`);
     expect(r.code).toBe(1);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/no resolve stage/);
@@ -57,6 +70,41 @@ describe("caliper read and resolve", () => {
   it("refuses a wrong command line", () => {
     expect(run("read").code).toBe(2);
     expect(run("resolve", "a", "b").code).toBe(2);
+  });
+});
+
+describe("caliper conformance", () => {
+  it("checks the cases the selectors name, and refuses a selector that names none", () => {
+    const r = run("conformance", CORPUS, "examples/g*", "l0/rounds:tests");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toMatch(
+      /\n2 cases: 2 passed, 0 differ, 0 malformed; 0 topic indexes malformed; 0 profiles skipped\n/,
+    );
+    const none = run("conformance", CORPUS, "nowhere/*");
+    expect(none.code).toBe(2);
+    expect(none.err).toMatch(/no case matches 'nowhere\/\*'/);
+  });
+
+  it("writes YAML for an agent", () => {
+    const r = run("conformance", CORPUS, "examples/ground", "--format", "yaml", "--only", "outcome");
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^# profile: L5-latent\n# guarantees: diagnostics, pruning, stages\n/);
+    expect(r.out).toMatch(/\n# only: outcome\n\[\]\n/);
+  });
+
+  it("reads its options, and refuses a wrong one", () => {
+    const a = parseConformanceArgs(["l2/*:compiled/L2", "--only", "report", "--only", "outcome", "--format", "yaml"]);
+    expect(typeof a !== "string" && { n: a.selectors.length, only: a.only, format: a.format }).toEqual({
+      n: 1,
+      only: ["report", "outcome"],
+      format: "yaml",
+    });
+    expect(parseConformanceArgs(["--only", "witness"])).toMatch(/--only takes a kind/);
+    expect(parseConformanceArgs(["--format", "json"])).toMatch(/text or yaml/);
+    expect(parseConformanceArgs(["--format", "yaml", "--format", "text"])).toMatch(/twice/);
+    expect(parseConformanceArgs(["--bless"])).toMatch(/not an option/);
+    expect(parseConformanceArgs(["l2/x:witness"])).toMatch(/is not normalized, resolved/);
+    expect(run("conformance", CORPUS, "--only", "witness").code).toBe(2);
   });
 });
 
