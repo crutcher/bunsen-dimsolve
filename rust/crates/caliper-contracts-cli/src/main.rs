@@ -11,52 +11,87 @@ use caliper_contracts::{
     result::try_run_case_under,
     strategy::TargetConfig,
 };
-use caliper_contracts_cli::conformance::Corpus;
+use caliper_contracts_cli::conformance::{
+    Corpus,
+    Kind,
+    Options,
+    Selector,
+    check,
+};
 
 const USAGE: &str = "usage: caliper <command> [options]
 
 commands:
   run CASE [PROFILE]   print the result of a case, at PROFILE (default: the implementation's)
-  conformance DIR      run the conformance corpus under DIR
+  conformance DIR [SEL]...
+                       check the conformance corpus under DIR, or the cases and parts the
+                       selectors name: a glob over case ids, <topic>/<name>, then, after a
+                       colon, one part: normalized, resolved, compiled, compiled/<label>,
+                       tests or tests/<glob>
   help                 print this message
 
 options, for run and conformance:
   --strategies LIST    the strategies a compile may use, in order, separated by commas:
                        reference, factored, fast-reject (default: reference)
-  --select first|all   keep the first strategy's section, or every one's (default: first)";
+  --select first|all   keep the first strategy's section, or every one's (default: first)
 
-/// The arguments, with the target config's options taken out.
-fn split_options(args: &[String]) -> Result<(Vec<&str>, TargetConfig), String> {
+options, for conformance:
+  --only KIND          report only differences of this kind, repeated for more: index,
+                       normalized, resolved, compiled, outcome, report
+  --format text|yaml   write the differences as text (default), or as a YAML list";
+
+/// The options a command takes.
+struct Flags {
+    target: TargetConfig,
+    only: Vec<Kind>,
+    yaml: bool,
+}
+
+/// The arguments, with the options taken out.
+fn split_options(args: &[String]) -> Result<(Vec<&str>, Flags), String> {
     let mut rest = Vec::new();
     let mut strategies = "reference";
     let mut select = "first";
+    let mut only = Vec::new();
+    let mut format = "text";
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        match a.as_str() {
-            "--strategies" => {
-                strategies = it.next().ok_or("--strategies needs a list")?;
+        let (flag, inline) = match a.split_once('=') {
+            Some((f, v)) if f.starts_with("--") => (f, Some(v)),
+            _ => (a.as_str(), None),
+        };
+        let mut value = |what: &str| -> Result<&str, String> {
+            match inline {
+                Some(v) => Ok(v),
+                None => it
+                    .next()
+                    .map(String::as_str)
+                    .ok_or(format!("{flag} needs {what}")),
             }
-            "--select" => {
-                select = it.next().ok_or("--select needs `first` or `all`")?;
+        };
+        match flag {
+            "--strategies" => strategies = value("a list")?,
+            "--select" => select = value("`first` or `all`")?,
+            "--only" => {
+                let name = value("a kind")?;
+                only.push(Kind::parse(name).ok_or(format!("`{name}` is not a kind"))?);
             }
-            other => {
-                if let Some(v) = other.strip_prefix("--strategies=") {
-                    strategies = v;
-                } else if let Some(v) = other.strip_prefix("--select=") {
-                    select = v;
-                } else {
-                    rest.push(other);
-                }
-            }
+            "--format" => format = value("`text` or `yaml`")?,
+            other => rest.push(other),
         }
     }
     let target = TargetConfig::try_parse(strategies, select).map_err(|e| e.to_string())?;
-    Ok((rest, target))
+    let yaml = match format {
+        "text" => false,
+        "yaml" => true,
+        other => return Err(format!("`{other}` is not a format: text or yaml")),
+    };
+    Ok((rest, Flags { target, only, yaml }))
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (args, target) = match split_options(&args) {
+    let (args, flags) = match split_options(&args) {
         Ok(split) => split,
         Err(e) => {
             eprintln!("caliper: {e}\n\n{USAGE}");
@@ -68,9 +103,9 @@ fn main() -> ExitCode {
             println!("caliper, profile {}\n\n{USAGE}", implemented_profile());
             ExitCode::SUCCESS
         }
-        ["run", case] => run(case, &implemented_profile().label(), &target),
-        ["run", case, profile] => run(case, profile, &target),
-        ["conformance", dir] => conformance(dir, &target),
+        ["run", case] => run(case, &implemented_profile().label(), &flags.target),
+        ["run", case, profile] => run(case, profile, &flags.target),
+        ["conformance", dir, selectors @ ..] => conformance(dir, selectors, &flags),
         _ => {
             eprintln!("caliper: unknown command `{}`\n\n{USAGE}", args.join(" "));
             ExitCode::from(2)
@@ -108,12 +143,37 @@ fn run(
 
 fn conformance(
     dir: &str,
-    target: &TargetConfig,
+    selectors: &[&str],
+    flags: &Flags,
 ) -> ExitCode {
-    let report = Corpus::load(Path::new(dir)).and_then(|corpus| corpus.run_under(target));
-    match report {
+    let selectors: Result<Vec<Selector>, String> =
+        selectors.iter().map(|s| Selector::try_parse(s)).collect();
+    let selectors = match selectors {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("caliper: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let corpus = match Corpus::load(Path::new(dir)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("caliper: {dir}: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let options = Options {
+        target: flags.target.clone(),
+        selectors,
+        only: flags.only.iter().copied().collect(),
+    };
+    match check(&corpus, &options) {
         Ok(report) => {
-            println!("{report}");
+            if flags.yaml {
+                print!("{}", report.to_yaml());
+            } else {
+                println!("{report}");
+            }
             if report.ok() {
                 ExitCode::SUCCESS
             } else {
@@ -121,7 +181,7 @@ fn conformance(
             }
         }
         Err(e) => {
-            eprintln!("caliper: {dir}: {e}");
+            eprintln!("caliper: {e}");
             ExitCode::from(2)
         }
     }

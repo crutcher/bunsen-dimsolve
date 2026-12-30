@@ -518,12 +518,9 @@ pub fn factor(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::{
-            BTreeMap,
-            BTreeSet,
-        },
-        path::PathBuf,
+    use std::collections::{
+        BTreeMap,
+        BTreeSet,
     };
 
     use proptest::{
@@ -853,7 +850,18 @@ contract:
         profile: &Profile,
         coverage: &mut Coverage,
     ) -> Result<(), TestCaseError> {
-        let Ok(case) = read_case(text) else {
+        every_strategy_agrees_on(text, read_case(text), profile, coverage)
+    }
+
+    /// The laws of [`every_strategy_agrees`], over a case already read; `text`
+    /// names it in a failure.
+    fn every_strategy_agrees_on(
+        text: &str,
+        read: Result<crate::case::Case, crate::problem::Problems>,
+        profile: &Profile,
+        coverage: &mut Coverage,
+    ) -> Result<(), TestCaseError> {
+        let Ok(case) = read else {
             return Ok(());
         };
         let Ok(resolved) = resolve_case(&case) else {
@@ -1360,44 +1368,14 @@ contract:
         Profile::of_level(crate::profile::Level::L5)
     }
 
-    /// The cases of the conformance corpus, by path.
-    fn corpus_cases() -> Vec<PathBuf> {
-        fn walk(
-            dir: &std::path::Path,
-            out: &mut Vec<PathBuf>,
-        ) {
-            for entry in std::fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                let name = path.to_string_lossy().to_string();
-                if path.is_dir() {
-                    walk(&path, out);
-                } else if name.ends_with(".yaml")
-                    && !name.ends_with(".result.yaml")
-                    && !name.ends_with(".read.yaml")
-                    && !name.ends_with(".resolve.yaml")
-                {
-                    out.push(path);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance-v1"),
-            &mut out,
-        );
-        out.sort();
-        out
-    }
-
     #[test]
     fn every_strategy_agrees_over_the_corpus() {
-        let cases = corpus_cases();
-        assert!(cases.len() >= 50, "{cases:?}");
+        let cases = crate::testing::corpus_cases();
+        assert!(cases.len() >= 50, "{}", cases.len());
         let mut coverage = Coverage::default();
-        for path in cases {
-            let text = std::fs::read_to_string(&path).unwrap();
-            if let Err(e) = every_strategy_agrees(&text, &l3(), &mut coverage) {
-                panic!("{}: {e}", path.display());
+        for (id, read) in cases {
+            if let Err(e) = every_strategy_agrees_on(&id, read, &l3(), &mut coverage) {
+                panic!("{id}: {e}");
             }
         }
         assert!(coverage.factored >= 10, "{coverage:?}");
