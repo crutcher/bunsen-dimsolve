@@ -1,0 +1,21 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+profiles:
+  L2:
+    determination:
+      outcome: beyond_profile
+      needs:
+        level: L2
+        extensions: [monomial]
+      at: for_some.h
+    template:
+      implied:
+        - {at: "accepts.a[0].$add[1].$ratio[1]", membership: {domain: rat, ne: 0}}
+      call: []
+    instances:
+      one: {outcome: refused, check: membership, at: "accepts.a[0].$add[1].$ratio[1]", value: 0}

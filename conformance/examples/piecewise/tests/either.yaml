@@ -1,0 +1,12 @@
+name: either
+label: w = 7 and w = 1 both hold
+instance: padded
+given: {x: [7, 3, 2, 5]}
+resolved:
+  instance: padded
+  shapes:
+    x: [7, 3, 2, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[1]"}                  # where the two cases part

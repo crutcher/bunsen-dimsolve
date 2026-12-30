@@ -1,0 +1,11 @@
+contract:
+  name: twice
+  label: An unknown that occurs twice in a dim
+  description: |
+    An unknown that occurs twice in a dim: L1 doesn't invert it, and L2 solves it
+    as a block of one equation, 2h = a[0].
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$add, h, h], w]

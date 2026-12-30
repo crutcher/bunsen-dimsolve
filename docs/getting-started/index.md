@@ -18,5 +18,5 @@ A first contract: a convolution's output size, from its input size.
 To run it with the reference, from `haskell/`:
 
 ```sh
-cabal run dimsolve -- run ../conformance/docs/forward.yaml --profile L0
+cabal run dimsolve -- run ../conformance-v1/docs/forward.yaml --profile L0
 ```

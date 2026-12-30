@@ -1,0 +1,1 @@
+doubling: {stride: 2, pad: 1, pad_out: 1, dilation: 1}

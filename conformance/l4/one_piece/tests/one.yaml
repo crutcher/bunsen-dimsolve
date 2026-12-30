@@ -1,0 +1,13 @@
+name: one
+label: one
+instance: three
+given: {x: [6]}
+resolved:
+  instance: three
+  shapes:
+    x: [6]
+expect:
+  outcome: accepted
+  witness: {w: 2}
+  shapes:
+    x: [6]

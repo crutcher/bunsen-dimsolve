@@ -1,0 +1,7 @@
+name: Pad
+label: "A label one character past the limit: eighty-one characters long, written here.xx"
+description: 3
+for_some:
+  h: {domain: int}
+accepts:
+  t: [h]

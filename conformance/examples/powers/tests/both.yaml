@@ -1,0 +1,11 @@
+name: both
+label: both
+given: {a: [9, 8]}
+resolved:
+  shapes:
+    a: [9, 8]
+expect:
+  outcome: accepted
+  witness: {h: 3, n: 3}
+  shapes:
+    a: [9, 8]

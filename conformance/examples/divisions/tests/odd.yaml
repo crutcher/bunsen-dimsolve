@@ -1,0 +1,12 @@
+name: odd
+label: odd
+instance: base
+given: {x: [3, 5, 5]}
+resolved:
+  instance: base
+  shapes:
+    x: [3, 5, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: rules.even, value: 1}

@@ -1,0 +1,81 @@
+outcome: valid
+system:
+  params:
+    k: {domain: int}
+  variables:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+    n: {domain: int}
+    s: {domain: rat}
+    t: {domain: rat}
+  accepts: {a: 3, p: 2}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $add
+      args:
+        - h
+        - {term: "accepts.a[0].$add[1]"}
+      time: call
+    "accepts.a[0].$add[1]":
+      apply: $mul
+      args: [k, w]
+      time: call
+    "accepts.a[1]":
+      apply: $sub
+      args: [h, w]
+      time: call
+    "accepts.a[2]":
+      apply: $add
+      args: [h, w]
+      time: call
+    "accepts.p[0]":
+      apply: $add
+      args:
+        - s
+        - {term: "accepts.p[0].$add[1]"}
+      time: call
+    "accepts.p[0].$add[1]":
+      apply: $mul
+      args:
+        - {term: "accepts.p[0].$add[1].$mul[0]"}
+        - t
+      time: call
+    "accepts.p[0].$add[1].$mul[0]":
+      apply: $sub
+      args: [n, 5]
+      time: call
+    "accepts.p[1]":
+      apply: $sub
+      args: [s, t]
+      time: call
+    "rules.sum.$eq[1]":
+      apply: $add
+      args: [h, w]
+      time: call
+  yields:
+    y: [n]
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+    - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
+    - {at: "accepts.p[0]", left: {given: "$accept.p[0]"}, right: {term: "accepts.p[0]"}}
+    - {at: "accepts.p[1]", left: {given: "$accept.p[1]"}, right: {term: "accepts.p[1]"}}
+    - {at: rules.sum, left: n, right: {term: "rules.sum.$eq[1]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[2]", of: {given: "$accept.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.p[0]", of: {given: "$accept.p[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.p[1]", of: {given: "$accept.p[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1}}
+    - {at: for_some.n, of: n, membership: {domain: int}}
+    - {at: for_some.s, of: s, membership: {domain: rat}}
+    - {at: for_some.t, of: t, membership: {domain: rat}}
+    - {at: for_some.w, of: w, membership: {domain: int, ge: 1}}
+  requirements:
+    - {at: "yields.y[0]", of: n, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    base: {k: 2}
+    flat: {k: -1}

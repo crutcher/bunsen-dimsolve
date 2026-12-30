@@ -1,0 +1,14 @@
+contract:
+  name: cases_parting
+  label: A cases failure parts at the first split where the taken cases' pieces differ
+  description: |
+    A cases failure parts at the first split where the taken cases' pieces
+    differ. The $if's then piece gives w = -97, whose guard w > 10 is false:
+    not taken. The else piece splits on the $abs, giving w = 7 and w = 1, both
+    taken, and both failing w's membership with different values. The taken
+    cases part at the $abs, not at the $if, so the failure is cases at
+    accepts.x[0].$if[2], with w inadmissible.
+  for_some:
+    w: {domain: int, ge: 8, le: 9}
+  accepts:
+    x: [[$if, [$gt, w, 10], [$add, w, 100], [$abs, [$sub, w, 4]]]]

@@ -1,0 +1,33 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    d: {domain: int}
+  rules: []
+  requires: []
+profiles:
+  L4:
+    determination:
+      outcome: solvable
+      cases:
+        - when: [[$gt, n, 1]]
+          bindings:
+            - {unknown: n, at: "accepts.m[0]", round: 0}
+          blocks:
+            - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+          checks: []
+        - when: [[$le, n, 1]]
+          bindings:
+            - {unknown: n, at: "accepts.m[0]", round: 0}
+          blocks:
+            - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+          checks: []
+    template:
+      implied: []
+      determinacy:
+        - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w], when: [[$gt, n, 1]]}
+      call:
+        - {at: "accepts.a[0].$if[1].$add[1].$mul[0].$ratio[1]", membership: {domain: rat, ne: 0}, when: [[$gt, n, 1]]}
+    instances:
+      zero: {outcome: instantiated}
+      two: {outcome: instantiated}

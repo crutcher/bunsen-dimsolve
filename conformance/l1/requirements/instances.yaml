@@ -1,0 +1,3 @@
+base: {tile: 4, scale: 2, k: 3}
+flat: {tile: 4, scale: 2, k: 0}
+free: {tile: 0, scale: 2, k: 3}

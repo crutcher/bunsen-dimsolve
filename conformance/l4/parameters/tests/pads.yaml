@@ -1,0 +1,13 @@
+name: pads
+label: pads
+instance: padded
+given: {x: [5]}
+resolved:
+  instance: padded
+  shapes:
+    x: [5]
+expect:
+  outcome: accepted
+  witness: {h: 3}
+  shapes:
+    x: [5]

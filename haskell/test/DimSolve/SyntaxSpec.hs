@@ -31,6 +31,7 @@ import DimSolve.Path (
     (./),
  )
 import DimSolve.Syntax
+import DimSolve.Testing.Corpus (corpusCase)
 import DimSolve.Yaml (maxInteger)
 import Numeric (showHex)
 import Test.Tasty (TestTree, testGroup)
@@ -364,7 +365,7 @@ tests =
             "documents"
             [ testProperty "a case reads back from its document" roundTrip
             , testCase "the spec's example problem reads" $ do
-                text <- B.readFile "../conformance/examples/all-features.yaml"
+                text <- corpusCase "examples/all_features"
                 case readCase text of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right p -> do

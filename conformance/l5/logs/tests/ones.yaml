@@ -1,0 +1,11 @@
+name: ones
+label: ones
+given: {x: [1, 1, 3]}
+resolved:
+  shapes:
+    x: [1, 1, 3]
+expect:
+  outcome: accepted
+  witness: {k: 0, m: 0, n: 0}
+  shapes:
+    x: [1, 1, 3]

@@ -1,0 +1,4 @@
+name: narrow
+label: narrow
+instance: one
+given: {a: [1]}

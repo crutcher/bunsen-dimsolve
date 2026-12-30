@@ -1,0 +1,11 @@
+contract:
+  name: two_abs
+  label: "Two splits give four cases, and each runs at the call"
+  description: |
+    Two splits give four cases, and each runs at the call: [4, 5] leaves one,
+    h = 8 and w = 9, since 0 and -1 fail their memberships.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$abs, [$sub, h, 4]], [$abs, [$sub, w, 4]]]

@@ -1,0 +1,32 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params: {}
+  rules: []
+  requires: []
+profiles:
+  L4:
+    determination:
+      outcome: solvable  # four cases: the max at x[0], then the min at x[1]
+      cases:
+        - when: [[$ge, [$mul, 2, v], [$add, v, 3]], [$le, [$mul, 3, u], [$add, u, 4]]]
+          bindings:
+            - {unknown: v, at: "accepts.x[0]", round: 1}
+            - {unknown: u, at: "accepts.x[1]", round: 2}
+          checks: []
+        - when: [[$ge, [$mul, 2, v], [$add, v, 3]], [$lt, [$add, u, 4], [$mul, 3, u]]]
+          bindings:
+            - {unknown: v, at: "accepts.x[0]", round: 1}
+            - {unknown: u, at: "accepts.x[1]", round: 2}
+          checks: []
+        - when: [[$gt, [$add, v, 3], [$mul, 2, v]], [$le, [$mul, 3, u], [$add, u, 4]]]
+          bindings:
+            - {unknown: v, at: "accepts.x[0]", round: 1}
+            - {unknown: u, at: "accepts.x[1]", round: 2}
+          checks: []
+        - when: [[$gt, [$add, v, 3], [$mul, 2, v]], [$lt, [$add, u, 4], [$mul, 3, u]]]
+          bindings:
+            - {unknown: v, at: "accepts.x[0]", round: 1}
+            - {unknown: u, at: "accepts.x[1]", round: 2}
+          checks: []
+    template: {implied: [], determinacy: [], call: []}

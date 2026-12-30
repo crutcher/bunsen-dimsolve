@@ -1,0 +1,12 @@
+name: hidden_sum
+label: "A sealed sum 3h + 5w, with h, w >= 1"
+description: |
+  A sealed sum 3h + 5w, with h, w >= 1: every integer from 8 but 9, 10, 12
+  and 15.
+for_some:
+  h: {domain: int, ge: 1, witness: internal}
+  w: {domain: int, ge: 1, witness: internal}
+let:
+  s: [$add, [$mul, 3, h], [$mul, 5, w]]
+accepts:
+  t: [s]

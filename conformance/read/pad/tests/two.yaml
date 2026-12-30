@@ -1,0 +1,12 @@
+name: two
+label: two
+given: {t: [2]}
+resolved:
+  shapes:
+    t: [2]
+expect:
+  outcome: accepted
+  witness: {pad: 2}
+  shapes:
+    t: [2]
+    u: [3]

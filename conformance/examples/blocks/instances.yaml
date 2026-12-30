@@ -1,0 +1,2 @@
+base: {k: 2}
+flat: {k: -1}                                # a₀ and a₁ are singular: unsolvable

@@ -1,0 +1,11 @@
+name: two
+label: two
+given: {d: [4], b: [5, 1]}
+resolved:
+  shapes:
+    d: [4]
+    b: [5, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: "accepts.b[0].$add[1].$mul[0]"}

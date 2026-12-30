@@ -1,0 +1,20 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L1:
+    determination:
+      outcome: undetermined
+      free: [h]
+    template:
+      implied: []
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+  L2:
+    determination:
+      outcome: undetermined
+      free: [h]
+    template:
+      implied: []
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}

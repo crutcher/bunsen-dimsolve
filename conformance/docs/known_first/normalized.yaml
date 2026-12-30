@@ -1,0 +1,11 @@
+contract:
+  name: known_first
+  label: "A product of unknowns, once one is known"
+  description: |
+    A product of unknowns, once one is known: h is read from a[1], and L1 solves
+    w from a[0] by dividing by h.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$mul, h, w], h]

@@ -1,0 +1,9 @@
+name: polynomial
+label: A polynomial in h
+description: |
+  A polynomial in h: beyond every level.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$add, [$pow, h, 2], h], w]

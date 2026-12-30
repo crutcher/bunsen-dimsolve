@@ -1,0 +1,18 @@
+name: halves
+label: halves
+instance: strided
+given: {x: [2, 3, 32, 32], weight: [8, 3, 3, 3], bias: [8]}
+resolved:
+  instance: strided
+  shapes:
+    x: [2, 3, 32, 32]
+    weight: [8, 3, 3, 3]
+    bias: [8]
+expect:
+  outcome: accepted
+  witness: {b: 2, c_out: 8, cg: 3, h: 32, kh: 3, kw: 3, w: 32}
+  shapes:
+    x: [2, 3, 32, 32]
+    weight: [8, 3, 3, 3]
+    bias: [8]
+    y: [2, 8, 16, 16]

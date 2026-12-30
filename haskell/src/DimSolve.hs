@@ -21,9 +21,8 @@ own, and its own types:
   algebra of L2's blocks (@spec/levels.md@, L2).
 * "DimSolve.Compare": comparing two results by structure (@spec/format.md@,
   Comparing results).
-* "DimSolve.Conformance": the conformance corpus: pairing its cases and
-  results, checking each result at its own profile, and blessing
-  (@conformance/README.md@).
+* "DimSolve.Conformance": running the conformance corpus: checking each case
+  by kind of difference, and blessing it (@conformance/README.md@).
 * "DimSolve.Diagnostic": problem codes, the stage that reports each, and the
   order results list them in (@spec/format.md@, Reading a case).
 * "DimSolve.Eval": the operators' meaning over exact rationals, and forward
@@ -42,7 +41,7 @@ own, and its own types:
 * "DimSolve.Operand": the memberships operators put on their operands, and
   the guarded requirements they give in an expression (@spec/format.md@,
   Operand memberships).
-* "DimSolve.Out": the YAML values results and stage files are written as,
+* "DimSolve.Out": the YAML values results and a case's files are written as,
   expressions among them (@spec/format.md@, Writing YAML).
 * "DimSolve.Path": paths into a conformance case, its expressions, and its
   parameter values (@spec/format.md@, Paths).
@@ -61,9 +60,9 @@ own, and its own types:
   affine node whose lower bounds bind excludes (@spec/levels.md@, @latent@).
 * "DimSolve.Signature": binding times, implied rules and call requirements,
   and the parameter domain a template publishes (@spec/stages.md@, resolve).
-* "DimSolve.Stages": the stage files: read's tree and resolve's system,
+* "DimSolve.Stages": read's tree and resolve's system,
   printed and loaded, and the reference determination's cases
-  (@spec/format.md@, Stage files).
+  (@spec/format.md@, Checking the corpus).
 * "DimSolve.Strategy": the caller's operations, compile, instantiate and
   invoke, over 'ProcessTemplate' and 'ProcessInstance'; the strategies, the
   target config, and each strategy's sections (@spec/stages.md@, The caller's
@@ -75,6 +74,13 @@ own, and its own types:
   equations and checks, and evaluating them (@spec/stages.md@, resolve).
 * "DimSolve.Template": the complete template, and what the cover rule prunes
   from it (@spec/stages.md@, The complete template, and prune).
+
+"DimSolve.Corpus" is the corpus's layout: a folder per case, its form, and
+the case document and results assembled from its files (@spec/format.md@, The
+corpus); "DimSolve.Corpus.Index", "DimSolve.Corpus.Select" and
+"DimSolve.Corpus.Splice" are its indexes, its selectors, and the rewriting
+of one block of a file. Their names are the corpus's, so they are not
+re-exported here.
 
 "DimSolve.Yaml" reads a YAML document, by the core schema, into a located tree
 (@spec/format.md@, Reading YAML). Its names, such as 'DimSolve.Yaml.Node', are

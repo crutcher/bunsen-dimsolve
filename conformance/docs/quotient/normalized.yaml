@@ -1,0 +1,10 @@
+contract:
+  name: quotient
+  label: A quotient alone loses the remainder
+  description: |
+    A quotient alone loses the remainder: L3 needs propagate.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$div, h, 32], w]

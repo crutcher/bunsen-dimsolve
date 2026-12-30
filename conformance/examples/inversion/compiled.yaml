@@ -1,0 +1,45 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    tile: {domain: int}
+    pad: {domain: int, ge: 0}
+  rules: []
+  requires: []
+profiles:
+  L0:
+    determination:
+      outcome: beyond_profile
+      needs: {level: L1, extensions: []}
+      at: for_some.d
+    template:
+      implied: []
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+        - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
+    instances:
+      base: {outcome: instantiated}
+      flat: {outcome: instantiated}
+  L1:
+    determination:
+      outcome: solvable                             # b from a₀, n by after, h and d by inversion, then s
+      cases:
+        - bindings:
+            - {unknown: b, at: "accepts.a[0]", round: 0}
+            - {unknown: n, at: rules.after, round: 1}
+            - {unknown: h, at: "accepts.a[1]", round: 2}
+            - {unknown: d, at: "accepts.a[2]", round: 2}
+            - {unknown: s, at: "accepts.p[0]", round: 3}
+          checks: ["accepts.x[0]"]
+    template:
+      implied: []
+      determinacy:
+        - {at: "accepts.a[1].$add[0].$mul[1]", membership: {domain: rat, ne: 0}}   # tile, to solve h
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
+        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
+        - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
+    instances:
+      base: {outcome: instantiated}
+      flat: {outcome: unsolvable, free: [h]}

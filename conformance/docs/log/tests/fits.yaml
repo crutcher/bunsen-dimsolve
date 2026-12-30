@@ -1,0 +1,11 @@
+name: fits
+label: fits
+given: {a: [8, 1]}
+resolved:
+  shapes:
+    a: [8, 1]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 1}
+  shapes:
+    a: [8, 1]

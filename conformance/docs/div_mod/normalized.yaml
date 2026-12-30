@@ -1,0 +1,11 @@
+contract:
+  name: div_mod
+  label: A division with both halves
+  description: |
+    A division with both halves: L3 solves the quotient and the remainder, then h.
+    A remainder of 40 is out of [0, 32).
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$div, h, 32], [$mod, h, 32], w]

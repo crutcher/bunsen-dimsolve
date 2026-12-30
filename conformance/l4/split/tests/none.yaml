@@ -1,0 +1,12 @@
+name: none
+label: w = 9 and w = -1 both fail
+given: {x: [5]}
+resolved:
+  shapes:
+    x: [5]
+expect:
+  outcome: rejected
+  failures:                                   # both cases are taken, and they share no failure
+    - {check: cases, at: "accepts.x[0]"}
+  forced: {}
+  inadmissible: [w]                           # 9 and -1 both fail w's membership

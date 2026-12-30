@@ -1,0 +1,13 @@
+name: nothing_kept
+label: nothing kept
+instance: sparse
+given: {x: [2, 130, 130, 16], t: [2, 12, 16]}
+resolved:
+  instance: sparse
+  shapes:
+    x: [2, 130, 130, 16]
+    t: [2, 12, 16]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "yields.y[5]", value: 0}

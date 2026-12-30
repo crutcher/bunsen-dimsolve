@@ -15,7 +15,7 @@ import { noCounts, strategiesAgree, TARGETS } from "../../core/src/testing/strat
 import { loadCorpus } from "./corpus.js";
 import { GUARANTEES, main, parseTarget } from "./main.js";
 
-const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance");
+const CORPUS = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../conformance-v1");
 
 describe("every strategy agrees over the conformance corpus", () => {
   it("on each instance's and each call's outcome, witness and shapes, and on reports, for every case within L5 with latent", () => {

@@ -1,0 +1,25 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L5:
+    determination:
+      outcome: beyond_profile
+      needs:
+        level: L2
+        extensions: [latent]
+      at: for_some.gh
+    template: {implied: [], call: []}
+  L5-latent:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings: []
+          sealed:
+            - {node: s, at: "accepts.t[0]", round: 1}
+          checks: []
+    template:
+      implied: []
+      determinacy: []
+      call:
+        - {at: let.s, membership: {domain: int, ge: 2}}

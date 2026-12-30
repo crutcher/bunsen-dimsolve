@@ -1,0 +1,16 @@
+name: givens
+label: Resolve's problems with an invocation's given values
+description: |
+  Resolve's problems with an invocation's given values: an invocation of an
+  instance that doesn't exist; one that gives a yielded shape, and one that
+  gives a shape with the wrong number of dims; a given shape that is not a
+  shape. These are the case's problems: an instance's own are its outcome
+  (instances.yaml).
+params:
+  k: {domain: int}
+for_some:
+  h: {domain: int}
+accepts:
+  a: [h, [$add, h, k]]
+yields:
+  y: [[$mul, 2, h]]

@@ -1,0 +1,14 @@
+name: sum
+label: A sum of internal variables
+description: |
+  A sum of internal variables: s, gh + gw with both ≥ 1, is a sealed affine
+  node whose lower bounds bind, with no gaps: it requires {int, ge: 2}. two
+  is accepted, and one fails at let.s. Without latent, beyond profile at the
+  first internal variable's declaration.
+for_some:
+  gh: {domain: int, ge: 1, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+let:
+  s: [$add, gh, gw]
+accepts:
+  t: [s]

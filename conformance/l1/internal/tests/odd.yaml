@@ -1,0 +1,12 @@
+name: odd
+label: odd
+instance: two
+given: {a: [5]}
+resolved:
+  instance: two
+  shapes:
+    a: [5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.u, value: "5/2"}

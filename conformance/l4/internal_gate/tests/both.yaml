@@ -1,0 +1,11 @@
+name: both
+label: both
+given: {x: [3], y: [9]}
+resolved:
+  shapes:
+    x: [3]
+    y: [9]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[0]"}

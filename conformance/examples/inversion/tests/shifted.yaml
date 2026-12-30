@@ -1,0 +1,14 @@
+name: shifted
+label: x₀ differs from n - 1
+instance: base
+given: {a: [3, 14, 3], x: [4], p: [5]}
+resolved:
+  instance: base
+  shapes:
+    a: [3, 14, 3]
+    x: [4]
+    p: [5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.x[0]", value: 3}            # n - 1, with n = 4 from after

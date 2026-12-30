@@ -1,0 +1,13 @@
+name: call
+label: call
+instance: six
+given: {t: [3]}
+resolved:
+  instance: six
+  shapes:
+    t: [3]
+expect:
+  outcome: accepted
+  witness: {b: 3}
+  shapes:
+    t: [3]

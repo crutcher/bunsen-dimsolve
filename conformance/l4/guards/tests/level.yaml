@@ -1,0 +1,11 @@
+name: level
+label: "k = 0: n = 0, in the first case alone"
+given: {x: [5]}
+resolved:
+  shapes:
+    x: [5]
+expect:
+  outcome: accepted
+  witness: {k: 0}
+  shapes:
+    x: [5]

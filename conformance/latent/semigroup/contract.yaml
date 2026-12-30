@@ -1,0 +1,15 @@
+name: semigroup
+label: A sealed affine node whose coefficients share a factor
+description: |
+  A sealed affine node whose coefficients share a factor: s, 4p + 6q + 1, with
+  p ≥ 1 and q > 0, so q's least value is 1 too. m₀ = 11 and g = 2, and the sums
+  of 2 and 3 miss only 1: s requires {int, ge: 11, ne: 13, mod: 2, rem: 1},
+  with one excluded value, written as a number. eleven and fifteen are
+  accepted; twelve and thirteen fail at let.s.
+for_some:
+  p: {domain: int, ge: 1, witness: internal}
+  q: {domain: int, gt: 0, witness: internal}
+let:
+  s: [$add, [$mul, 4, p], [$mul, 6, q], 1]
+accepts:
+  t: [s]

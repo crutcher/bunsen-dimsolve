@@ -1,0 +1,13 @@
+name: fits
+label: fits
+instance: t4
+given: {a: [14]}
+resolved:
+  instance: t4
+  shapes:
+    a: [14]
+expect:
+  outcome: accepted
+  witness: {h: 3}
+  shapes:
+    a: [14]

@@ -1,0 +1,17 @@
+name: fits
+label: fits
+instance: base
+given: {x: [2, 130, 130, 16], t: [2, 12, 16]}
+resolved:
+  instance: base
+  shapes:
+    x: [2, 130, 130, 16]
+    t: [2, 12, 16]
+expect:
+  outcome: accepted
+  witness: {b: 2, h_win: 4, c: 16}
+  shapes:
+    x: [2, 130, 130, 16]
+    t: [2, 12, 16]
+    y: [2, 64, 195, 2, 8, 4]
+    z: [2, 12, 17, 2, 128]

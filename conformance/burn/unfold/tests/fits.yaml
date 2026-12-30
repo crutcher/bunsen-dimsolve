@@ -1,0 +1,14 @@
+name: fits
+label: 4 windows
+instance: window
+given: {x: [3, 10]}
+resolved:
+  instance: window
+  shapes:
+    x: [3, 10]
+expect:
+  outcome: accepted
+  witness: {len: 10, n: 3}
+  shapes:
+    x: [3, 10]
+    y: [3, 4, 4]

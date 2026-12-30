@@ -1,0 +1,18 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature: {params: {}, rules: [], requires: []}
+profiles:
+  L3:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings:
+            - {unknown: r, at: "accepts.a[0]", round: 1}
+            - {unknown: {remainder: "accepts.a[1]"}, at: "accepts.a[1]", round: 2}
+            - {unknown: {quotient: "accepts.c[0]"}, at: "accepts.c[0]", round: 2}
+            - {unknown: {remainder: "accepts.c[0]"}, at: "accepts.c[1]", round: 2}
+            - {unknown: {quotient: "accepts.a[1]"}, at: rules.half, round: 2}
+            - {unknown: h, at: "accepts.a[1].$mod[0]", round: 3}
+            - {unknown: g, at: "accepts.c[0].$ceil[0]", round: 4}
+          checks: []
+    template: {implied: [], determinacy: [], call: []}

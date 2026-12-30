@@ -1,0 +1,23 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    u: {domain: int}
+  rules: []
+  requires: []
+profiles:
+  L1:
+    determination:
+      outcome: solvable
+      cases:
+        - bindings:
+            - {unknown: n, at: "accepts.m[0]", round: 0}
+            - {unknown: h, at: rules.r, round: 1}
+          checks: []
+    template:
+      implied: []
+      determinacy: []
+      call:
+        - {at: "rules.r.$eq[0].$ratio[1]", membership: {domain: rat, ne: 0}}
+    instances:
+      zero: {outcome: instantiated}

@@ -1,15 +1,15 @@
 {- |
 Module      : DimSolve.Stages
-Description : The stage files: read's tree and resolve's system, printed and loaded, and the reference determination's cases
+Description : Read's tree and resolve's system, printed and loaded, and the reference determination's cases
 
 Read and resolve are each a conformance operation of their own, run from the
-previous stage's expected output (@spec/format.md@, Stage files). This module
-writes and reads the files that hold those outputs:
+previous stage's expected output (@spec/format.md@, Checking the corpus). This
+module writes and reads the files that hold those outputs:
 
-* __The tree__, @\<case\>.read.yaml@: 'treeOut' prints a read 'Case' in normal
+* __The tree__, a case's @normalized.yaml@: 'treeOut' prints a read 'Case' in normal
   form, which reads back as the same case; 'readOut' gives read's output for a
   case's text, the tree or read's problems; 'loadTree' reads the file back.
-* __The system__, @\<case\>.resolve.yaml@: 'systemOut' prints a 'Resolved'
+* __The system__, a case's @resolved.yaml@: 'systemOut' prints a 'Resolved'
   case's purified system ("DimSolve.System"), naming every node by its name
   or its written path, never by its number; 'resolveOut' gives resolve's
   output for a tree, the system or resolve's problems; 'loadSystem' reads the
@@ -60,11 +60,13 @@ module DimSolve.Stages (
     treeOut,
     readOut,
     loadTree,
+    loadTreeNode,
 
     -- * The system
     systemOut,
     resolveOut,
     loadSystem,
+    loadSystemNode,
     systemResolved,
 
     -- * Naming nodes
@@ -249,8 +251,15 @@ why it is neither.
 "the tree file is not a case: accepts: missing_key; for_some: missing_key"
 -}
 loadTree :: ByteString -> Either Text (Staged Case)
-loadTree text = do
-    node <- yamlOf "tree" text
+loadTree = yamlOf "tree" >=> loadTreeNode
+
+{- | 'loadTree', from the file's YAML.
+
+>>> either id (const "a case") (loadTreeNode (either (error . show) id (readYaml "contract: {for_some: {}, yields: {y: [1]}}")))
+"a case"
+-}
+loadTreeNode :: Node -> Either Text (Staged Case)
+loadTreeNode node =
     case topKey "outcome" node of
         Just _ -> StagedProblems <$> problemsOf "tree" node
         Nothing -> case readCaseNode node of
@@ -504,8 +513,15 @@ output for, or the problems it gives; or why it is neither ('systemResolved').
 Right True
 -}
 loadSystem :: ByteString -> Either Text (Staged Resolved)
-loadSystem text = do
-    node <- yamlOf "system" text
+loadSystem = yamlOf "system" >=> loadSystemNode
+
+{- | 'loadSystem', from the file's YAML.
+
+>>> either id (const "problems") (loadSystemNode (either (error . show) id (readYaml "{outcome: invalid, problems: []}")))
+"problems"
+-}
+loadSystemNode :: Node -> Either Text (Staged Resolved)
+loadSystemNode node =
     case topKey "outcome" node of
         Just (Node _ (Scalar (YStr "valid"))) -> case topKey "system" node of
             Just system -> Staged <$> systemResolved system

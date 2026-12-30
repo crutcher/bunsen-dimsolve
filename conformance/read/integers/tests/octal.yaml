@@ -1,0 +1,13 @@
+name: octal
+label: octal
+instance: i
+given: {a: [017, 0o17, 33]}
+resolved:
+  instance: i
+  shapes:
+    a: [17, 15, 33]
+expect:
+  outcome: accepted
+  witness: {x: 17, y: 15}
+  shapes:
+    a: [17, 15, 33]

@@ -1,0 +1,13 @@
+name: seven
+label: seven
+instance: zero
+given: {m: [7]}
+resolved:
+  instance: zero
+  shapes:
+    m: [7]
+expect:
+  outcome: accepted
+  witness: {h: -1, n: 7}
+  shapes:
+    m: [7]

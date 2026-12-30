@@ -1,0 +1,43 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    w: {domain: rat}
+  accepts: {x: 1}
+  syms: []
+  terms:
+    "accepts.x[0]":
+      apply: $add
+      args:
+        - {term: "accepts.x[0].$add[0]"}
+        - 10
+      time: call
+    "accepts.x[0].$add[0]":
+      apply: $abs
+      args:
+        - {term: "accepts.x[0].$add[0].$abs[0]"}
+      time: call
+    "accepts.x[0].$add[0].$abs[0]":
+      apply: $sub
+      args:
+        - {term: "accepts.x[0].$add[0].$abs[0].$sub[0]"}
+        - 4
+      time: call
+    "accepts.x[0].$add[0].$abs[0].$sub[0]":
+      apply: $max
+      args:
+        - w
+        - {term: "accepts.x[0].$add[0].$abs[0].$sub[0].$max[1]"}
+      time: call
+    "accepts.x[0].$add[0].$abs[0].$sub[0].$max[1]":
+      apply: $sub
+      args: [10, w]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: {term: "accepts.x[0]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.w, of: w, membership: {domain: rat}}
+  requirements: []

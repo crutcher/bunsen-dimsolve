@@ -1,0 +1,13 @@
+name: fits
+label: fits
+given: {a: [1, 4], b: [9007199254740991, 5]}
+resolved:
+  shapes:
+    a: [1, 4]
+    b: [9007199254740991, 5]
+expect:
+  outcome: accepted
+  witness: {g: 5, h: 4, v: 9007199254740991, w: 1}
+  shapes:
+    a: [1, 4]
+    b: [9007199254740991, 5]

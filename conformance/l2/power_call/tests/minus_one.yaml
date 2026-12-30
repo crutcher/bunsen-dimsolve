@@ -1,0 +1,11 @@
+name: minus_one
+label: minus one
+given: {d: [1], b: [5, 1]}
+resolved:
+  shapes:
+    d: [1]
+    b: [5, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.b[0]"}

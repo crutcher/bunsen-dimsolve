@@ -1,0 +1,25 @@
+contract:
+  name: memberships
+  label: Resolve's membership problems
+  description: |
+    Resolve's membership problems: a domain that is no class; `mod` on a
+    rational; `gt` with `ge`; `rem` without `mod`; `rem` outside [0, mod); a key
+    that the named class sets; `witness` outside for_some, and a word other than
+    `public` or `internal`; an `ne` list of one number, and one out of order.
+  params:
+    p: {domain: real}
+    q: {domain: rat, mod: 2}
+    r: {domain: int, ge: 1, gt: 0}
+    s: {domain: int, rem: 1}
+    t: {domain: int, mod: 4, rem: 4}
+    u: {domain: int_ge_1, ge: 2}
+    v: {domain: int, witness: internal}
+    w: {domain: int, ne: [3]}
+    x: {domain: int, ne: [3, 2]}
+  for_some:
+    h: {domain: int}
+    g: {domain: int, witness: hidden}
+  accepts:
+    a: [[$add, h, g, p, q, r, s, t, u, v, w, x]]
+instances:
+  i: {p: 1, q: 1, r: 1, s: 1, t: 1, u: 2, v: 1, w: 1, x: 1}

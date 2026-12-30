@@ -1,0 +1,3 @@
+padded: {pad: 2, s: 0}
+scaled: {pad: 0, s: 3}
+flat: {pad: 0, s: 0}

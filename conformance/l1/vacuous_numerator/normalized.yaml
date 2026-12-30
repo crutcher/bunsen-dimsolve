@@ -1,0 +1,18 @@
+contract:
+  name: vacuous_numerator
+  label: A zero quotient over a call-time numerator is not vacuous at instantiate
+  description: |
+    A zero quotient over a call-time numerator is not vacuous at instantiate:
+    (n - 6)/h = 0 holds for every h where n = 6. The instance is instantiated,
+    and the calls fail at the quotient: six with the numerator too, 0, and
+    seven with the quotient alone.
+  params:
+    u: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: rat, witness: public}
+  rules: {r: [$eq, [$ratio, [$sub, n, 6], h], u]}
+  accepts:
+    m: [n]
+instances:
+  zero: {u: 0}

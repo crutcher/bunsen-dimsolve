@@ -1,0 +1,7 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: invalid
+problems:
+  - {at: let.big.be, code: bound}
+  - {at: let.odd, code: operand_domain}
+  - {at: "yields.y[0]", code: bound}
+  - {at: "yields.y[2].$add[1]", code: bound}

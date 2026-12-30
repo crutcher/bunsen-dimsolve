@@ -1,0 +1,2 @@
+base: {tile: 4, pad: 1}
+flat: {tile: 0, pad: 1}                       # unsolvable: a₁ doesn't determine h

@@ -1,0 +1,13 @@
+contract:
+  name: undecided
+  label: "Two solutions, and a case each level can't decide"
+  description: |
+    Two solutions, and a case each level can't decide: at L4 the factor c + 4
+    is 0 where c = -4, so that case is undecided, and the call is rejected with
+    determinacy, though the other case holds. one has a single solution, and is
+    accepted.
+  for_some:
+    c: {domain: int}
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]

@@ -1,0 +1,24 @@
+name: ground
+label: "What L0 solves, with no inversion"
+description: |
+  What L0 solves, with no inversion: each variable is read directly from an
+  accepted dim, or bound by an equality rule from variables already bound.
+  Its result under L0 is ground.L0.result.yaml.
+params:
+  tile:  {domain: int_ge_1}                  # a named class, written expanded in the result
+  scale: {domain: rat}
+for_some:
+  b: {domain: int, ge: 1}
+  n: {domain: int, ge: 1}
+  w: {domain: int}
+let:
+  half: {be: [$ratio, n, 2], domain: int}           # call-time: n must be even
+  step: [$ratio, tile, scale]                       # parameter-time: scale is a divisor
+rules:
+  wide: [$eq, w, [$mul, n, tile]]                     # binds w, in round 1, from n
+requires:
+  ordered: {term: [$sub, n, b], domain: int, ge: 0}
+accepts:
+  x: [b, b, n]                               # x[1] is a check: b is read from x[0]
+yields:
+  y: [b, w, half, step]                      # y[3] is over parameters alone

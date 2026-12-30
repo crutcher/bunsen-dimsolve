@@ -1,0 +1,11 @@
+name: swapped
+label: swapped
+given: {x: [2, 6, 6, 2]}
+resolved:
+  shapes:
+    x: [2, 6, 6, 2]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: rules.tall}
+    - {check: membership, at: "yields.y[0]", value: 0}

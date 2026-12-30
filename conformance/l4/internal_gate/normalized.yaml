@@ -1,0 +1,20 @@
+contract:
+  name: internal_gate
+  label: The under-determined part that decides whether to split is found with the…
+  description: |
+    The under-determined part that decides whether to split is found with the
+    internal variables left out of the equations. y[0] = w + g reads the
+    internal g, so it is read as an equation in w alone: w is matched, nothing
+    is under-determined, and the $abs is split. In each case, w = 4 + x[0] or
+    4 - x[0], and then y[0] binds g by inversion, so no latent is needed. Were
+    g kept in, w and g would share one equation, and w would be left free.
+    - both: x = [3], y = [9] gives w = 7, g = 2, or w = 1, g = 8: both hold, and
+      the call is rejected with determinacy at x[0].
+    - one: y = [7] leaves g = 0 in the first case, which fails g's membership,
+      and the second gives w = 1, g = 6: accepted.
+  for_some:
+    w: {domain: int, ge: 0}
+    g: {domain: int, ge: 1, witness: internal}
+  accepts:
+    x: [[$abs, [$sub, w, 4]]]
+    y: [[$add, w, g]]

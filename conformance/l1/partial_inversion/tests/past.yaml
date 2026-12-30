@@ -1,0 +1,11 @@
+name: past
+label: past
+given: {a: [9007199254740991, 5], b: [9007199254740991, 5]}
+resolved:
+  shapes:
+    a: [9007199254740991, 5]
+    b: [9007199254740991, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: "accepts.a[1]"}

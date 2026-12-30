@@ -1,0 +1,13 @@
+contract:
+  name: operand_domain
+  label: Constant operands outside their operator's membership
+  description: |
+    A constant operand outside its operator's membership is refused at resolve,
+    at its term path: a divisor that is 0, written as an expression of constants,
+    and a sym that is a constant. A guard that is false excuses the one inside
+    the if's other branch.
+  for_some:
+    h: {domain: rat}
+  let: {none: [$sub, 3, 3]}
+  accepts:
+    a: [[$ratio, h, [$sub, 2, 2]], [$ratio, h, none], [$add, h, [$if, [$lt, 1, 0], [$ratio, 1, 0], 2]]]

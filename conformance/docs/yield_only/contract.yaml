@@ -1,0 +1,11 @@
+name: yield_only
+label: An unknown that only a yield reads is never solved for
+description: |
+  An unknown that only a yield reads is never solved for.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [w]
+yields:
+  y: [h]

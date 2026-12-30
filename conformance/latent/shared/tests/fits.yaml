@@ -1,0 +1,11 @@
+name: fits
+label: fits
+given: {t: [6, 10]}
+resolved:
+  shapes:
+    t: [6, 10]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    t: [6, 10]

@@ -1,0 +1,4 @@
+outcome: invalid
+problems:
+  - {at: "yields.y[0]", code: bound}
+  - {at: "yields.y[2]", code: bound}

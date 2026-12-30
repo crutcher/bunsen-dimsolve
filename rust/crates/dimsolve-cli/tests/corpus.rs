@@ -14,7 +14,7 @@ use dimsolve::strategy::{
 use dimsolve_cli::conformance::Corpus;
 
 fn corpus_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance-v1")
 }
 
 #[test]

@@ -1,0 +1,14 @@
+name: bare
+label: bare
+instance: bare
+given: {x: [5, 5, 2, 5]}
+resolved:
+  instance: bare
+  shapes:
+    x: [5, 5, 2, 5]
+expect:
+  outcome: accepted
+  witness: {c: 2, h: 5, w: 9}                 # h = 5 / 1
+  shapes:
+    x: [5, 5, 2, 5]
+    y: [5, 4]

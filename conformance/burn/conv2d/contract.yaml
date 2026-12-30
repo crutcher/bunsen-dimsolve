@@ -1,0 +1,31 @@
+name: conv2d
+label: burn's `conv2d`
+description: |
+  burn's `conv2d`: x [b, c_in, h, w] and weight [c_out, c_in / groups, kh, kw]
+  give [b, c_out, oh, ow], each spatial dim being
+  (in + 2·pad − dilation·(k − 1) − 1) div stride + 1
+  (burn-backend's calculate_conv_output_size, with equal padding on each side).
+  burn checks only that x's channels are weight[1]·groups. The options are
+  parameters, the same for both spatial dims.
+params:
+  stride: {domain: int, ge: 1}
+  pad: {domain: int, ge: 0}
+  dilation: {domain: int, ge: 1}
+  groups: {domain: int, ge: 1}
+for_some:
+  b: {domain: int}
+  cg: {domain: int}
+  c_out: {domain: int}
+  h: {domain: int}
+  w: {domain: int}
+  kh: {domain: int}
+  kw: {domain: int}
+let:
+  oh: [$add, [$div, [$sub, [$sub, [$add, h, [$mul, 2, pad]], [$mul, dilation, [$sub, kh, 1]]], 1], stride], 1]
+  ow: [$add, [$div, [$sub, [$sub, [$add, w, [$mul, 2, pad]], [$mul, dilation, [$sub, kw, 1]]], 1], stride], 1]
+accepts:
+  x: [b, [$mul, groups, cg], h, w]
+  weight: [c_out, cg, kh, kw]
+  bias: [c_out]
+yields:
+  y: [b, c_out, oh, ow]

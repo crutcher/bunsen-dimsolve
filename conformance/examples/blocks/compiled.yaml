@@ -1,0 +1,39 @@
+# What every profile's result shares, and each pinned profile's own parts.
+outcome: valid
+signature:
+  params:
+    k: {domain: int}
+  rules: []
+  requires: []
+profiles:
+  L1:
+    determination:
+      outcome: beyond_profile
+      needs: {level: L2, extensions: []}
+      at: for_some.h
+    template:
+      implied: []
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    instances:
+      base: {outcome: instantiated}
+      flat: {outcome: instantiated}
+  L2:
+    determination:
+      outcome: solvable                            # h and w by a block, n by sum, then s and t by a block
+      cases:
+        - bindings:
+            - {unknown: n, at: rules.sum, round: 2}
+          blocks:
+            - {block: ["accepts.a[0]", "accepts.a[1]"], unknowns: [h, w], round: 1}
+            - {block: ["accepts.p[0]", "accepts.p[1]"], unknowns: [s, t], round: 3}
+          checks: ["accepts.a[2]"]
+    template:
+      implied: []
+      determinacy:
+        - {block: ["accepts.a[0]", "accepts.a[1]"], variables: [h, w]}   # singular when k is -1
+      call:
+        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
+    instances:
+      base: {outcome: instantiated}
+      flat: {outcome: unsolvable, free: [h, n, s, t, w]}

@@ -1,0 +1,10 @@
+contract:
+  name: excluded
+  label: A membership that excludes several values
+  description: |
+    A membership that excludes several values: h is {int, ge: 1} without 2 and
+    3, written as an `ne` list. four is accepted; three fails at for_some.h.
+  for_some:
+    h: {domain: int, ge: 1, ne: [2, 3]}
+  accepts:
+    a: [h]

@@ -1,0 +1,16 @@
+outcome: valid
+system:
+  params: {}
+  variables:
+    h: {domain: int, ge: 1, ne: [2, 3]}
+  accepts: {a: 1}
+  syms: []
+  terms: {}
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: h}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: int, ge: 1, ne: [2, 3]}}
+  requirements: []

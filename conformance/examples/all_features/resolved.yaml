@@ -1,0 +1,268 @@
+outcome: valid
+system:
+  params:
+    tile: {domain: int, ge: 2, mod: 2}
+    pad: {domain: int, ge: 0, lt: 4}
+    stride: {domain: int, ge: 1, le: 4}
+    levels: {domain: int, ge: 0, le: 6}
+    scale: {domain: rat, gt: 0, lt: 4}
+    offset: {domain: int, ge: -2, le: 2}
+    r: {domain: rat, ge: 0, le: 1}
+  variables:
+    b: {domain: int, ge: 1}
+    h_win: {domain: int, ge: 1}
+    w_win: {domain: int, ge: 1, witness: internal}
+    c: {domain: int, ge: 8, mod: 8}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+  accepts: {x: 4, t: 3}
+  syms:
+    - {name: side, be: {term: let.side}, time: call}
+    - {name: width, be: {term: let.width.be}, membership: {domain: int, mod: 4, rem: 2}, time: call}
+    - {name: area, be: {term: let.area.be}, membership: {domain: int, ge: 1, le: 1048576}, time: call}
+    - {name: tokens, be: {term: let.tokens}, time: call}
+    - {name: pooled, be: {term: let.pooled}, time: call}
+    - {name: up_h, be: {term: let.up_h.be}, membership: {domain: int}, time: call}
+    - {name: pyramid, be: {term: let.pyramid.be}, membership: {domain: int, ge: 1, le: 64}, time: parameter}
+    - {name: kept, be: {term: let.kept}, time: call}
+    - {name: shift, be: {term: let.shift}, time: parameter}
+    - {name: margin, be: {term: let.margin}, time: parameter}
+    - {name: inner, be: {term: let.inner}, time: call}
+  terms:
+    let.area.be:
+      apply: $mul
+      args: [h_win, w_win]
+      time: call
+    let.inner:
+      apply: $max
+      args:
+        - 1
+        - {term: "let.inner.$max[1]"}
+      time: call
+    "let.inner.$max[1]":
+      apply: $sub
+      args:
+        - side
+        - {term: "let.inner.$max[1].$sub[1]"}
+      time: call
+    "let.inner.$max[1].$sub[1]":
+      apply: $mul
+      args: [2, pad]
+      time: parameter
+    let.kept:
+      apply: $floor
+      args:
+        - {term: "let.kept.$floor[0]"}
+      value: {quotient: let.kept}
+      time: call
+    "let.kept.$floor[0]":
+      apply: $mul
+      args: [r, c]
+      time: call
+    let.margin:
+      apply: $add
+      args:
+        - pad
+        - {term: "let.margin.$add[1]"}
+      time: parameter
+    "let.margin.$add[1]":
+      apply: $if
+      relation: [$lt, offset, 0]
+      args:
+        - {term: "let.margin.$add[1].$if[1]"}
+        - 0
+      time: parameter
+    "let.margin.$add[1].$if[1]":
+      apply: $neg
+      args: [offset]
+      time: parameter
+    let.pooled:
+      apply: $ceil
+      args:
+        - {term: "let.pooled.$ceil[0]"}
+      value: {quotient: let.pooled}
+      time: call
+    "let.pooled.$ceil[0]":
+      apply: $ratio
+      args: [side, stride]
+      time: call
+    let.pyramid.be:
+      apply: $pow
+      args: [2, levels]
+      time: parameter
+    let.shift:
+      apply: $abs
+      args: [offset]
+      time: parameter
+    let.side:
+      apply: $add
+      args:
+        - {term: "let.side.$add[0]"}
+        - {term: "let.side.$add[1]"}
+      time: call
+    "let.side.$add[0]":
+      apply: $mul
+      args: [h_win, tile]
+      time: call
+    "let.side.$add[1]":
+      apply: $mul
+      args: [2, pad]
+      time: parameter
+    let.tokens:
+      apply: $mul
+      args: [gh, gw]
+      time: call
+    let.up_h.be:
+      apply: $mul
+      args: [side, scale]
+      time: call
+    let.width.be:
+      apply: $add
+      args:
+        - {term: "let.width.be.$add[0]"}
+        - {term: "let.width.be.$add[1]"}
+      time: call
+    "let.width.be.$add[0]":
+      apply: $mul
+      args: [w_win, tile]
+      time: call
+    "let.width.be.$add[1]":
+      apply: $mul
+      args: [2, pad]
+      time: parameter
+    "rules.budget.$le[0]":
+      apply: $mul
+      args: [area, c]
+      time: call
+    "rules.centred.$gt[0]":
+      apply: $add
+      args: [offset, 3]
+      time: parameter
+    "rules.edge.$eq[0]":
+      apply: $mod
+      args: [side, tile]
+      value: {remainder: "rules.edge.$eq[0]"}
+      time: call
+    "rules.edge.$eq[1]":
+      apply: $mul
+      args: [2, pad]
+      time: parameter
+    "rules.pad_fits.$lt[0]":
+      apply: $mul
+      args: [2, pad]
+      time: parameter
+    "rules.square_area.$eq[1]":
+      apply: $pow
+      args: [h_win, 2]
+      time: call
+    "rules.whole.$ge[0]":
+      apply: $div
+      args: [side, tile]
+      value: {quotient: "rules.edge.$eq[0]"}
+      time: call
+    "yields.y[1]":
+      apply: $min
+      args: [pooled, 64]
+      time: call
+    "yields.y[3]":
+      apply: $ratio
+      args: [c, 8]
+      time: call
+    "yields.z[2]":
+      apply: $add
+      args: [c, shift]
+      time: call
+  yields:
+    y:
+      - b
+      - {term: "yields.y[1]"}
+      - up_h
+      - {term: "yields.y[3]"}
+      - pyramid
+      - kept
+    z:
+      - b
+      - tokens
+      - {term: "yields.z[2]"}
+      - margin
+      - inner
+  equations:
+    - {at: "accepts.t[0]", left: {given: "$accept.t[0]"}, right: b}
+    - {at: "accepts.t[1]", left: {given: "$accept.t[1]"}, right: tokens}
+    - {at: "accepts.t[2]", left: {given: "$accept.t[2]"}, right: c}
+    - {at: "accepts.x[0]", left: {given: "$accept.x[0]"}, right: b}
+    - {at: "accepts.x[1]", left: {given: "$accept.x[1]"}, right: side}
+    - {at: "accepts.x[2]", left: {given: "$accept.x[2]"}, right: width}
+    - {at: "accepts.x[3]", left: {given: "$accept.x[3]"}, right: c}
+    - {at: rules.edge, left: {term: "rules.edge.$eq[0]"}, right: {term: "rules.edge.$eq[1]"}}
+    - {at: rules.square, left: h_win, right: w_win}
+    - {at: rules.square_area, left: area, right: {term: "rules.square_area.$eq[1]"}}
+  divisions:
+    - {at: let.kept, dividend: {term: "let.kept.$floor[0]"}, divisor: 1}
+    - {at: let.pooled, dividend: {term: "let.pooled.$ceil[0]"}, divisor: 1}
+    - {at: "rules.edge.$eq[0]", dividend: side, divisor: tile}
+  checks:
+    - {at: "accepts.t[0]", of: {given: "$accept.t[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[1]", of: {given: "$accept.t[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.t[2]", of: {given: "$accept.t[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[0]", of: {given: "$accept.x[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[1]", of: {given: "$accept.x[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[2]", of: {given: "$accept.x[2]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.x[3]", of: {given: "$accept.x[3]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.b, of: b, membership: {domain: int, ge: 1}}
+    - {at: for_some.c, of: c, membership: {domain: int, ge: 8, mod: 8}}
+    - {at: for_some.gh, of: gh, membership: {domain: int, ge: 1}}
+    - {at: for_some.gw, of: gw, membership: {domain: int, ge: 1}}
+    - {at: for_some.h_win, of: h_win, membership: {domain: int, ge: 1}}
+    - {at: for_some.w_win, of: w_win, membership: {domain: int, ge: 1}}
+    - at: requires.margin_fits
+      of: margin
+      membership: {domain: int, le: 4}
+      when:
+        - [$lt, offset, 0]
+    - at: rules.budget
+      relation:
+        - $le
+        - {term: "rules.budget.$le[0]"}
+        - 1048576
+    - at: rules.centred
+      relation:
+        - $gt
+        - {term: "rules.centred.$gt[0]"}
+        - 0
+    - at: rules.pad_fits
+      relation:
+        - $lt
+        - {term: "rules.pad_fits.$lt[0]"}
+        - tile
+    - at: rules.whole
+      relation:
+        - $ge
+        - {term: "rules.whole.$ge[0]"}
+        - 1
+  requirements:
+    - {at: let.area, of: area, membership: {domain: int, ge: 1, le: 1048576}, time: call}
+    - {at: "let.pooled.$ceil[0].$ratio[1]", of: stride, membership: {domain: rat, ne: 0}, time: parameter}
+    - {at: let.pyramid, of: pyramid, membership: {domain: int, ge: 1, le: 64}, time: parameter}
+    - {at: "let.pyramid.be.$pow[1]", of: levels, membership: {domain: int}, time: parameter}
+    - {at: let.up_h, of: up_h, membership: {domain: int}, time: call}
+    - {at: let.width, of: width, membership: {domain: int, mod: 4, rem: 2}, time: call}
+    - {at: "rules.edge.$eq[0].$mod[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "rules.whole.$ge[0].$div[1]", of: tile, membership: {domain: rat, gt: 0}, time: parameter}
+    - {at: "yields.y[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[1]", of: {term: "yields.y[1]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[2]", of: up_h, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[3]", of: {term: "yields.y[3]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.y[4]", of: pyramid, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "yields.y[5]", of: kept, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[0]", of: b, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[1]", of: tokens, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[2]", of: {term: "yields.z[2]"}, membership: {domain: int, ge: 1}, time: call}
+    - {at: "yields.z[3]", of: margin, membership: {domain: int, ge: 1}, time: parameter}
+    - {at: "yields.z[4]", of: inner, membership: {domain: int, ge: 1}, time: call}
+  instances:
+    base: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
+    sparse: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/32"}
+    odd_tile: {tile: 31, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
+    tight: {tile: 2, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: -1, r: "1/4"}
+    far: {tile: 32, pad: 1, stride: 2, levels: 3, scale: "3/2", offset: 3, r: "1/4"}

@@ -1,0 +1,10 @@
+name: one
+label: one
+given: {x: [3, 1, 8, 1]}
+resolved:
+  shapes:
+    x: [3, 1, 8, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.x[3].$pow[0]", value: 1}

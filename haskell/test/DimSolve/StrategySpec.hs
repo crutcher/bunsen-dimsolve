@@ -5,16 +5,15 @@ and over the conformance corpus, and the law that a rejection under
 -}
 module DimSolve.StrategySpec (tests) where
 
-import Control.Monad (forM, forM_)
+import Control.Monad (forM_)
 import Data.ByteString qualified as B
 import Data.List (maximumBy, nub)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, mapMaybe)
+import Data.Maybe (isJust)
 import Data.Ord (comparing)
 import Data.Text (Text)
 import Data.Text qualified as T
-import DimSolve.Conformance (corpusOf, findCorpus, parseLabel)
 import DimSolve.Diagnostic (renderDiagnostic)
 import DimSolve.Eval (evalExpr)
 import DimSolve.Expr
@@ -36,6 +35,7 @@ import DimSolve.Resolve
 import DimSolve.Run
 import DimSolve.Strategy
 import DimSolve.Syntax
+import DimSolve.Testing.Corpus (corpusCases)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (Assertion, assertFailure, testCase, (@?=))
 import Test.Tasty.QuickCheck (
@@ -270,25 +270,22 @@ instance's, and each invocation's, its first section's own ('invokeBare').
 -}
 corpusAnswers
     :: TargetConfig
-    -> IO [(FilePath, (Text, Maybe (Text, [(Name, Text)], Maybe [(Name, Maybe (Maybe ProcessSolution))])))]
+    -> IO [(Text, (Text, Maybe (Text, [(Name, Text)], Maybe [(Name, Maybe (Maybe ProcessSolution))])))]
 corpusAnswers target = do
-    files <- findCorpus "../conformance"
-    let (_, cases) = corpusOf files
-    fmap concat . forM cases $ \(c, results) -> do
-        text <- B.readFile c
-        let profiles = mapMaybe (parseLabel . snd) results
-            solvable = [(p, l) | p <- profiles, Just l <- [solverFor p]]
-            rank (p, _) = (profileLevel p, length (foldr (:) [] (profileExtensions p)))
-        pure
-            [ ( c
-              ,
-                  ( T.pack (show (profileLevel p))
-                  , either (const Nothing) (Just . outcomesOf l) (resolve =<< readCase text)
-                  )
+    cases <- corpusCases
+    pure
+        [ ( c
+          ,
+              ( T.pack (show (profileLevel p))
+              , either (const Nothing) (Just . outcomesOf l) (resolve =<< read')
               )
-            | not (null solvable)
-            , let (p, l) = maximumBy (comparing rank) solvable
-            ]
+          )
+        | (c, read', profiles) <- cases
+        , let solvable = [(p, l) | p <- profiles, Just l <- [solverFor p]]
+              rank (p, _) = (profileLevel p, length (foldr (:) [] (profileExtensions p)))
+        , not (null solvable)
+        , let (p, l) = maximumBy (comparing rank) solvable
+        ]
   where
     outcomesOf l r =
         let template = compile target l r
@@ -320,22 +317,22 @@ corpusAgrees = do
         length other @?= length reference
         case [(f, a, b) | ((f, a), (_, b)) <- zip reference other, a /= b] of
             [] -> pure ()
-            bad -> assertFailure (unlines [f <> ": " <> show a <> " /= " <> show b | (f, a, b) <- bad])
+            bad -> assertFailure (unlines [T.unpack f <> ": " <> show a <> " /= " <> show b | (f, a, b) <- bad])
     -- The corpus has calls that are rejected.
     let rejected = [() | (_, (_, Just (_, _, Just is))) <- reference, (_, Just Nothing) <- is]
     (length rejected >= 20) @?= True
     -- The corpus has blocks the factored strategy factors.
-    files <- findCorpus "../conformance"
-    let (_, cases) = corpusOf files
-    planned <- forM cases $ \(c, _) -> do
-        text <- B.readFile c
-        pure $ case resolve =<< readCase text of
-            Right r ->
-                not
-                    ( null
-                        (concatMap plannedFactored (processSections (compile (onlyStrategy FactoredStrategy) highest r)))
-                    )
-            Left _ -> False
+    cases <- corpusCases
+    let planned =
+            [ case resolve =<< read' of
+                Right r ->
+                    not
+                        ( null
+                            (concatMap plannedFactored (processSections (compile (onlyStrategy FactoredStrategy) highest r)))
+                        )
+                Left _ -> False
+            | (_, read', _) <- cases
+            ]
     (length (filter id planned) >= 5) @?= True
 
 -- * Fixed examples
@@ -388,7 +385,7 @@ repeated =
         , "  accepts: {x: [b, b, n]}"
         ]
 
--- | @$abs@, split into two cases (@conformance/l4/split.yaml@).
+-- | @$abs@, split into two cases (@conformance/l4/split/@).
 pieces :: Resolved
 pieces =
     caseOf

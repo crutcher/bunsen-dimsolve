@@ -1,0 +1,12 @@
+name: short
+label: 2 + 3 > 4
+instance: middle
+given: {x: [4, 4]}
+resolved:
+  instance: middle
+  shapes:
+    x: [4, 4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: rules.inside}

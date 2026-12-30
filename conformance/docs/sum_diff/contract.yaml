@@ -1,0 +1,10 @@
+name: sum_diff
+label: Two unknowns tangled in both dims
+description: |
+  Two unknowns tangled in both dims: L2 solves them as one block. halves has
+  no integer solution.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$add, h, w], [$sub, h, w]]

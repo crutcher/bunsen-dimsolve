@@ -1,0 +1,29 @@
+outcome: valid
+system:
+  params:
+    pad: {domain: int}
+  variables:
+    x: {domain: int}
+    y: {domain: int}
+  accepts: {a: 3}
+  syms: []
+  terms:
+    "accepts.a[2]":
+      apply: $add
+      args: [x, pad]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: x}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: y}
+    - {at: "accepts.a[2]", left: {given: "$accept.a[2]"}, right: {term: "accepts.a[2]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[2]", of: {given: "$accept.a[2]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.x, of: x, membership: {domain: int}}
+    - {at: for_some.y, of: y, membership: {domain: int}}
+  requirements: []
+  instances:
+    i: {pad: 16}

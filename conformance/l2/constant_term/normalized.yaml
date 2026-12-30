@@ -1,0 +1,12 @@
+contract:
+  name: constant_term
+  label: "A term that reads only constants is its value in a coefficient, not a symbol"
+  description: |
+    A term that reads only constants is its value in a coefficient, not a
+    symbol: [$max, 1, 2] is 2, so a₀ and a₁ have the same coefficients, a₁ adds no
+    rank, and h and w are free.
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: [[$add, h, [$mul, [$max, 1, 2], w]], [$add, h, [$mul, 2, w]]]

@@ -1,0 +1,46 @@
+outcome: valid
+system:
+  params:
+    d: {domain: int}
+    k: {domain: int}
+  variables:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts: {a: 2}
+  syms: []
+  terms:
+    "accepts.a[0]":
+      apply: $add
+      args:
+        - h
+        - {term: "accepts.a[0].$add[1]"}
+      time: call
+    "accepts.a[0].$add[1]":
+      apply: $mul
+      args: [k, w]
+      time: call
+    "accepts.a[1]":
+      apply: $sub
+      args:
+        - {term: "accepts.a[1].$sub[0]"}
+        - w
+      time: call
+    "accepts.a[1].$sub[0]":
+      apply: $ratio
+      args: [h, d]
+      time: call
+  yields: {}
+  equations:
+    - {at: "accepts.a[0]", left: {given: "$accept.a[0]"}, right: {term: "accepts.a[0]"}}
+    - {at: "accepts.a[1]", left: {given: "$accept.a[1]"}, right: {term: "accepts.a[1]"}}
+  divisions: []
+  checks:
+    - {at: "accepts.a[0]", of: {given: "$accept.a[0]"}, membership: {domain: int, ge: 1}}
+    - {at: "accepts.a[1]", of: {given: "$accept.a[1]"}, membership: {domain: int, ge: 1}}
+    - {at: for_some.h, of: h, membership: {domain: rat}}
+    - {at: for_some.w, of: w, membership: {domain: rat}}
+  requirements:
+    - {at: "accepts.a[1].$sub[0].$ratio[1]", of: d, membership: {domain: rat, ne: 0}, time: parameter}
+  instances:
+    zero: {d: 0, k: 1}
+    two: {d: 2, k: 1}

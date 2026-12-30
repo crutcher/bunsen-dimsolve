@@ -1,0 +1,10 @@
+name: none
+label: none
+given: {x: [5]}
+resolved:
+  shapes:
+    x: [5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: rule, at: "accepts.x[0].$add[0]"}

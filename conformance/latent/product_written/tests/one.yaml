@@ -1,0 +1,6 @@
+name: one
+label: one
+given: {t: [2, 6]}
+resolved:
+  shapes:
+    t: [2, 6]

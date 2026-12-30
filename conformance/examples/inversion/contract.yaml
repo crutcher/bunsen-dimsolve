@@ -1,0 +1,23 @@
+name: inversion
+label: What L1 adds
+description: |
+  What L1 adds: inversion, each variable defined by one equation, from values
+  already bound. Its result under L1 is inversion.L1.result.yaml, and under L0,
+  where it is beyond the profile, inversion.L0.result.yaml.
+params:
+  tile: {domain: int}                         # may be 0, so tile != 0 is a determinacy condition
+  pad: {domain: int, ge: 0}
+for_some:
+  b: {domain: int, ge: 1}
+  h: {domain: int, ge: 1}
+  d: {domain: int, ge: 0}
+  n: {domain: int}
+  s: {domain: rat}
+rules:
+  after: [$eq, n, [$add, b, 1]]                        # binds n, as L0 does, though x[0] comes first in path order
+accepts:
+  a: [b, [$add, [$mul, h, tile], [$mul, 2, pad]], [$add, d, 1]]   # h := (a₁ - 2 pad) / tile, and d := a₂ - 1
+  x: [[$sub, n, 1]]                                # a check: n is bound by after
+  p: [[$mul, s, d]]                                # s := p₀ / d, once d is bound: d != 0 is checked at the call
+yields:
+  y: [h, n, [$mul, s, 2]]
