@@ -43,9 +43,22 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: docs/.node-version
-          cache: pnpm
-          cache-dependency-path: docs/pnpm-lock.yaml
+      # pnpm's store, keyed by the lockfile. Every run restores it; only main
+      # saves it, since a pull request's cache serves that pull request alone.
+      - id: store-path
+        run: echo "dir=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - id: store
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.store-path.outputs.dir }}
+          key: pnpm-store-docs-${{ runner.os }}-${{ hashFiles('docs/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-docs-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
+      - if: github.ref == 'refs/heads/main' && steps.store.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.store-path.outputs.dir }}
+          key: ${{ steps.store.outputs.cache-primary-key }}
       - run: pnpm build
       # The site is deployed from main only: pull requests just build it.
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

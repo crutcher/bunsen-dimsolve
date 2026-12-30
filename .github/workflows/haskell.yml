@@ -42,13 +42,21 @@ jobs:
       - name: Plan the build
         run: cabal build all --enable-tests --dry-run
       # The store holds compiled dependencies, keyed by the build plan, so a
-      # change of any dependency's version starts a new cache.
-      - uses: actions/cache@v4
+      # change of any dependency's version starts a new cache. Every run
+      # restores it; only main saves it, since a pull request's cache serves
+      # that pull request alone.
+      - id: store
+        uses: actions/cache/restore@v4
         with:
           path: ${{ steps.setup.outputs.cabal-store }}
           key: cabal-store-${{ runner.os }}-ghc9.4.8-${{ hashFiles('haskell/dist-newstyle/cache/plan.json') }}
           restore-keys: cabal-store-${{ runner.os }}-ghc9.4.8-
       - run: cabal build all --enable-tests --ghc-options=-Werror
+      - if: github.ref == 'refs/heads/main' && steps.store.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.setup.outputs.cabal-store }}
+          key: ${{ steps.store.outputs.cache-primary-key }}
       - run: cabal test all --test-show-details=direct
       - run: cabal run caliper -- conformance ../conformance
       - run: cabal haddock --haddock-all
