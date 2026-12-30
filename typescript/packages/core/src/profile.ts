@@ -53,6 +53,44 @@ export function profileLabel(p: Profile): string {
 }
 
 /**
+ * Reads a profile's label, `L2` or `L5-latent`: the profile, or `undefined` for a word that is not a label, its
+ * extensions out of order among them.
+ *
+ * @example
+ * ```ts
+ * parseProfileLabel("L5-latent"); // { level: "L5", extensions: ["latent"] }
+ * parseProfileLabel("latent-L5"); // undefined
+ * ```
+ */
+export function parseProfileLabel(label: string): Profile | undefined {
+  const [level, ...rest] = label.split("-");
+  if (level === undefined || !isLevel(level) || !rest.every(isExtension)) return undefined;
+  const p: Profile = { level, extensions: rest as Extension[] };
+  return profileLabel(p) === label ? p : undefined;
+}
+
+/**
+ * Profile order (spec/format.md, A case's folder): by level, then by extensions, fewer first, and among as many,
+ * by each extension's place in {@link EXTENSIONS}, in turn.
+ *
+ * @example
+ * ```ts
+ * const labels = ["L5-latent", "L2", "L5", "L2-latent"].map((l) => parseProfileLabel(l) as Profile);
+ * labels.sort(compareProfiles).map(profileLabel); // ["L2", "L2-latent", "L5", "L5-latent"]
+ * ```
+ */
+export function compareProfiles(a: Profile, b: Profile): number {
+  const level = levelRank(a.level) - levelRank(b.level);
+  if (level !== 0) return level;
+  if (a.extensions.length !== b.extensions.length) return a.extensions.length - b.extensions.length;
+  for (const [i, e] of a.extensions.entries()) {
+    const d = EXTENSIONS.indexOf(e) - EXTENSIONS.indexOf(b.extensions[i] as Extension);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+/**
  * Whether profile `inner` is within `outer`: its level is no higher, and each of its extensions is among
  * `outer`'s.
  *

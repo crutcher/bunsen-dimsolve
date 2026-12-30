@@ -181,9 +181,12 @@ cargo build -p caliper-contracts --target wasm32-unknown-unknown
 pnpm install --frozen-lockfile
 pnpm check        # biome check
 pnpm typecheck    # tsc, strict
-pnpm test         # vitest run, the conformance corpus included
+pnpm test         # vitest run, the conformance corpus included, under each strategy
 pnpm conformance  # build, then caliper conformance ../conformance
 ```
+
+`pnpm conformance` takes the runner's options after it: selectors (`'l2/*'`, `'l0/rounds:tests'`), `--only KIND`,
+`--format yaml`, and `--strategies` and `--select`.
 
 **Docs**, from `docs/` (CI: `.github/workflows/docs.yml`):
 

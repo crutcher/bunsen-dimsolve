@@ -2,7 +2,8 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { compareResults, compareStageData, keyedByName, yamlToData } from "./compare.js";
 import { Rat } from "./rational.js";
-import { type ResultData, type ResultMap, runCase, Written, writeYaml } from "./result.js";
+import { readCase } from "./read.js";
+import { type ResultData, type ResultMap, runCase, runRead, Written, writeYaml } from "./result.js";
 import { arbCaseText, arbDescriptionText, arbL1CaseText, arbLabelText, arbRat } from "./testing/arbitraries.js";
 import { isYamlFailure, readYaml } from "./yaml.js";
 
@@ -172,7 +173,13 @@ describe("compareStageData", () => {
   it("compares the order of a map's keys, and skips no x_ key", () => {
     const expected = { contract: { for_some: { b: {}, x_win: { domain: "int" } } } };
     expect(compareStageData(expected, { contract: { for_some: { x_win: { domain: "int" }, b: {} } } }, g)).toEqual([
-      { at: "contract.for_some (key order)", expected: "b, x_win", actual: "x_win, b" },
+      {
+        at: "contract.for_some (key order)",
+        path: ["contract", "for_some"],
+        keyOrder: true,
+        expected: "b, x_win",
+        actual: "x_win, b",
+      },
     ]);
     expect(
       compareStageData(expected, { contract: { for_some: { b: {}, x_win: { domain: "rat" } } } }, g).map((d) => d.at),
@@ -504,5 +511,17 @@ invocations:
       one: { outcome: "accepted", witness: { h: Rat.of(2n), w: Rat.of(11n) }, shapes: { x: [Rat.of(2n), Rat.of(7n)] } },
     });
     expect(writeYaml({ i: r.invocations as ResultMap })).toContain("forced: {h: 2}");
+  });
+});
+
+describe("runRead", () => {
+  it("gives what runCase gives, from what read gave", async () => {
+    await fc.assert(
+      fc.property(arbCaseText, (text) => {
+        const l1 = { level: "L1", extensions: [] } as const;
+        expect(runRead(readCase(text), l1)).toEqual(runCase(text, l1));
+      }),
+      { numRuns: 100 },
+    );
   });
 });

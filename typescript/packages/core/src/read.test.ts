@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { readCase } from "./read.js";
+import { readCase, readCaseNode } from "./read.js";
+import { readYaml } from "./yaml.js";
 
 function problems(text: string): string[] {
   const r = readCase(text);
@@ -273,5 +274,16 @@ contract:
     expect(
       problems('contract: {name: Pad, label: 7, description: "a\\tb", for_some: {h: {domain: 5}}, accepts: {t: [h]}}'),
     ).toEqual(["description text_form", "for_some.h.domain wrong_kind", "label wrong_kind", "name syntax"]);
+  });
+});
+
+describe("readCaseNode", () => {
+  it("reads a document already read as YAML as readCase reads its text, and a YAML failure as yaml at $case", () => {
+    const text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h, off]}}";
+    expect(readCaseNode(readYaml(text))).toEqual(readCase(text));
+    expect(readCaseNode({ message: "a key written twice" })).toEqual({
+      ok: false,
+      problems: [{ at: "$case", code: "yaml", message: "a key written twice" }],
+    });
   });
 });

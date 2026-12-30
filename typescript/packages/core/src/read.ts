@@ -19,7 +19,7 @@ import { type Problem, sortProblems } from "./problems.js";
 import { Rat } from "./rational.js";
 import { isNameToken, isReserved } from "./syntax.js";
 import { Description, Label, type TextFault } from "./text.js";
-import { isYamlFailure, readYaml, type YNode } from "./yaml.js";
+import { isYamlFailure, readYaml, type YamlFailure, type YNode } from "./yaml.js";
 
 /** A value with the path it was written at. */
 export interface At<T> {
@@ -410,7 +410,22 @@ class Reader {
  * ```
  */
 export function readCase(text: string): ReadOutcome {
-  const y = readYaml(text);
+  return readCaseNode(readYaml(text));
+}
+
+/**
+ * Reads a case document already read as YAML, or the failure of the YAML read, which is the case's `yaml` problem
+ * at `$case`: the tree, or read's problems, as {@link readCase} gives them. A document assembled from parts, as the
+ * conformance corpus keeps a case, is read so.
+ *
+ * @example
+ * ```ts
+ * const y = readYaml("contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}");
+ * readCaseNode(y).ok; // true
+ * readCaseNode({ message: "a key written twice" }); // { ok: false, problems: [{ at: "$case", code: "yaml", … }] }
+ * ```
+ */
+export function readCaseNode(y: YNode | YamlFailure): ReadOutcome {
   if (isYamlFailure(y)) return { ok: false, problems: [{ at: CASE, code: "yaml", message: y.message }] };
   const reader = new Reader();
   const tree = reader.root(y);
