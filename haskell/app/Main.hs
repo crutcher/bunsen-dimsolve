@@ -48,8 +48,17 @@ module Main (main) where
 
 import Caliper.Compare (renderDifference)
 import Caliper.Conformance
-import Caliper.Corpus (CaseId (..), caseDocument, loadCase, readCaseFolder)
-import Caliper.Corpus.Select (Selector, parseSelector)
+import Caliper.Corpus (
+    CaseFolder (..),
+    CaseId (..),
+    Topic (..),
+    caseDocument,
+    loadCase,
+    readCaseFolder,
+    readCorpus,
+    renderCaseId,
+ )
+import Caliper.Corpus.Select (Selector (..), matchGlob, parseSelector, renderSelector)
 import Caliper.Diagnostic (Diagnostic)
 import Caliper.Plan (Solver, solverFor, solverProfile, solvers)
 import Caliper.Profile (
@@ -190,15 +199,23 @@ command o = case optArgs o of
                 mapM_ (T.putStrLn . renderDifference) ds
                 exitWith (ExitFailure 1)
     "conformance" : dir : sels -> case traverse (parseSelector . T.pack) sels of
-        Right sels' -> runCorpus o{optSelectors = sels'} dir
+        Right sels' -> requireMatches sels' dir >> runCorpus o{optSelectors = sels'} dir
         Left why -> failWith 2 why
     "bless" : dir : sels -> case traverse (parseSelector . T.pack) sels of
-        Right sels' -> runBless (optKinds o) sels' dir
+        Right sels' -> requireMatches sels' dir >> runBless (optKinds o) sels' dir
         Left why -> failWith 2 why
     _ -> failWith 2 usage
   where
     l = optSolver o
     target = optTarget o
+
+-- | Fails, as a usage error, on a selector that names no case in the corpus.
+requireMatches :: [Selector] -> FilePath -> IO ()
+requireMatches sels dir = do
+    ids <- map (renderCaseId . folderId) . concatMap topicCases <$> readCorpus dir
+    forM_ sels $ \s ->
+        unless (any (matchGlob (selectorCases s)) ids) $
+            failWith 2 ("no case matches the selector " <> renderSelector s)
 
 -- | What read gives for a case document, or a case's folder.
 readAny :: FilePath -> IO (Either [Diagnostic] Case)

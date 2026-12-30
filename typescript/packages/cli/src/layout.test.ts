@@ -52,18 +52,19 @@ function where(changes: Record<string, string | undefined>, name = "one"): strin
 }
 
 describe("corpusTopics", () => {
-  it("sorts files into topics and cases by folder, and leaves the root's files out", () => {
+  it("sorts files into topics and cases by folder, leaving out the root's files, a topic's other files and hidden ones", () => {
     const topics = corpusTopics([
       { path: "README.md", text: "" },
       { path: "b/INDEX.md", text: "i" },
       { path: "b/two/contract.yaml", text: "c" },
       { path: "b/two/tests/t.yaml", text: "t" },
       { path: "b/notes.txt", text: "" },
+      { path: "b/.hidden/contract.yaml", text: "" },
       { path: "a/one/contract.yaml", text: "" },
     ]);
-    expect(topics.map((t) => [t.name, t.index, t.stray, t.cases.map((c) => [c.id, [...c.files.keys()]])])).toEqual([
-      ["a", undefined, [], [["a/one", ["contract.yaml"]]]],
-      ["b", "i", ["notes.txt"], [["b/two", ["contract.yaml", "tests/t.yaml"]]]],
+    expect(topics.map((t) => [t.name, t.index, t.cases.map((c) => [c.id, [...c.files.keys()]])])).toEqual([
+      ["a", undefined, [["a/one", ["contract.yaml"]]]],
+      ["b", "i", [["b/two", ["contract.yaml", "tests/t.yaml"]]]],
     ]);
   });
 });
@@ -175,9 +176,9 @@ describe("loadCase", () => {
     ).toEqual([]);
   });
 
-  it("refuses a file the layout doesn't name, and a stage file that YAML can't read", () => {
-    expect(where({ "notes.md": "" })).toEqual(["notes.md: (file)"]);
-    expect(where({ "tests/deep/t.yaml": "" })).toEqual(["tests/deep/t.yaml: (file)"]);
+  it("leaves out a file the layout doesn't name, and refuses a stage file that YAML can't read", () => {
+    expect(where({ "notes.md": "" })).toEqual([]);
+    expect(where({ "tests/deep/t.yaml": "" })).toEqual([]);
     expect(where({ "compiled.yaml": "a: [" })).toEqual(["compiled.yaml: (file)"]);
   });
 
@@ -295,10 +296,9 @@ describe("loadCase", () => {
 });
 
 describe("checkTopicIndex", () => {
-  const topic = (index: string | undefined, stray: string[] = []) => ({
+  const topic = (index: string | undefined) => ({
     name: "t",
     index,
-    stray,
     cases: [folder(base(), "one"), folder(base(), "two")],
   });
   const labels = new Map<string, string | undefined>([
@@ -311,7 +311,7 @@ describe("checkTopicIndex", () => {
     expect(checkTopicIndex(topic(good), labels)).toEqual([]);
   });
 
-  it("refuses a missing index, a case not listed, a line that names no case, a wrong label, and a stray file", () => {
+  it("refuses a missing index, a case not listed, a line that names no case, and a wrong label", () => {
     const at = (t: ReturnType<typeof topic>) => checkTopicIndex(t, labels).map((i) => `${i.file}: ${i.place}`);
     expect(at(topic(undefined))).toEqual(["INDEX.md: (file)"]);
     expect(at(topic("* [one](one/) - One\n"))).toEqual(["INDEX.md: (file)"]);
@@ -319,7 +319,6 @@ describe("checkTopicIndex", () => {
     expect(checkTopicIndex(topic(good.replace("- One", "- one")), labels)).toEqual([
       { file: "INDEX.md", place: "line 1", expected: "One", got: "one" },
     ]);
-    expect(at(topic(good, ["notes.md"]))).toEqual(["notes.md: (file)"]);
     expect(at(topic(good.replace("(one/)", "(one)")))).toEqual(["INDEX.md: line 1", "INDEX.md: (file)"]);
   });
 });
