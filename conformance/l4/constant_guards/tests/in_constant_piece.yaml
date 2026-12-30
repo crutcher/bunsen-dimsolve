@@ -1,0 +1,15 @@
+name: in_constant_piece
+label: "Accepted: v is 1, where the max is 2, and w is 2"
+instance: three
+given: {x: [3], y: [7]}
+resolved:
+  instance: three
+  shapes:
+    x: [3]
+    y: [7]
+expect:
+  outcome: accepted
+  witness: {v: 1, w: 2}
+  shapes:
+    x: [3]
+    y: [7]

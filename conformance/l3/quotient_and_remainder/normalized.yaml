@@ -1,0 +1,23 @@
+contract:
+  name: quotient_and_remainder
+  label: "A variable rebuilt from its quotient and remainder"
+  description: |
+    `tile` is a parameter, an integer of at least 1, and `h` is an integer of at least 1. Shape `a`
+    gives `h mod tile`, then `h div tile`. The yield `y` is `h - 1`.
+
+    From L3, a division whose divisor is known is opened: its quotient and its remainder become
+    unknowns of their own. Here `a[0]` gives the remainder and `a[1]` the quotient, and `h` follows
+    from `h = tile·quotient + remainder`, whichever order the two are written in. A remainder must lie
+    in `[0, tile)`: a dim outside that range is rejected at the `$mod` that gives it, and `h`,
+    computed from it, is not reported as well. L2 doesn't open divisions, so there the contract is
+    beyond profile.
+  params:
+    tile: {domain: int, ge: 1}
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    a: [[$mod, h, tile], [$div, h, tile]]
+  yields:
+    y: [[$sub, h, 1]]
+instances:
+  base: {tile: 8}

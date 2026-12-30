@@ -1,0 +1,11 @@
+name: past_gaps
+label: "Accepted: 16, past the last gap"
+given: {t: [16]}
+resolved:
+  shapes:
+    t: [16]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    t: [16]

@@ -1,11 +1,20 @@
 name: divisions
-label: What L3 adds
+label: "What L3 adds: divisions opened into a quotient and a remainder"
 description: |
-  What L3 adds: div, mod, floor and ceil, with each division whose dividend
-  reads a variable opened into a quotient and a remainder, solved as unknowns
-  when the variables alone are stuck. Its result under L3 is
-  divisions.L3.result.yaml, and under L2, where it is beyond the profile,
-  divisions.L2.result.yaml.
+  The contract takes a tile size `tile`, at least 1, and a factor `s`, any integer, as parameters.
+  It accepts `x: [(h * s) div tile, (h * s) mod tile, w]`, requires by the rule `even` that
+  `w mod 2` is 0, and yields `y: [ceil(h / 2), floor(3w / 4)]`.
+
+  `w` is read from `x[2]`. The division in `x[0]` and `x[1]` has a dividend that reads `h`, unbound,
+  so L3 opens it: its quotient and its remainder become unknowns, solved from `x[0]` and `x[1]`, and
+  the division's own equation, `h * s = tile * quotient + remainder`, then gives `h`. Divisions
+  whose dividends are already bound, `w mod 2` and those in `y`, are computed with them, and are
+  checks. Below L3 no division is solved through, and the contract needs L3.
+
+  The remainder must lie in `[0, tile)`, and is checked as soon as it is solved. `tile > 0`, which
+  the division requires, is implied by `tile`'s membership. `s != 0`, to solve `h`, is a determinacy
+  condition checked for each instance, so `flat`, with `s` 0, is unsolvable. The tests run under
+  `base`, tiles of 32 with `s` 1.
 params:
   tile: {domain: int, ge: 1}                  # implies tile > 0, the divisor's requirement
   s: {domain: int}                            # may be 0, so s != 0 is a determinacy condition

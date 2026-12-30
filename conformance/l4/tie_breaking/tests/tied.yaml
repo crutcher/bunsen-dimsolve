@@ -1,0 +1,11 @@
+name: tied
+label: "Accepted: both pairs tie at 6, and the first arguments give v = 3, u = 2"
+given: {x: [6, 6]}
+resolved:
+  shapes:
+    x: [6, 6]
+expect:
+  outcome: accepted
+  witness: {u: 2, v: 3}
+  shapes:
+    x: [6, 6]

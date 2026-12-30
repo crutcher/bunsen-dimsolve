@@ -1,9 +1,19 @@
 name: ground
-label: "What L0 solves, with no inversion"
+label: "What L0 solves: direct reads, equality rules and checks"
 description: |
-  What L0 solves, with no inversion: each variable is read directly from an
-  accepted dim, or bound by an equality rule from variables already bound.
-  Its result under L0 is ground.L0.result.yaml.
+  The contract takes a tile size `tile`, written with the named class `int_ge_1`, and a rational
+  `scale` as parameters. It accepts `x: [b, b, n]`, binds `w` by the rule `wide`, `w = n * tile`,
+  and requires `n - b` to be at least 0. It yields `y: [b, w, half, step]`, where `half` is `n / 2`,
+  declared an integer, and `step` is `tile / scale`.
+
+  L0 solves it without solving any equation. Round 0 reads `b` from `x[0]` and `n` from `x[2]`, and
+  round 1 binds `w` by `wide`, whose other side reads only `n`, already bound. `x[1]` binds nothing
+  new, so it is a check that it equals `b`. Each requirement is checked at the earliest stage that
+  has its value: `step`'s divisor, `scale`, is a parameter, so it is checked once for each instance,
+  and `half`'s integrality reads `n`, so it is checked at each call.
+
+  The tests run under `base`, `tile: 4` and `scale: 2`, and under `flat`, which is refused, since
+  its `scale` of 0 is `step`'s divisor.
 params:
   tile:  {domain: int_ge_1}                  # a named class, written expanded in the result
   scale: {domain: rat}

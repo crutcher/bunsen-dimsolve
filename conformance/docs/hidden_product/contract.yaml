@@ -1,9 +1,14 @@
 name: hidden_product
-label: The fix for a product whose factors are never read back
+label: "A product of internal unknowns, sealed by its value"
 description: |
-  The fix for a product whose factors are never read back: with latent, the
-  internal factors are sealed by their product, and the call checks only
-  tokens >= 1.
+  The contract accepts `t: [b, tokens]`, where `tokens` is `gh * gw`, a grid of tokens, and `gh` and
+  `gw` are internal: they are never given back in the witness.
+
+  No dim pins `gh` or `gw` on its own, so the rounds leave them unbound, and without the `latent`
+  extension the contract is beyond profile. With `latent`, `t[1]` seals `tokens`: the contract
+  asserts only that some `gh` and `gw` multiply to its value. Since both are integers at least 1,
+  any integer at least 1 will do, so a call checks only `tokens >= 1`. This is how to name the
+  factors of a product that no shape shows.
 for_some:
   b: {domain: int, ge: 1}
   gh: {domain: int, ge: 1, witness: internal}

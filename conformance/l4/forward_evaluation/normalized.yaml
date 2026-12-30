@@ -1,0 +1,18 @@
+contract:
+  name: forward_evaluation
+  label: "Piecewise terms over solved values are only checks"
+  description: |
+    `h` and `w` are integers of at least 1. Shape `x` gives `h`, `w`, their max and their min, and the
+    rule `tall` says `h ≥ w`. The yield `y` is `h - 4` where `h > 4`, and 0 otherwise, then `|h - w|`.
+
+    `h` and `w` are read directly, so every `$max`, `$min`, `$if` and `$abs` here is computed from
+    known values: `x[2]`, `x[3]` and `tall` are checks, and the yields are evaluated. Nothing is
+    split, so every level solves it, from L0.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  rules: {tall: [$ge, h, w]}
+  accepts:
+    x: [h, w, [$max, h, w], [$min, h, w]]
+  yields:
+    y: [[$if, [$gt, h, 4], [$sub, h, 4], 0], [$abs, [$sub, h, w]]]

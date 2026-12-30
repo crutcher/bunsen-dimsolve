@@ -1,0 +1,12 @@
+name: terms_past_bound
+label: "Rejected: p and q are within the bound, but 3·p and 2·p are not"
+given: {a: [1, 1], b: [1, 9007199254740991]}
+resolved:
+  shapes:
+    a: [1, 1]
+    b: [1, 9007199254740991]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: "accepts.b[0].$sub[0].$sub[0]"}
+    - {check: bound, at: "accepts.b[0].$sub[0].$sub[1]"}

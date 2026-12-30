@@ -1,0 +1,30 @@
+name: failing_constant_checks
+label: "Rules and declared requirements over constants alone, decided at resolve"
+description: |
+  The contract has four rules: `fails`, 1 = 2; `holds`, 1 < `two`, with the sym `two` defined as 1 + 1; `reads`,
+  `c` = 2; and `tainted`, `odd` = 2, with the sym `odd` defined as 3/2 and declared an integer. It has four
+  declared requirements: `half`, that 3/2 is an integer; `guarded`, the same where `two` > 3; `whole`, that
+  4/`two` is an integer; and `under`, that 3/2 is an integer where `two` > 1.
+
+  A rule or a declared requirement that reads only constants is decided once, at resolve, and one that fails is
+  `never_holds`: the contract can accept nothing. `fails` doesn't hold; `half`'s term is not an integer; nor is
+  `under`'s, and its guard holds. `guarded`'s guard doesn't hold, so it never applies, and `whole` is 2, an
+  integer. `holds` holds, and `reads` reads a variable, so it is checked at each call. `odd` is outside its own
+  membership, `operand_domain`, so it has no value, and `tainted`, which reads it, is not checked.
+for_some:
+  c: {domain: int}
+let:
+  two: [$add, 1, 1]
+  odd: {be: [$ratio, 3, 2], domain: int}
+rules:
+  fails: [$eq, 1, 2]
+  holds: [$lt, 1, two]
+  reads: [$eq, c, 2]
+  tainted: [$eq, odd, 2]
+requires:
+  half: {term: [$ratio, 3, 2], domain: int}
+  guarded: {term: [$ratio, 3, 2], domain: int, when: [[$gt, two, 3]]}
+  whole: {term: [$ratio, 4, two], domain: int}
+  under: {term: [$ratio, 3, 2], domain: int, when: [[$gt, two, 1]]}
+accepts:
+  a: [c]

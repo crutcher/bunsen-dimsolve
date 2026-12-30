@@ -1,0 +1,31 @@
+name: name_rules
+label: "Names are lowercase snake_case, and never a reserved word"
+description: |
+  The contract declares variables named `off`, `n`, `class`, `_p`, `a__b`, `c_` and `if`, a sym named `type` and
+  a rule named `On`, and reads `off` in two dims.
+
+  Every name, wherever it is written, is lowercase snake_case: a lowercase letter, then lowercase letters and
+  digits, in runs joined by single underscores. So a capital, in `On`, a leading underscore, in `_p`, a double
+  one, in `a__b`, and a trailing one, in `c_`, are each `syntax`. A name is never a reserved word either: a word
+  that a YAML reader may read as something other than a string, such as `off`, or a Python keyword, hard or
+  soft, such as `class`, `type` and `if`. `if` stays reserved though the operator `$if` spells it. Each is
+  `reserved_name`, where it is declared and wherever an expression reads it. `n` and `y`, which YAML 1.1 also
+  lists, are left free, since `n` is a common dim name.
+
+  These rules keep a name the same identifier in every language that reads a contract, with no quotes or
+  escapes. Read reports every problem, and resolve doesn't run.
+for_some:
+  off: {domain: int}
+  n: {domain: int}
+  class: {domain: int}
+  _p: {domain: int}
+  a__b: {domain: int}
+  c_: {domain: int}
+  if: {domain: int}
+let:
+  type: [$add, n, 1]
+rules:
+  On: [$eq, n, 1]
+accepts:
+  a: [off, n]
+  y: [[$add, off, 1]]

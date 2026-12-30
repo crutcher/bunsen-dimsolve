@@ -1,0 +1,18 @@
+contract:
+  name: abs_in_rule
+  label: "An absolute value in a rule, split once its other side is known"
+  description: |
+    `k` and `n` are integers. Shape `x` gives `k + 5`, and the rule `r` says `k = |n|`. `n` is in no
+    shape, so it is internal: it is solved and checked, but never given back.
+
+    `k` comes from `x[0]`. Then the `$abs` is split: `n = k` where `n ≥ 0`, and `n = -k` where
+    `n < 0`. When `k` is negative, both guards are false: no case is taken, and the call is rejected
+    at the `$abs`, once. When `k` is 0, only the first case's guard holds, so the tie is no ambiguity.
+    When `k` is positive, both cases hold, and the call is rejected, though `n` is never given back.
+    The `latent` extension changes nothing here: the rounds bind `n`, so nothing is left to seal.
+  for_some:
+    k: {domain: int}
+    n: {domain: int}
+  rules: {r: [$eq, k, [$abs, n]]}
+  accepts:
+    x: [[$add, k, 5]]

@@ -1,0 +1,13 @@
+name: both_reached
+label: "Rejected: with t = 0, h is 7, and both of y's dims divide by 0"
+instance: zero
+given: {x: [7]}
+resolved:
+  instance: zero
+  shapes:
+    x: [7]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "yields.y[0].$if[1].$div[1]", value: 0}
+    - {check: membership, at: "yields.y[1].$if[1].$mod[1]", value: 0}

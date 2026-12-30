@@ -1,0 +1,15 @@
+name: tie_breaking
+label: A max and a min whose ties go to the first argument
+description: |
+  `v` and `u` are integers of at least 1. Shape `x` gives the max of `2v` and `v + 3`, and the min
+  of `3u` and `u + 4`.
+
+  L4 splits each into a case for each argument, with guards that never overlap: a tie goes to the
+  first argument, so the second's guard is strict, `v + 3 > 2v` and `u + 4 < 3u`. Each argument is
+  one-to-one in its variable, so at most one case holds. A case whose guard is false is not taken,
+  whatever it computes.
+for_some:
+  v: {domain: int, ge: 1}
+  u: {domain: int, ge: 1}
+accepts:
+  x: [[$max, [$mul, 2, v], [$add, v, 3]], [$min, [$mul, 3, u], [$add, u, 4]]]

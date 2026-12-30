@@ -1,0 +1,20 @@
+name: exposed_internal
+label: An internal variable read outside its sealed node is exposed
+description: |
+  `h` is an integer, `gh` and `gw` are internal integers of at least 1, and `tokens` is their
+  product. Shape `t` gives `tokens`, and the yield `z` is `gh + h`.
+
+  `t[0]` seals `tokens`, which leaves `gh` and `gw` only to exist. But `z[0]` reads `gh` itself, so
+  its value would depend on which `gh` is chosen: the contract is `undetermined`, with `gh` free,
+  and `h`, which nothing gives, free too. An internal variable that is never solved may be read only
+  through a sealed node, apart from its own membership.
+for_some:
+  h: {domain: int}
+  gh: {domain: int, ge: 1, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+let:
+  tokens: [$mul, gh, gw]
+accepts:
+  t: [tokens]
+yields:
+  z: [[$add, gh, h]]

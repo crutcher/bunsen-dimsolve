@@ -1,0 +1,11 @@
+name: batch_mismatch
+label: "Rejected: `b`'s batch dim is 2, and `a`'s is 4"
+given: {a: [4, 2, 3], b: [2, 3, 5]}
+resolved:
+  shapes:
+    a: [4, 2, 3]
+    b: [2, 3, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.b[0]", value: 4}

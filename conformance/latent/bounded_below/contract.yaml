@@ -1,0 +1,15 @@
+name: bounded_below
+label: A sealed sum bounded below, with gaps
+description: |
+  `h` and `w` are internal integers of at least 1, `s` is `3h + 5w`, and shape `t` gives `s`.
+
+  `s` is a sealed affine node whose variables have lower bounds only. Its least value is 8, and from
+  there it takes 11, 13, 14, and every integer from 16 on, but never 9, 10, 12 or 15. Its existence
+  condition says just that: an integer of at least 8, and not 9, 10, 12 or 15.
+for_some:
+  h: {domain: int, ge: 1, witness: internal}
+  w: {domain: int, ge: 1, witness: internal}
+let:
+  s: [$add, [$mul, 3, h], [$mul, 5, w]]
+accepts:
+  t: [s]

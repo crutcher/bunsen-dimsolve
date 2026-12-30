@@ -1,0 +1,16 @@
+contract:
+  name: bound_internal
+  label: "An internal variable that the shapes solve"
+  description: |
+    `b` is an integer, and `gh` and `gw` are internal integers of at least 1. Shape `t` gives `gh`,
+    `gh·gw` and `b`.
+
+    An internal variable is solved and checked like any other, where the shapes allow: `gh` is read
+    from `t[0]`, and `gw` comes from `t[1]`, by dividing by `gh`. It is only never given back: the
+    witness holds `b` alone. Nothing here needs the `latent` extension, so L1 solves it.
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+  accepts:
+    t: [gh, [$mul, gh, gw], b]

@@ -1,5 +1,5 @@
 name: fits
-label: "[6, 4]"
+label: "Accepted: 24 elements as `[6, 4]`"
 instance: rows
 given: {x: [2, 3, 4]}
 resolved:

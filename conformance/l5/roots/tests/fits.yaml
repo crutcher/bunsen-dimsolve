@@ -1,0 +1,12 @@
+name: fits
+label: "Accepted: h is -3, c is -2, r is 1/2 and f is 2/3"
+given: {x: [10, 16, 2, 5, 4]}
+resolved:
+  shapes:
+    x: [10, 16, 2, 5, 4]
+expect:
+  outcome: accepted
+  witness: {c: -2, f: "2/3", h: -3, r: "1/2"}
+  shapes:
+    x: [10, 16, 2, 5, 4]
+    y: [3, 1, 2]

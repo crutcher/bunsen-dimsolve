@@ -1,17 +1,15 @@
 contract:
   name: vacuous_numerator
-  label: A zero quotient over a call-time numerator doesn't drop its case
+  label: "A zero quotient over a numerator known at the call is left to the call"
   description: |
-    A zero quotient over a call-time numerator doesn't drop its case: 0/h = 0
-    holds for every h, so the call decides. With u = 0, the case h > 5 needs
-    (n - 6)/h = 0, and the other h + 1 = 0, so h = -1.
-    - six (n = 6): the first case is undecided, its numerator and quotient both
-      0, and the second holds: rejected with determinacy at rules.r.$eq[0],
-      since every h > 5 is a solution too.
-    - seven (n = 7): the first case is refuted, a zero quotient over 1, and the
-      second holds: accepted, h = -1.
-    - sixone (u = 1, n = 6): the first case needs 0/h = 1, its numerator 0:
-      undecided. The second gives h = 0, which holds: rejected with determinacy.
+    `u` is an integer parameter. `n` is an integer, read from shape `m`, and `h` is a rational, marked
+    `public` though no shape names it. The rule `r` says that `(n - 6)/h` where `h > 5`, and `h + 1`
+    otherwise, is `u`.
+
+    With `u = 0`, the case `h > 5` needs `(n - 6)/h = 0`. That holds for no `h` when `n` is not 6, and
+    for every `h` when it is. `n` is known only at the call, so the case is kept, and the call
+    decides. A case whose way to `h` fails like this is undecided: it may hold solutions the solve
+    never computed, so a call with an undecided case is not accepted.
   params:
     u: {domain: int}
   for_some:

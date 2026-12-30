@@ -1,0 +1,27 @@
+contract:
+  name: parameter_powers
+  label: "Exponents and bases fixed by parameters"
+  description: |
+    `k` is an integer parameter and `c` a rational one. `h` is an integer of at least 1, and `w` and
+    `n` are integers. Shape `x` gives `h` to the power `k`, `w` to the power `k`, and `c` to the power
+    `n`.
+
+    What each inversion needs is checked once per instance, as a determinacy condition: `h`'s sign is
+    known, so `k` must be nonzero; `w`'s isn't, so `k` must be odd; and `c` must be positive and not
+    1. An instance that fails one is unsolvable, with what that inversion would solve left free:
+    `even`, with `k = 2`, frees `w`; `zero`, with `k = 0`, frees `h` and `w`; and `one`, with `c = 1`,
+    frees `n`.
+  params:
+    k: {domain: int}
+    c: {domain: rat}
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int}
+    n: {domain: int}
+  accepts:
+    x: [[$pow, h, k], [$pow, w, k], [$pow, c, n]]
+instances:
+  odd: {k: 3, c: 2}
+  even: {k: 2, c: 2}
+  zero: {k: 0, c: 2}
+  one: {k: 3, c: 1}

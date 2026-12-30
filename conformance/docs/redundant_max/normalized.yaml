@@ -1,0 +1,14 @@
+contract:
+  name: redundant_max
+  label: "A max that bounds make redundant: max(h, 1) is h"
+  description: |
+    The contract accepts `x: [max(h, 1)]`, with `h` at least 1.
+
+    Since `h >= 1`, the max is always `h`. But L4 splits it into two cases, and in the case `1 > h`
+    the max is 1, which says nothing about `h`. Ruling that case out by `h`'s bounds is for
+    `propagate` to decide, so the contract is beyond profile at L4, needing `propagate`. Where bounds
+    already decide a piecewise term, write the piece they choose.
+  for_some:
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$max, h, 1]]

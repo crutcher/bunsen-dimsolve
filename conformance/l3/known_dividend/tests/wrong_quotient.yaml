@@ -1,0 +1,11 @@
+name: wrong_quotient
+label: "Rejected: n is 9, and 9 div 2 is 4, not 3"
+given: {x: [10], y: [3]}
+resolved:
+  shapes:
+    x: [10]
+    y: [3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.y[0]", value: 4}

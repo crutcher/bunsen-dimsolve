@@ -1,0 +1,13 @@
+name: wrong_sum
+label: "Rejected: a[2] is 6, but h + w is 5"
+instance: base
+given: {a: [6, 3, 6], p: [4, 3]}
+resolved:
+  instance: base
+  shapes:
+    a: [6, 3, 6]
+    p: [4, 3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.a[2]", value: 5}

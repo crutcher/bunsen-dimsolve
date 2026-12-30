@@ -1,13 +1,13 @@
-* [sealed](sealed/) - A sealed product
-* [term](term/) - A sealed term
-* [parameters](parameters/) - Sealed by a parameter
-* [bound](bound/) - The rounds bind an internal variable as any other
-* [escape](escape/) - Non-escape
-* [sum](sum/) - A sum of internal variables
-* [shared](shared/) - Two sealed products that share gh
-* [covered](covered/) - Sealed products that share variables with no private one
-* [affine](affine/) - Affine nodes over internal variables
-* [frobenius](frobenius/) - A sealed affine node whose lower bounds bind
-* [semigroup](semigroup/) - A sealed affine node whose coefficients share a factor
-* [gaps](gaps/) - A sealed affine node with too many gaps
-* [product_written](product_written/) - A product over a membership not written as one the rule names, undecided
+* [bound_internal](bound_internal/) - An internal variable that the shapes solve
+* [sealed_product](sealed_product/) - A product of internal variables, known only by its value
+* [sealed_term](sealed_term/) - Sealed products written in a dim and in a rule
+* [sealed_by_parameter](sealed_by_parameter/) - A sealed product whose value is a parameter
+* [exposed_internal](exposed_internal/) - An internal variable read outside its sealed node is exposed
+* [shared_variable](shared_variable/) - Two sealed products that share a variable
+* [no_private_variable](no_private_variable/) - Sealed products with no variable of their own, beyond profile
+* [membership_as_written](membership_as_written/) - A sealed product over a membership in an unlisted form, beyond profile
+* [sealed_sum](sealed_sum/) - A sum of internal variables, sealed
+* [affine_nodes](affine_nodes/) - Affine nodes over internal variables, solved or sealed
+* [bounded_below](bounded_below/) - A sealed sum bounded below, with gaps
+* [shared_factor](shared_factor/) - A sealed sum whose coefficients share a factor
+* [too_many_gaps](too_many_gaps/) - A sealed sum with too many gaps, beyond profile

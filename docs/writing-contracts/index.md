@@ -40,11 +40,11 @@ links to [its own page](/reference/corpus/docs), with every test at each profile
 </div>
 <div>
 
-<Snippet case="forward" at="L0">Forward: n is read, and y is computed.</Snippet>
+<Snippet case="conv_forward" at="L0">Forward: n is read, and y is computed.</Snippet>
 
-<Snippet case="backward" at="L3">Backward: the same formula, solved for n. With s = 2, two input sizes give each output size.</Snippet>
+<Snippet case="conv_backward" at="L3">Backward: the same formula, solved for n. With s = 2, two input sizes give each output size.</Snippet>
 
-<Snippet case="known_first" at="L1">A product of unknowns, once h is known from a[1]: w := a[0] / h.</Snippet>
+<Snippet case="known_factor" at="L1">A product of unknowns, once h is known from a[1]: w := a[0] / h.</Snippet>
 
 </div>
 </div>

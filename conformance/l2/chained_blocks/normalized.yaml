@@ -1,0 +1,16 @@
+contract:
+  name: chained_blocks
+  label: "Two blocks, the second waiting on the first"
+  description: |
+    `a` is `[h + w, h - w, z + v + h, z - v]`.
+
+    `a[0]` and `a[1]` together fix `h` and `w`, though neither does alone, so L2 solves them as a
+    block. `a[2]` reads `h` as well as `z` and `v`, so the block of `a[2]` and `a[3]` waits for the
+    first, and is solved in a later round.
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int}
+    v: {domain: int}
+  accepts:
+    a: [[$add, h, w], [$sub, h, w], [$add, z, v, h], [$sub, z, v]]

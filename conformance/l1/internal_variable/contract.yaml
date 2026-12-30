@@ -1,0 +1,21 @@
+name: internal_variable
+label: An internal variable solved from a rule
+description: |
+  `h` is read from `a[0]`. The rule `r` says `k·u = h`, with `k` a parameter. `u` is named in no
+  dim, so it is internal.
+
+  An internal variable is solved and checked as any other, but left out of the witness. Here `u` is
+  `h/k`, and must be an integer, so `h` must be a multiple of `k`: a contract can state a
+  divisibility this way.
+
+  Solving `u` needs `k` not to be 0. The instance `zero`, with `k` = 0, is unsolvable, though no
+  public variable is free: its list of free variables, which names public ones only, is empty.
+params:
+  k: {domain: int}
+for_some:
+  h: {domain: int}
+  u: {domain: int}
+rules:
+  r: [$eq, [$mul, k, u], h]
+accepts:
+  a: [h]

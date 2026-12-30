@@ -1,0 +1,13 @@
+name: zero_divisor
+label: "Rejected: with d = 0, n = 2 reaches 1/d"
+instance: zero
+given: {m: [2], a: [4, 2]}
+resolved:
+  instance: zero
+  shapes:
+    m: [2]
+    a: [4, 2]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.a[0].$if[1].$add[1].$mul[0].$ratio[1]", value: 0}

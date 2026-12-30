@@ -1,0 +1,20 @@
+contract:
+  name: term_past_bound
+  label: "A value past the bound at the call"
+  description: |
+    `w` is read from `x[0]`. The sym `sq` is `w·w`, and must be at most 10. `y` yields `w·w` and
+    `sq + 1`.
+
+    Every value a contract computes must be within the bound: a numerator and a denominator of at most
+    2⁵³ - 1 in magnitude. A value past it fails as `bound`, at the term that computes it, and has no
+    value. A sym is never past the bound by itself: its failure is at its definition, `let.sq.be`.
+    What reads a value past the bound is not checked: `y[1]` reads `sq`, and `sq`'s own membership, at
+    most 10, is not checked either.
+  for_some:
+    w: {domain: int, ge: 1}
+  let:
+    sq: {be: [$mul, w, w], domain: int, le: 10}
+  accepts:
+    x: [w]
+  yields:
+    y: [[$mul, w, w], [$add, sq, 1]]

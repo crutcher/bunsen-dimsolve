@@ -1,0 +1,10 @@
+# The contract's own name, label and description each break a rule of read. Its name, `Pad`, has a capital,
+# which no name holds: `syntax`. Its label is 81 characters, one past the limit: `text_form`. Its description is
+# the number 3, where text goes: `wrong_kind`. Read reports all three, and resolve doesn't run.
+name: Pad
+label: "A label one character past the limit: eighty-one characters long, written here.xx"
+description: 3
+for_some:
+  h: {domain: int}
+accepts:
+  t: [h]

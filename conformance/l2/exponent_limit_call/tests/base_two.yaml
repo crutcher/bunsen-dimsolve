@@ -1,0 +1,11 @@
+name: base_two
+label: "Rejected: m - 2 is 2, and its 71st power is past the bound"
+given: {d: [4], b: [5, 1]}
+resolved:
+  shapes:
+    d: [4]
+    b: [5, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: "accepts.b[0].$add[1].$mul[0]"}

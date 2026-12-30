@@ -1,0 +1,15 @@
+contract:
+  name: undecided_none_holds
+  label: "An undecided case keeps a variable from being ruled out"
+  description: |
+    `w` and `h` are integers of at least 1. Shape `x` gives `|w - 4|`, then `h·(w - 7)`.
+
+    When no case holds and the cases fail differently, the rejection names the variables whose value
+    the call fixes, `forced`, and those that no case gives a value that fits, `inadmissible`. An
+    undecided case may hold a solution its way never reached, so a variable it leaves without a value
+    is neither.
+  for_some:
+    w: {domain: int, ge: 1}
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, [$sub, w, 4]], [$mul, h, [$sub, w, 7]]]

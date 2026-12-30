@@ -1,0 +1,17 @@
+contract:
+  name: zero_divisors
+  label: "A divisor that is always 0 is a problem, unless a guard excuses it"
+  description: |
+    The contract's shape `a` divides `h` by 2 − 2, and by the sym `none`, defined as 3 − 3; and adds to `h` an
+    `$if` that divides 1 by 0 where 1 < 0, and is 2 otherwise.
+
+    An operator puts a membership on some of its operands: a `$ratio`'s divisor is never 0. Where the operand is a
+    constant, an expression of constants alone or a sym defined as one, resolve decides it, and an operand outside
+    its membership is `operand_domain`, at its term path. So `a[0]` and `a[1]` are each a problem. A requirement
+    applies only where forward evaluation reaches its operand: in `a[2]`, the guard 1 < 0 is false, so the
+    division by 0 is never evaluated, and is no problem.
+  for_some:
+    h: {domain: rat}
+  let: {none: [$sub, 3, 3]}
+  accepts:
+    a: [[$ratio, h, [$sub, 2, 2]], [$ratio, h, none], [$add, h, [$if, [$lt, 1, 0], [$ratio, 1, 0], 2]]]

@@ -1,0 +1,16 @@
+name: free_by_level
+label: Free variables that differ between levels
+description: |
+  `a` is `[h + w, 2·(h + w), u + v]`.
+
+  Both L1 and L2 find the contract undetermined, but they name different free variables. L1 sees
+  only which unknowns each equation reads: `a[0]` and `a[1]` read `h` and `w`, two equations for two
+  unknowns, so it names only `u` and `v`, which `a[2]` alone reads. L2 sees that `a[1]` is twice
+  `a[0]`, so `h` and `w` are free too.
+for_some:
+  h: {domain: int}
+  w: {domain: int}
+  u: {domain: int}
+  v: {domain: int}
+accepts:
+  a: [[$add, h, w], [$mul, 2, [$add, h, w]], [$add, u, v]]

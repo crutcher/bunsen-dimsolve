@@ -1,12 +1,16 @@
 contract:
   name: roots
-  label: Roots
+  label: "Roots, with the sign from a membership"
   description: |
-    Roots. A variable's membership gives its sign: h's upper limit takes the
-    root at or below 0. A sym's membership gives its sign too, so w is solved
-    through s. An odd root needs no sign, and takes a negative value's. A
-    negative exponent is a root of the reciprocal, and a value of 0 has none.
-    A root may be a fraction.
+    Shape `x` gives `h² + 1`, `s²`, `c³ + 10`, `r⁻² + 1` and `9f²`. `h` is an integer of at most -1,
+    `c` an integer, `r` a positive rational and `f` a rational of at least 0; `s` is `w + 1`, an
+    integer of at least 0, with `w` an integer. The yield `y` is `-h`, `2r` and `3f`.
+
+    From L5, a power is inverted by a root. An even root has two candidates, of opposite signs, and
+    the base's declared membership picks one: `h ≤ -1` takes the negative root, and `s ≥ 0`, a sym's
+    membership, the positive one, so `w` is solved through `s`. An odd root needs no sign. A negative
+    exponent is a root of the reciprocal, and a root may be a fraction. `w` is named in no shape, so
+    it is internal: solved and checked, but not given back.
   for_some:
     h: {domain: int, le: -1}
     w: {domain: int}

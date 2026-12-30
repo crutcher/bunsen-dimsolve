@@ -1,0 +1,13 @@
+name: zero_quotient
+label: "Rejected: b[0] = 1 makes n/q 0, which no q gives"
+instance: two
+given: {a: [6], b: [1]}
+resolved:
+  instance: two
+  shapes:
+    a: [6]
+    b: [1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.b[0].$add[0]", value: 0}

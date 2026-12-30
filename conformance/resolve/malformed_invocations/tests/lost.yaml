@@ -1,0 +1,4 @@
+name: lost
+label: "Invalid: it names an instance, `missing`, that the case doesn't have"
+instance: missing
+given: {a: [1, 2]}

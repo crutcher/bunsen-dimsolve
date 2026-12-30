@@ -1,0 +1,19 @@
+name: conv_backward
+label: "A convolution's input size, solved from its output"
+description: |
+  The contract turns `conv_forward` around: with the same parameters, it accepts the output size,
+  `y: [(n + 2p - k) div s + 1]`, and must find the input size `n` from it.
+
+  The division loses its remainder: with a stride `s`, `s` input sizes give each output size, two of
+  them under the instance `k3`. L3 opens the division and solves its quotient, but its remainder,
+  and so `n`, are left open, and whether their ranges pin them is for `propagate` to decide. So the
+  contract is beyond profile at L3, needing `propagate`. Observe a convolution's input and yield its
+  output, as `conv_forward` does.
+params:
+  k: {domain: int, ge: 1}
+  s: {domain: int, ge: 1}
+  p: {domain: int, ge: 0}
+for_some:
+  n: {domain: int, ge: 1}
+accepts:
+  y: [[$add, [$div, [$add, n, [$mul, 2, p], [$neg, k]], s], 1]]

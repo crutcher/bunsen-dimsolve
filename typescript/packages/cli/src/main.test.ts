@@ -60,8 +60,10 @@ describe("caliper read and resolve", () => {
   });
 
   it("prints read's problems, and no system, for a case read has problems with", () => {
-    expect(run("read", `${CORPUS}/read/problems`).out).toMatch(/^# Read's output for problems.\noutcome: invalid\n/);
-    const r = run("resolve", `${CORPUS}/read/problems`);
+    expect(run("read", `${CORPUS}/read/malformed_positions`).out).toMatch(
+      /^# Read's output for malformed_positions.\noutcome: invalid\n/,
+    );
+    const r = run("resolve", `${CORPUS}/read/malformed_positions`);
     expect(r.code).toBe(1);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/no resolve stage/);

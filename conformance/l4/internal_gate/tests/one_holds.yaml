@@ -1,0 +1,13 @@
+name: one_holds
+label: "Accepted: w is 1 and g is 6, since the other case gives g = 0"
+given: {x: [3], y: [7]}
+resolved:
+  shapes:
+    x: [3]
+    y: [7]
+expect:
+  outcome: accepted
+  witness: {w: 1}
+  shapes:
+    x: [3]
+    y: [7]

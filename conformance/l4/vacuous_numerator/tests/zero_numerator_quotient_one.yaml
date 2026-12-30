@@ -1,0 +1,15 @@
+name: zero_numerator_quotient_one
+label: "Rejected: with u = 1 and n = 6, the first case is undecided"
+description: |
+  The first case needs `0/h = 1`. Its numerator is 0, so it can't give `h`: the case is undecided.
+  The second gives `h = 0`, which holds, so the call is rejected with `determinacy`.
+instance: one
+given: {m: [6]}
+resolved:
+  instance: one
+  shapes:
+    m: [6]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "rules.r.$eq[0]"}

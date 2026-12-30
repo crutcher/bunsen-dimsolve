@@ -1,11 +1,13 @@
 contract:
   name: vacuous_numerator
-  label: A zero quotient over a call-time numerator is not vacuous at instantiate
+  label: "A quotient that must be 0, over a numerator known at the call"
   description: |
-    A zero quotient over a call-time numerator is not vacuous at instantiate:
-    (n - 6)/h = 0 holds for every h where n = 6. The instance is instantiated,
-    and the calls fail at the quotient: six with the numerator too, 0, and
-    seven with the quotient alone.
+    `n` is read from `m[0]`. The rule `r` says `(n - 6)/h = u`, with `u` a parameter, and the instance
+    `zero` sets `u` to 0.
+
+    `(n - 6)/h` is 0 for no `h` where `n - 6` isn't 0, and for every `h` where it is: either way, `h`
+    can't be solved. But `n` is known only at the call, so the instance can't be refused: it is
+    instantiated, and each call fails, at the quotient.
   params:
     u: {domain: int}
   for_some:

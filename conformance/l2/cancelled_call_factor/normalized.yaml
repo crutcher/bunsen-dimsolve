@@ -1,0 +1,21 @@
+contract:
+  name: cancelled_call_factor
+  label: "A call-time factor that cancels out of a coefficient"
+  description: |
+    `n` is read from `m[0]`. `a[0]` is `h + (k·n/n)·w`, with `k` a parameter, and `a[1]` is `h - w`.
+
+    `k·n/n` is `k` in lowest terms, so the block's determinant, `-1 - k`, reads only `k`, and is
+    decided at the instance: `flat`, with `k` = -1, is unsolvable. The division still has its own
+    check: `n` must not be 0, which is known only at the call, and is checked there.
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    m: [n]
+    a: [[$add, h, [$mul, [$ratio, [$mul, k, n], n], w]], [$sub, h, w]]
+instances:
+  flat: {k: -1}
+  one: {k: 1}

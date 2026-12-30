@@ -1,2 +1,2 @@
-* [forward](forward/) - Every operator and relation above L0, over values already bound, is evaluated…
-* [stuck](stuck/) - A term above the level that reads an unknown the rounds leave unbound
+* [forward_evaluation](forward_evaluation/) - Every operator above L0 works at L0, where its operands are already known
+* [max_of_unknowns](max_of_unknowns/) - A max of two unknowns: beyond profile below L4, undetermined at L4

@@ -1,8 +1,0 @@
-name: unrun
-label: unrun
-instance: flat
-given: {x: [2, 2, 6]}
-resolved:
-  instance: flat
-  shapes:
-    x: [2, 2, 6]

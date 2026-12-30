@@ -1,5 +1,5 @@
 name: thirds
-label: "h is 13/3, and w 4/3"
+label: "Rejected: h = 13/3 and w = 4/3 are not integers"
 instance: base
 given: {a: [7, 3, 6], p: [4, 3]}
 resolved:

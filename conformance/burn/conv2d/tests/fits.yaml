@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: a 3×3 kernel takes 32 to 30"
 instance: plain
 given: {x: [2, 3, 32, 32], weight: [8, 3, 3, 3], bias: [8]}
 resolved:

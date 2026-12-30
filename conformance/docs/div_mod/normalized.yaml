@@ -1,9 +1,15 @@
 contract:
   name: div_mod
-  label: A division with both halves
+  label: "A division with both its quotient and its remainder observed"
   description: |
-    A division with both halves: L3 solves the quotient and the remainder, then h.
-    A remainder of 40 is out of [0, 32).
+    The contract accepts `a: [h div 32, h mod 32, w]`: a size given as whole blocks of 32, and what is
+    left over.
+
+    L3 opens the division into a quotient and a remainder, and solves each as an unknown: the quotient
+    from `a[0]`, the remainder from `a[1]`. Then the division's own equation,
+    `h = 32 * quotient + remainder`, gives `h`. The remainder must lie in `[0, 32)`, and is checked as
+    soon as it is solved, before `h` reads it. Below L3 no division is solved through, and the
+    contract needs L3. A division can be solved when the contract observes both its halves.
   for_some:
     h: {domain: int, ge: 1}
     w: {domain: int, ge: 1}

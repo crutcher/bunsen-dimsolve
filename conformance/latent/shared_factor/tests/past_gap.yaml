@@ -1,0 +1,11 @@
+name: past_gap
+label: "Accepted: 15 is 4·2 + 6 + 1"
+given: {t: [15]}
+resolved:
+  shapes:
+    t: [15]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    t: [15]

@@ -1,10 +1,15 @@
 name: pad
-label: "Padding: one past the given dim"
+label: "A contract's name, label and description, which the solve never reads"
 description: |
-  The yielded dim is the accepted one, plus 1.
+  The contract `pad` reads its one variable, `pad`, at least 1, from the shape `t`, and yields `u`, one dim of
+  `pad` + 1.
 
-  A variable shares the contract's name, pad ≥ 1, since the name is in no
-  namespace.
+  A contract's `name`, `label` and `description` are for a reader: a title and a page of text. Read checks them
+  and keeps them in the contract's normal form, and resolve leaves them out of the system, so they have no
+  meaning for a solve. The name is in no namespace, and no expression refers to it, so a variable may share it,
+  as `pad` does here.
+
+  Given `t: [2]`, `pad` is 2, and `u` is `[3]`.
 for_some:
   pad: {domain: int, ge: 1}
 accepts:

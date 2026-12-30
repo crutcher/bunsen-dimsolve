@@ -1,0 +1,17 @@
+name: membership_keys
+label: "Membership words that aren't strings, and a `let` map with no `domain`"
+description: |
+  The contract gives the variable `a` a `witness` of `true`, and `b` a `domain` of `true`, and defines the sym
+  `s` as a map that holds only its expression, `be`.
+
+  `domain` and `witness` each hold a word, a YAML string, so the bool `true` is `wrong_kind` in both. A `let`
+  entry written as a map is a sym with a membership, and every membership needs its `domain`, so `s` is
+  `missing_key`, at `let.s.domain`. A sym with no membership is written as its expression alone: `s: [$mul, a,
+  2]`.
+for_some:
+  a: {domain: int, witness: true}
+  b: {domain: true}
+let:
+  s: {be: [$mul, a, 2]}
+accepts:
+  x: [a, b]

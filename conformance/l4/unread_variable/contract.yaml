@@ -1,0 +1,14 @@
+name: unread_variable
+label: A variable nothing reads is undetermined, before any split
+description: |
+  `h` and `w` are integers. Shape `x` gives `|h|`, and nothing reads `w`. `w` is marked `public`:
+  named in no shape, it would otherwise be internal.
+
+  Before L4 splits anything, it checks whether the shapes could determine every public variable.
+  Nothing reads `w`, so no split could help: the contract is `undetermined`, with `w` free. Were `w`
+  internal, it would need the `latent` extension instead.
+for_some:
+  h: {domain: int}
+  w: {domain: int, witness: public}
+accepts:
+  x: [[$abs, h]]

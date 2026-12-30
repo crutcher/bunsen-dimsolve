@@ -1,0 +1,10 @@
+name: h_not_integer
+label: "Rejected: 2·h + 1 = 8 gives h = 7/2"
+given: {a: [8, 2, 4]}
+resolved:
+  shapes:
+    a: [8, 2, 4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "7/2"}

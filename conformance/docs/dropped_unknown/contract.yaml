@@ -1,0 +1,15 @@
+name: dropped_unknown
+label: "A max with a piece that drops an unknown"
+description: |
+  The contract accepts `a: [h, max(h, w)]`.
+
+  `h` is read from `a[0]`, and L4 splits the `$max` to solve for `w`. Where `w > h`, the max is `w`,
+  and `a[1]` gives it. But where `h >= w`, the max is `h`, and `a[1]` says nothing about `w` beyond
+  `w <= h`, so that case leaves `w` open. Whether bounds pin it is for `propagate` to decide, so the
+  contract is beyond profile at L4, needing `propagate`. A max is solvable when every piece keeps
+  the unknowns, or when they are read elsewhere, as in `max_check`.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [h, [$max, h, w]]

@@ -1,0 +1,16 @@
+name: lost_remainder
+label: "A quotient alone, which leaves its remainder open"
+description: |
+  The contract accepts `a: [h div 32, w]`: how many whole blocks of 32 `h` holds, but not what is
+  left over.
+
+  L3 opens the division and solves its quotient from `a[0]`, but many values of `h` share each
+  quotient, so `h` and the remainder are left open. Whether the quotient's integrality and the
+  remainder's range pin them is for the `propagate` extension to decide, not L3, so the contract is
+  beyond profile at L3, needing `propagate`. Observing the remainder too, as `div_mod` does, or `h`
+  itself, as `div_check` does, makes it solvable.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$div, h, 32], w]

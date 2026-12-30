@@ -1,0 +1,12 @@
+name: scaled_uneven
+label: "Rejected: with a scale of 3, h would be 7/3"
+instance: scaled
+given: {x: [7]}
+resolved:
+  instance: scaled
+  shapes:
+    x: [7]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "7/3"}

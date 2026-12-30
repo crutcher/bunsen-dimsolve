@@ -1,0 +1,10 @@
+name: rows_even
+label: "Rejected: rows of 4 make h 3/2"
+given: {x: [4, 5, 9]}
+resolved:
+  shapes:
+    x: [4, 5, 9]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "3/2"}

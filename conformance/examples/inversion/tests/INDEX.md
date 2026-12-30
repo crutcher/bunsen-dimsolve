@@ -1,5 +1,5 @@
-* [fits](fits.yaml) - fits
-* [untiled](untiled.yaml) - h is 13/4
-* [empty](empty.yaml) - d is 0: no s
-* [shifted](shifted.yaml) - x₀ differs from n - 1
-* [unrun](unrun.yaml) - unrun
+* [fits](fits.yaml) - Accepted: h = 3, d = 2, and s = 5/2
+* [untiled](untiled.yaml) - Rejected: h is 13/4, not a whole number of tiles
+* [zero_d](zero_d.yaml) - Rejected: d is 0, so s can't be solved by dividing by it
+* [shifted](shifted.yaml) - Rejected: x[0] is 4, but n - 1 is 3
+* [zero_tile](zero_tile.yaml) - Not run: the instance's tile of 0 leaves h free

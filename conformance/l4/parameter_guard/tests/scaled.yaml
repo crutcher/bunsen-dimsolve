@@ -1,0 +1,13 @@
+name: scaled
+label: "Accepted: with a scale of 3, h is 2"
+instance: scaled
+given: {x: [6]}
+resolved:
+  instance: scaled
+  shapes:
+    x: [6]
+expect:
+  outcome: accepted
+  witness: {h: 2}
+  shapes:
+    x: [6]

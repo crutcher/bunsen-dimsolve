@@ -1,10 +1,12 @@
 name: powers
-label: "The example of levels.md, L5"
+label: "What L5 adds: exact roots and logs"
 description: |
-  The example of levels.md, L5: h by an exact root of a[0], whose sign h's
-  membership gives, and n by an exact log of a[1], both in L1's round of
-  inversion. A value with no root, or no log, is rejected as inverse at its
-  power.
+  The contract accepts `a: [h^2, 2^n]`, with `h` at least 1 and `n` any integer.
+
+  At L5, inversion goes through `$pow`. In the same round, `h` is the square root of `a[0]`, the
+  positive one, since `h`'s membership excludes the negative numbers, and `n` is the exact base-2
+  log of `a[1]`. A value with no exact root, or no exact log, is rejected as `inverse` at its power.
+  Below L5 no power is solved through, and the contract needs L5.
 for_some:
   h: {domain: int, ge: 1}
   n: {domain: int}

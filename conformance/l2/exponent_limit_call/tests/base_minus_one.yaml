@@ -1,0 +1,11 @@
+name: base_minus_one
+label: "Rejected: m - 2 is -1, and the block is singular"
+given: {d: [1], b: [5, 1]}
+resolved:
+  shapes:
+    d: [1]
+    b: [5, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.b[0]"}

@@ -1,0 +1,14 @@
+name: repeated_unknown
+label: "An unknown that occurs twice in one dim"
+description: |
+  The contract accepts `a: [h + h, w]`.
+
+  L1 inverts an equation only for an unknown that occurs in it once, so it can't solve `a[0]` for
+  `h`, and the contract needs L2. L2 reads `a[0]` as an affine equation, `2h = a[0]`: a block of one
+  equation, which it solves by elimination. Written as `2 * h`, with `h` once, the same dim is
+  solvable at L1.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$add, h, h], w]

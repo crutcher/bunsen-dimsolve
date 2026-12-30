@@ -1,0 +1,14 @@
+name: numbers_past_bound
+label: "A number written past 2⁵³ − 1 is refused when read"
+description: |
+  The contract bounds `h` above by 9007199254740992, and its shape `x` multiplies `h` by 1/9007199254740992, and
+  by 18014398509481982/2.
+
+  Every value is bounded: reduced, its numerator and its denominator are each at most 2⁵³ − 1, 9007199254740991,
+  in magnitude. A number written past the bound is `bound`, at read: in a number position, as `h`'s `le`, at its
+  path; and in an expression, as in `x[1]`, at its term path. A number is checked once reduced, so
+  18014398509481982/2, which is 9007199254740991, is within the bound, and `x[2]` has no problem.
+for_some:
+  h: {domain: int, ge: 1, le: "9007199254740992"}
+accepts:
+  x: [h, [$mul, h, 1/9007199254740992], [$mul, h, 18014398509481982/2]]

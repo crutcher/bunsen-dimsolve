@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: 16 is 3 * 2 + 5 * 2"
+given: {t: [16]}
+resolved:
+  shapes:
+    t: [16]
+expect:
+  outcome: accepted
+  witness: {}
+  shapes:
+    t: [16]

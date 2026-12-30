@@ -1,0 +1,12 @@
+name: b_mismatch
+label: "Rejected: x[1] is 3, but b is 2"
+instance: base
+given: {x: [2, 3, 6]}
+resolved:
+  instance: base
+  shapes:
+    x: [2, 3, 6]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.x[1]", value: 2}

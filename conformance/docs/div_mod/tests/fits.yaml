@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: 3 blocks of 32 and 5 more give h = 101"
 given: {a: [3, 5, 1]}
 resolved:
   shapes:

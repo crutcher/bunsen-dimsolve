@@ -1,0 +1,24 @@
+contract:
+  name: sealed_by_parameter
+  label: "A sealed product whose value is a parameter"
+  description: |
+    `n` is a rational parameter. `b` is an integer, `gh` and `gw` are internal integers of at least 1,
+    and `tokens` is their product. The rule `fit` says `tokens = n`, and shape `t` gives `b`.
+
+    `fit` seals `tokens` with the value `n`, so its existence condition, an integer of at least 1,
+    reads only a parameter. It is checked once per instance: `six` is instantiated, and `zero` and
+    `half`, with `n = 1/2`, are refused at `tokens`.
+  params:
+    n: {domain: rat}
+  for_some:
+    b: {domain: int}
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+  let: {tokens: [$mul, gh, gw]}
+  rules: {fit: [$eq, tokens, n]}
+  accepts:
+    t: [b]
+instances:
+  six: {n: 6}
+  zero: {n: 0}
+  half: {n: "1/2"}

@@ -1,8 +1,0 @@
-name: lost
-label: lost
-instance: short
-given: {a: [3, 12, 5]}
-resolved:
-  instance: short
-  shapes:
-    a: [3, 12, 5]

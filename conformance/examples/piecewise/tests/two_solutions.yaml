@@ -1,0 +1,15 @@
+name: two_solutions
+label: "Rejected: w = 7 and w = 1 both hold"
+description: |
+  Both cases hold, so the solve can't choose between them: the call is rejected as `determinacy`, at
+  the `$abs` where the cases part.
+instance: padded
+given: {x: [7, 3, 2, 5]}
+resolved:
+  instance: padded
+  shapes:
+    x: [7, 3, 2, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[1]"}                  # where the two cases part

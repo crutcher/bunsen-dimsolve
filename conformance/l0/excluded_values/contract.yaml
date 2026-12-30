@@ -1,0 +1,12 @@
+name: excluded_values
+label: A membership that leaves out several values
+description: |
+  `h` is an integer of at least 1, apart from 2 and 3: its membership lists the values it leaves out
+  in an `ne` list. `h` is read from the one dim of `a`.
+
+  An `ne` list makes holes in a range, for a size that may be anything but a few values. A value in
+  the list fails `h`'s membership, as a value below its `ge` does.
+for_some:
+  h: {domain: int, ge: 1, ne: [2, 3]}
+accepts:
+  a: [h]

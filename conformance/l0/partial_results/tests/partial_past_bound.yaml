@@ -1,0 +1,12 @@
+name: partial_past_bound
+label: "Rejected: with n = 2³⁰, n·n is past the bound in y[0]"
+instance: fits
+given: {x: [1073741824]}
+resolved:
+  instance: fits
+  shapes:
+    x: [1073741824]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: "yields.y[0]"}

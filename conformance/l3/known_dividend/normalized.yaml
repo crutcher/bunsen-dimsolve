@@ -1,0 +1,18 @@
+contract:
+  name: known_dividend
+  label: "A division of a solved variable is computed, not solved"
+  description: |
+    `n` is an integer of at least 1. Shape `x` gives `n + 1`, and shape `y` gives `n` divided by 2,
+    rounded down (`[$div, n, 2]`). The yield `z` is `n mod 2`, plus 1.
+
+    The variables are solved first: `n` comes from `x[0]`, by subtracting 1. The division's dividend
+    is then known, so its quotient and remainder are computed from it, and `y[0]` is only a check that
+    the given quotient is right. A division whose dividend the shapes already give never needs solving
+    backward.
+  for_some:
+    n: {domain: int, ge: 1}
+  accepts:
+    x: [[$add, n, 1]]
+    y: [[$div, n, 2]]
+  yields:
+    z: [[$add, [$mod, n, 2], 1]]

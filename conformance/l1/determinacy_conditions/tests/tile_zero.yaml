@@ -1,0 +1,8 @@
+name: tile_zero
+label: "Not run: with tile = 0 the instance is unsolvable"
+instance: free
+given: {a: [8, 6]}
+resolved:
+  instance: free
+  shapes:
+    a: [8, 6]

@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: 2h = 6 gives h = 3"
+given: {a: [6, 1]}
+resolved:
+  shapes:
+    a: [6, 1]
+expect:
+  outcome: accepted
+  witness: {h: 3, w: 1}
+  shapes:
+    a: [6, 1]

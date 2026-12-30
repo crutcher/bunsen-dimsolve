@@ -22,7 +22,7 @@ Right "l2/{bound,taint}:tests/z*"
 >>> let Right s = parseSelector "l*/b?und:compiled/L2"
 >>> scopeOf [s] "l2/bound"
 Scope {scopeNormalized = False, scopeResolved = False, scopeCompiled = CompiledScope {compiledWhole = False, compiledNamed = ["L2"]}, scopeTests = TestsNamed []}
->>> scopeOf [s] "read/bound" == noScope
+>>> scopeOf [s] "read/numbers_past_bound" == noScope
 True
 -}
 module Caliper.Corpus.Select (

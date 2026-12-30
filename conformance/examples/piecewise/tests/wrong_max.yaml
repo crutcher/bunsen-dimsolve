@@ -1,0 +1,15 @@
+name: wrong_max
+label: "Rejected: in both cases x[3] is 5, but max(6, 5) is 6"
+description: |
+  Both cases are taken and both fail the same check, so it is reported as it would be without a
+  split.
+instance: padded
+given: {x: [7, 5, 6, 5]}
+resolved:
+  instance: padded
+  shapes:
+    x: [7, 5, 6, 5]
+expect:
+  outcome: rejected
+  failures:                                   # both cases are taken, and both report it
+    - {check: equality, at: "accepts.x[3]", value: 6}           # [$max, 6, 5]

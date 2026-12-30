@@ -445,7 +445,7 @@ invocations:
   });
 
   it("writes no when for a case with no guards: a term with one piece left is not split", () => {
-    // conformance/l4/one-piece.yaml: the if over 2 > 1 is its then piece, and t's condition has no when either.
+    // conformance/l4/one_piece/: the if over 2 > 1 is its then piece, and t's condition has no when either.
     const text = `
 contract:
   params: {t: {domain: int}}
@@ -470,7 +470,7 @@ invocations:
   });
 
   it("decides a zero quotient over a numerator read at the call there, not at instantiate", () => {
-    // conformance/l1/vacuous-numerator.yaml: (n - 6) / h = 0 holds for every h where n = 6.
+    // conformance/l1/vacuous_numerator/: (n - 6) / h = 0 holds for every h where n = 6.
     const text = `
 contract:
   params: {u: {domain: int}}

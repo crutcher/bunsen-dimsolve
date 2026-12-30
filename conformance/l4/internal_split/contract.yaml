@@ -1,9 +1,12 @@
 name: internal_split
-label: Internal variables never hold back a split
+label: Internal variables don't hold back a split
 description: |
-  Internal variables never hold back a split: the $abs is split over w, and
-  with latent, g and k, under-determined by y, are sealed after it. Without
-  latent the contract is beyond profile.
+  `w` is an integer, and `g` and `k` are internal integers of at least 1. Shape `x` gives `|w - 4|`,
+  and shape `y` gives `g·k`.
+
+  No shape gives `g` or `k` alone: `y[0]` says only that their product exists. L4 splits the `$abs`
+  for `w` regardless, and with the `latent` extension, `g·k` is then sealed in each case, needing
+  only `y[0] ≥ 1`. Without `latent`, the contract is beyond profile, at `g`.
 for_some:
   w: {domain: int}
   g: {domain: int, ge: 1, witness: internal}

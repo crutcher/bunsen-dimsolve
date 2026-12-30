@@ -1,0 +1,13 @@
+name: fits
+label: "Accepted: r is 3, h is 13, and g is 4"
+given: {a: [6, 1], c: [2, 1]}
+resolved:
+  shapes:
+    a: [6, 1]
+    c: [2, 1]
+expect:
+  outcome: accepted
+  witness: {g: 4, h: 13, r: 3}
+  shapes:
+    a: [6, 1]
+    c: [2, 1]

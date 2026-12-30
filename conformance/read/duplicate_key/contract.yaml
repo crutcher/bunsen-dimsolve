@@ -1,8 +1,12 @@
 name: duplicate_key
-label: "A key written twice is a YAML problem, reported alone, at $case"
+label: "A key written twice is a YAML problem, and nothing else in the case is read"
 description: |
-  A key written twice is a YAML problem, reported alone, at $case: nothing
-  else in the case is read, so the unknown key below is not reported.
+  The contract writes the key `accepts` twice, and a key, `colour`, that no contract has.
+
+  A key written twice is refused as the YAML is read: the problem is `yaml`, alone, at `$case`, the case as a
+  whole. Nothing else in the case is read, so the unknown key, which would be `unknown_key`, is not reported.
+  Many YAML readers keep the last value of a repeated key, and read a different contract: an implementation must
+  refuse it.
 for_some: {h: {domain: int}}
 accepts: {a: [h]}
 accepts: {b: [h]}

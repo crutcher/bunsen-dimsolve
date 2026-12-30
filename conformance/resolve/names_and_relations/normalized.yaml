@@ -1,0 +1,28 @@
+contract:
+  name: names_and_relations
+  label: "Names defined twice, undefined or out of order, and relations out of place"
+  description: |
+    The contract declares `k` as a parameter and again as a variable; defines the sym `early` from `late`, which
+    comes after it; and has a rule, `loud`, that is an `$add`. Its shape `a` reads a name, `q`, that nothing
+    defines; has a relation, `$lt`, as a factor of a `$mul`; and has an `$if` whose condition is the variable `h`.
+
+    Each is well formed, so read accepts it. Resolve checks what each name refers to, and where each relation
+    stands:
+
+    - `duplicate_name`, at `for_some.k`: parameters, variables and syms share one namespace, and the later entry
+      is the problem, so `k` refers to the parameter;
+    - `unknown_name`, at `q`;
+    - `let_order`, at `late` in `early`: a sym reads only parameters, variables and the syms before it;
+    - `relation_position`, three times: a rule is a relation, a relation never stands where a value goes, and an
+      `$if`'s condition is a relation.
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+    k: {domain: int}
+  let: {early: [$add, late, 1], late: [$mul, h, 2]}
+  rules: {loud: [$add, h, 1]}
+  accepts:
+    a: [h, [$add, q, 1], [$mul, 2, [$lt, h, 3]], [$if, h, 1, 2]]
+instances:
+  i: {k: 1}

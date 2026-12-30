@@ -1,0 +1,8 @@
+name: zero_s
+label: "Not run: with pad 0 and s 0, the instance leaves h free"
+instance: flat
+given: {x: [5, 5, 2, 5]}
+resolved:
+  instance: flat
+  shapes:
+    x: [5, 5, 2, 5]

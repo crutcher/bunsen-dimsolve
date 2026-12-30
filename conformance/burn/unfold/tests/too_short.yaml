@@ -1,0 +1,12 @@
+name: too_short
+label: "Rejected: 3 elements are fewer than a window"
+instance: window
+given: {x: [3, 3]}
+resolved:
+  instance: window
+  shapes:
+    x: [3, 3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "yields.y[1]", value: 0}

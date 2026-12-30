@@ -1,0 +1,4 @@
+name: narrow
+label: "Invalid: it gives `a` one dim, not two"
+instance: one
+given: {a: [1]}

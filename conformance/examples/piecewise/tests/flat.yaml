@@ -1,8 +1,0 @@
-name: flat
-label: flat
-instance: flat
-given: {x: [5, 5, 2, 5]}
-resolved:
-  instance: flat
-  shapes:
-    x: [5, 5, 2, 5]

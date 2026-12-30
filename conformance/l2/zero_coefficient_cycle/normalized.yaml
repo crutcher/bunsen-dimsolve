@@ -1,0 +1,19 @@
+contract:
+  name: zero_coefficient_cycle
+  label: "An unknown written with a coefficient of 0"
+  description: |
+    `a[0]` is `h + k·w`, with `k` a parameter, and `a[1]` is `w + 0·h + 1`.
+
+    `a[1]`'s coefficient of `h` is 0, but `a[1]` still reads `h`: an equation reads every variable
+    written in it, whatever its coefficient. So `a[1]` waits for `h` before it can give `w`, `a[0]`
+    waits for `w` before it can give `h`, and no round binds either: the contract is beyond profile at
+    L2. Writing `0·h` is not the same as leaving `h` out.
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [[$add, h, [$mul, k, w]], [$add, w, [$mul, 0, h], 1]]
+instances:
+  two: {k: 2}

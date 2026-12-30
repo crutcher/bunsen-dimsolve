@@ -1,12 +1,12 @@
-* [requirements](requirements/) - What inverting needs nonzero, by binding time
-* [undetermined](undetermined/) - What the accepted shapes never determine
-* [internal](internal/) - An instance that leaves only internal variables free
-* [boundary](boundary/) - A requirement checked though another operand has no value
-* [defines](defines/) - A constant zero factor
-* [quotients](quotients/) - The unknown in a divisor
-* [conditions](conditions/) - Determinacy conditions and vacuity together
-* [never](never/) - A quotient that must be the constant 0
-* [division_row](division_row/) - A division's equation not among the equations below L3
-* [partial_inversion](partial_inversion/) - An inversion's way down through a sum's partial results
-* [vacuous_numerator](vacuous_numerator/) - A zero quotient over a call-time numerator is not vacuous at instantiate
-* [bound](bound/) - Inversion gives a variable its value
+* [constant_zero_factor](constant_zero_factor/) - A factor of 0 never solves for its unknown
+* [undetermined_sum](undetermined_sum/) - Two unknowns seen only in their sum
+* [division_in_yield](division_in_yield/) - An unknown that only a yield reads
+* [determinacy_conditions](determinacy_conditions/) - Conditions that an instance must meet to solve
+* [unknown_divisor](unknown_divisor/) - An unknown in a divisor
+* [constant_zero_quotient](constant_zero_quotient/) - A quotient that must be 0
+* [vacuous_numerator](vacuous_numerator/) - A quotient that must be 0, over a numerator known at the call
+* [conditions_and_vacuity](conditions_and_vacuity/) - Two conditions on one factor, and what an instance reports
+* [internal_variable](internal_variable/) - An internal variable solved from a rule
+* [divisor_without_dividend](divisor_without_dividend/) - A divisor checked though its dividend has no value
+* [inverse_past_bound](inverse_past_bound/) - A solved value past the bound
+* [partial_inversion](partial_inversion/) - Partial results on the way to an unknown

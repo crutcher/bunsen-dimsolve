@@ -1,9 +1,13 @@
 contract:
   name: operator_words
-  label: The operator words are names
+  label: "Operator words used as names"
   description: |
-    The operator words are names: an operator is spelled with `$`, so `max` and
-    `div` are variables here and `abs` a sym, while `$max` is the operator.
+    The variables are named `max` and `div`, each read from a dim of `x`, and the sym `abs` is their
+    sum. `y` yields `[$max, max, div]`, the larger of the two, and `abs`.
+
+    An operator is always written with its `$`, so the words that name operators are free for a
+    contract's own names: `max` is a variable here, and `$max` the operator. A dim can be named for
+    what it is, without steering around the operators' names.
   for_some:
     max: {domain: int, ge: 1}
     div: {domain: int, ge: 1}

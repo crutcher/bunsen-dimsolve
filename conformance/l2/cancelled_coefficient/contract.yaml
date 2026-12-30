@@ -1,0 +1,14 @@
+name: cancelled_coefficient
+label: An unknown whose coefficient cancels
+description: |
+  `n` is read from `a[0]`, and `a[1]` is `(h + w) - w`.
+
+  `w` is written in `a[1]`, but its terms cancel: its coefficient is 0, so `a[1]` says nothing about
+  it. `a[1]` could fix `h` alone, and nothing fixes `w`: the contract is undetermined, with `w`
+  free.
+for_some:
+  n: {domain: int}
+  h: {domain: int}
+  w: {domain: int}
+accepts:
+  a: [n, [$sub, [$add, h, w], w]]

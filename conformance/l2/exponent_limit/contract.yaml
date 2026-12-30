@@ -1,0 +1,32 @@
+name: exponent_limit
+label: Powers past the exponent limit in a coefficient
+description: |
+  Three blocks, with `k` and `t` parameters. In `a`, `w`'s coefficients are `[$pow, k, 70]` and
+  `[$pow, k, 35]·[$pow, k, 35]`. In `b`, `q`'s coefficient is `[$pow, k, 71]`, and in `c`, `s`'s is
+  `t` to the power `[$pow, 9, 9]`.
+
+  52 is the exponent limit: the largest `n` with 2ⁿ within the bound. A power whose exponent is past
+  it is within the bound only where its base is 0, 1 or -1, so in a coefficient L2 takes it as its
+  base where the exponent is odd, and as its base squared where it is even, which is exact wherever
+  the power has a value. `[$pow, k, 70]` is `k²`, but `[$pow, k, 35]·[$pow, k, 35]` is `k⁷⁰`, since
+  each factor is within the limit, so `a`'s determinant, `k⁷⁰ - k²`, is 0 at every `k` where the
+  power has a value. `b`'s power is `k`, so `b` is singular at `k` = -1; and `c`'s is `t`, with no
+  need to work out 9⁹.
+
+  The instances `zero`, `one` and `minus_one` leave `h` and `w` free, and `minus_one` leaves `p`,
+  `q`, `r` and `s` free too. At `two`, `[$pow, k, 70]` is past the bound, and the instance is
+  refused.
+params:
+  k: {domain: int}
+  t: {domain: int}
+for_some:
+  h: {domain: rat}
+  w: {domain: rat}
+  p: {domain: rat}
+  q: {domain: rat}
+  r: {domain: rat}
+  s: {domain: rat}
+accepts:
+  a: [[$add, h, [$mul, [$pow, k, 70], w]], [$add, h, [$mul, [$mul, [$pow, k, 35], [$pow, k, 35]], w]]]
+  b: [[$add, p, [$mul, [$pow, k, 71], q]], [$sub, p, q]]
+  c: [[$add, r, [$mul, [$pow, t, [$pow, 9, 9]], s]], [$sub, r, s]]

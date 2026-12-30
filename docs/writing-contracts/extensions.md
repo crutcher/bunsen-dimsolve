@@ -28,9 +28,9 @@ An extension adds one solving technique to a level, for a kind of contract the l
 
 <Snippet case="hidden_product" at="L2">Without latent, the internal factors are beyond profile.</Snippet>
 
-<Snippet case="max_one" at="L4">With bounds, h ≥ 1 makes this just h.</Snippet>
+<Snippet case="redundant_max" at="L4">With bounds, h ≥ 1 makes this just h.</Snippet>
 
-<Snippet case="monomial" at="L5">h² = a[0] · a[1], then w = a[0] / h.</Snippet>
+<Snippet case="product_and_ratio" at="L5">h² = a[0] · a[1], then w = a[0] / h.</Snippet>
 
 </div>
 </div>

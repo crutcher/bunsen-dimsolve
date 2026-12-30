@@ -1,0 +1,18 @@
+name: membership_as_written
+label: A sealed product over a membership in an unlisted form, beyond profile
+description: |
+  `b` is an integer. `gh` is an internal integer above 0, `gw` an internal integer of at least 1,
+  and `tokens` their product. Shape `t` gives `b` and `tokens`.
+
+  A sealed product's existence condition is decided only for variables whose memberships are written
+  `{domain: int, ge: 1}` or `{domain: rat, gt: 0}`. `gh` is written `{domain: int, gt: 0}`, which
+  holds the same integers but is neither, so `tokens` is not decided, and the contract is beyond
+  profile at `tokens`. Write `ge: 1` for an integer of at least 1.
+for_some:
+  b: {domain: int}
+  gh: {domain: int, gt: 0, witness: internal}
+  gw: {domain: int, ge: 1, witness: internal}
+let:
+  tokens: [$mul, gh, gw]
+accepts:
+  t: [b, tokens]

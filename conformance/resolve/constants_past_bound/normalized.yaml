@@ -1,0 +1,25 @@
+contract:
+  name: constants_past_bound
+  label: "A constant past the bound is a problem, where forward evaluation reaches it"
+  description: |
+    The contract defines the sym `big` as 9 to the power 9⁹, `more` as `big` + 1, and `odd` as 5, declared at most
+    3, with a rule, `small`, that `big` < 10. Its shape `x` adds to `h` an `$if` that is 2⁶⁰ where 1 < 0. Its
+    yield `y` is 4503599627370496·2; an `$if` that is 2⁶⁰ where `h` > 1; and `h` + `odd`¹⁰⁰.
+
+    A value past the bound, 2⁵³ − 1, is a `bound` failure at its node, at the stage that computes it. A constant
+    term is computed at resolve, so it is a problem there, where its guards hold: `big`'s definition, and `y[0]`,
+    which is 2⁵³. `big` has no value, so `more` and `small`, which read it, are not checked. Under a false guard,
+    in `x[1]`, nothing is evaluated. Under a guard that reads `h`, in `y[1]`, the power is evaluated at each call,
+    and checked there. `odd` is outside its own membership, `operand_domain`, but a term that reads it is still
+    checked for its bound: 5¹⁰⁰, in `y[2]`, is past it.
+  for_some:
+    h: {domain: int, ge: 1}
+  let:
+    big: {be: [$pow, 9, [$pow, 9, 9]], domain: int}
+    more: [$add, big, 1]
+    odd: {be: 5, domain: int, le: 3}
+  rules: {small: [$lt, big, 10]}
+  accepts:
+    x: [h, [$add, h, [$if, [$lt, 1, 0], [$pow, 2, 60], 0]]]
+  yields:
+    y: [[$mul, 4503599627370496, 2], [$if, [$gt, h, 1], [$pow, 2, 60], 1], [$add, h, [$pow, odd, 100]]]

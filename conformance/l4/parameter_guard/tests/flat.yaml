@@ -1,0 +1,8 @@
+name: flat
+label: "Not run: a scale of 0 leaves h free"
+instance: flat
+given: {x: [5]}
+resolved:
+  instance: flat
+  shapes:
+    x: [5]

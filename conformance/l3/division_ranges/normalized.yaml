@@ -1,0 +1,22 @@
+contract:
+  name: division_ranges
+  label: "A quotient must be an integer, and a remainder below its divisor"
+  description: |
+    `h` and `g` are integers, and `r` is a rational. The rule `half` says that `h div 4` is `r`. Shape
+    `a` gives `2r` and `h mod 4`. Shape `c` gives the ceiling of `g/2`, then the remainder of `-(g/2)`
+    by 1, plus 1.
+
+    A quotient must be an integer, and a remainder must lie in `[0, divisor)`. Each is checked as soon
+    as it is bound, at the term that writes it, before anything reads it. `r` comes from `a[0]`, and
+    `half` then gives `h`'s quotient by 4: when `r` is not an integer, the call is rejected at the
+    `$div`. A ceiling is the negated quotient of the negated value by 1, so `[$ceil, [$ratio, g, 2]]`
+    and `[$mod, [$neg, [$ratio, g, 2]], 1]` are one division, and `c`'s two dims give its quotient and
+    its remainder.
+  for_some:
+    h: {domain: int}
+    r: {domain: rat}
+    g: {domain: int}
+  rules: {half: [$eq, [$div, h, 4], r]}
+  accepts:
+    a: [[$mul, 2, r], [$mod, h, 4]]
+    c: [[$ceil, [$ratio, g, 2]], [$add, [$mod, [$neg, [$ratio, g, 2]], 1], 1]]

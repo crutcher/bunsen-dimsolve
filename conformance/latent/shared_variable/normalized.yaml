@@ -1,0 +1,17 @@
+contract:
+  name: shared_variable
+  label: "Two sealed products that share a variable"
+  description: |
+    `gh`, `gw` and `gd` are internal integers of at least 1. `a` is `gh·gw`, `c` is `gh·gd`, and shape
+    `t` gives `a` and `c`.
+
+    Both are sealed products, and they share `gh`. Each also has a variable of its own, `gw` and `gd`,
+    so with `gh = 1` each takes any value its own variable gives: each requires only that it be at
+    least 1, whatever the other is.
+  for_some:
+    gh: {domain: int, ge: 1, witness: internal}
+    gw: {domain: int, ge: 1, witness: internal}
+    gd: {domain: int, ge: 1, witness: internal}
+  let: {a: [$mul, gh, gw], c: [$mul, gh, gd]}
+  accepts:
+    t: [a, c]

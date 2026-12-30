@@ -1,0 +1,17 @@
+name: block_past_bound
+label: A block's values and terms are held to the bound
+description: |
+  `a` is `[3·h - 2·w, 2·h - w]`, and `b` is `[(3·p - 2·p) - q, p + q]`: two blocks.
+
+  A block's solution is held to the bound as any value is, and so is each term of its equations,
+  computed once the block is solved. In `values_past_bound`, `a` gives `h` and `w` past the bound:
+  `bound` at each variable. In `terms_past_bound`, `b` gives `p` = 2⁵² and `q` = 2⁵² - 1, both
+  within the bound, but `3·p` and `2·p` are past it: `bound` at each term.
+for_some:
+  h: {domain: int}
+  w: {domain: int}
+  p: {domain: int}
+  q: {domain: int}
+accepts:
+  a: [[$sub, [$mul, 3, h], [$mul, 2, w]], [$sub, [$mul, 2, h], w]]
+  b: [[$sub, [$sub, [$mul, 3, p], [$mul, 2, p]], q], [$add, p, q]]

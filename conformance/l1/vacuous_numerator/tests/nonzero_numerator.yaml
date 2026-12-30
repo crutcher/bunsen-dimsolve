@@ -1,0 +1,12 @@
+name: nonzero_numerator
+label: "Rejected: n is 7, and (7 - 6)/h is never 0"
+instance: zero
+given: {m: [7]}
+resolved:
+  instance: zero
+  shapes:
+    m: [7]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "rules.r.$eq[0]", value: 0}

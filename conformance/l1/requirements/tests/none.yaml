@@ -1,8 +1,0 @@
-name: none
-label: none
-instance: free
-given: {a: [8, 6]}
-resolved:
-  instance: free
-  shapes:
-    a: [8, 6]

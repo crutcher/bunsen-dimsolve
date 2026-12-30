@@ -1,0 +1,13 @@
+name: nonzero_numerator
+label: "Accepted: n is 7, so only h = -1 fits"
+instance: zero
+given: {m: [7]}
+resolved:
+  instance: zero
+  shapes:
+    m: [7]
+expect:
+  outcome: accepted
+  witness: {h: -1, n: 7}
+  shapes:
+    m: [7]

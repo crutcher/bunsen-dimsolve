@@ -174,7 +174,7 @@ instances: {i: {t: 4}}
   });
 
   it("fails a nonzero over a call-time value as membership at the operand, and taints the unknown", () => {
-    // examples/inversion.yaml: s from [$mul, s, d], with d = 0.
+    // examples/inversion/: s from [$mul, s, d], with d = 0.
     const text = `
 contract:
   for_some: {d: {domain: int, ge: 0}, s: {domain: rat}}
@@ -231,7 +231,7 @@ contract:
   });
 
   it("fails a partial result past the bound on the way down at its operator, and the unknown has no value", () => {
-    // conformance/l1/partial-inversion.yaml: a[1]'s partial h + w is 5 + w; b[1]'s partial (-v) + g is 5 - v.
+    // conformance/l1/partial_inversion/: a[1]'s partial h + w is 5 + w; b[1]'s partial (-v) + g is 5 - v.
     const text = `
 contract:
   for_some: {h: {domain: int}, g: {domain: int}, w: {domain: int}, v: {domain: int}}
@@ -322,7 +322,7 @@ contract:
   });
 
   it("fails a divisor of 0 in a coefficient at the divisor, once, and taints the block's variables", () => {
-    // conformance/l2/repeated.yaml.
+    // conformance/l2/repeated_unknown.
     const text = `contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [[$add, d, 1], [$add, t, [$ratio, t, d]]]}, yields: {y: [[$mul, 3, t]]}}`;
     expect(run(instance2(text), { a: [1n, 4n] })).toEqual(["membership accepts.a[1].$add[1].$ratio[1] 0"]);
     expect(run(instance2(text), { a: [3n, 4n] })).toEqual(["d=2", "t=8/3"]);
@@ -461,7 +461,7 @@ describe("invoke at L3", () => {
   });
 
   it("checks a quotient bound by an equation against its range, at the first term that writes it", () => {
-    // conformance/l3/ranges.yaml: half binds the quotient of [$div, h, 4] as r, from a: [$mul, 2, r].
+    // conformance/l3/division_ranges/: half binds the quotient of [$div, h, 4] as r, from a: [$mul, 2, r].
     const text = `
 contract:
   for_some: {h: {domain: int}, r: {domain: rat}}
@@ -652,7 +652,7 @@ function run4(inst: ProcessInstance, shapes: Record<string, bigint[]>): string[]
   return [...run(inst, shapes), `forced ${forced}`, `inadmissible ${o.cases.inadmissible.join(" ")}`];
 }
 
-/** conformance/l4/undecided.yaml's contract: a split, then `h` two ways, by a power (L5) and by a product. */
+/** conformance/l4/undecided_case/'s contract: a split, then `h` two ways, by a power (L5) and by a product. */
 const UNDECIDED = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$add, c, 2]], [$pow, h, c], [$sub, [$mul, h, [$add, c, 4]], [$mul, 3, c]]]}}`;
 
 const ABS = (w: string) => `contract: {for_some: {w: ${w}}, accepts: {x: [[$abs, [$sub, w, 4]]]}, yields: {y: [w]}}`;
@@ -673,7 +673,7 @@ describe("invoke at L4", () => {
   });
 
   it("reports what every taken case reports, and leaves a case whose guard is false untaken, tainted or not", () => {
-    // conformance/l4/split.yaml: x₀ = 0 fails the dims' membership; the second case's guard, [$lt, 0, 0], is false.
+    // conformance/l4/abs_split/: x₀ = 0 fails the dims' membership; the second case's guard, [$lt, 0, 0], is false.
     const inst = instance4(ABS("{domain: int, ge: 1, le: 6}"));
     expect(run4(inst, { x: [0n] })).toEqual(["membership accepts.x[0] 0"]);
     // w = 9 and w = -1 both fail: nothing is forced, and w has a clean value in no case.
@@ -681,7 +681,7 @@ describe("invoke at L4", () => {
   });
 
   it("reports a false guard as rule at its piecewise term, once, when no case is taken", () => {
-    // conformance/l4/guards.yaml: k = -2, so n = -2 where [$ge, n, 0], and n = 2 where [$lt, n, 0].
+    // conformance/l4/abs_in_rule/: k = -2, so n = -2 where [$ge, n, 0], and n = 2 where [$lt, n, 0].
     const text = `contract: {for_some: {k: {domain: int}, n: {domain: int}}, rules: {r: [$eq, k, [$abs, n]]}, accepts: {x: [[$add, k, 5]]}}`;
     const inst = instance4(text);
     expect(run4(inst, { x: [3n] })).toEqual(["rule rules.r.$eq[1]"]);
@@ -691,7 +691,7 @@ describe("invoke at L4", () => {
   });
 
   it("forces each public variable with one clean value in the taken cases, and taints nothing by a rule", () => {
-    // conformance/examples/piecewise.yaml's long: w = 21 fails narrow, a rule, and w = -13 its membership.
+    // conformance/examples/piecewise's too_wide: w = 21 fails narrow, a rule, and w = -13 its membership.
     const text = `
 contract:
   for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
@@ -709,12 +709,12 @@ contract:
     expect(run4(inst, { a: [4n, 2n] })).toEqual(["determinacy accepts.a[1]"]);
     // h = 6 or 2, and w = 9 alone: they part at a[0].
     expect(run4(inst, { a: [2n, 5n] })).toEqual(["determinacy accepts.a[0]"]);
-    // conformance/docs/two-abs.yaml.
+    // conformance/docs/two_abs/.
     expect(run4(inst, { a: [4n, 5n] })).toEqual(["h=8", "w=9"]);
   });
 
   it("drops each case whose guard over parameters is false, and runs only the cases left", () => {
-    // conformance/l4/parameters.yaml.
+    // conformance/l4/parameter_guard/.
     const text = `
 contract:
   params: {pad: {domain: int, ge: 0}, s: {domain: int}}
@@ -729,7 +729,8 @@ instances: {i: {pad: 0, s: 1}}
   });
 
   it("accepts a case that holds only when every other is refuted, and rejects where another is undecided", () => {
-    // conformance/l4/undecided.yaml: at L4, h is inverted from x₂ through the factor c + 4, and at L5 from the power.
+    // conformance/l4/undecided_case/: at L4, h is inverted from x₂ through the factor c + 4, and at L5 from the
+    // power.
     for (const inst of [instance4(UNDECIDED), instance5(UNDECIDED)]) {
       // c = 0 or c = -4: at L4 the factor is 0 where c = -4, and at L5 the exponent where c = 0. Both are solutions.
       expect(run4(inst, { x: [2n, 1n, 12n] })).toEqual(["determinacy accepts.x[0]"]);
@@ -754,7 +755,8 @@ instances: {i: {pad: 0, s: 1}}
     const nonzero = `contract: {for_some: {c: {domain: int}, h: {domain: rat, gt: 0}}, accepts: {x: [[$abs, c], [$add, [$ratio, 6, h], [$mul, -1, c], 1], [$mul, 2, [$add, h, c]]]}}`;
     // c = 2 or c = -2: where c = -2, 6 / h must be 0, which no h gives.
     expect(run4(instance4(nonzero), { x: [2n, 3n, 7n] })).toEqual(["c=2", "h=3/2"]);
-    // conformance/l4/undecided-zero.yaml: c = 1 or c = -1; where c = 1, (c - 1) / h must be 0, and is, for every h.
+    // conformance/l4/undecided_zero_quotient/: c = 1 or c = -1; where c = 1, (c - 1) / h must be 0, and is, for
+    // every h.
     const zero = `contract: {for_some: {c: {domain: int}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, c], [$add, [$ratio, [$add, c, -1], h], [$mul, -1, c], 2], [$pow, h, c]]}}`;
     for (const inst of [instance4(zero), instance5(zero)]) {
       expect(run4(inst, { x: [1n, 1n, 1n] })).toEqual(["determinacy accepts.x[0]"]);
@@ -771,7 +773,7 @@ instances: {i: {pad: 0, s: 1}}
   });
 
   it("leaves a variable with no clean value in an undecided case neither forced nor inadmissible", () => {
-    // conformance/l4/undecided-none.yaml: w = 7 leaves h's factor w - 7 at 0, undecided; w = 1 gives h = -1, refuted.
+    // conformance/l4/undecided_none_holds/: w = 7 leaves h's factor w - 7 at 0, undecided; w = 1 gives h = -1, refuted.
     const text = `contract: {for_some: {w: {domain: int, ge: 1}, h: {domain: int, ge: 1}}, accepts: {x: [[$abs, [$sub, w, 4]], [$mul, h, [$sub, w, 7]]]}}`;
     expect(run4(instance4(text), { x: [3n, 6n] })).toEqual(["cases accepts.x[0]", "forced ", "inadmissible "]);
   });
@@ -876,7 +878,7 @@ function instance5(text: string, params: Record<string, bigint> = {}): ProcessIn
 
 describe("invoke at L5", () => {
   it("solves by a root and a log, and fails as inverse at the power where there is no exact one (spec/levels.md, L5)", () => {
-    // conformance/examples/powers.yaml.
+    // conformance/examples/powers/.
     const inst = instance5(
       "contract: {for_some: {h: {domain: int, ge: 1}, n: {domain: int}}, accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}}",
     );
@@ -887,7 +889,7 @@ describe("invoke at L5", () => {
   });
 
   it("takes an even root's sign from the base's membership, and a reciprocal's root for a negative exponent", () => {
-    // conformance/l5/roots.yaml.
+    // conformance/l5/roots/.
     const text = `
 contract:
   for_some:
@@ -911,7 +913,7 @@ contract:
   });
 
   it("checks a requirement read at the call, as membership at its operand, and stops the way there", () => {
-    // conformance/l5/call.yaml.
+    // conformance/l5/call_time_powers/.
     const text = `contract: {for_some: {k: {domain: int}, c: {domain: int}, w: {domain: int}, n: {domain: int}}, accepts: {x: [k, c, [$pow, w, k], [$pow, c, n]]}}`;
     const inst = instance5(text);
     expect(run(inst, { x: [3n, 2n, 8n, 16n] })).toEqual(["k=3", "c=2", "w=2", "n=4"]);

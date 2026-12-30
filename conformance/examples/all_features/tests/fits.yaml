@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: b = 2, h_win = 4, c = 16, and every yield computed"
 instance: base
 given: {x: [2, 130, 130, 16], t: [2, 12, 16]}
 resolved:

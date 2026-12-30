@@ -1,0 +1,11 @@
+name: partial_past_bound
+label: "Rejected: h + w would be 5 + (2⁵³ - 1), past the bound"
+given: {a: [9007199254740991, 5], b: [9007199254740991, 5]}
+resolved:
+  shapes:
+    a: [9007199254740991, 5]
+    b: [9007199254740991, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: "accepts.a[1]"}

@@ -1,0 +1,8 @@
+name: unrun
+label: "Not run: its instance, `zero`, is refused"
+instance: zero
+given: {a: [6, 3]}
+resolved:
+  instance: zero
+  shapes:
+    a: [6, 3]

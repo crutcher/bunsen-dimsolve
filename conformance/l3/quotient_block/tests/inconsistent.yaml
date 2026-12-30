@@ -1,0 +1,10 @@
+name: inconsistent
+label: "Rejected: a[1] must be 2 + 9, which is 11, not 12"
+given: {a: [20, 12, 1]}
+resolved:
+  shapes:
+    a: [20, 12, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.a[1]", value: 11}

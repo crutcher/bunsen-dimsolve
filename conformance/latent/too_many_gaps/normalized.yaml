@@ -1,0 +1,15 @@
+contract:
+  name: too_many_gaps
+  label: "A sealed sum with too many gaps, beyond profile"
+  description: |
+    `h` and `w` are internal integers of at least 1, `s` is `13h + 17w`, and shape `t` gives `s`.
+
+    `s` has a least value, 30, and misses 96 values above it before it takes every integer. Its
+    existence condition would have to list them, and `latent` lists at most 64, so the contract is
+    beyond profile, at `s`.
+  for_some:
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, ge: 1, witness: internal}
+  let: {s: [$add, [$mul, 13, h], [$mul, 17, w]]}
+  accepts:
+    t: [s]

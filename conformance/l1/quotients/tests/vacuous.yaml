@@ -1,9 +1,0 @@
-name: vacuous
-label: vacuous
-instance: zero
-given: {a: [6], b: [3]}
-resolved:
-  instance: zero
-  shapes:
-    a: [6]
-    b: [3]

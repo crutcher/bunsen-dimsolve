@@ -1,0 +1,14 @@
+name: no_roots
+label: "Rejected: 15 is no square, and 0 has no reciprocal"
+description: |
+  `s² = 15` has no rational root, and `r⁻² = 0` has none either, since 0 has no reciprocal. Each
+  fails as `inverse` at its power.
+given: {x: [10, 15, 2, 1, 4]}
+resolved:
+  shapes:
+    x: [10, 15, 2, 1, 4]
+expect:
+  outcome: rejected
+  failures:
+    - {check: inverse, at: "accepts.x[1]", value: 15}
+    - {check: inverse, at: "accepts.x[3].$add[0]", value: 0}

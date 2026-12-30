@@ -1,0 +1,31 @@
+contract:
+  name: parameter_domain
+  label: "An instance's values, checked in a fixed order until one fails"
+  description: |
+    The contract has three parameters, `tile`, at least 1, `pad`, at least 0, and `k`; a rule, `fits`, that `tile`
+    is 4·(`pad` + 1); and a declared requirement, `whole`, that `tile`/8 is an integer. Its shape `a` reads `h`,
+    and checks `h`/`k`, so `k` must not be 0: an implied rule.
+
+    Together, these are the parameter domain, which an instance's values must be in. They are checked in a fixed
+    order: the parameters' memberships, by name; the rules, by name; the declared requirements, by name; then the
+    implied rules, by path. The first check that fails refuses the instance, and is the one reported, so every
+    implementation gives the same refusal. `negative` breaks `pad`'s membership and `tile`'s, and `pad` comes
+    first by name. `crowded` breaks `fits`, which comes before `k`'s implied rule. `ragged` breaks `whole`: 12/8
+    is 3/2. `zero` breaks only the implied rule. `base` is instantiated.
+  params:
+    tile: {domain: int, ge: 1}
+    pad: {domain: int, ge: 0}
+    k: {domain: int}
+  for_some:
+    h: {domain: rat}
+  rules: {fits: [$eq, tile, [$mul, 4, [$add, pad, 1]]]}
+  requires:
+    whole: {term: [$ratio, tile, 8], domain: int}
+  accepts:
+    a: [h, [$ratio, h, k]]
+instances:
+  base: {tile: 8, pad: 1, k: 2}
+  negative: {tile: 0, pad: -1, k: 2}
+  crowded: {tile: 4, pad: 1, k: 0}
+  ragged: {tile: 12, pad: 2, k: 2}
+  zero: {tile: 8, pad: 1, k: 0}

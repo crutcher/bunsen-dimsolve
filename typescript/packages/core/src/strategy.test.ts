@@ -250,7 +250,7 @@ describe("every strategy agrees", () => {
   }, 600000);
 });
 
-/** conformance/l4/undecided.yaml: at L4 `h` is inverted through the factor `c + 4`, and at L5 from the power. */
+/** conformance/l4/undecided_case/: at L4 `h` is inverted through the factor `c + 4`, and at L5 from the power. */
 const UNDECIDED = `
 contract:
   for_some: {c: {domain: int}, h: {domain: int, ge: 1}}

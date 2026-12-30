@@ -1,10 +1,12 @@
 name: cancelled_divisor
-label: A divisor inside terms that cancel is still checked
+label: A divisor in terms that cancel is still checked
 description: |
-  A divisor inside terms that cancel is still checked. In a₀, the coefficient
-  of h is 1 + 1/d - 1/d, which is 1, but the terms [$ratio, h, d] take their values
-  forward, so each divisor's requirement is a call requirement: in zero, d is
-  0 and fails it, and h and w are tainted. two is accepted.
+  `d` is solved from `m[0] = d + 1`. `a[0]` is `h + w + (h/d - h/d)`, and `a[1]` is `h - w`.
+
+  `h/d - h/d` cancels, so `h`'s coefficient in `a[0]` is 1, and the block in `h` and `w` doesn't
+  depend on `d`. But each `h/d` is still a division, computed once the block is solved, and `d` must
+  not be 0 in either: where `d` is 0, both fail, and `h` and `w` have no values. A term is checked
+  as written, even where it cancels.
 for_some:
   d: {domain: int}
   h: {domain: rat}

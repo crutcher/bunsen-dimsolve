@@ -1,0 +1,17 @@
+name: constant_zero_quotient
+label: A quotient that must be 0
+description: |
+  `n` is read from `a[0]`. The rule `r` says `6/q = 0`.
+
+  `6/q` is never 0, so `r` can't hold, whatever `q` is, and never solves for it. Nothing else does:
+  `q` is left unbound, with a rule that reads it, so the contract is beyond profile at L1, not
+  undetermined.
+
+  `q` is marked public: named in no dim, it would be internal.
+for_some:
+  n: {domain: int}
+  q: {domain: rat, witness: public}
+rules:
+  r: [$eq, [$ratio, 6, q], 0]
+accepts:
+  a: [n]

@@ -1,0 +1,11 @@
+name: logs_of_one
+label: "Accepted: 1 is the power 0 of any base, so n and m are 0"
+given: {x: [1, 1, 3]}
+resolved:
+  shapes:
+    x: [1, 1, 3]
+expect:
+  outcome: accepted
+  witness: {k: 0, m: 0, n: 0}
+  shapes:
+    x: [1, 1, 3]

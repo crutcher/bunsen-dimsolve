@@ -1,0 +1,23 @@
+name: malformed_terms
+label: "Every term of an expression is checked, inside a term with a problem too"
+description: |
+  The contract's shape `x` has nine dims, each a malformed expression, and it declares a variable named `$b`.
+
+  Read checks each term of an expression, and each argument is a position of its own:
+
+  - `x[0]`: an `$add` of a `$neg` with two arguments, `arity`, and the bool `true`, `reserved_name`;
+  - `x[1]`: a `$neg` with two arguments, one of them `true`: both problems, since the arguments of a term with
+    the wrong number of them are checked too;
+  - `x[2]`, `x[3]`, `x[4]`, `x[6]` and `x[7]`: a list headed by no operator: by the name `foo`, by nothing, by a
+    list, by `$foo`, which is no operator, and by `add`, a name and not `$add`. Each is `syntax`, and nothing
+    inside it is checked;
+  - `x[5]`: the operator `$neg` where a value goes, `syntax`;
+  - `x[8]`: a map, `wrong_kind`; a float, `syntax`; and expression text in a string, `"($add a b)"`, `syntax`.
+
+  A name never holds a `$`, so the variable `$b` is `syntax` too.
+for_some:
+  a: {domain: int, ge: 1}
+  $b: {domain: int}
+accepts:
+  x: [[$add, [$neg, a, a], true], [$neg, a, true], [foo, $x], [], [[$neg, a], true], [$add, a, $neg],
+      [$foo, a], [add, a, a], [$add, {b: 1}, 1.5, "($add a b)"]]

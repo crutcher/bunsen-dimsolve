@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: stride 2 takes 16 to 32"
 instance: doubling
 given: {x: [1, 8, 16, 16], weight: [8, 4, 3, 3]}
 resolved:

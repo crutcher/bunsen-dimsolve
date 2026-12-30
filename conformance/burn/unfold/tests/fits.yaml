@@ -1,5 +1,5 @@
 name: fits
-label: 4 windows
+label: "Accepted: 10 elements give 4 windows of 4, 2 apart"
 instance: window
 given: {x: [3, 10]}
 resolved:

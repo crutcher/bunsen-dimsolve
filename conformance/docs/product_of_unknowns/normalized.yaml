@@ -1,0 +1,14 @@
+contract:
+  name: product_of_unknowns
+  label: "A product of two unknowns, with nothing to pin either"
+  description: |
+    The contract accepts `a: [h * w]`: an area, and neither of its sides.
+
+    One number can't give two unknowns: 12 is 3 by 4, 2 by 6, 1 by 12, and more. The contract is
+    undetermined, with `h` and `w` free, at L1 and at every level above it. To solve it, observe one
+    side too, as `known_factor` does, or make the factors internal, as `hidden_product` does.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$mul, h, w]]

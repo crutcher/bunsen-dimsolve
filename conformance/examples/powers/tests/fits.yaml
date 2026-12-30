@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: 9 is 3^2 and 8 is 2^3, so h = 3 and n = 3"
+given: {a: [9, 8]}
+resolved:
+  shapes:
+    a: [9, 8]
+expect:
+  outcome: accepted
+  witness: {h: 3, n: 3}
+  shapes:
+    a: [9, 8]

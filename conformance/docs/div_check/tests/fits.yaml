@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: 101 holds 3 whole blocks of 32"
 given: {a: [101, 3]}
 resolved:
   shapes:

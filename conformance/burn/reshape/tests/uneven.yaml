@@ -1,5 +1,5 @@
 name: uneven
-label: 5 elements don't split into 6 rows
+label: "Rejected: 5 elements don't split into 6 rows"
 instance: rows
 given: {x: [1, 5, 1]}
 resolved:

@@ -1,0 +1,16 @@
+contract:
+  name: division_in_yield
+  label: "An unknown that only a yield reads"
+  description: |
+    `n` is read from `a[0]`. `h` occurs only in the yield `y`, as `[$div, h, 32]`.
+
+    A yield is computed once the variables are solved, and is never solved from, so nothing determines
+    `h`: the contract is undetermined, with `h` free. The case is pinned at L1 and L2, where a
+    division is only evaluated forward, and adds no equation of its own that could reach `h`.
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+  accepts:
+    a: [n]
+  yields:
+    y: [[$div, h, 32]]

@@ -1,0 +1,11 @@
+name: cols_and_mix
+label: "Rejected: cols of 3 make w 11/3, and mix is even"
+given: {x: [7, 3, 8]}
+resolved:
+  shapes:
+    x: [7, 3, 8]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.w, value: "11/3"}
+    - {check: membership, at: let.mix, value: 8}

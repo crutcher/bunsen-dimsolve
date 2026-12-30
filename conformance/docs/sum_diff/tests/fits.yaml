@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: h = 5 and w = 2"
 given: {a: [7, 3]}
 resolved:
   shapes:

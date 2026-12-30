@@ -1,0 +1,14 @@
+contract:
+  name: exact_log
+  label: "A power of 2, undone by an exact log"
+  description: |
+    The contract accepts `a: [2^h, w]`.
+
+    L5 inverts a power with the unknown in its exponent by an exact log: `h` is the integer with
+    `2^h = a[0]`. A base that is positive and not 1 gives at most one such integer. The exponent must
+    be an integer, which `h`'s membership already says.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    a: [[$pow, 2, h], w]

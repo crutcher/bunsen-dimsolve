@@ -1,0 +1,29 @@
+name: no_case_holds
+label: "Rejected: no case holds, and the cases taken part at the abs"
+description: |
+  `x[0] = 3`. The `$if`'s then piece gives `w = -97`, which fails `w > 10`: not taken. The `$abs`
+  gives `w = 7` and `w = 1`, both taken, and both outside 8 to 9. The cases taken share the `$if`'s
+  else piece and part at the `$abs`, so the failure is there, and `w` is inadmissible.
+given: {x: [3]}
+resolved:
+  shapes:
+    x: [3]
+expect:
+  outcome: rejected
+  failures:
+    - {check: cases, at: "accepts.x[0].$if[2]"}
+  forced: {}
+  inadmissible: [w]
+  x_cases:
+    - when: [[$gt, w, 10]]
+      taken: false
+      failures:
+        - {check: membership, at: for_some.w, value: -97}
+    - when: [[$le, w, 10], [$ge, [$sub, w, 4], 0]]
+      taken: true
+      failures:
+        - {check: membership, at: for_some.w, value: 7}
+    - when: [[$le, w, 10], [$lt, [$sub, w, 4], 0]]
+      taken: true
+      failures:
+        - {check: membership, at: for_some.w, value: 1}

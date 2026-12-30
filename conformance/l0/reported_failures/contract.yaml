@@ -1,0 +1,17 @@
+name: reported_failures
+label: The failures a rejection reports
+description: |
+  `b` is an integer of at least 2, read from `x[0]`, and `c` an even integer, read from `x[1]`.
+  `x[2]` must be `b + 1`, and `y` yields `b - 1`.
+
+  A rejection reports each failure that reads only values that passed their own checks, and none
+  that follows from another. Where `b` fails its membership, `x[2]` and `y[0]` read `b`, so their
+  failures would only repeat `b`'s, and are not reported. `c` reads nothing that failed, so its
+  failure is reported beside `b`'s. The failures are listed by path, then by check.
+for_some:
+  b: {domain: int, ge: 2}
+  c: {domain: int, mod: 2}
+accepts:
+  x: [b, c, [$add, b, 1]]
+yields:
+  y: [[$sub, b, 1]]

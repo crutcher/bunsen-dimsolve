@@ -1,0 +1,14 @@
+name: two_solutions
+label: "Rejected: c = 0, h = 3 and c = -4, h = 1 both satisfy the contract"
+description: |
+  At L4, `c = -4` makes the factor `c + 4` zero; at L5, `c = 0` makes the exponent zero. At each
+  level one case holds and the other is undecided, so each rejects the call with `determinacy` at
+  the `$abs`.
+given: {x: [2, 1, 12]}
+resolved:
+  shapes:
+    x: [2, 1, 12]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[0]"}

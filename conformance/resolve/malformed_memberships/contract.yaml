@@ -1,0 +1,27 @@
+name: malformed_memberships
+label: "Memberships that break their rules: classes, bounds, residues and words"
+description: |
+  The contract's parameters each write a membership wrong, and so does its variable `g`. `p`'s `domain` is
+  `real`, which is no class; `q` has a `mod` on a rational; `r` has both `gt` and `ge`; `s` has a `rem` with no
+  `mod`; `t` has a `rem` of 4 with a `mod` of 4; `u` has a `ge` beside `int_ge_1`, which sets one already; `v`
+  has a `witness`, which only a variable takes; `g` has a `witness` of `hidden`; `w` has an `ne` list of one
+  number; and `x` has an `ne` list out of order.
+
+  Each is YAML of the right kind, so read accepts it, and resolve reports each as `membership_form`, at the key
+  that breaks the rule. One excluded value is written as a number, `ne: 3`, and several as a list in increasing
+  order, `ne: [2, 3]`.
+params:
+  p: {domain: real}
+  q: {domain: rat, mod: 2}
+  r: {domain: int, gt: 0, ge: 1}
+  s: {domain: int, rem: 1}
+  t: {domain: int, mod: 4, rem: 4}
+  u: {domain: int_ge_1, ge: 2}
+  v: {domain: int, witness: internal}
+  w: {domain: int, ne: [3]}
+  x: {domain: int, ne: [3, 2]}
+for_some:
+  h: {domain: int}
+  g: {domain: int, witness: hidden}
+accepts:
+  a: [[$add, h, g, p, q, r, s, t, u, v, w, x]]

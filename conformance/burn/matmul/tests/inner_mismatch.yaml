@@ -1,0 +1,11 @@
+name: inner_mismatch
+label: "Rejected: `b`'s inner dim is 7, and `a`'s is 3"
+given: {a: [4, 2, 3], b: [4, 7, 5]}
+resolved:
+  shapes:
+    a: [4, 2, 3]
+    b: [4, 7, 5]
+expect:
+  outcome: rejected
+  failures:
+    - {check: equality, at: "accepts.b[1]", value: 3}

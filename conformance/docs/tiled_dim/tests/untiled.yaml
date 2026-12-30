@@ -1,0 +1,12 @@
+name: untiled
+label: "Rejected: 15 gives h = 13/4, not a whole number of tiles"
+instance: t4
+given: {a: [15]}
+resolved:
+  instance: t4
+  shapes:
+    a: [15]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "13/4"}

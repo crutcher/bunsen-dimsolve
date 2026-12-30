@@ -1,0 +1,16 @@
+name: shared_factor
+label: A sealed sum whose coefficients share a factor
+description: |
+  `p` is an internal integer of at least 1, and `q` an internal integer above 0. `s` is
+  `4p + 6q + 1`, and shape `t` gives `s`.
+
+  Both coefficients are even, so `s` is odd. `q` is an integer above 0, so its least value is 1, as
+  `p`'s is, and with both at 1, `s` is 11. Above that, `s` rises by sums of 4s and 6s, which give
+  every even number but 2, so `s` takes every odd integer from 11 up but 13, and requires just that.
+for_some:
+  p: {domain: int, ge: 1, witness: internal}
+  q: {domain: int, gt: 0, witness: internal}
+let:
+  s: [$add, [$mul, 4, p], [$mul, 6, q], 1]
+accepts:
+  t: [s]

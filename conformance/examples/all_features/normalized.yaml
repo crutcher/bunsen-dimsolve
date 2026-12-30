@@ -1,11 +1,20 @@
 contract:
   name: all_features
-  label: Every feature of spec/format.md in one case
+  label: "Every feature of the case format, in one contract"
   description: |
-    Every feature of spec/format.md in one case: a padded, tiled feature map
-    `x`, with a token sequence `t` over internal groups. It yields a pooled,
-    rescaled pyramid `y`, and a shifted token map `z`. Its result under
-    L5 + latent is all-features.L5-latent.result.yaml.
+    The contract describes a padded, tiled feature map `x`, with a batch `b`, `h_win` by `w_win` tiles
+    and channels `c`, beside a token sequence `t` over a grid of internal unknowns `gh` by `gw`. It
+    yields a pooled, rescaled pyramid `y`, and a shifted token map `z`.
+
+    It uses every part of a contract at least once: parameters with bounds, a residue class and
+    rational values; public and internal variables; ordered syms, some with declared memberships;
+    rules over variables, which are checked at each call, and over parameters alone, which join the
+    signature and are checked for each instance; a declared requirement under a guard; and operators
+    from every level. Its internal factors `gh` and `gw` are sealed by their product, which needs the
+    `latent` extension, and the case is pinned at L5 with `latent`.
+
+    The instances `base` and `sparse` are instantiated. `odd_tile`, `tight` and `far` are each
+    refused, by `tile`'s residue class, the rule `pad_fits`, and `offset`'s bound.
   params:
     tile: {domain: int, ge: 2, mod: 2}
     pad: {domain: int, ge: 0, lt: 4}

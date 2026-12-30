@@ -1,11 +1,15 @@
 contract:
   name: guarded_division
-  label: A division under an if
+  label: "A division under an if is checked only where it is reached"
   description: |
-    A division under an if: its divisor's requirement is checked only where
-    forward evaluation reaches the division. In y, the guard reads h, so the
-    requirement waits for the call; in z, it reads only u, a parameter, so
-    instantiate checks it.
+    `t` and `u` are integer parameters, and `h` is an integer, read from shape `x`. The yield `y` is
+    `h div t` where `h > 3`, and 1 otherwise, then `h mod t` where `h > 5`, and 1 otherwise. The yield
+    `z` is `h div t` where `u > 1`, and 1 otherwise.
+
+    A divisor must be positive, but only where the division is evaluated. In `y`, the guards read `h`,
+    so `t > 0` waits for the call, and fails only for an `h` that reaches a division. In `z`, the
+    guard reads only `u`, a parameter, so each instance checks it: `zero_taken`, with `u = 2` and
+    `t = 0`, is refused, and `zero`, with `u = 0`, is instantiated.
   params:
     t: {domain: int}
     u: {domain: int}

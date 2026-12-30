@@ -1,0 +1,11 @@
+name: fits
+label: "Accepted: n is 3, m is -2, and k is 2"
+given: {x: [8, 4, 27]}
+resolved:
+  shapes:
+    x: [8, 4, 27]
+expect:
+  outcome: accepted
+  witness: {k: 2, m: -2, n: 3}
+  shapes:
+    x: [8, 4, 27]

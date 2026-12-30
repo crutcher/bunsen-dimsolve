@@ -1,0 +1,15 @@
+contract:
+  name: undecided_zero_quotient
+  label: "Zero over zero leaves a case undecided"
+  description: |
+    `c` is an integer, and `h` an integer of at least 1. Shape `x` gives `|c|`, then
+    `(c - 1)/h - c + 2`, then `h` to the power `c`.
+
+    `h` is solved from `x[1]`, at L4 and at L5 alike. Where the quotient `(c - 1)/h` must be 0, a
+    nonzero numerator refutes the case, since no `h` gives 0; but a numerator of 0 gives 0 for every
+    `h`, so the case is undecided.
+  for_some:
+    c: {domain: int}
+    h: {domain: int, ge: 1}
+  accepts:
+    x: [[$abs, c], [$add, [$ratio, [$add, c, -1], h], [$mul, -1, c], 2], [$pow, h, c]]

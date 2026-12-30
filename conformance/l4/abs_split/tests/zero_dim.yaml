@@ -1,0 +1,13 @@
+name: zero_dim
+label: "Rejected: a dim of 0, in the one case taken"
+description: |
+  With `x[0] = 0`, the second case's guard, `0 < 0`, is false, so only the first case is taken, and
+  it fails on the dim itself: a dim is at least 1.
+given: {x: [0]}
+resolved:
+  shapes:
+    x: [0]
+expect:
+  outcome: rejected
+  failures:                                   # the first case alone is taken; w reads x₀, and is tainted
+    - {check: membership, at: "accepts.x[0]", value: 0}

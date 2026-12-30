@@ -1,10 +1,12 @@
 contract:
   name: constant_determinant
-  label: A determinant that is a constant
+  label: "A block that is never singular"
   description: |
-    A block whose coefficients read a parameter, k, but whose determinant,
-    (k + 1) - k = 1, is a nonzero constant: it publishes no block condition,
-    and every instance is determined.
+    `a` is `[h + k·w, h + (k + 1)·w]`, with `k` a parameter.
+
+    A block's coefficients may read parameters, and where they make the block singular, it can't be
+    solved. Here the determinant, `(k + 1) - k`, is 1 whatever `k` is, so the block is never singular,
+    and the contract puts no condition on the instance.
   params:
     k: {domain: int}
   for_some:

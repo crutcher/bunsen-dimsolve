@@ -1,0 +1,10 @@
+name: gap
+label: "Rejected: 13 is the one odd value missed"
+given: {t: [13]}
+resolved:
+  shapes:
+    t: [13]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: let.s, value: 13}

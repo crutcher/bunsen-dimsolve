@@ -1,0 +1,20 @@
+contract:
+  name: affine_nodes
+  label: "Affine nodes over internal variables, solved or sealed"
+  description: |
+    `h`, `w`, `p` and `q` are internal integers: `h` at least 1, `w` at most 4, `p` with no bounds,
+    and `q` from 1 to 3. Shape `x` gives `rows`, `2h + 1`; `cols`, `14 - 3w`; and `mix`,
+    `2p + 6q + 1`.
+
+    `rows` and `cols` each read one variable once, so `h` and `w` are solved from them, by inversion,
+    and checked like any variable. `mix` reads two, which nothing solves, so `x[2]` seals it. `p` has
+    no bounds, and 2 divides 6, so `2p` alone reaches every even number, whatever `q` is: `mix` takes
+    every odd integer, and requires just that.
+  for_some:
+    h: {domain: int, ge: 1, witness: internal}
+    w: {domain: int, le: 4, witness: internal}
+    p: {domain: int, witness: internal}
+    q: {domain: int, ge: 1, le: 3, witness: internal}
+  let: {rows: [$add, [$mul, 2, h], 1], cols: [$sub, 14, [$mul, 3, w]], mix: [$add, [$mul, 2, p], [$mul, 6, q], 1]}
+  accepts:
+    x: [rows, cols, mix]

@@ -1,0 +1,19 @@
+contract:
+  name: max_of_unknowns
+  label: "A max of two unknowns: beyond profile below L4, undetermined at L4"
+  description: |
+    The contract's one dim is the `$max` of two variables, `h` and `w`, each at least 1.
+
+    Below L4, the solver never splits a `$max`, so no round can read `h` or `w` from the dim: the solve is stuck
+    on a term above its level, and the contract is beyond profile at L1, needing L4. That is decided before the
+    solver asks which variables the shapes leave free, so L1 doesn't call the contract undetermined: a level that
+    can't solve through a term can't tell what it would leave. At L4, which can split the `$max`, the one dim
+    still reads two unknowns, and can't determine both: the contract is undetermined, with `h` and `w` free.
+
+    For an author, beyond profile says that a higher level might solve the contract; undetermined says that no
+    level will, since the shapes don't pin the variables.
+  for_some:
+    h: {domain: int, ge: 1}
+    w: {domain: int, ge: 1}
+  accepts:
+    x: [[$max, h, w]]

@@ -1,0 +1,14 @@
+name: two_divisions
+label: "Two divisions of one variable: the second checks the first"
+description: |
+  `h` is an integer. Shape `a` gives the quotient and the remainder of `h` by 4, then those of
+  `h + 1` by 4.
+
+  Every dim gives a quotient or a remainder. The first division then gives `h`, from
+  `h = 4·quotient + remainder`. The second division's equation, `h + 1 = 4·quotient + remainder`,
+  has nothing left to solve, so it is a check: when the two divisions disagree, the call is rejected
+  there, with the value of `h + 1`.
+for_some:
+  h: {domain: int}
+accepts:
+  a: [[$div, h, 4], [$mod, h, 4], [$div, [$add, h, 1], 4], [$mod, [$add, h, 1], 4]]

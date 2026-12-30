@@ -1,0 +1,16 @@
+contract:
+  name: divisor_without_dividend
+  label: "A divisor checked though its dividend has no value"
+  description: |
+    `d` is solved from `a[0] = d + 1`, and `h` from `a[1] = h/d + 1`. The rule `r` says `d = h/d - 1`.
+
+    Solving `h` from `a[1]` multiplies by `d`, which must not be 0. Where `d` is 0, that fails, and
+    `h` has no value. The rule's `h/d` reads `h`, but its divisor, `d`, has a value of its own, so its
+    check runs and fails too: a check runs once its own operand is known, and both failures are
+    reported.
+  for_some:
+    d: {domain: rat}
+    h: {domain: rat}
+  rules: {r: [$eq, d, [$sub, [$ratio, h, d], 1]]}
+  accepts:
+    a: [[$add, d, 1], [$add, [$ratio, h, d], 1]]

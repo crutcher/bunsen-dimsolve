@@ -1,0 +1,14 @@
+name: fits
+label: "Accepted: an input of 32 gives an output of 16"
+instance: k3
+given: {x: [32]}
+resolved:
+  instance: k3
+  shapes:
+    x: [32]
+expect:
+  outcome: accepted
+  witness: {n: 32}
+  shapes:
+    x: [32]
+    y: [16]

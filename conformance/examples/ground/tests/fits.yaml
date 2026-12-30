@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: b = 2, n = 6, and w = 24 by wide"
 instance: base
 given: {x: [2, 2, 6]}
 resolved:

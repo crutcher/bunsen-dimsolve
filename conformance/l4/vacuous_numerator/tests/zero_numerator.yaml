@@ -1,0 +1,12 @@
+name: zero_numerator
+label: "Rejected: n is 6, and every h above 5 fits too"
+instance: zero
+given: {m: [6]}
+resolved:
+  instance: zero
+  shapes:
+    m: [6]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "rules.r.$eq[0]"}

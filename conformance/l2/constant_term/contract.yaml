@@ -1,9 +1,11 @@
 name: constant_term
-label: "A term that reads only constants is its value in a coefficient, not a symbol"
+label: A term over constants counts as its value
 description: |
-  A term that reads only constants is its value in a coefficient, not a
-  symbol: [$max, 1, 2] is 2, so a₀ and a₁ have the same coefficients, a₁ adds no
-  rank, and h and w are free.
+  `a[0]` is `h + [$max, 1, 2]·w`, and `a[1]` is `h + 2·w`.
+
+  In a coefficient, a term that reads only constants is its value: `[$max, 1, 2]` is 2, not an
+  unknown quantity. So `a[1]` repeats `a[0]`, and the contract is undetermined, with `h` and `w`
+  free.
 for_some:
   h: {domain: rat}
   w: {domain: rat}

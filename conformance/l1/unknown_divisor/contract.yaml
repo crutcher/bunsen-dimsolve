@@ -1,0 +1,24 @@
+name: unknown_divisor
+label: An unknown in a divisor
+description: |
+  `n` is read from `a[0]`, and `b[0]` is `n/q + 1`. The rule `fixed` says `6/v = k`, with `k` a
+  parameter.
+
+  L1 solves for an unknown in a divisor by dividing the numerator by the quotient, so the quotient
+  must not be 0: `n/q` is 0 for no `q`, as long as `n` isn't 0. That is checked as soon as the
+  quotient is known. `b[0]`'s quotient is known only at the call, so a zero fails there, at the
+  quotient. `fixed`'s quotient is `k`, known at the instance, so with `k` = 0 the instance can
+  accept no call, and is refused.
+
+  `v`, named in no dim, is internal: solved and checked, but left out of the witness.
+params:
+  k: {domain: int}
+for_some:
+  n: {domain: int}
+  q: {domain: rat}
+  v: {domain: rat}
+rules:
+  fixed: [$eq, [$ratio, 6, v], k]
+accepts:
+  a: [n]
+  b: [[$add, [$ratio, n, q], 1]]

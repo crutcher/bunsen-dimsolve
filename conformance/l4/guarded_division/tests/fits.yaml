@@ -1,5 +1,5 @@
 name: fits
-label: fits
+label: "Accepted: with t = 2, h is 7, and y is [3, 1]"
 instance: two
 given: {x: [7]}
 resolved:

@@ -1,0 +1,11 @@
+name: remainder_too_large
+label: "Rejected: c[1] makes a remainder of 1, which is not below 1"
+given: {a: [6, 1], c: [2, 2]}
+resolved:
+  shapes:
+    a: [6, 1]
+    c: [2, 2]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.c[1].$add[0]", value: 1}

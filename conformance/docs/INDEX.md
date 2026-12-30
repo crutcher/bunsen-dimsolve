@@ -1,25 +1,25 @@
-* [abs](abs/) - L4 splits an abs into two cases
-* [backward](backward/) - The guide's convolution, solved backward
-* [check_max](check_max/) - Unknowns read directly make a piecewise term a check, at L0
-* [div_check](div_check/) - A dividend read directly makes its division a check, at L0
-* [div_mod](div_mod/) - A division with both halves
-* [forward](forward/) - The guide's convolution, solved forward
-* [hidden_product](hidden_product/) - The fix for a product whose factors are never read back
-* [hidden_sum](hidden_sum/) - A sealed sum 3h + 5w, with h, w >= 1
-* [known_first](known_first/) - A product of unknowns, once one is known
-* [log](log/) - L5 undoes a power of 2 by an exact log
-* [max_drops](max_drops/) - A piece that drops an unknown
-* [max_one](max_one/) - With h >= 1, [$max, h, 1] is h, which bounds would show
-* [monomial](monomial/) - Products and quotients of unknowns
-* [no_sign](no_sign/) - A square of an unknown whose sign isn't given
-* [polynomial](polynomial/) - A polynomial in h
-* [product](product/) - A product of unknowns with nothing else
-* [quotient](quotient/) - A quotient alone loses the remainder
-* [repeat](repeat/) - A dim that repeats another adds no rank
-* [square](square/) - L5 undoes a square by an exact root, the positive one since h >= 1
-* [sum_diff](sum_diff/) - Two unknowns tangled in both dims
-* [tile](tile/) - L1 undoes one equation
-* [twice](twice/) - An unknown that occurs twice in a dim
-* [two_abs](two_abs/) - Two splits give four cases, and each runs at the call
-* [undecided](undecided/) - Two solutions, and a case each level can't decide
-* [yield_only](yield_only/) - An unknown that only a yield reads is never solved for
+* [conv_forward](conv_forward/) - A convolution's output size, computed from its input
+* [max_check](max_check/) - A max of unknowns already read, which is only a check
+* [known_factor](known_factor/) - A product of unknowns, solved once one factor is known
+* [tiled_dim](tiled_dim/) - A padded, tiled dim, solved for its number of tiles
+* [repeated_unknown](repeated_unknown/) - An unknown that occurs twice in one dim
+* [sum_diff](sum_diff/) - Two unknowns in both dims, solved together
+* [repeated_dim](repeated_dim/) - A dim that repeats another, which pins nothing more
+* [div_mod](div_mod/) - A division with both its quotient and its remainder observed
+* [div_check](div_check/) - A division of a size already read, which is only a check
+* [lost_remainder](lost_remainder/) - A quotient alone, which leaves its remainder open
+* [conv_backward](conv_backward/) - A convolution's input size, solved from its output
+* [abs_split](abs_split/) - An absolute value, split into its two cases
+* [two_abs](two_abs/) - Two absolute values, split into four cases
+* [dropped_unknown](dropped_unknown/) - A max with a piece that drops an unknown
+* [undecided_case](undecided_case/) - A case the solve can't decide, which blocks the call
+* [exact_root](exact_root/) - A square, undone by an exact root
+* [exact_log](exact_log/) - A power of 2, undone by an exact log
+* [unsigned_square](unsigned_square/) - A square of an unknown whose sign isn't declared
+* [product_of_unknowns](product_of_unknowns/) - A product of two unknowns, with nothing to pin either
+* [yield_only](yield_only/) - An unknown that only a yield reads
+* [polynomial](polynomial/) - A polynomial in one unknown, which no level solves
+* [hidden_product](hidden_product/) - A product of internal unknowns, sealed by its value
+* [hidden_sum](hidden_sum/) - A sum of internal unknowns, sealed with its gaps
+* [redundant_max](redundant_max/) - A max that bounds make redundant: max(h, 1) is h
+* [product_and_ratio](product_and_ratio/) - A product and a quotient of the same two unknowns

@@ -1,0 +1,16 @@
+name: inversion_before_split
+label: Inversion comes before any split
+description: |
+  `h` and `w` are integers of at least 1. Shape `x` gives `h + 1`, then the max of `2w` and `w + h`.
+  The yield `y` is the min of `h` and `w`.
+
+  L4 uses its lower levels first: `h` is solved from `x[0]` before anything is split. The `$max`
+  then reads one unknown, `w`, and splitting it gives `w` in each case. The `$min` in the yield
+  reads known values, so it is evaluated, not split.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  x: [[$add, h, 1], [$max, [$mul, 2, w], [$add, w, h]]]
+yields:
+  y: [[$min, h, w]]

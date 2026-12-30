@@ -1,0 +1,14 @@
+name: exact_root
+label: "A square, undone by an exact root"
+description: |
+  The contract accepts `a: [h^2, w]`, with `h` at least 1.
+
+  L5 inverts a power with the unknown in its base by an exact root: `h` is the square root of
+  `a[0]`. A positive number has two square roots, and `h`'s membership, `ge: 1`, picks the positive
+  one. A value with no rational square root is rejected at the power. Below L5 no power is solved
+  through, and the contract needs L5.
+for_some:
+  h: {domain: int, ge: 1}
+  w: {domain: int, ge: 1}
+accepts:
+  a: [[$pow, h, 2], w]

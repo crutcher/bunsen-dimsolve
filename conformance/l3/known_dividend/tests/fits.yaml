@@ -1,0 +1,14 @@
+name: fits
+label: "Accepted: n is 7, and 7 div 2 is 3"
+given: {x: [8], y: [3]}
+resolved:
+  shapes:
+    x: [8]
+    y: [3]
+expect:
+  outcome: accepted
+  witness: {n: 7}
+  shapes:
+    x: [8]
+    y: [3]
+    z: [2]

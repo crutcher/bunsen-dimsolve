@@ -1,0 +1,14 @@
+name: zero_over_zero
+label: "Rejected: c = 1 leaves 0/h = 0, which every h satisfies"
+description: |
+  `x[0] = 1` gives `c = 1` or `c = -1`. Where `c = -1`, `-2/h = -2` gives `h = 1`, and the case
+  holds. Where `c = 1`, the case is undecided, and `c = 1, h = 1` does satisfy the contract too: the
+  call is rejected with `determinacy` at the `$abs`, at each level.
+given: {x: [1, 1, 1]}
+resolved:
+  shapes:
+    x: [1, 1, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: determinacy, at: "accepts.x[0]"}

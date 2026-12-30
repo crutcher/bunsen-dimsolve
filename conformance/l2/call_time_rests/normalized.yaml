@@ -1,0 +1,22 @@
+contract:
+  name: call_time_rests
+  label: "A block decided at the instance, though it reads a call-time value"
+  description: |
+    `h` is solved from `x[1] = h + 1`. `x[0]` is `0·h + w + (p + 2)·c`, and `x[2]` is `h + 2·w + 2·c`,
+    with `p` a parameter.
+
+    Once `h` is known, `x[0]` and `x[2]` are a block in `w` and `c`. Their coefficients read only `p`,
+    and the rest of each equation reads `h`, known only at the call. Whether a block is singular
+    depends on its coefficients alone, so it is decided at the instance: the determinant is 0 where
+    `p` = -1, and the instance `singular` is unsolvable, with `w` and `c` free.
+  params:
+    p: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+    c: {domain: rat}
+  accepts:
+    x: [[$add, [$mul, 0, h], w, [$mul, [$add, p, 2], c]], [$add, h, 1], [$add, h, [$mul, 2, w], [$mul, 2, c]]]
+instances:
+  singular: {p: -1}
+  base: {p: 0}

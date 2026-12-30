@@ -1,0 +1,21 @@
+name: terms_past_bound
+label: "A term over parameters past the bound refuses the instance"
+description: |
+  The contract multiplies `h` by 2 to the power `t` in `a`, by 1/`u` in `b`, and by 3 to the power `t` in `c`,
+  for parameters `t`, at least 0, and `u`.
+
+  A term that reads only parameters is evaluated once, at instantiate, and a value past the bound there refuses
+  the instance: `bound`, at the term, with no value, since it has none. The bounds and the implied rules, here
+  that `u` is not 0, are checked together, in path order. `bound_first`, with `t` = 60, is refused at 2⁶⁰, in
+  `a`, before `u` = 0 is reached. `implied_first`, with `t` = 34 and `u` = 0, is refused at `u`: 2³⁴ is within
+  the bound, and `b` comes before `c`, where 3³⁴ is past it. `bound_last`, with `u` = 1, is refused at 3³⁴.
+  `fine`, with `t` = 33, is within the bound everywhere, since 3³³ is about 5.6·10¹⁵.
+params:
+  t: {domain: int, ge: 0}
+  u: {domain: rat}
+for_some:
+  h: {domain: int, ge: 1}
+accepts:
+  a: [h, [$mul, h, [$pow, 2, t]]]
+  b: [[$mul, h, [$ratio, 1, u]]]
+  c: [[$mul, h, [$pow, 3, t]]]

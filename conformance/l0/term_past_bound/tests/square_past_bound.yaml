@@ -1,0 +1,13 @@
+name: square_past_bound
+label: "Rejected: w·w is past the bound, in y[0] and in sq's definition"
+description: |
+  `w` is 94906266, whose square is just past 2⁵³ - 1.
+given: {x: [94906266]}
+resolved:
+  shapes:
+    x: [94906266]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: let.sq.be}
+    - {check: bound, at: "yields.y[0]"}
