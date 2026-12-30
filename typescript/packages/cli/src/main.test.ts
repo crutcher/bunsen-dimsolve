@@ -47,16 +47,16 @@ describe("caliper read and resolve", () => {
   });
 
   it("prints a case folder's system", () => {
-    const r = run("resolve", `${CORPUS}/examples/ground`);
+    const r = run("resolve", `${CORPUS}/levels/l0/ground`);
     expect(r.code).toBe(0);
     expect(r.out.split("\n")[0]).toBe("# Resolve's output for ground.");
-    sameStageFile(r.out, `${CORPUS}/examples/ground/resolved.yaml`);
+    sameStageFile(r.out, `${CORPUS}/levels/l0/ground/resolved.yaml`);
   });
 
   it("reads a case document's file as well as a case's folder", () => {
-    const r = run("read", `${CORPUS}/examples/ground/normalized.yaml`);
+    const r = run("read", `${CORPUS}/levels/l0/ground/normalized.yaml`);
     expect(r.code).toBe(0);
-    sameStageFile(r.out, `${CORPUS}/examples/ground/normalized.yaml`);
+    sameStageFile(r.out, `${CORPUS}/levels/l0/ground/normalized.yaml`);
   });
 
   it("prints read's problems, and no system, for a case read has problems with", () => {
@@ -77,7 +77,7 @@ describe("caliper read and resolve", () => {
 
 describe("caliper conformance", () => {
   it("checks the cases the selectors name, and refuses a selector that names none", () => {
-    const r = run("conformance", CORPUS, "examples/g*", "levels/l0/rounds:tests");
+    const r = run("conformance", CORPUS, "levels/l0/g*", "levels/l0/rounds:tests");
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/\n2 cases: 2 passed, 0 differ, 0 malformed; 0 groups malformed; 0 profiles skipped\n/);
     const none = run("conformance", CORPUS, "nowhere/*");
@@ -86,7 +86,7 @@ describe("caliper conformance", () => {
   });
 
   it("writes YAML for an agent", () => {
-    const r = run("conformance", CORPUS, "examples/ground", "--format", "yaml", "--only", "outcome");
+    const r = run("conformance", CORPUS, "levels/l0/ground", "--format", "yaml", "--only", "outcome");
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^# profile: L5-latent\n# guarantees: diagnostics, pruning, stages\n/);
     expect(r.out).toMatch(/\n# only: outcome\n\[\]\n/);

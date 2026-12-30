@@ -1,5 +1,9 @@
 title: "L2: simultaneous affine systems"
 entries:
+  - blocks
+  - sum_diff
+  - doubled_unknown
+  - repeated_dim
   - repeated_unknown
   - chained_blocks
   - block_order

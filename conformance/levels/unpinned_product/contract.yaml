@@ -1,4 +1,4 @@
-name: product_of_unknowns
+name: unpinned_product
 label: "A product of two unknowns, with nothing to pin either"
 description: |
   The contract accepts `a: [h * w]`: an area, and neither of its sides.

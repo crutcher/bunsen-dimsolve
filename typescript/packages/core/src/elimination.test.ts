@@ -48,7 +48,7 @@ describe("rank and the first basis", () => {
   });
 
   it("keeps each row, in the order given, that raises the rank of those kept before it", () => {
-    // examples/blocks/: a₀ and a₁ in h and w; a₂ adds no rank.
+    // levels/l2/blocks/: a₀ and a₁ in h and w; a₂ adds no rank.
     expect(basis([rowOf({ h: 1, w: k }), rowOf({ h: 1, w: -1 }), rowOf({ h: 1, w: 1 }), rowOf({ n: 1 })])).toEqual([
       0, 1, 3,
     ]);

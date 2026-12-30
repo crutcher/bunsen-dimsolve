@@ -66,7 +66,7 @@ export default defineConfig({
     search: { provider: "local" },
   },
   vite: {
-    // The examples are the corpus's docs cases, outside the docs root.
+    // The examples are the corpus's cases, outside the docs root.
     server: { fs: { allow: [".."] } },
     resolve: {
       // The live demos run the TypeScript trial's core, from its source; the examples' folders are read by the

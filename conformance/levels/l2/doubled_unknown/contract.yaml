@@ -1,4 +1,4 @@
-name: repeated_unknown
+name: doubled_unknown
 label: "An unknown that occurs twice in one dim"
 description: |
   The contract accepts `a: [h + h, w]`.

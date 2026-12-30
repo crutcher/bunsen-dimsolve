@@ -232,7 +232,7 @@ describe("instantiate at L4", () => {
     return o.outcome === "instantiated" ? o.instance.cases.map((c) => c.choices.map((x) => x.piece).join("")) : o;
   };
 
-  // conformance/examples/piecewise/: an if over pad, then an abs; s != 0 to solve h where [$le, pad, 0].
+  // conformance/levels/l4/piecewise/: an if over pad, then an abs; s != 0 to solve h where [$le, pad, 0].
   const PIECEWISE = compile4(`
 contract:
   params: {pad: {domain: int, ge: 0}, s: {domain: int}}

@@ -5,9 +5,9 @@ import { describe, it } from "vitest";
 import { type CaseRefs, GuideError, readGuide } from "./guide.ts";
 
 const CASES: Record<string, CaseRefs> = {
-  "docs/conv_forward": { tests: ["fits"], profiles: ["L0"] },
-  "docs/abs_split": { tests: ["one_solution", "two_solutions"], profiles: ["L3", "L4"] },
-  "docs/conv_backward": { tests: [], profiles: ["L3"] },
+  "levels/l0/conv_forward": { tests: ["fits"], profiles: ["L0"] },
+  "levels/l4/abs_split": { tests: ["one_solution", "two_solutions"], profiles: ["L3", "L4"] },
+  "levels/l3/conv_backward": { tests: [], profiles: ["L3"] },
 };
 const lookup = (id: string): CaseRefs | undefined => CASES[id];
 
@@ -30,9 +30,9 @@ describe("readGuide", () => {
         "  title: First",
         "  intro: Some *Markdown*.",
         "  cases:",
-        "    - docs/conv_forward",
-        "    - {case: docs/abs_split, tests: [two_solutions, one_solution], at: L4}",
-        "- {id: second, title: Second, cases: [{case: docs/conv_backward, at: L3}, {case: docs/abs_split, tests: [one_solution]}]}",
+        "    - levels/l0/conv_forward",
+        "    - {case: levels/l4/abs_split, tests: [two_solutions, one_solution], at: L4}",
+        "- {id: second, title: Second, cases: [{case: levels/l3/conv_backward, at: L3}, {case: levels/l4/abs_split, tests: [one_solution]}]}",
       ].join("\n"),
       lookup,
     );
@@ -42,8 +42,8 @@ describe("readGuide", () => {
         title: "First",
         intro: "Some *Markdown*.",
         cases: [
-          { case: "docs/conv_forward", tests: undefined, at: undefined },
-          { case: "docs/abs_split", tests: ["two_solutions", "one_solution"], at: "L4" },
+          { case: "levels/l0/conv_forward", tests: undefined, at: undefined },
+          { case: "levels/l4/abs_split", tests: ["two_solutions", "one_solution"], at: "L4" },
         ],
       },
       {
@@ -51,15 +51,15 @@ describe("readGuide", () => {
         title: "Second",
         intro: undefined,
         cases: [
-          { case: "docs/conv_backward", tests: undefined, at: "L3" },
-          { case: "docs/abs_split", tests: ["one_solution"], at: undefined },
+          { case: "levels/l3/conv_backward", tests: undefined, at: "L3" },
+          { case: "levels/l4/abs_split", tests: ["one_solution"], at: undefined },
         ],
       },
     ]);
   });
 
   it("fails on a case that isn't in the corpus, naming it", () => {
-    assert.deepEqual(problems("- {id: a, title: A, cases: [docs/conv_forward, docs/nope]}"), [
+    assert.deepEqual(problems("- {id: a, title: A, cases: [levels/l0/conv_forward, docs/nope]}"), [
       "chapter `a`, case 2: no case `docs/nope` in the corpus",
     ]);
     assert.deepEqual(problems("- {id: a, title: A, cases: [{case: l9/gone, at: L0}]}"), [
@@ -68,25 +68,25 @@ describe("readGuide", () => {
   });
 
   it("fails on a test that isn't the case's, naming it", () => {
-    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: docs/abs_split, tests: [one_solution, three]}]}"), [
-      "chapter `a`, case 1: no test `three` in `docs/abs_split` (it has one_solution, two_solutions)",
+    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: levels/l4/abs_split, tests: [one_solution, three]}]}"), [
+      "chapter `a`, case 1: no test `three` in `levels/l4/abs_split` (it has one_solution, two_solutions)",
     ]);
-    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: docs/conv_backward, tests: [fits]}]}"), [
-      "chapter `a`, case 1: no test `fits` in `docs/conv_backward` (it has none)",
+    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: levels/l3/conv_backward, tests: [fits]}]}"), [
+      "chapter `a`, case 1: no test `fits` in `levels/l3/conv_backward` (it has none)",
     ]);
   });
 
   it("fails on a profile the case isn't pinned at, naming it", () => {
-    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: docs/abs_split, at: L2}]}"), [
-      "chapter `a`, case 1: `docs/abs_split` is not pinned at profile `L2` (it is pinned at L3, L4)",
+    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: levels/l4/abs_split, at: L2}]}"), [
+      "chapter `a`, case 1: `levels/l4/abs_split` is not pinned at profile `L2` (it is pinned at L3, L4)",
     ]);
-    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: docs/conv_forward, at: L0-latent}]}"), [
-      "chapter `a`, case 1: `docs/conv_forward` is not pinned at profile `L0-latent` (it is pinned at L0)",
+    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: levels/l0/conv_forward, at: L0-latent}]}"), [
+      "chapter `a`, case 1: `levels/l0/conv_forward` is not pinned at profile `L0-latent` (it is pinned at L0)",
     ]);
   });
 
   it("gives every problem at once, and its message names each", () => {
-    const text = "- {id: a, title: A, cases: [docs/nope, {case: docs/abs_split, tests: [six], at: L5}]}";
+    const text = "- {id: a, title: A, cases: [docs/nope, {case: levels/l4/abs_split, tests: [six], at: L5}]}";
     assert.equal(problems(text).length, 3);
     assert.throws(
       () => readGuide(text, lookup, "docs/guide.yaml"),
@@ -110,11 +110,11 @@ describe("readGuide", () => {
       "chapter 1: unknown key `colour` (allowed: id, title, intro, cases)",
       "chapter `a`: `title` is a line of text",
     ]);
-    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: docs/abs_split, test: [one_solution]}, 3]}"), [
+    assert.deepEqual(problems("- {id: a, title: A, cases: [{case: levels/l4/abs_split, test: [one_solution]}, 3]}"), [
       "chapter `a`, case 1: unknown key `test` (allowed: case, tests, at)",
       "chapter `a`, case 2: a case is a case's id or {case, tests, at}",
     ]);
-    assert.deepEqual(problems("- {id: a, title: A, cases: docs/abs_split}"), ["chapter `a`: `cases` is a list"]);
+    assert.deepEqual(problems("- {id: a, title: A, cases: levels/l4/abs_split}"), ["chapter `a`: `cases` is a list"]);
   });
 
   it("fails on YAML that can't be read, as YAML 1.2 reads it", () => {

@@ -117,8 +117,8 @@ function readEntry(
  *
  * @example
  * ```ts
- * readGuide("- {id: first, title: First, cases: [docs/conv_forward]}", () => ({ tests: ["fits"], profiles: ["L0"] }));
- * // [{ id: "first", title: "First", intro: undefined, cases: [{ case: "docs/conv_forward", tests: undefined, at: undefined }] }]
+ * readGuide("- {id: first, title: First, cases: [levels/l0/conv_forward]}", () => ({ tests: ["fits"], profiles: ["L0"] }));
+ * // [{ id: "first", title: "First", intro: undefined, cases: [{ case: "levels/l0/conv_forward", tests: undefined, at: undefined }] }]
  * readGuide("- {id: first, title: First, cases: [docs/nope]}", () => undefined);
  * // throws GuideError: guide.yaml: 1 problem: chapter `first`, case 1: no case `docs/nope` in the corpus
  * ```

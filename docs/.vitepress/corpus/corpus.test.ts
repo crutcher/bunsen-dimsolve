@@ -14,15 +14,15 @@ import { onlyKeys, topBlocks, withoutKeys } from "./yamltext.ts";
 describe("the corpus", () => {
   const c = corpus();
 
-  it("has every topic, in the corpus's index's order, and every case once", () => {
+  it("has every group, in the indexes' order, and every case once", () => {
     assert.equal(c.topics[0]?.name, "examples");
     assert.equal(
       c.cases.size,
       c.topics.map((t) => t.cases.length).reduce((a, b) => a + b, 0),
     );
     assert.deepEqual(
-      c.topics.find((t) => t.name === "examples")?.cases.map((x) => x.name),
-      ["ground", "inversion", "blocks", "divisions", "piecewise", "powers", "all_features"],
+      c.topics.find((t) => t.name === "levels/l0")?.cases.slice(0, 3).map((x) => x.name),
+      ["ground", "conv_forward", "max_check"],
     );
   });
 
@@ -38,7 +38,7 @@ describe("the corpus", () => {
   });
 
   it("reads a test's claim where it runs", () => {
-    const fits = c.cases.get("docs/known_factor")?.tests.find((t) => t.name === "fits");
+    const fits = c.cases.get("levels/l1/known_factor")?.tests.find((t) => t.name === "fits");
     assert.deepEqual([...(fits?.claims.keys() ?? [])], ["L1"]);
     assert.deepEqual(fits?.claims.get("L1"), {
       kind: "runs",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// One docs case from the conformance corpus, conformance/docs/<case>/: its contract and instances, and the verdict
+// One case of the conformance corpus, conformance/<case>/: its contract and instances, and the verdict
 // and each test's claim at one pinned profile, from the result its files give at that profile. So a page shows
 // what every implementation is tested on. The case links to its own page, under reference/corpus/.
 import { Rat, yamlToData } from "@caliper-contracts/core";
@@ -8,13 +8,13 @@ import { withBase } from "vitepress";
 import { computed } from "vue";
 import { type DeterminationLike, verdict as verdictOf } from "../../corpus/verdict";
 import { withoutKeys } from "../../corpus/yamltext";
-import { docsCase } from "../docsCases";
+import { corpusCase } from "../corpusCases";
 
 const props = defineProps<{ case: string; at: string }>();
 
-const folder = docsCase(props.case);
+const folder = corpusCase(props.case);
 const loaded = loadCase(folder).loaded;
-if (loaded === undefined) throw new Error(`conformance/docs/${props.case}/ breaks the corpus's form`);
+if (loaded === undefined) throw new Error(`conformance/${props.case}/ breaks the corpus's form`);
 const pinned = loaded.compiled.profiles.find((p) => p.label === props.at);
 if (pinned === undefined) throw new Error(`docs/${props.case} is not pinned at ${props.at}`);
 const result = expectedResult(loaded, pinned, pinned.profile).result;

@@ -2274,7 +2274,7 @@ casesL4 ls = case determine SolveL4 (systemOf ls) of
             )
     other -> either Left (error "not solvable") (summary other)
 
--- | The contract of @conformance/examples/blocks/@.
+-- | The contract of @conformance/levels/l2/blocks/@.
 blocksCase :: [Text]
 blocksCase =
     [ "params: {k: {domain: int}}"

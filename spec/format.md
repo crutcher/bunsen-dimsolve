@@ -1027,25 +1027,26 @@ with, so that a result compared without one is never mistaken for one compared i
 
 ## Examples
 
-The spec's examples are in the conformance corpus, in [`conformance/examples/`](../conformance/examples/), each a
-case's folder ([`conformance/README.md`](../conformance/README.md)):
+The spec's examples are cases of the conformance corpus, each a case's folder
+([`conformance/README.md`](../conformance/README.md)). Each level's opens its group under
+[`conformance/levels/`](../conformance/levels/):
 
 - [`all_features/`](../conformance/examples/all_features/) uses every feature of this page in one case; its
   [`compiled.yaml`](../conformance/examples/all_features/compiled.yaml) gives its level, `L2 + latent`.
-- [`ground/`](../conformance/examples/ground/) is a case that L0 solves whole, with refused and instantiated
+- [`ground/`](../conformance/levels/l0/ground/) is a case that L0 solves whole, with refused and instantiated
   instances, and accepted, rejected and unrun tests; its level, in
-  [`compiled.yaml`](../conformance/examples/ground/compiled.yaml), is `L0`.
-- [`inversion/`](../conformance/examples/inversion/) is a case that needs L1: inversion, a determinacy condition, a
+  [`compiled.yaml`](../conformance/levels/l0/ground/compiled.yaml), is `L0`.
+- [`inversion/`](../conformance/levels/l1/inversion/) is a case that needs L1: inversion, a determinacy condition, a
   requirement checked at the call, and the reference determination; its level is `L1`.
-- [`blocks/`](../conformance/examples/blocks/) is a case that needs L2: blocks, a block condition, a block over a
+- [`blocks/`](../conformance/levels/l2/blocks/) is a case that needs L2: blocks, a block condition, a block over a
   call-time value, and a surplus equation; its level is `L2`.
-- [`divisions/`](../conformance/examples/divisions/) is a case that needs L3: an opened division, solved for its
+- [`divisions/`](../conformance/levels/l3/divisions/) is a case that needs L3: an opened division, solved for its
   quotient and remainder, then for its dividend's variable, with a determinacy condition; divisions bound with their
   dividends; and a remainder out of its range. Its level is `L3`.
-- [`piecewise/`](../conformance/examples/piecewise/) is a case that needs L4: an `$if` split over a parameter, with a
+- [`piecewise/`](../conformance/levels/l4/piecewise/) is a case that needs L4: an `$if` split over a parameter, with a
   determinacy condition in one case; an `$abs` split over a call-time value, with one case that holds, two that do,
   none with a failure they share, and none with nothing shared; and a `$max` evaluated forward. Its level is `L4`.
-- [`powers/`](../conformance/examples/powers/) is the example of [`levels.md`](levels.md), L5: a root and a log, and a
+- [`powers/`](../conformance/levels/l5/powers/) is the example of [`levels.md`](levels.md), L5: a root and a log, and a
   value with none of each. Its level is `L5`.
 
 ## Not covered yet
