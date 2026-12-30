@@ -7,7 +7,8 @@
  *   the root group; {@link corpusGroups} and {@link corpusCases} give them in the indexes' order.
  * - {@link checkGroup} checks a group's form, its `index.yaml` against its entries among it (Checking the corpus).
  * - {@link loadCase} checks a case folder's own form, and gives the {@link CorpusCase} it holds, or each way it
- *   breaks the form: a **malformed corpus**, kind `index`.
+ *   breaks the form: a **malformed corpus**, kind `index`. The form includes the case's {@link CaseLevel}, and the
+ *   pins' agreement with it; the proof of the level, which needs an implementation, is check.ts's.
  * - {@link assembleDocument} gives the case document from a folder's hand-written files; {@link expectedResult}
  *   a result at a pinned profile, from `compiled.yaml` and each test's claim; {@link stagedTree} and
  *   {@link stagedSystem} the stage files with the tests' invocations put back, for a run by stages.
@@ -18,8 +19,11 @@
  */
 import {
   compareProfiles,
+  compareResults,
   compareText,
   Description,
+  type Guarantees,
+  isBelow,
   isNameToken,
   isReserved,
   isYamlFailure,
@@ -29,6 +33,7 @@ import {
   type ResultData,
   type ResultMap,
   readYaml,
+  withinProfile,
   type YamlFailure,
   type YEntry,
   type YNode,
@@ -486,8 +491,18 @@ export interface PinnedProfile {
   readonly entry: YNode;
 }
 
+/**
+ * A valid case's level (spec/format.md, A case's level): the profile that solves it while no profile below it does,
+ * with its label, or `never`, where no profile solves it.
+ */
+export type CaseLevel =
+  | { readonly kind: "profile"; readonly label: string; readonly profile: Profile }
+  | { readonly kind: "never" };
+
 /** `compiled.yaml`: what the results share, and each pinned profile's own parts. */
 export interface Compiled {
+  /** The case's level, when it is valid. */
+  readonly level: CaseLevel | undefined;
   /** `valid` or `invalid`. */
   readonly outcome: "valid" | "invalid";
   /** The case's problems, when it is invalid. */
@@ -574,6 +589,95 @@ function nameIssue(file: string, value: YNode | undefined, name: string): IndexI
   };
 }
 
+/** Every guarantee: the corpus's own form is checked apart from any implementation, so in full. */
+const IN_FULL: Guarantees = { diagnostics: true, pruning: true, stages: true };
+
+/** A pin's determination's outcome, where it has one. */
+function determinationOf(pinned: PinnedProfile): string | undefined {
+  const outcome = entry(entry(pinned.entry, "determination") ?? { kind: "null" }, "outcome");
+  return outcome?.kind === "str" ? outcome.value : undefined;
+}
+
+/** A case's level's label: a profile's, or `never`. */
+function levelLabel(level: CaseLevel): string {
+  return level.kind === "never" ? "never" : level.label;
+}
+
+/** Reads `compiled.yaml`'s `level`: a profile's label, or `never`; or `undefined`, with its issue pushed. */
+function readLevel(node: YNode, issues: IndexIssue[]): CaseLevel | undefined {
+  const file = "compiled.yaml";
+  const first = node.kind === "map" ? node.entries[0]?.text : undefined;
+  if (first !== "level") issues.push({ file, place: "level", expected: "level, first", got: `level after ${first}` });
+  const level = entry(node, "level");
+  if (level?.kind === "str" && level.value === "never") return { kind: "never" };
+  const profile = level?.kind === "str" ? parseProfileLabel(level.value) : undefined;
+  if (level?.kind === "str" && profile !== undefined) return { kind: "profile", label: level.value, profile };
+  const got = level === undefined ? "none" : describeNode(level);
+  issues.push({ file, place: "level", expected: "a profile's label, or never", got });
+  return undefined;
+}
+
+/**
+ * Checks the pins against the case's level (spec/format.md, A case's level, Pins). Where the level is pinned, it is
+ * the lowest pin: every pin is at or above it, and its determination is `solvable`. Otherwise, where it is
+ * `never` or a profile not pinned, no pin is at or above it, none is `solvable`, and there is at least one. Either
+ * way, each pin's result changes from every pin below it, as results are compared, so that a `needs` or an `at`
+ * alone is no change.
+ */
+function pinIssues(level: CaseLevel, profiles: readonly PinnedProfile[]): IndexIssue[] {
+  const file = "compiled.yaml";
+  const label = levelLabel(level);
+  const issues: IndexIssue[] = [];
+  const atLevel = level.kind === "profile" ? profiles.find((p) => p.label === level.label) : undefined;
+  if (atLevel !== undefined && level.kind === "profile") {
+    for (const p of profiles) {
+      if (!withinProfile(level.profile, p.profile)) {
+        const expected = `a pin at or above the case's level, ${label}`;
+        issues.push({ file, place: `profiles.${p.label}`, expected, got: `${p.label}, not above it` });
+      }
+    }
+    const outcome = determinationOf(atLevel);
+    if (outcome !== "solvable") {
+      issues.push({
+        file,
+        place: `profiles.${label}.determination.outcome`,
+        expected: "solvable, at the case's level",
+        got: outcome ?? "none",
+      });
+    }
+  } else {
+    if (profiles.length === 0) {
+      const expected = `a pin below the case's level, ${label}, since it is not pinned there`;
+      issues.push({ file, place: "profiles", expected, got: "none" });
+    }
+    for (const p of profiles) {
+      if (level.kind === "profile" && withinProfile(level.profile, p.profile)) {
+        const expected = `no pin above the case's level, ${label}, since it is not pinned there`;
+        issues.push({ file, place: `profiles.${p.label}`, expected, got: p.label });
+      } else if (determinationOf(p) === "solvable") {
+        const expected = `a determination that isn't solvable, below the case's level, ${label}`;
+        issues.push({ file, place: `profiles.${p.label}.determination.outcome`, expected, got: "solvable" });
+      }
+    }
+  }
+  for (const p of profiles) {
+    for (const q of profiles) {
+      if (
+        isBelow(q.profile, p.profile) &&
+        compareResults(yamlToData(q.entry), yamlToData(p.entry), IN_FULL).length === 0
+      ) {
+        issues.push({
+          file,
+          place: `profiles.${p.label}`,
+          expected: `a result that changes from ${q.label}'s, a pin below it`,
+          got: `the same determination, template and instances as ${q.label}`,
+        });
+      }
+    }
+  }
+  return issues;
+}
+
 /** Reads `compiled.yaml`'s form: what it holds, or `undefined`, with each issue pushed. */
 function readCompiled(node: YNode, issues: IndexIssue[]): Compiled | undefined {
   const file = "compiled.yaml";
@@ -600,9 +704,11 @@ function readCompiled(node: YNode, issues: IndexIssue[]): Compiled | undefined {
       issues.push({ file, place: key, expected, got: wanted ? "none" : key });
     }
   };
+  present("level", valid);
   present("problems", !valid);
   present("signature", valid);
   present("profiles", valid);
+  const level = valid && entry(node, "level") !== undefined ? readLevel(node, issues) : undefined;
   const profiles: PinnedProfile[] = [];
   const pmap = entry(node, "profiles");
   if (pmap !== undefined && pmap.kind !== "map") {
@@ -632,7 +738,18 @@ function readCompiled(node: YNode, issues: IndexIssue[]): Compiled | undefined {
     }
   }
   if (issues.length > n) return undefined;
-  return { outcome: outcome.value, problems: entry(node, "problems"), signature: entry(node, "signature"), profiles };
+  if (level !== undefined) {
+    const pins = pinIssues(level, profiles);
+    issues.push(...pins);
+    if (pins.length > 0) return undefined;
+  }
+  return {
+    level,
+    outcome: outcome.value,
+    problems: entry(node, "problems"),
+    signature: entry(node, "signature"),
+    profiles,
+  };
 }
 
 /**
@@ -654,13 +771,34 @@ export function runsAt(pinned: PinnedProfile, instance: string | undefined): boo
 }
 
 /**
+ * Whether a call can run at a pinned profile (spec/format.md, A case's level, Tests): the determination there is
+ * `solvable`, and the case has no instances, or one of them is `instantiated`. A case has a test where a call can run.
+ *
+ * @example
+ * ```ts
+ * callCanRun(c.compiled.profiles[1]); // true: L1 solves it, and base is instantiated
+ * ```
+ */
+export function callCanRun(pinned: PinnedProfile): boolean {
+  if (determinationOf(pinned) !== "solvable") return false;
+  const instances = entry(pinned.entry, "instances");
+  if (instances?.kind !== "map" || instances.entries.length === 0) return true;
+  return instances.entries.some((e) => {
+    const outcome = entry(e.value, "outcome");
+    return outcome?.kind === "str" && outcome.value === "instantiated";
+  });
+}
+
+/**
  * Loads a case's folder, and checks its form (spec/format.md, Checking the corpus): `contract.yaml`, `normalized.yaml`
  * and `compiled.yaml` are there, and `resolved.yaml` exactly when `normalized.yaml` holds no problems; a file the
  * layout doesn't name is not read; each `name` is its folder's or its file's; each `label` and `description` keeps
  * the text rules; `tests/index.yaml`, where there is one, is a map with only `entries`, which agree with the tests
  * both ways; a test has `expect` exactly when it runs at some pinned profile, `resolved` exactly when the case
- * resolves, and an `except` key only for a pinned profile where it runs; and `compiled.yaml` holds what its outcome
- * needs, with its profiles' labels in profile order.
+ * resolves, and an `except` key only for a pinned profile where it runs; the case has a test where a call can run at
+ * a pin ({@link callCanRun}); and `compiled.yaml` holds what its outcome needs, with a valid case's `level` first, a
+ * profile's label or `never`, its profiles' labels in profile order, and its pins keeping the rules of the level
+ * (spec/format.md, A case's level, Pins). Whether the level is proven is the runner's (check.ts).
  *
  * A contract's `name`, `label` or `description` at which `normalized.yaml` holds a problem is the input read refuses,
  * and is not held to the form; nor is a hand-written file that YAML can't read, where `normalized.yaml` holds `yaml`
@@ -795,6 +933,13 @@ export function loadCase(folder: CaseFolder): LoadedCase {
       );
     }
     tests.push({ name, file, resolved: testResolved, expect, except, instance });
+  }
+  if (compiled !== undefined && order.length === 0) {
+    const callable = compiled.profiles.find(callCanRun);
+    if (callable !== undefined) {
+      const expected = `a test, since a call can run at ${callable.label}`;
+      issues.push({ file: "tests/", place: "(folder)", expected, got: "none" });
+    }
   }
   const testIndex = files.get(TEST_INDEX);
   if (testIndex !== undefined) {

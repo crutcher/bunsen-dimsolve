@@ -4,7 +4,7 @@
  *
  * - **Text:** the guarantees and strategies it ran under; then each finding, grouped by group or case, then by kind,
  *   with its file, its place, its profile, what the file holds and what this implementation gives; each profile
- *   skipped, with its reason; then the counts, by case and by kind.
+ *   skipped, with its reason; then the counts, by case, with the levels checked but not proven, and by kind.
  * - **YAML:** a list, an item a finding, `{case, test, kind, file, at: {profile, path}, expected, got}`, `test` and
  *   each part of `at` only where the finding has one, with the run's settings and the counts as comments.
  *
@@ -33,7 +33,7 @@ function header(c: CorpusCheck): string[] {
 function counts(c: CorpusCheck): string[] {
   const n = corpusCounts(c);
   return [
-    `${n.cases} cases: ${n.passed} passed, ${n.differ} differ, ${n.malformed} malformed; ${n.groupsMalformed} groups malformed; ${n.skipped} profiles skipped`,
+    `${n.cases} cases: ${n.passed} passed, ${n.differ} differ, ${n.malformed} malformed; ${n.groupsMalformed} groups malformed; ${n.skipped} profiles skipped; ${n.levelsChecked} levels checked, not proven (up to ${profileLabel(c.implemented)})`,
     `differences: ${KINDS.map((k) => `${k} ${n.kinds[k]}`).join(", ")}`,
   ];
 }

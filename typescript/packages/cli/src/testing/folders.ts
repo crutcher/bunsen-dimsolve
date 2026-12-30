@@ -8,8 +8,12 @@
  */
 import {
   compareProfiles,
+  compareResults,
+  IMPLEMENTED,
+  isBelow,
   type Profile,
   profileLabel,
+  profilesWithin,
   type ResultData,
   type ResultMap,
   readCaseNode,
@@ -51,7 +55,53 @@ export interface FolderOptions {
   readonly testLabel?: (name: string) => string;
   /** A change to the result at a profile, by its label, before it is split into files: by default, none. */
   readonly alter?: (label: string, result: ResultMap) => ResultMap;
+  /** The level to write: by default, the case's level as this implementation finds it ({@link caseLevel}). */
+  readonly level?: string;
 }
+
+const determined = (r: ResultMap) => (r.determination as ResultMap | undefined)?.outcome;
+
+/**
+ * A valid case's level as bless finds it, within this implementation's profile: the first profile, in profile order,
+ * that solves it, where none below it does; or `never`, where none of them solves it.
+ */
+export function caseLevel(doc: YNode): string {
+  const read = readCaseNode(doc);
+  const solves = profilesWithin(IMPLEMENTED).find((p) => determined(runRead(read, p)) === "solvable");
+  return solves === undefined ? "never" : profileLabel(solves);
+}
+
+/**
+ * The pins the corpus allows of `candidates`, for a case document (spec/format.md, A case's level, Pins): its level,
+ * where this implementation reaches it, and each candidate at or above it; or, where none of its profiles solves the
+ * case, candidates below it, and at least one; in either case, only those whose result changes from every pin kept
+ * below them. In profile order.
+ */
+export function allowedPins(doc: YNode, candidates: readonly Profile[]): Profile[] {
+  const read = readCaseNode(doc);
+  const level = caseLevel(doc);
+  const levelProfile = profilesWithin(IMPLEMENTED).find((p) => profileLabel(p) === level);
+  const entry = (p: Profile) => {
+    const r = runRead(read, p);
+    return { determination: r.determination, template: r.template, instances: r.instances } as ResultMap;
+  };
+  const sorted = [...candidates].sort(compareProfiles);
+  const pool =
+    levelProfile === undefined
+      ? sorted.length > 0
+        ? sorted
+        : [{ level: "L0", extensions: [] } as Profile]
+      : [levelProfile, ...sorted.filter((p) => isBelow(levelProfile, p))];
+  const kept: { p: Profile; e: ResultMap }[] = [];
+  for (const p of pool) {
+    const e = entry(p);
+    const same = kept.some((k) => isBelow(k.p, p) && compareResults(k.e, e, FULL).length === 0);
+    if (!same || kept.length === 0) kept.push({ p, e });
+  }
+  return kept.map((k) => k.p);
+}
+
+const FULL = { diagnostics: true, pruning: true, stages: true };
 
 /**
  * Splits a case document into a case folder's files, blessed by this implementation at each of `profiles`, as
@@ -92,7 +142,9 @@ export function caseFolderFiles(doc: YNode, profiles: readonly Profile[], option
   });
   const first = results[0]?.result ?? runRead(read, { level: "L0", extensions: [] });
   const valid = first.outcome === "valid";
-  const compiled: Record<string, ResultData> = { outcome: first.outcome as string };
+  const compiled: Record<string, ResultData> = valid
+    ? { level: options.level ?? caseLevel(doc), outcome: first.outcome as string }
+    : { outcome: first.outcome as string };
   if (valid) {
     compiled.signature = first.signature as ResultData;
     const entries: Record<string, ResultData> = {};

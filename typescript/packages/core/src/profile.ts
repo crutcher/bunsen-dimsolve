@@ -105,5 +105,89 @@ export function withinProfile(inner: Profile, outer: Profile): boolean {
   );
 }
 
+/** The level each extension requires (spec/levels.md, Extensions): a profile has an extension only at that level or higher. */
+export const EXTENSION_REQUIRES: Readonly<Record<Extension, Level>> = {
+  monomial: "L2",
+  latent: "L2",
+  propagate: "L1",
+  symbolic: "L2",
+};
+
+/**
+ * Whether each of a profile's extensions has the level it requires ({@link EXTENSION_REQUIRES}).
+ *
+ * @example
+ * ```ts
+ * hasRequiredLevels({ level: "L2", extensions: ["latent"] }); // true
+ * hasRequiredLevels({ level: "L1", extensions: ["latent"] }); // false: latent requires L2
+ * ```
+ */
+export function hasRequiredLevels(p: Profile): boolean {
+  return p.extensions.every((e) => levelRank(EXTENSION_REQUIRES[e]) <= levelRank(p.level));
+}
+
+/**
+ * Whether profile `a` is **below** profile `b` (spec/levels.md, Language levels): its level is no higher, each of its
+ * extensions is `b`'s too, and it is not `b` itself. A profile solves every contract a profile below it solves.
+ * {@link withinProfile} is the same, with `b` itself included.
+ *
+ * @example
+ * ```ts
+ * const p = (l: string) => parseProfileLabel(l) as Profile;
+ * isBelow(p("L2"), p("L2-latent")); // true
+ * isBelow(p("L2"), p("L3")); // true
+ * isBelow(p("L2-latent"), p("L3")); // false: L3 hasn't latent
+ * isBelow(p("L2"), p("L2")); // false
+ * ```
+ */
+export function isBelow(a: Profile, b: Profile): boolean {
+  return withinProfile(a, b) && compareProfiles(a, b) !== 0;
+}
+
+/**
+ * The profiles **immediately below** a profile (spec/levels.md, Language levels), in profile order: the one with each
+ * of its extensions dropped, one at a time, and the one a level lower with all of its extensions, where they still
+ * have the level they require. Among the profiles with their required levels, these are the ones below `p` with no
+ * profile between them and `p`.
+ *
+ * @example
+ * ```ts
+ * const p = (l: string) => parseProfileLabel(l) as Profile;
+ * immediatelyBelow(p("L5-latent")).map(profileLabel); // ["L4-latent", "L5"]
+ * immediatelyBelow(p("L2-latent")).map(profileLabel); // ["L2"]: latent requires L2
+ * immediatelyBelow(p("L0")); // []
+ * ```
+ */
+export function immediatelyBelow(p: Profile): Profile[] {
+  const out: Profile[] = p.extensions.map((e) => ({ level: p.level, extensions: p.extensions.filter((x) => x !== e) }));
+  const rank = levelRank(p.level);
+  if (rank > 0) {
+    const lower: Profile = { level: LEVELS[rank - 1] as Level, extensions: [...p.extensions] };
+    if (hasRequiredLevels(lower)) out.push(lower);
+  }
+  return out.sort(compareProfiles);
+}
+
+/**
+ * Every profile within `outer` ({@link withinProfile}) whose extensions have the levels they require, in profile
+ * order: the profiles an implementation of `outer` can run at.
+ *
+ * @example
+ * ```ts
+ * profilesWithin({ level: "L2", extensions: ["latent"] }).map(profileLabel); // ["L0", "L1", "L2", "L2-latent"]
+ * ```
+ */
+export function profilesWithin(outer: Profile): Profile[] {
+  const out: Profile[] = [];
+  for (const level of LEVELS.slice(0, levelRank(outer.level) + 1)) {
+    for (let mask = 0; mask < 1 << outer.extensions.length; mask++) {
+      const extensions = outer.extensions.filter((_, i) => (mask & (1 << i)) !== 0);
+      const p: Profile = { level, extensions: EXTENSIONS.filter((e) => extensions.includes(e)) };
+      if (hasRequiredLevels(p)) out.push(p);
+    }
+  }
+  return out.sort(compareProfiles);
+}
+
 /** The profile this implementation implements: L5, with the `latent` extension. */
 export const IMPLEMENTED: Profile = { level: "L5", extensions: ["latent"] };

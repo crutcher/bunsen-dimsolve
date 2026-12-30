@@ -79,7 +79,9 @@ describe("caliper conformance", () => {
   it("checks the cases the selectors name, and refuses a selector that names none", () => {
     const r = run("conformance", CORPUS, "levels/l0/g*", "levels/l0/rounds:tests");
     expect(r.code, r.out).toBe(0);
-    expect(r.out).toMatch(/\n2 cases: 2 passed, 0 differ, 0 malformed; 0 groups malformed; 0 profiles skipped\n/);
+    expect(r.out).toMatch(
+      /\n2 cases: 2 passed, 0 differ, 0 malformed; 0 groups malformed; 0 profiles skipped; 0 levels checked, not proven \(up to L5-latent\)\n/,
+    );
     const none = run("conformance", CORPUS, "nowhere/*");
     expect(none.code).toBe(2);
     expect(none.err).toMatch(/no case matches 'nowhere\/\*'/);
