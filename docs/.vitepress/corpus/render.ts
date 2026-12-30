@@ -1,13 +1,14 @@
 /**
  * The generated pages' Markdown, from the corpus (corpus.ts) and the guide's template (guide.ts): a page per case,
- * an index per topic, one over every topic, and a page per chapter of the guide, with the guide's contents. The
- * dynamic routes under `reference/corpus/` and `guide/` give it to VitePress, which renders it as any page.
+ * a page per group, which shows its README with the cases it embeds, then its other entries, and a page per chapter
+ * of the guide, with the guide's contents. The dynamic routes under `reference/corpus/` and `guide/` give it to
+ * VitePress, which renders it as any page.
  *
  * Each page's body is in a `v-pre` container, so that no text of the corpus is read as a Vue template.
  *
  * @module
  */
-import { type Claim, type Corpus, type CorpusCase, type CorpusTest, type CorpusTopic, REPO } from "./corpus.ts";
+import { type Claim, type Corpus, type CorpusCase, type CorpusGroup, type CorpusTest, REPO } from "./corpus.ts";
 import type { GuideChapter, GuideEntry } from "./guide.ts";
 
 /** Where the corpus's pages are, under the site's base. */
@@ -17,8 +18,12 @@ export const GUIDE_BASE = "/guide/";
 
 /** A case's page. */
 export const casePath = (id: string): string => `${CORPUS_BASE}${id}`;
-/** A topic's index page. */
-export const topicPath = (topic: string): string => `${CORPUS_BASE}${topic}`;
+/** A group's page, by its path; the corpus's own, for `""`. */
+export const groupPath = (name: string): string => `${CORPUS_BASE}${name}`;
+/** The playground, with a case chosen. */
+export const PLAYGROUND = "/playground/";
+/** The playground, with the case `id` loaded. */
+export const playgroundPath = (id: string): string => `${PLAYGROUND}?case=${encodeURIComponent(id)}`;
 /** A chapter's page. */
 export const chapterPath = (id: string): string => `${GUIDE_BASE}${id}`;
 
@@ -117,7 +122,8 @@ export function casePage(c: CorpusCase): string {
   const folder = `${REPO}/tree/main/conformance/${c.id}`;
   const out = [
     `# ${c.label}`,
-    `Case [${code(c.id)}](${folder}), in topic [${code(c.topic)}](${topicPath(c.topic)}).`,
+    `Case [${code(c.id)}](${folder}), in [${code(c.group)}](${groupPath(c.group)}). ` +
+      `[Open it in the playground](${playgroundPath(c.id)}).`,
     ...caseParts(c, { tests: undefined, at: undefined }, 2),
     "## Compiled",
   ];
@@ -138,28 +144,80 @@ export function casePage(c: CorpusCase): string {
   return page(out);
 }
 
-/** A topic's index: what it pins, and its cases in its `index.yaml`'s order. */
-export function topicPage(t: CorpusTopic): string {
-  return page([
-    `# ${t.title}`,
-    t.about,
-    t.cases.map((c, i) => `${i + 1}. [${code(c.name)}](${casePath(c.id)}): ${c.label}`).join("\n"),
-    `[All topics](${CORPUS_BASE})`,
-  ]);
+/** A link of a README, as the site gives it. */
+type Target = { kind: "case"; case: CorpusCase } | { kind: "group"; group: CorpusGroup } | { kind: "file"; url: string };
+
+/**
+ * Where a relative link in the README of the group `from` leads: the page of a case or a group it names, or else
+ * the file on GitHub.
+ */
+function linkTarget(target: string, from: string, corpus: Corpus): Target {
+  const base = `file:///conformance/${from === "" ? "" : `${from}/`}`;
+  const url = new URL(target, base);
+  const inCorpus = url.pathname.startsWith("/conformance/") ? url.pathname.slice("/conformance/".length) : undefined;
+  if (inCorpus !== undefined && url.hash === "") {
+    const path = inCorpus.replace(/\/$/, "");
+    const c = corpus.cases.get(path);
+    if (c !== undefined) return { kind: "case", case: c };
+    const g = path === "" ? corpus.root : corpus.groups.find((x) => x.name === path);
+    if (g !== undefined) return { kind: "group", group: g };
+  }
+  const blob = new URL(target, `${REPO}/blob/main/conformance/${from === "" ? "" : `${from}/`}`);
+  return { kind: "file", url: blob.href };
 }
 
-/** The index over every topic, in the order of the corpus's `index.yaml`. */
-export function corpusPage(corpus: Corpus): string {
-  return page([
-    "# The conformance corpus",
-    `Every case of the [conformance corpus](${REPO}/blob/main/conformance/README.md), a page each: its contract, its ` +
-      "tests, and what each pinned profile gives. These are the results every implementation is tested against. " +
-      "The topics are in the order of the corpus's index.",
-    ...corpus.topics.flatMap((t) => [
-      `## [${t.title}](${topicPath(t.name)})`,
-      `${t.about}\n\n${t.cases.length} case${t.cases.length === 1 ? "" : "s"}.`,
-    ]),
-  ]);
+/** An embed: a line that is a link alone, titled `embed`: `[label](case/ "embed")`. */
+const EMBED = /^\[([^\]]*)\]\(([^)\s]+) "embed"\)$/;
+
+/**
+ * A group's README, as its page shows it: each embed replaced by its case, shown whole, and each other relative
+ * link made a link to the page of the case or group it names, or else to the file on GitHub. Throws, naming the
+ * README, where an embed names no case, or isn't alone on its line. Gives the cases it embeds, too.
+ */
+export function readmeOnSite(g: CorpusGroup, corpus: Corpus): { markdown: string; embedded: Set<string> } {
+  const where = ["conformance", ...(g.name === "" ? [] : [g.name]), "README.md"].join("/");
+  const embedded = new Set<string>();
+  const lines = (g.readme ?? "").split("\n").map((line) => {
+    const m = EMBED.exec(line.trim());
+    if (m === null) {
+      if (/\]\([^)\s]+ "embed"\)/.test(line)) throw new Error(`${where}: an embed must be alone on its line: ${line}`);
+      return line.replace(/\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (whole, t: string, title: string | undefined) => {
+        if (/^([a-z]+:|#|\/)/i.test(t)) return whole;
+        const to = linkTarget(t, g.name, corpus);
+        const href = to.kind === "case" ? casePath(to.case.id) : to.kind === "group" ? groupPath(to.group.name) : to.url;
+        return `](${href}${title ?? ""})`;
+      });
+    }
+    const to = linkTarget(m[2] as string, g.name, corpus);
+    if (to.kind !== "case") throw new Error(`${where}: the embed ${m[2]} names no case`);
+    embedded.add(to.case.id);
+    return [
+      `### [${m[1] === "" ? to.case.label : m[1]}](${casePath(to.case.id)})`,
+      ...caseParts(to.case, { tests: undefined, at: undefined }, 0),
+      `[Open it in the playground](${playgroundPath(to.case.id)}).`,
+    ].join("\n\n");
+  });
+  return { markdown: lines.join("\n"), embedded };
+}
+
+/**
+ * A group's page: its title, its README with the cases it embeds, then the groups in it, and its cases that the
+ * README doesn't embed, each in its `index.yaml`'s order.
+ */
+export function groupPage(g: CorpusGroup, corpus: Corpus): string {
+  const { markdown, embedded } = readmeOnSite(g, corpus);
+  const groups = g.entries.flatMap((e) => (e.kind === "group" ? [e.group] : []));
+  const rest = g.cases.filter((c) => !embedded.has(c.id));
+  const out = [`# ${g.title}`];
+  if (markdown.trim() !== "") out.push(markdown.trim());
+  if (groups.length > 0)
+    out.push("## Groups", groups.map((x) => `- [${x.title}](${groupPath(x.name)})`).join("\n"));
+  if (rest.length > 0)
+    out.push(
+      embedded.size > 0 ? "## Other cases" : "## Cases",
+      rest.map((c) => `- [${code(c.name)}](${casePath(c.id)}): ${c.label}`).join("\n"),
+    );
+  return page(out);
 }
 
 function entryPage(e: GuideEntry, corpus: Corpus): string[] {

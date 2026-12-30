@@ -30,6 +30,10 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     ],
   },
   {
+    text: "Playground",
+    items: [{ text: "Any case, solved live", link: "/playground/" }],
+  },
+  {
     text: "Reference",
     items: [
       { text: "The specification", link: "/reference/" },
@@ -55,6 +59,7 @@ export default defineConfig({
       { text: "Guide", link: "/guide/" },
       { text: "Writing contracts", link: "/writing-contracts/" },
       { text: "Corpus", link: "/reference/corpus/" },
+      { text: "Playground", link: "/playground/" },
       { text: "Spec", link: `${repo}/tree/main/spec` },
     ],
     sidebar: {
