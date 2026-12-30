@@ -128,7 +128,7 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   });
 
   it("refuses no instance for a zero quotient over a numerator read at the call: the call decides", () => {
-    // conformance/l1/vacuous-numerator.yaml: (n - 6) / h = 0 holds for every h where n = 6.
+    // conformance/l1/vacuous_numerator/: (n - 6) / h = 0 holds for every h where n = 6.
     const t1 = compile(
       resolvedCase(`
 contract:
@@ -232,7 +232,7 @@ describe("instantiate at L4", () => {
     return o.outcome === "instantiated" ? o.instance.cases.map((c) => c.choices.map((x) => x.piece).join("")) : o;
   };
 
-  // conformance/examples/piecewise.yaml: an if over pad, then an abs; s != 0 to solve h where [$le, pad, 0].
+  // conformance/examples/piecewise/: an if over pad, then an abs; s != 0 to solve h where [$le, pad, 0].
   const PIECEWISE = compile4(`
 contract:
   params: {pad: {domain: int, ge: 0}, s: {domain: int}}
@@ -270,7 +270,7 @@ instances: {i: {p: 1}}
   });
 
   it("drops no case for a zero quotient over a numerator read at the call, nor for a guard read there", () => {
-    // conformance/l4/vacuous-numerator.yaml: where h > 5, (n - 6) / h must be u, and n is read at the call.
+    // conformance/l4/vacuous_numerator/: where h > 5, (n - 6) / h must be u, and n is read at the call.
     const text = `
 contract:
   params: {u: {domain: int}}
@@ -280,7 +280,7 @@ contract:
 instances: {i: {u: 0}}
 `;
     expect(cases(compile4(text), { u: 0n })).toEqual(["0", "1"]);
-    // conformance/l4/free-union.yaml: free is the union over the cases where a condition fails.
+    // conformance/l4/free_union/: free is the union over the cases where a condition fails.
     const union = compile4(`
 contract:
   params: {t: {domain: int}, u: {domain: int}}
@@ -296,7 +296,7 @@ instances: {i: {t: 2, u: 1}}
   });
 
   it("settles a block condition in its case, and passes over one with no value here", () => {
-    // conformance/l4/guarded-block.yaml: the block where n > 1 is singular when d = -1; under d = 0 its determinant
+    // conformance/l4/guarded_block/: the block where n > 1 is singular when d = -1; under d = 0 its determinant
     // has no value, and the divisor's requirement waits for the call.
     const t = compile4(`
 contract:

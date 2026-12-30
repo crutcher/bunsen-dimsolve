@@ -402,7 +402,7 @@ function blocks2(text: string): string[] {
 
 describe("determine at L2", () => {
   it("solves blocks after a round of inversion binds nothing, then runs L0's rounds again", () => {
-    // examples/blocks.yaml, without its parameter.
+    // examples/blocks/, without its parameter.
     const text = `
 contract:
   for_some: {h: {domain: int}, w: {domain: int}, n: {domain: int}, s: {domain: rat}, t: {domain: rat}}
@@ -489,7 +489,7 @@ contract:
   });
 
   it("takes a term that reads only constants as its value, not a symbol", () => {
-    // conformance/l2/constant-term.yaml: [$max, 1, 2] is 2, so a₁ adds no rank.
+    // conformance/l2/constant_term/: [$max, 1, 2] is 2, so a₁ adds no rank.
     expect(
       at2(
         `contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, accepts: {a: [[$add, h, [$mul, [$max, 1, 2], w]], [$add, h, [$mul, 2, w]]]}}`,
@@ -511,7 +511,7 @@ contract:
   });
 
   it("is undetermined with the under-determined part of the first basis and the equations that are not affine", () => {
-    // conformance/l2/rank.yaml: the basis is a₀ and a₂, in three unknowns.
+    // conformance/l2/rank/: the basis is a₀ and a₂, in three unknowns.
     const rank = `contract: {for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}, accepts: {a: [[$add, h, w, z], [$mul, 2, [$add, h, w, z]], [$sub, h, w]]}}`;
     expect(at2(rank)).toEqual({ outcome: "undetermined", free: ["h", "w", "z"] });
     // A coefficient of zero is no edge: w occurs, but h + w − w doesn't read it.
@@ -906,13 +906,13 @@ describe("determine at L4", () => {
   });
 
   it("drops a piece with a guard false of constants, and leaves a true one out of its guards", () => {
-    // conformance/l4/constant-guards.yaml: the piece 1 is dropped, and 2 >= 1 is left out of the piece 2's guards.
+    // conformance/l4/constant_guards/: the piece 1 is dropped, and 2 >= 1 is left out of the piece 2's guards.
     const text = `contract: {for_some: {v: {domain: int}}, accepts: {x: [[$add, v, [$max, 2, 1, v]]]}}`;
     expect(cases4(text)).toEqual(["[$ge, 2, v] | 1 v accepts.x[0]", "[$gt, v, 2] [$gt, v, 1] | 1 [v] accepts.x[0]"]);
   });
 
   it("makes no split where one piece is left: the term is that piece, with no choice and no guard", () => {
-    // conformance/l4/one-piece.yaml: the if over 2 > 1 is its then piece.
+    // conformance/l4/one_piece/: the if over 2 > 1 is its then piece.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {x: [[$if, [$gt, 1, 0], [$add, h, 1], [$mul, 2, h]]]}}`;
     const d = determine(resolvedCase(text).system, L4);
     if (d.outcome !== "solvable") throw new Error(d.outcome);
@@ -971,7 +971,7 @@ contract:
   });
 
   it("publishes a condition made after a split with its case's guards as its when, once for each when", () => {
-    // conformance/examples/piecewise.yaml: s != 0 to solve h where [$le, pad, 0], in both cases of the abs below it.
+    // conformance/examples/piecewise/: s != 0 to solve h where [$le, pad, 0], in both cases of the abs below it.
     const text = `
 contract:
   params: {pad: {domain: int, ge: 0}, s: {domain: int}}
@@ -985,7 +985,7 @@ instances: {i: {pad: 0, s: 1}}
     expect(d.reference.conditions.map((c) => `${c.at} ${c.guards.map(printRel).join(" ")}`)).toEqual([
       "accepts.x[0].$if[2].$mul[0] [$le, pad, 0]",
     ]);
-    // conformance/l4/guarded-block.yaml: a block condition in one case alone.
+    // conformance/l4/guarded_block/: a block condition in one case alone.
     const block = `
 contract:
   params: {d: {domain: int}}
@@ -1131,7 +1131,7 @@ instances: {odd: {k: 3, c: 2}}
   });
 
   it("takes a base's sign from a sym's declared membership, and inverts through the sym", () => {
-    // conformance/l5/roots.yaml.
+    // conformance/l5/roots/.
     const text = `contract: {for_some: {w: {domain: int}}, let: {s: {be: [$add, w, 1], domain: int, ge: 0}}, accepts: {x: [[$pow, s, 2]]}}`;
     expect(cases5(text)).toEqual([" | 1 w accepts.x[0]"]);
     const unsigned = `contract: {for_some: {w: {domain: int}}, let: {s: [$add, w, 1]}, accepts: {x: [[$pow, s, 2]]}}`;
@@ -1270,7 +1270,7 @@ contract:
   });
 
   it("splits first, and seals in each case after it", () => {
-    // conformance/l4/internal-split.yaml.
+    // conformance/l4/internal_split/.
     const text = `
 contract:
   for_some: {w: {domain: int}, g: ${G}, k: ${G}}

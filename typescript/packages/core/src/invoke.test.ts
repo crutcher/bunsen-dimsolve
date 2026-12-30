@@ -174,7 +174,7 @@ instances: {i: {t: 4}}
   });
 
   it("fails a nonzero over a call-time value as membership at the operand, and taints the unknown", () => {
-    // examples/inversion.yaml: s from [$mul, s, d], with d = 0.
+    // examples/inversion/: s from [$mul, s, d], with d = 0.
     const text = `
 contract:
   for_some: {d: {domain: int, ge: 0}, s: {domain: rat}}
@@ -231,7 +231,7 @@ contract:
   });
 
   it("fails a partial result past the bound on the way down at its operator, and the unknown has no value", () => {
-    // conformance/l1/partial-inversion.yaml: a[1]'s partial h + w is 5 + w; b[1]'s partial (-v) + g is 5 - v.
+    // conformance/l1/partial_inversion/: a[1]'s partial h + w is 5 + w; b[1]'s partial (-v) + g is 5 - v.
     const text = `
 contract:
   for_some: {h: {domain: int}, g: {domain: int}, w: {domain: int}, v: {domain: int}}
@@ -709,7 +709,7 @@ contract:
     expect(run4(inst, { a: [4n, 2n] })).toEqual(["determinacy accepts.a[1]"]);
     // h = 6 or 2, and w = 9 alone: they part at a[0].
     expect(run4(inst, { a: [2n, 5n] })).toEqual(["determinacy accepts.a[0]"]);
-    // conformance/docs/two-abs.yaml.
+    // conformance/docs/two_abs/.
     expect(run4(inst, { a: [4n, 5n] })).toEqual(["h=8", "w=9"]);
   });
 
@@ -878,7 +878,7 @@ function instance5(text: string, params: Record<string, bigint> = {}): ProcessIn
 
 describe("invoke at L5", () => {
   it("solves by a root and a log, and fails as inverse at the power where there is no exact one (spec/levels.md, L5)", () => {
-    // conformance/examples/powers.yaml.
+    // conformance/examples/powers/.
     const inst = instance5(
       "contract: {for_some: {h: {domain: int, ge: 1}, n: {domain: int}}, accepts: {a: [[$pow, h, 2], [$pow, 2, n]]}}",
     );
@@ -889,7 +889,7 @@ describe("invoke at L5", () => {
   });
 
   it("takes an even root's sign from the base's membership, and a reciprocal's root for a negative exponent", () => {
-    // conformance/l5/roots.yaml.
+    // conformance/l5/roots/.
     const text = `
 contract:
   for_some:
