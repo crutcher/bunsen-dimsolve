@@ -1,5 +1,5 @@
 name: under_odd_tile
-label: "Refused: the instance's tile, 31, is odd"
+label: "Not run: the instance's tile, 31, is odd"
 instance: odd_tile
 given: {x: [2, 126, 126, 16], t: [2, 12, 16]}
 resolved:

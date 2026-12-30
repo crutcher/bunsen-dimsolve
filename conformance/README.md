@@ -193,7 +193,7 @@ contracts, in one voice: plain words, the present tense, and no history.
   ("from L3, where the quotient's sign is known").
 - **A test's name** is a short `snake_case` phrase for the call: `fits`, `too_short`, `zero_divisor`. **Its label**
   says what happens to it, in sentence case: "Accepted: the rows divide evenly", "Rejected: 7 rows don't divide
-  by 2", "Refused: the instance fixes a negative stride". **Its description**, optional, says why, where the label
+  by 2", "Not run: the instance fixes a negative stride, and is refused". **Its description**, optional, says why, where the label
   can't.
 - **Order** is a walkthrough. A topic's `INDEX.md` goes from the simplest case to the hardest, each building on the
   ones before. A case's tests go from the common call to its edges, then to its failures; a `tests/INDEX.md` gives
