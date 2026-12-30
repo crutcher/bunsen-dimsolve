@@ -628,7 +628,7 @@ impl Checker<'_> {
             return None;
         };
         for (k, _) in entries {
-            if !["outcome", "problems", "signature", "profiles"].contains(&k.as_str()) {
+            if !["level", "outcome", "problems", "signature", "profiles"].contains(&k.as_str()) {
                 self.add(FILE, Some(k), "no such key", "a key");
             }
         }

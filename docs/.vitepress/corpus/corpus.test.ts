@@ -37,9 +37,9 @@ describe("the corpus", () => {
     }
   });
 
-  it("reads where a test doesn't run, and where it does", () => {
+  it("reads a test's claim where it runs", () => {
     const fits = c.cases.get("docs/known_factor")?.tests.find((t) => t.name === "fits");
-    assert.deepEqual(fits?.claims.get("L0"), { kind: "no_run", determination: "needs L1" });
+    assert.deepEqual([...(fits?.claims.keys() ?? [])], ["L1"]);
     assert.deepEqual(fits?.claims.get("L1"), {
       kind: "runs",
       from: "expect",

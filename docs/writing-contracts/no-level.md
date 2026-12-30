@@ -30,7 +30,7 @@ undetermined, with the free unknowns named.
 </div>
 <div>
 
-<Snippet case="product_of_unknowns" at="L5">One number, two unknowns, at every level.</Snippet>
+<Snippet case="product_of_unknowns" at="L1">One number, two unknowns, at every level.</Snippet>
 
 <Snippet case="yield_only" at="L1">h is only computed, never observed.</Snippet>
 

@@ -1,7 +1,6 @@
 * [excluded_values](excluded_values/) - A membership that leaves out several values
 * [operator_words](operator_words/) - Operator words used as names
 * [dim_check](dim_check/) - A dim that is checked, not read
-* [no_calls](no_calls/) - A contract with no calls
 * [rounds](rounds/) - Rules that bind in rounds
 * [reported_failures](reported_failures/) - The failures a rejection reports
 * [constant_operand](constant_operand/) - A constant divisor needs no check

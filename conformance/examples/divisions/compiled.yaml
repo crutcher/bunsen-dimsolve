@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L3
 outcome: valid
 signature:
   params:
@@ -7,21 +8,6 @@ signature:
   rules: []                                     # even reads a variable
   requires: []
 profiles:
-  L2:
-    determination:
-      outcome: beyond_profile
-      needs: {level: L3, extensions: []}
-      at: "accepts.x[0]"
-    template:
-      implied:                                       # tile > 0, twice, pruned by tile's membership
-        - {at: "accepts.x[0].$div[1]", membership: {domain: rat, gt: 0}, pruned: true}
-        - {at: "accepts.x[1].$mod[1]", membership: {domain: rat, gt: 0}, pruned: true}
-      call:
-        - {at: "yields.y[0]", membership: {domain: int, ge: 1}}
-        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
-    instances:
-      base: {outcome: instantiated}
-      flat: {outcome: instantiated}
   L3:
     determination:
       outcome: solvable                             # w from x₂; then the quotient and the remainder, then h

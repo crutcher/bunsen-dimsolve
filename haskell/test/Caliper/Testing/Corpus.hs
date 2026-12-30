@@ -60,5 +60,5 @@ corpusCases = do
         ]
   where
     pinned c = case filesCompiled c of
-        Just (CompiledValid _ ps) -> map fst ps
+        Just (CompiledValid _ _ ps) -> map fst ps
         _ -> []

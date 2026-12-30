@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L4
 outcome: valid
 signature:
   params: {}
@@ -6,21 +7,6 @@ signature:
   requires: []
 profiles:
   L4:
-    determination:
-      outcome: solvable
-      cases:
-        - when: [[$ge, n, 0]]
-          bindings:
-            - {unknown: k, at: "accepts.x[0]", round: 1}
-            - {unknown: n, at: rules.r, round: 2}
-          checks: []
-        - when: [[$lt, n, 0]]
-          bindings:
-            - {unknown: k, at: "accepts.x[0]", round: 1}
-            - {unknown: n, at: rules.r, round: 2}
-          checks: []
-    template: {implied: [], determinacy: [], call: []}
-  L5-latent:
     determination:
       outcome: solvable
       cases:

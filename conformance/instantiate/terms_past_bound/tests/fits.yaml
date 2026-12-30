@@ -1,0 +1,17 @@
+name: fits
+label: "Accepted: at the instance `fine`, every term is within the bound"
+instance: fine
+given: {a: [1, 8589934592], b: [1], c: [5559060566555523]}
+resolved:
+  instance: fine
+  shapes:
+    a: [1, 8589934592]
+    b: [1]
+    c: [5559060566555523]
+expect:
+  outcome: accepted
+  witness: {h: 1}
+  shapes:
+    a: [1, 8589934592]
+    b: [1]
+    c: [5559060566555523]

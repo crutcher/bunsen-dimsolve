@@ -24,11 +24,15 @@ Each case is a folder, `<topic>/<name>/`, named by its contract's `name`:
 | `tests/INDEX.md` | hand | Optional: the tests' order, `* [name](name.yaml) - label`. Without it, the names' order. |
 | `normalized.yaml` | bless | Read's output: the contract and instances in normal form, or read's problems. |
 | `resolved.yaml` | bless | Resolve's output: the system, or resolve's problems. Absent when read has problems. |
-| `compiled.yaml` | bless | The case's outcome and signature, and at each profile it is pinned at, the determination, the template and the instances' outcomes. |
+| `compiled.yaml` | bless | The case's level, its outcome and signature, and at each profile it is pinned at, the determination, the template and the instances' outcomes. The level is hand-written: bless writes it for a new case where it can, and keeps it. |
 
-A case is pinned at the profiles `compiled.yaml` names: the profile that solves it, and lower ones whose outcome is
-`beyond_profile`, which pin how far each level gets. Its result at each is assembled from the files
-([`format.md`](../spec/format.md#the-corpus)): `compiled.yaml`'s parts, and each test's claim there.
+**A case's level** is a profile that solves it while no profile below it does, or `never`, where none does
+([`format.md`](../spec/format.md#a-cases-level)). The case is pinned at its level, where the reference reaches it,
+and above it only where its result changes; a runner proves the level by determining the case at each profile
+immediately below it, where it must be beyond profile. A case whose level no implementation reaches, or `never`, is
+pinned at profiles below it, which show how far they get, and a runner checks that its own profile doesn't solve it.
+A case's result at each pin is assembled from the files ([`format.md`](../spec/format.md#the-corpus)):
+`compiled.yaml`'s parts, and each test's claim there. A case where a call can run at a pin has a test.
 
 **A test's outcome is its claim.** `expect` holds the test's outcome wherever it runs, and `except` a profile where
 it differs. Bless writes them for a new test, and rewrites a report in them, but never changes an outcome, a witness
@@ -46,13 +50,13 @@ The topics:
 | Topic | What it pins |
 |----|----|
 | `examples/` | The spec's examples, which [`format.md`](../spec/format.md#examples) explains: every feature in one case (`all_features`), and a case for each of L0 (`ground`), L1 (`inversion`), L2 (`blocks`), L3 (`divisions`), L4 (`piecewise`) and L5 (`powers`). |
-| `docs/` | The examples of the documentation site's Writing Contracts pages, each pinned at the level its page teaches, and at the level that solves it where that differs: what each level solves, what needs a higher level or an extension, and what no level solves. |
+| `docs/` | The examples of the documentation site's Writing Contracts pages: what each level solves, what needs a higher level or an extension, and what no level solves. |
 | `burn/` | Process signatures of burn's tensor operations, each at a fixed rank, with its options as parameters: `flatten` (`flatten`); `matmul` with equal batch dims (`matmul`); `narrow`, and a slice that runs past its dim (`narrow`); `reshape` with an inferred dim (`reshape`); `unfold` on one dim, and a dim shorter than a window rejected (`unfold`); `conv2d` with stride, padding, dilation and groups (`conv2d`); `conv_transpose2d` (`conv_transpose2d`). |
 | `read/` | What read keeps and what it refuses: a contract's name, label and description, kept for a reader and left out of the solve (`pad`); integers as YAML 1.2 reads them (`integers`); the name rules and the reserved words (`name_rules`); the text rules for a contract's own name, label and description (`long_label`, `control_characters`); a problem in each kind of position (`malformed_positions`) and in each term (`malformed_terms`); a membership's words, and a `let` map with no `domain` (`membership_keys`); a number written past the bound (`numbers_past_bound`); an integer past YAML's limit (`integer_past_limit`); a key written twice (`duplicate_key`). |
 | `resolve/` | Resolve's problems: names and relations (`names_and_relations`); memberships (`malformed_memberships`), and residues against a wrong `mod` (`malformed_residues`); an empty `params` with no instances (`empty_params`); an invocation's given values (`malformed_invocations`); an instance's own problems, which make it invalid while the case stays valid (`invalid_instances`); constant divisors of 0 (`zero_divisors`); rules and declared requirements over constants, failing (`failing_constant_checks`) and holding (`passing_constant_checks`); constants past the bound (`constants_past_bound`), and partial results past it (`partial_results`); and the guards on operators' requirements (`requirement_guards`). |
 | `instantiate/` | The parameter domain, in the order its checks run, and the refusal each gives (`parameter_domain`); a term over parameters past the bound (`terms_past_bound`). |
 | `levels/` | What a level cuts: every operator and relation above L0, over values bound, evaluated forward and solved at L0 as at L5 (`forward_evaluation`); a term above the level over unknowns left unbound, beyond profile at L1 before the under-determined part, and `undetermined` at L4 (`max_of_unknowns`). |
-| `l0/` | A membership with values left out (`excluded_values`); operator words as names (`operator_words`); a dim that is checked, and fails as `equality` with its value (`dim_check`); a contract with no calls (`no_calls`); rules that bind in rounds, and the checks left over (`rounds`); the failures a rejection reports, and those it leaves out (`reported_failures`); a constant divisor, which needs no check (`constant_operand`); a value past the bound at the call (`term_past_bound`), and the partial results of a long sum or product (`partial_results`). |
+| `l0/` | A membership with values left out (`excluded_values`); operator words as names (`operator_words`); a dim that is checked, and fails as `equality` with its value (`dim_check`); rules that bind in rounds, and the checks left over (`rounds`); the failures a rejection reports, and those it leaves out (`reported_failures`); a constant divisor, which needs no check (`constant_operand`); a value past the bound at the call (`term_past_bound`), and the partial results of a long sum or product (`partial_results`). |
 | `l1/` | A factor of 0, which never solves for its unknown (`constant_zero_factor`); unknowns that the sizes never determine (`undetermined_sum`, `division_in_yield`); conditions on an instance, one marked pruned, and a refused instance (`determinacy_conditions`); an unknown in a divisor, whose quotient must not be 0, at the call and at the instance (`unknown_divisor`), a quotient that must be 0 (`constant_zero_quotient`), and one over a numerator known at the call (`vacuous_numerator`); an unsolvable instance before a refused one (`conditions_and_vacuity`); an internal variable (`internal_variable`); a divisor checked though its dividend has no value (`divisor_without_dividend`); a solved value past the bound (`inverse_past_bound`), and partial results on the way to an unknown (`partial_inversion`). |
 | `l2/` | Blocks: of one equation (`repeated_unknown`), in later rounds (`chained_blocks`), and in path order (`block_order`). Exact rank (`rank`), and free variables that differ from L1's (`free_by_level`); coefficients that cancel (`cancelled_coefficient`), a term over constants (`constant_term`), and a coefficient of 0, still read (`zero_coefficient_cycle`); a product of unknowns, beyond L2 (`product_of_unknowns`). When a block is singular: never (`constant_determinant`), decided at the instance though written with call-time values (`cancelled_call_term`, `cancelled_call_factor`, `call_time_denominator`, `call_time_rests`). Divisors in coefficients: over a parameter (`parameter_divisor`), in terms that cancel (`cancelled_divisor`), and with no value (`zero_divisor`). A block that reads a failed value (`tainted_block`, `tainted_given_dim`); the bound on a block's values and terms (`block_past_bound`); powers past the exponent limit in coefficients, over parameters (`exponent_limit`) and over a value known at the call (`exponent_limit_call`). |
 | `l3/` | A division of a solved variable, computed forward (`known_dividend`); a variable rebuilt from its quotient and remainder (`quotient_and_remainder`); a quotient that must be an integer and a remainder below its divisor, and a ceiling's division (`division_ranges`); two divisions of one variable, the second a check (`two_divisions`); a variable and its quotient solved as a block (`quotient_block`); a quotient alone, which leaves a family of values, beyond L3 (`quotient_alone`); coefficients that are rational functions of the parameters, beyond L3 (`rational_coefficients`). |
@@ -85,12 +89,17 @@ A runner reads every case under `conformance/`, assembles its case document and 
   ([`stages.md`](../spec/stages.md), Outcomes and reports). Levels are cumulative, so an implementation can run at
   any profile up to its own. It gives a lower profile's outcomes there, including `beyond_profile`, not its own. An
   invalid case is pinned at no profile, and runs at any.
+- **It proves each level it reaches.** Where a case's level is at or below the runner's own profile, the runner
+  determines the case at each profile immediately below the level, and each must be `beyond_profile`. Where it
+  isn't, or is `never`, the runner determines the case at its own profile, which must not solve it, and counts the
+  level as checked that far, not proven ([`format.md`](../spec/format.md#a-cases-level)).
 - **With `stages`, by stages.** The runner reads the case document and compares `normalized.yaml`; resolves the tree
   it loads from `normalized.yaml`, with the tests' invocations, and compares `resolved.yaml` and each test's
   `resolved`; and runs each result from the system it loads from `resolved.yaml`, with each test's `resolved`
   ([`format.md`](../spec/format.md#checking-the-corpus)).
 - **Each difference has a kind.** `index`, the corpus's own form; `normalized`, `resolved` and `compiled`, the
-  files of those names; `outcome`, a test's outcome, witness and shapes; and `report`, a report wherever it is.
+  files of those names; `level`, the case's level, proved below it or checked at the runner's own profile;
+  `outcome`, a test's outcome, witness and shapes; and `report`, a report wherever it is.
 - **Under each strategy.** A runner whose implementation has more than one strategy runs the corpus under each
   one alone, and under all together, with its own target configs: every strategy gives the same outcomes, and the
   same reports where the implementation guarantees `diagnostics` ([`stages.md`](../spec/stages.md), The caller's
@@ -160,8 +169,10 @@ each later profile where the outcome differs. `--only KIND` writes only what dif
   part and keeps every other line as written: a test's `resolved`, `expect` or `except` block, and not its `label`;
   one profile's entry in `compiled.yaml`, and not the others'.
 - **Naming a profile pins it.** `CASE:compiled/<label>` writes that profile's entry, and adds it where the case is not
-  yet pinned there. A new case with no profile named is pinned at the first profile, in profile order, whose
-  determination is not `beyond_profile`.
+  yet pinned there. Bless pins a case at its level wherever the reference reaches it: the level written in
+  `compiled.yaml`, or, for a new case, the first profile, in profile order, that solves it while none below it does,
+  which it writes as the level. A new case no profile solves is pinned at the first profile whose determination is
+  not `beyond_profile`, and its level is left for a person to write.
 
 It prints what it wrote, and what it left for a person to settle, and exits nonzero when it left anything. A change
 then shows up as a diff in review: read it against the spec, fix whichever is wrong, and run every other runner.
@@ -212,7 +223,9 @@ contracts, in one voice: plain words, the present tense, and no history.
    as `on`, `off`, `yes`, `no`, `if`, `in` and `max` are `reserved_name`, unless the case is about them.
 2. List the case in its topic's `INDEX.md`, with its label; a new topic gets its folder, its `INDEX.md`, and a row in
    the table above.
-3. Bless it at each profile it pins (`bless ../conformance '<topic>/<name>' '<topic>/<name>:compiled/<label>'...`),
-   and read each file written against the spec. A result that disagrees with the spec is an implementation's bug, or
+3. Bless it (`bless ../conformance '<topic>/<name>'`): bless finds its level, writes it, and pins the case there.
+   Name a higher profile to pin where the result changes (`'<topic>/<name>:compiled/<label>'`); for a case no profile
+   the reference implements solves, write its `level` by hand, a profile's label or `never`, and name the profiles
+   below it to pin. Read each file written against the spec. A result that disagrees with the spec is an implementation's bug, or
    the spec's: fix the one that is wrong, and bless again.
 4. Run every runner.

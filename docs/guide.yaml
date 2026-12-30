@@ -26,4 +26,4 @@
   cases:
     - docs/max_check
     - {case: docs/conv_forward, tests: [fits], at: L0}
-    - {case: docs/known_factor, at: L0}
+    - docs/known_factor

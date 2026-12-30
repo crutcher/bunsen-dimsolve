@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L1
 outcome: valid
 signature: {params: {}, rules: [], requires: []}
 profiles:

@@ -49,6 +49,9 @@ module Caliper.Corpus (
     testField,
     Compiled (..),
     Pinned (..),
+    CaseLevel (..),
+    levelText,
+    parseCaseLevel,
     loadCase,
     resolves,
     pinnedLabels,
@@ -83,6 +86,7 @@ module Caliper.Corpus (
     textOf,
 ) where
 
+import Caliper.Compare (compareResults)
 import Caliper.Corpus.Index
 import Caliper.Diagnostic (Code (Yaml), Diagnostic (..))
 import Caliper.Path (docRoot, inDocument)
@@ -299,9 +303,37 @@ testField k = lookup k . testFields
 data Compiled
     = -- | An invalid case: its problems.
       CompiledInvalid Node
-    | -- | A valid case: its signature, and each pinned profile's entry, in profile order.
-      CompiledValid Node [(Profile, Pinned)]
+    | -- | A valid case: its level, its signature, and each pinned profile's entry, in profile order.
+      CompiledValid CaseLevel Node [(Profile, Pinned)]
     deriving stock (Eq, Show)
+
+-- | A valid case's level (@spec/format.md@, A case's level).
+data CaseLevel
+    = -- | A profile that solves the case, while no profile below it does.
+      LevelAt Profile
+    | -- | No profile solves the case.
+      LevelNever
+    deriving stock (Eq, Show)
+
+{- | A level, as @compiled.yaml@ writes it: a profile's label, or @never@.
+
+>>> map levelText [LevelAt (level L3), LevelNever]
+["L3","never"]
+-}
+levelText :: CaseLevel -> Text
+levelText = \case
+    LevelAt p -> resultLabel p
+    LevelNever -> "never"
+
+{- | The level a text names, if it names one.
+
+>>> map parseCaseLevel ["L2-latent", "never", "Never"]
+[Just (LevelAt (Profile {profileLevel = L2, profileExtensions = fromList [Latent]})),Just LevelNever,Nothing]
+-}
+parseCaseLevel :: Text -> Maybe CaseLevel
+parseCaseLevel = \case
+    "never" -> Just LevelNever
+    t -> LevelAt <$> parseLabel t
 
 -- | A pinned profile's entry in @compiled.yaml@.
 data Pinned = Pinned
@@ -317,7 +349,7 @@ data Pinned = Pinned
 -- | The labels of the profiles a case is pinned at, in profile order.
 pinnedLabels :: CaseFiles -> [Text]
 pinnedLabels c = case filesCompiled c of
-    Just (CompiledValid _ ps) -> map (resultLabel . fst) ps
+    Just (CompiledValid _ _ ps) -> map (resultLabel . fst) ps
     _ -> []
 
 -- | Whether a case resolves: its @resolved.yaml@ holds a system.
@@ -367,6 +399,18 @@ data Problem
       ExceptStray Text
     | -- | An outcome written as @not_run@, which a test never writes: where.
       NotRunWritten Text
+    | -- | A pin, by its label, that is not at or above the case's level, which is pinned.
+      PinBelowLevel Text
+    | -- | The level is pinned, and its determination there is not @solvable@: the outcome there.
+      LevelNotSolvable Text
+    | -- | A pin, by its label, at or above the case's level, which is not pinned.
+      LevelUnpinned Text
+    | -- | A pin, by its label, below an unpinned level, or with the level @never@, whose determination is @solvable@.
+      SolvableBelowLevel Text
+    | -- | A pin, by its label, whose result is the same as a pin's below it, by that pin's label.
+      PinUnchanged Text Text
+    | -- | A call can run at a pin, and the case has no test.
+      NoTest
     deriving stock (Eq, Show)
 
 {- | A malformed file, as a report gives it: the place in the file, what the
@@ -394,6 +438,12 @@ renderMalformed (Malformed file problem) = case problem of
     ResolvedStray -> ("resolved", "none, since the case doesn't resolve", "an invocation")
     ExceptStray l -> ("except." <> l, "a pinned profile at which the test runs", l)
     NotRunWritten at -> (at, "an outcome a test writes", "not_run")
+    PinBelowLevel l -> ("profiles." <> l, "a profile at or above the level", l)
+    LevelNotSolvable got -> ("level", "solvable, at the level", got)
+    LevelUnpinned l -> ("level", "the level pinned, since a pin above it is", l)
+    SolvableBelowLevel l -> ("profiles." <> l <> ".determination.outcome", "not solvable, below the level", "solvable")
+    PinUnchanged l below -> ("profiles." <> l, "a result that changes from " <> below <> "'s", "the same")
+    NoTest -> ("", "a test, since a call can run at a pin", "none")
 
 {- | Whether bless mends a malformed file, by writing what it writes: a
 stage file or @compiled.yaml@, or a test's @resolved@, or a new test's @expect@.
@@ -552,7 +602,22 @@ loadCase (CaseFolder cid files) = (caseFiles, problems)
     (compiled, compiledFormProblems) = case compiledNode of
         Nothing -> (Nothing, [])
         Just node -> either (\p -> (Nothing, [Malformed "compiled.yaml" p])) (\c -> (Just c, [])) (compiledOf node)
-    compiledProblems = compiledReadProblems <> compiledFormProblems
+    compiledProblems =
+        compiledReadProblems
+            <> compiledFormProblems
+            <> map (Malformed "compiled.yaml") (maybe [] levelProblems compiled)
+            <> [ Malformed "tests/" NoTest
+               | Just (CompiledValid _ _ ps) <- [compiled]
+               , any (callRuns . snd) ps
+               , null testFiles
+               ]
+    -- Whether a call can run at a pin: the case is solvable there, and has no
+    -- instances, or one is instantiated there.
+    callRuns entry =
+        solvable entry
+            && case entriesOf =<< pinnedInstances entry of
+                Nothing -> True
+                Just is -> any (\(_, i) -> (textOf =<< lookupKey "outcome" i) == Just "instantiated") is
 
     -- Each test's claims, against compiled.yaml and resolved.yaml.
     claimProblems = case compiled of
@@ -567,7 +632,7 @@ loadCase (CaseFolder cid files) = (caseFiles, problems)
     claimFormProblems c t =
         let f = "tests/" <> T.unpack (testName t) <> ".yaml"
             pinned = case c of
-                CompiledValid _ ps -> ps
+                CompiledValid _ _ ps -> ps
                 CompiledInvalid _ -> []
             running = [resultLabel p | (p, entry) <- pinned, runsAt entry t]
             expect = testField "expect" t
@@ -584,6 +649,50 @@ loadCase (CaseFolder cid files) = (caseFiles, problems)
                    , outcomeOf o == Just "not_run"
                    ]
     outcomeOf o = textOf =<< lookupKey "outcome" o
+
+{- | Where a valid case's pins break the rules of its level (@spec/format.md@, A
+case's level): where the level is pinned, every pin is at or above it, and it is
+@solvable@ there; where it isn't, no pin is at or above it, and none is
+@solvable@; and each pin's result changes from every pin below it.
+-}
+levelProblems :: Compiled -> [Problem]
+levelProblems = \case
+    CompiledInvalid _ -> []
+    CompiledValid lvl _ pins ->
+        let labelOf' = resultLabel . fst
+            atLevel = case lvl of
+                LevelAt p -> lookup p pins
+                LevelNever -> Nothing
+            placement = case (lvl, atLevel) of
+                (LevelAt p, Just entry) ->
+                    [PinBelowLevel (labelOf' x) | x <- pins, not (fst x `covers` p)]
+                        <> [LevelNotSolvable (fromMaybe "none" (outcomeText entry)) | not (solvable entry)]
+                _ ->
+                    [LevelUnpinned (labelOf' x) | LevelAt p <- [lvl], x <- pins, fst x `covers` p]
+                        <> [SolvableBelowLevel (labelOf' x) | x <- pins, solvable (snd x)]
+            unchanged =
+                [ PinUnchanged (labelOf' x) (labelOf' y)
+                | x <- pins
+                , y <- pins
+                , fst x /= fst y
+                , fst x `covers` fst y
+                , null (compareResults [minBound ..] (entryNode (snd y)) (entryNode (snd x)))
+                ]
+         in placement <> unchanged
+  where
+    entryNode e =
+        mapNode
+            ( [("determination", pinnedDetermination e), ("template", pinnedTemplate e)]
+                <> [("instances", i) | Just i <- [pinnedInstances e]]
+            )
+
+-- | Whether a pinned profile's determination is @solvable@.
+solvable :: Pinned -> Bool
+solvable e = outcomeText e == Just "solvable"
+
+-- | A pinned profile's determination's outcome.
+outcomeText :: Pinned -> Maybe Text
+outcomeText e = textOf =<< lookupKey "outcome" (pinnedDetermination e)
 
 -- | A file's @name@: it must be there, and be the folder's or the file's name.
 nameProblems :: FilePath -> Text -> [(Text, Node)] -> [Malformed]
@@ -611,16 +720,21 @@ descriptionProblems f n = case textOf n of
 compiledOf :: Node -> Either Problem Compiled
 compiledOf node = do
     es <- maybe (Left (NotOfForm "" "a map")) Right (entriesOf node)
-    let allowed = ["outcome", "problems", "signature", "profiles"]
+    let allowed = ["level", "outcome", "problems", "signature", "profiles"]
     case [k | (k, _) <- es, k `notElem` allowed] of
         k : _ -> Left (UnknownField k)
         [] -> pure ()
     case textOf =<< lookup "outcome" es of
-        Just "invalid" -> case (lookup "problems" es, lookup "signature" es, lookup "profiles" es) of
-            (Just ps, Nothing, Nothing) -> Right (CompiledInvalid ps)
+        Just "invalid" -> case (lookup "problems" es, lookup "signature" es, lookup "profiles" es, lookup "level" es) of
+            (Just ps, Nothing, Nothing, Nothing) -> Right (CompiledInvalid ps)
             _ -> Left (NotOfForm "" "an invalid case's: outcome and problems")
         Just "valid" -> case (lookup "problems" es, lookup "signature" es, lookup "profiles" es) of
             (Nothing, Just sig, Just ps) -> do
+                lvl <- case es of
+                    ("level", n) : _ ->
+                        maybe (Left (NotOfForm "level" "a profile's label, or never")) Right (parseCaseLevel =<< textOf n)
+                    _ | isJust (lookup "level" es) -> Left (NotOfForm "level" "the first key")
+                    _ -> Left (MissingField "level")
                 entries <- maybe (Left (NotOfForm "profiles" "a map from labels to entries")) Right (entriesOf ps)
                 pinned <- traverse pinnedOf entries
                 let profiles = map fst pinned
@@ -629,7 +743,7 @@ compiledOf node = do
                     else
                         if sortOn profileOrder profiles /= profiles
                             then Left (NotOfForm "profiles" "labels in profile order")
-                            else Right (CompiledValid sig pinned)
+                            else Right (CompiledValid lvl sig pinned)
             _ -> Left (NotOfForm "" "a valid case's: outcome, signature and profiles")
         _ -> Left (NotOfForm "outcome" "valid or invalid")
   where
@@ -714,7 +828,7 @@ invocationsNode ts =
 expectedCompiled :: Compiled -> Maybe Pinned -> Node
 expectedCompiled c entry = case c of
     CompiledInvalid ps -> mapNode [("outcome", text "invalid"), ("problems", ps)]
-    CompiledValid sig _ ->
+    CompiledValid _ sig _ ->
         mapNode $
             [("outcome", text "valid"), ("signature", sig)]
                 <> case entry of
@@ -733,7 +847,7 @@ An invalid case's result is the same at every profile; a valid case has none
 at a profile it isn't pinned at. A test that claims nothing where it runs is
 left out.
 
->>> let compiled = "outcome: valid\nsignature: {params: {}, rules: [], requires: []}\nprofiles:\n  L0:\n    determination: {outcome: solvable}\n    template: {implied: [], determinacy: [], call: []}\n"
+>>> let compiled = "level: L0\noutcome: valid\nsignature: {params: {}, rules: [], requires: []}\nprofiles:\n  L0:\n    determination: {outcome: solvable}\n    template: {implied: [], determinacy: [], call: []}\n"
 >>> let test = "name: three\nlabel: Three\ngiven: {x: [3]}\nexpect: {outcome: accepted}\n"
 >>> let (c, _) = loadCase (CaseFolder (CaseId "l0" "ground") (Map.fromList [("compiled.yaml", compiled), ("tests/three.yaml", test)]))
 >>> fmap (map fst) (entriesOf =<< expectedResult c (level L0))
@@ -745,9 +859,9 @@ expectedResult :: CaseFiles -> Profile -> Maybe Node
 expectedResult c p = case filesCompiled c of
     Nothing -> Nothing
     Just compiled@(CompiledInvalid _) -> Just (withProfile (expectedCompiled compiled Nothing))
-    Just compiled@(CompiledValid _ pinned) -> do
+    Just compiled@(CompiledValid _ _ pinned) -> do
         entry <- lookup p pinned
-        let solvable = (textOf =<< lookupKey "outcome" (pinnedDetermination entry)) == Just "solvable"
+        let solvesThere = solvable entry
             claims =
                 [ (testName t, n)
                 | t <- filesTests c
@@ -755,7 +869,10 @@ expectedResult c p = case filesCompiled c of
                 ]
             base = withProfile (expectedCompiled compiled (Just entry))
         pure
-            (if solvable && not (null (filesTests c)) then withKey "invocations" (mapNode claims) base else base)
+            ( if solvesThere && not (null (filesTests c))
+                then withKey "invocations" (mapNode claims) base
+                else base
+            )
   where
     withProfile n = case entriesOf n of
         Just es -> mapNode (("profile", profileNode p) : es)

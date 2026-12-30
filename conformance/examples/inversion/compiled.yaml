@@ -1,4 +1,5 @@
 # What every profile's result shares, and each pinned profile's own parts.
+level: L1
 outcome: valid
 signature:
   params:
@@ -7,20 +8,6 @@ signature:
   rules: []
   requires: []
 profiles:
-  L0:
-    determination:
-      outcome: beyond_profile
-      needs: {level: L1, extensions: []}
-      at: for_some.d
-    template:
-      implied: []
-      call:
-        - {at: "yields.y[0]", membership: {domain: int, ge: 1}, pruned: true}
-        - {at: "yields.y[1]", membership: {domain: int, ge: 1}}
-        - {at: "yields.y[2]", membership: {domain: int, ge: 1}}
-    instances:
-      base: {outcome: instantiated}
-      flat: {outcome: instantiated}
   L1:
     determination:
       outcome: solvable                             # b from a₀, n by after, h and d by inversion, then s
