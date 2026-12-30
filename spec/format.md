@@ -35,7 +35,7 @@ A YAML 1.1 reader gets some of these wrong. Read with a YAML 1.2 reader, or one 
 
 ## Numbers
 
-Values are exact rationals ([#2](https://github.com/crutcher/bunsen-dimsolve/issues/2)). A number is written as a
+Values are exact rationals ([#2](https://github.com/zspacelabs/caliper-contracts/issues/2)). A number is written as a
 **number atom**:
 
 ```
@@ -134,7 +134,7 @@ The list is closed: it changes only with this page. A reserved word is `reserved
 ### Operators
 
 Each operator's meaning, and the conditions under which it can be inverted, are set by
-[#3](https://github.com/crutcher/bunsen-dimsolve/issues/3). The level that introduces each one, the level from
+[#3](https://github.com/zspacelabs/caliper-contracts/issues/3). The level that introduces each one, the level from
 which the determination may invert, open or split it, is set by [`levels.md`](levels.md). The format fixes only
 their spelling and their arity:
 
@@ -190,7 +190,7 @@ is *beyond profile* at a level below one it writes only when its determination i
 
 ## Cases
 
-The running example of [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1), with `tile` as a parameter,
+The running example of [#1](https://github.com/zspacelabs/caliper-contracts/issues/1), with `tile` as a parameter,
 under two instances:
 
 ```yaml
@@ -311,7 +311,7 @@ requires:
 | `ge`, `gt` | Optional, at most one of the two: a lower bound, inclusive or exclusive. A number. |
 | `le`, `lt` | Optional, at most one of the two: an upper bound, inclusive or exclusive. A number. |
 | `ne` | Optional: the values excluded from the membership. A number, or a list of at least two numbers in strictly increasing order. A membership that a result or a stage file writes gives one excluded value as a number, and several as a list. |
-| `mod`, `rem` | Optional, only with `domain: int`: a residue class. The value is `rem` modulo `mod`. `mod` is an integer ≥ 1, and `rem` is an integer with 0 ≤ `rem` < `mod`, default 0. Together with the bounds, it gives a stride-interval ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). |
+| `mod`, `rem` | Optional, only with `domain: int`: a residue class. The value is `rem` modulo `mod`. `mod` is an integer ≥ 1, and `rem` is an integer with 0 ≤ `rem` < `mod`, default 0. Together with the bounds, it gives a stride-interval ([#6](https://github.com/zspacelabs/caliper-contracts/issues/6)). |
 | `witness` | Optional, `for_some` only: `public` or `internal`. The default is `public` for a variable named anywhere in a dim of `accepts` or `yields`, and `internal` for any other. A public variable's value is in every accepted invocation's witness; an internal variable's never is, below. |
 
 A membership holds a class (its `domain`, and its residue class if it has one) and a range in that class (its
@@ -1010,5 +1010,5 @@ case's folder ([`conformance/README.md`](../conformance/README.md)):
 ## Not covered yet
 
 - **Partly given shapes**, where only some of an accepted shape's dims are known, and symbolic given values, as in
-  fdl's flow validation ([#6](https://github.com/crutcher/bunsen-dimsolve/issues/6)). The solve is still forward.
+  fdl's flow validation ([#6](https://github.com/zspacelabs/caliper-contracts/issues/6)). The solve is still forward.
 - **Rank variables and ellipsis dims.**

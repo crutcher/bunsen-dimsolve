@@ -1,8 +1,8 @@
 # Language Levels
 
 > **Status: draft proposal.** This page groups the expression features of
-> [#3](https://github.com/crutcher/bunsen-dimsolve/issues/3) and the solver families of
-> [#1](https://github.com/crutcher/bunsen-dimsolve/issues/1) into levels that can be implemented one at a time. Each
+> [#3](https://github.com/zspacelabs/caliper-contracts/issues/3) and the solver families of
+> [#1](https://github.com/zspacelabs/caliper-contracts/issues/1) into levels that can be implemented one at a time. Each
 > open question it depends on is marked, with its issue.
 
 A **level** is how much an implementation solves: which terms its determination may invert, open or split, and how

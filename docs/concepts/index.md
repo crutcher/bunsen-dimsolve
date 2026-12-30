@@ -2,7 +2,7 @@
 
 ::: info An outline
 This group is an outline. The stages are specified in
-[`spec/stages.md`](https://github.com/crutcher/bunsen-dimsolve/blob/main/spec/stages.md), and these pages will explain them.
+[`spec/stages.md`](https://github.com/zspacelabs/caliper-contracts/blob/main/spec/stages.md), and these pages will explain them.
 :::
 
 A case document goes through these stages, each with its own outcomes:

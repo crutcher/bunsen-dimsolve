@@ -15,7 +15,7 @@ authors = [
 edition = "2024"
 rust-version = "1.95"
 version = "0.1.0"
-repository = "https://github.com/crutcher/bunsen-dimsolve"
+repository = "https://github.com/zspacelabs/caliper-contracts"
 license = "MIT"
 
 [workspace.lints.rust]

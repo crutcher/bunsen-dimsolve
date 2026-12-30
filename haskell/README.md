@@ -2,7 +2,7 @@
 
 A plain transcription of the specification in [`../spec/`](../spec), favouring obvious correctness over speed. It is
 the implementation expected results are blessed from, and the one the Rust and TypeScript trials are checked against.
-The plan, and its milestones, are in [issue #17](https://github.com/crutcher/bunsen-dimsolve/issues/17).
+The plan, and its milestones, are in [issue #17](https://github.com/zspacelabs/caliper-contracts/issues/17).
 
 The module map is in the `Caliper` module's documentation (`src/Caliper.hs`).
 
