@@ -13,7 +13,7 @@ import Caliper.Resolve (invocationInstanceOf, resolve, resolvedInvocations)
 import Caliper.ResolveSpec (genInvalidated, genResolvable, validGiven)
 import Caliper.Result
 import Caliper.Run (Failure (..), Outcome (..))
-import Caliper.Testing.Corpus (corpusCase, corpusResult)
+import Caliper.Testing.Corpus (dataCase, dataResult)
 import Caliper.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
 import Data.ByteString qualified as B
 import Data.Text (Text)
@@ -271,8 +271,8 @@ differencesUnder guarantees l caseText expected =
 -- | Checks an example of @conformance/examples@ against its expected result at a profile, by its label.
 golden :: FilePath -> Text -> IO (Either Text Comparison)
 golden example label = do
-    text <- corpusCase ("examples/" <> example)
-    expected <- corpusResult ("examples/" <> example) label
+    text <- dataCase example
+    expected <- dataResult example label
     pure (checkCase [minBound ..] text expected)
 
 -- | A section of a result.
@@ -433,8 +433,8 @@ tests =
                 )
                 @?= []
         , testCase "all-features at L1: its result's signature, instances and implied" $ do
-            caseText <- corpusCase "examples/all_features"
-            expected <- corpusResult "examples/all_features" "L2-latent"
+            caseText <- dataCase "all_features"
+            expected <- dataResult "all_features" "L2-latent"
             let actual = renderOut (resultOut (solveCase (atLevel SolveL1) caseText))
             case (readYaml expected, readYaml (encodeUtf8 actual)) of
                 (Right e, Right a) ->

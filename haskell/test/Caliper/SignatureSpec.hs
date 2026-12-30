@@ -22,7 +22,7 @@ import Caliper.Signature
 import Caliper.Syntax
 import Caliper.System (purify)
 import Caliper.Template (Marked (..), Template (..), completeTemplate)
-import Caliper.Testing.Corpus (corpusCase)
+import Caliper.Testing.Corpus (dataCase)
 import Data.ByteString qualified as B
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
@@ -398,7 +398,7 @@ tests =
                     @?= [ConstantTime, ParameterTime, CallTime, ParameterTime]
             ]
         , testCase "the spec's example: its signature" $ do
-            text <- corpusCase "examples/all_features"
+            text <- dataCase "all_features"
             case readCase text >>= resolve of
                 Left ds -> assertFailure (show (map renderDiagnostic ds))
                 Right r -> do

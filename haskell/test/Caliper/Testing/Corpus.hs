@@ -1,12 +1,15 @@
 {- | The conformance corpus's cases, read for tests that pin one of them: a
 case's document, and its result at a profile, each as text, assembled from
-its folder ("Caliper.Corpus").
+its folder ("Caliper.Corpus"). The tests' own cases, in the corpus's form,
+are read the same way from @test/data/@.
 -}
 module Caliper.Testing.Corpus (
     corpusDir,
     corpusCase,
     corpusResult,
     corpusCases,
+    dataCase,
+    dataResult,
 ) where
 
 import Caliper.Corpus
@@ -25,22 +28,40 @@ import System.FilePath ((</>))
 corpusDir :: FilePath
 corpusDir = "../conformance"
 
--- | A case's files, by its id, its path in the corpus.
-caseFiles :: FilePath -> IO CaseFiles
-caseFiles cid = do
+-- | The tests' own cases, from @haskell/@.
+dataDir :: FilePath
+dataDir = "test/data"
+
+-- | A case's files, by its id, its path under a folder.
+caseFiles :: FilePath -> FilePath -> IO CaseFiles
+caseFiles dir cid = do
     let parts = T.splitOn "/" (T.pack cid)
-    fst . loadCase <$> readCaseFolder (CaseId (init parts) (last parts)) (corpusDir </> cid)
+    fst . loadCase <$> readCaseFolder (CaseId (init parts) (last parts)) (dir </> cid)
 
 -- | A case's document, by its id, as YAML text.
 corpusCase :: FilePath -> IO ByteString
-corpusCase cid = do
-    c <- caseFiles cid
-    pure (either (error . ("no case document: " <>) . show) written (caseDocument c))
+corpusCase = documentOf corpusDir
 
 -- | A case's result at a pinned profile, by its id and the profile's label, as YAML text.
 corpusResult :: FilePath -> Text -> IO ByteString
-corpusResult cid label = do
-    c <- caseFiles cid
+corpusResult = resultOf corpusDir
+
+-- | One of the tests' own cases' document, by its name, as YAML text.
+dataCase :: FilePath -> IO ByteString
+dataCase = documentOf dataDir
+
+-- | One of the tests' own cases' result at a pinned profile, by its name and the profile's label, as YAML text.
+dataResult :: FilePath -> Text -> IO ByteString
+dataResult = resultOf dataDir
+
+documentOf :: FilePath -> FilePath -> IO ByteString
+documentOf dir cid = do
+    c <- caseFiles dir cid
+    pure (either (error . ("no case document: " <>) . show) written (caseDocument c))
+
+resultOf :: FilePath -> FilePath -> Text -> IO ByteString
+resultOf dir cid label = do
+    c <- caseFiles dir cid
     pure $ case parseLabel label >>= expectedResult c of
         Just n -> written n
         Nothing -> error ("no result of " <> cid <> " at " <> T.unpack label)

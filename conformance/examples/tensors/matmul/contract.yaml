@@ -1,10 +1,10 @@
 name: matmul
-label: "burn's `matmul`: a batch of matrix products, with equal batch dims"
+label: "`matmul`: a batch of matrix products, with equal batch dims"
 description: |
   The contract reads `a` as `[bt, m, k]` and `b` as `[bt, k, n]`, and yields `[bt, m, n]`.
 
-  It is burn's `matmul` at rank 3: a batch of matrix products. The batch dim, `bt`, and the inner dim, `k`, are
-  each written in both shapes, so L0 reads each from `a`, and checks `b` against it. burn also broadcasts a
+  It is `matmul` at rank 3: a batch of matrix products. The batch dim, `bt`, and the inner dim, `k`, are
+  each written in both shapes, so L0 reads each from `a`, and checks `b` against it. The libraries also broadcast a
   batch dim of 1 against any other, which this contract doesn't model: it asks for equal batch dims.
 for_some:
   bt: {domain: int}

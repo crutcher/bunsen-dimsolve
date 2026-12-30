@@ -42,7 +42,7 @@ import Caliper.Signature (ImpliedRule (..), Time (..))
 import Caliper.Syntax
 import Caliper.System
 import Caliper.Template (Marked (..), Template (..), completeTemplate)
-import Caliper.Testing.Corpus (corpusCase)
+import Caliper.Testing.Corpus (dataCase)
 import Data.ByteString qualified as B
 import Data.List (nub, sort, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -1564,7 +1564,7 @@ tests =
                     [Latent]
                     "for_some.w"
             , testCase "the all-features example needs latent at L5: its internal gh and gw are left unbound" $ do
-                text <- corpusCase "examples/all_features"
+                text <- dataCase "all_features"
                 case resolve =<< readCase text of
                     Left ps -> assertFailure (show (map renderDiagnostic ps))
                     Right r -> case determine SolveL5 (purify r) of

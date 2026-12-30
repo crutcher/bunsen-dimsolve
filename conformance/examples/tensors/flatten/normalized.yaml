@@ -1,10 +1,10 @@
 contract:
   name: flatten
-  label: "burn's `flatten(1, 2)`: two dims merged into one, their product"
+  label: "`flatten(1, 2)`: two dims merged into one, their product"
   description: |
     The contract reads a rank-3 shape `x` as `[a, b, c]`, and yields `[a, b·c]`.
 
-    It is burn's `flatten(1, 2)`, which merges dims 1 and 2 into one. Every variable is read directly, and the
+    It is `flatten(1, 2)`, which merges dims 1 and 2 into one. Every variable is read directly, and the
     yield is evaluated forward, so L0 solves it.
   for_some:
     a: {domain: int}

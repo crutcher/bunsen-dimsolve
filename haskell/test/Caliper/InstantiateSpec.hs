@@ -15,7 +15,7 @@ import Caliper.Signature
 import Caliper.SignatureSpec (genMember, genTerm)
 import Caliper.Syntax
 import Caliper.System
-import Caliper.Testing.Corpus (corpusCase)
+import Caliper.Testing.Corpus (dataCase)
 import Data.ByteString qualified as B
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
@@ -230,7 +230,7 @@ tests =
         , testGroup
             "refusals"
             [ testCase "the all-features example: a residue class, a rule, a bound" $ do
-                text <- corpusCase "examples/all_features"
+                text <- dataCase "all_features"
                 refusals text
                     @?= [ ("base", Nothing)
                         , ("sparse", Nothing)

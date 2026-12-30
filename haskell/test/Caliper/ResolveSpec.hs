@@ -17,7 +17,7 @@ import Caliper.Out (Out (..), membershipOut, renderOut)
 import Caliper.Path (DocPath, docRoot, inDocument, inTerm, (.!), (./))
 import Caliper.Resolve
 import Caliper.Syntax
-import Caliper.Testing.Corpus (corpusCase)
+import Caliper.Testing.Corpus (dataCase)
 import Data.ByteString qualified as B
 import Data.List.NonEmpty (NonEmpty (..), toList)
 import Data.Text (Text)
@@ -362,7 +362,7 @@ tests =
             , testProperty "an invalid instance's problems are its own, and change nothing else" invalidIsItsOwn
             , testProperty "a membership written as YAML reads and resolves back to itself" writtenBack
             , testCase "the spec's example problem resolves" $ do
-                text <- corpusCase "examples/all_features"
+                text <- dataCase "all_features"
                 case readCase text >>= resolve of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right r -> do

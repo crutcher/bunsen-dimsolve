@@ -21,7 +21,7 @@ import Caliper.Path (
     (./),
  )
 import Caliper.Syntax
-import Caliper.Testing.Corpus (corpusCase)
+import Caliper.Testing.Corpus (dataCase)
 import Caliper.Yaml (maxInteger)
 import Data.ByteString qualified as B
 import Data.Either (isLeft)
@@ -365,7 +365,7 @@ tests =
             "documents"
             [ testProperty "a case reads back from its document" roundTrip
             , testCase "the spec's example problem reads" $ do
-                text <- corpusCase "examples/all_features"
+                text <- dataCase "all_features"
                 case readCase text of
                     Left ds -> assertFailure (show (map renderDiagnostic ds))
                     Right p -> do

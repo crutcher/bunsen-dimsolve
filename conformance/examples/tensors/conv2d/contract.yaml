@@ -1,14 +1,13 @@
 name: conv2d
-label: "burn's `conv2d`: output sizes from stride, padding, dilation and groups"
+label: "`conv2d`: output sizes from stride, padding, dilation and groups"
 description: |
   The contract reads `x` as `[b, groups·cg, h, w]`, `weight` as `[c_out, cg, kh, kw]` and `bias` as `[c_out]`,
   and yields `[b, c_out, oh, ow]`, for parameters `stride`, `pad`, `dilation` and `groups`. Its output height
   `oh` is (`h` + 2·`pad` − `dilation`·(`kh` − 1) − 1) div `stride` + 1, and its width `ow` likewise, from `w`
   and `kw`.
 
-  It is burn's `conv2d`, with each option the same in both spatial dims, and the same padding on each side, as
-  burn's `calculate_conv_output_size` computes it. Like burn, it checks only that `x`'s channels are `weight`'s
-  second dim times `groups`. Every variable is read directly, so L0 solves it, and the output sizes are
+  It is `conv2d`, with each option the same in both spatial dims, and the same padding on each side. Like the
+  libraries, it checks only that `x`'s channels are `weight`'s second dim times `groups`. Every variable is read directly, so L0 solves it, and the output sizes are
   evaluated forward: an input smaller than its kernel gives an output size below 1, which the call rejects.
 params:
   stride: {domain: int, ge: 1}
