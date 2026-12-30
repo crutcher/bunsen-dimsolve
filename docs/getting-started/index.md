@@ -15,8 +15,10 @@ A first contract: a convolution's output size, from its input size.
 
 <Snippet case="forward" at="L0" />
 
-To run it with the reference, from `haskell/`:
+It is a case of the conformance corpus, the folder `conformance/docs/forward/`: the contract in `contract.yaml`, its
+instance in `instances.yaml`, and a test, the shapes of one call, in `tests/fits.yaml`. To run it with the
+reference, from `haskell/`:
 
 ```sh
-cabal run caliper -- run ../conformance-v1/docs/forward.yaml --profile L0
+cabal run caliper -- run ../conformance/docs/forward --profile L0
 ```

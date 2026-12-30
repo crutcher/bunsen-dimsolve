@@ -1,59 +1,36 @@
 <script setup lang="ts">
-// One docs case from the conformance corpus, with the verdict its expected
-// result gives at one profile. The case and the result are read from
-// conformance-v1/docs/, so a page shows what every implementation is tested on.
+// One docs case from the conformance corpus, conformance/docs/<case>/: its contract and instances, and the verdict
+// and each test's claim at one pinned profile, from the result its files give at that profile. So a page shows
+// what every implementation is tested on. The case links to its own page, under reference/corpus/.
+import { Rat, yamlToData } from "@caliper-contracts/core";
+import { expectedResult, loadCase, testGivens } from "@caliper-contracts/layout";
+import { withBase } from "vitepress";
 import { computed } from "vue";
-import { parse } from "yaml";
-
-const files = import.meta.glob("../../../../conformance-v1/docs/*.yaml", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+import { type DeterminationLike, verdict as verdictOf } from "../../corpus/verdict";
+import { withoutKeys } from "../../corpus/yamltext";
+import { docsCase } from "../docsCases";
 
 const props = defineProps<{ case: string; at: string }>();
 
-const file = (name: string): string => {
-  const text = files[`../../../../conformance-v1/docs/${name}`];
-  if (text === undefined) throw new Error(`no corpus file docs/${name}`);
-  return text;
-};
+const folder = docsCase(props.case);
+const loaded = loadCase(folder).loaded;
+if (loaded === undefined) throw new Error(`conformance/docs/${props.case}/ breaks the corpus's form`);
+const pinned = loaded.compiled.profiles.find((p) => p.label === props.at);
+if (pinned === undefined) throw new Error(`docs/${props.case} is not pinned at ${props.at}`);
+const result = expectedResult(loaded, pinned, pinned.profile).result;
 
-// The case as written, without the comment that says what it pins.
-const source = computed(() =>
-  file(`${props.case}.yaml`)
-    .split("\n")
-    .filter((line, i, all) => !(line.startsWith("#") && all.slice(0, i).every((l) => l.startsWith("#"))))
-    .join("\n")
-    .trim(),
+// The contract as written, without its name, label and description; and its instances.
+const contract = withoutKeys(folder.files.get("contract.yaml") ?? "", ["name", "label", "description"]);
+const instances = folder.files.get("instances.yaml")?.trim();
+
+const verdict = computed(() =>
+  result.outcome !== "valid" || result.determination === undefined
+    ? { kind: "no", text: String(result.outcome) }
+    : verdictOf(result.determination as unknown as DeterminationLike, props.at),
 );
 
-type Needs = { level: string; extensions: string[] };
-type Result = {
-  profile: Needs;
-  outcome: string;
-  determination?: { outcome: string; needs?: Needs; free?: string[] };
-  invocations?: Record<string, Record<string, unknown>>;
-};
-
-const result = computed(() => parse(file(`${props.case}.${props.at}.result.yaml`)) as Result);
-
-const verdict = computed(() => {
-  const r = result.value;
-  const d = r.determination;
-  if (r.outcome !== "valid" || d === undefined) return { kind: "no", text: r.outcome };
-  if (d.outcome === "solvable") return { kind: "ok", text: `solvable at ${props.at}` };
-  if (d.outcome === "beyond_profile" && d.needs !== undefined) {
-    const more = d.needs.extensions.join(" + ");
-    const level = d.needs.level === r.profile.level && more !== "" ? "" : d.needs.level;
-    return { kind: "up", text: `needs ${[level, more].filter((x) => x !== "").join(" + ")}` };
-  }
-  if (d.outcome === "undetermined") return { kind: "no", text: `undetermined: ${(d.free ?? []).join(", ")} free` };
-  return { kind: "no", text: d.outcome };
-});
-
 const show = (v: unknown): string =>
-  typeof v === "object" && v !== null
+  typeof v === "object" && v !== null && !(v instanceof Rat)
     ? Array.isArray(v)
       ? `[${v.map(show).join(", ")}]`
       : `{${Object.entries(v)
@@ -61,24 +38,29 @@ const show = (v: unknown): string =>
           .join(", ")}}`
     : String(v);
 
-// Each invocation's outcome: its witness, or its first failure.
-const calls = computed(() =>
-  Object.entries(result.value.invocations ?? {}).map(([name, inv]) => {
-    const failures = inv.failures as Record<string, unknown>[] | undefined;
-    const first = failures?.[0];
-    const why =
-      inv.outcome === "accepted"
-        ? show(inv.witness)
-        : first !== undefined
-          ? `${String(first.check)} at ${String(first.at)}${first.value === undefined ? "" : `, value ${show(first.value)}`}`
-          : "";
-    return { name, outcome: String(inv.outcome), why };
-  }),
-);
+// Each test: its given shapes, with its instance, and its outcome here: its witness, or its first failure.
+const givens = testGivens(loaded);
+const invocations = (result.invocations ?? {}) as Record<string, Record<string, unknown>>;
+const calls = loaded.tests.map((t) => {
+  const given = givens.get(t.name);
+  const data = (given === undefined ? {} : yamlToData(given)) as Record<string, unknown>;
+  const asked = `${t.instance === undefined ? "" : `${t.instance} `}${show(data.shapes ?? {})}`;
+  const inv = invocations[t.name];
+  if (inv === undefined) return { name: t.name, asked, outcome: "doesn't run", why: "" };
+  const failures = inv.failures as Record<string, unknown>[] | undefined;
+  const first = failures?.[0];
+  const why =
+    inv.outcome === "accepted"
+      ? show(inv.witness)
+      : first !== undefined
+        ? `${String(first.check)} at ${String(first.at)}${first.value === undefined ? "" : `, value ${show(first.value)}`}`
+        : "";
+  return { name: t.name, asked, outcome: String(inv.outcome), why };
+});
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const html = computed(() =>
-  source.value
+const highlight = (source: string) =>
+  source
     .split("\n")
     .map((line) => {
       const at = line.search(/(^|\s)#/);
@@ -91,17 +73,25 @@ const html = computed(() =>
           .replace(/\$[a-z]+/g, (m) => `<span class="o">${m}</span>`) + (note ? `<span class="c">${esc(note)}</span>` : "")
       );
     })
-    .join("\n"),
-);
+    .join("\n");
+const contractHtml = highlight(contract);
+const instancesHtml = instances === undefined ? undefined : highlight(instances);
 </script>
 
 <template>
   <figure class="snippet" :class="verdict.kind">
-    <pre><code v-html="html"></code></pre>
+    <pre><code v-html="contractHtml"></code></pre>
+    <pre v-if="instancesHtml !== undefined" class="part"><span class="part-name">instances.yaml</span>
+<code v-html="instancesHtml"></code></pre>
     <figcaption>
-      <p class="verdict"><b>{{ verdict.text }}</b> <span class="file">docs/{{ props.case }}.{{ props.at }}</span></p>
+      <p class="verdict">
+        <b>{{ verdict.text }}</b>
+        <a class="file" :href="withBase(`/reference/corpus/docs/${props.case}`)">docs/{{ props.case }} at {{ props.at }}</a>
+      </p>
       <ul v-if="calls.length" class="calls">
-        <li v-for="c in calls" :key="c.name"><code>{{ c.name }}</code> {{ c.outcome }} <span>{{ c.why }}</span></li>
+        <li v-for="c in calls" :key="c.name">
+          <code>{{ c.name }}</code> <span>{{ c.asked }}</span> {{ c.outcome }} <span>{{ c.why }}</span>
+        </li>
       </ul>
       <div class="say"><slot /></div>
     </figcaption>

@@ -32,11 +32,11 @@ undetermined, with the free unknowns named.
 
 <Snippet case="product" at="L5">One number, two unknowns, at every level.</Snippet>
 
-<Snippet case="yield-only" at="L1">h is only computed, never observed.</Snippet>
+<Snippet case="yield_only" at="L1">h is only computed, never observed.</Snippet>
 
 <Snippet case="polynomial" at="L5">A polynomial in h. The answer names monomial, the nearest extension, for information only: monomial never mixes products with $add, so no extension takes it.</Snippet>
 
-<Snippet case="hidden-product" at="L2-latent">The fix for a product: the call only checks tokens ≥ 1.</Snippet>
+<Snippet case="hidden_product" at="L2-latent">The fix for a product: the call only checks tokens ≥ 1.</Snippet>
 
 </div>
 </div>
