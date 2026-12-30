@@ -55,6 +55,21 @@ jobs:
         with:
           path: ${{ steps.ghcup-dir.outputs.dir }}/ghc/9.4.8
           key: ${{ steps.toolchain.outputs.cache-primary-key }}
+      # The last build of main, restored so that only what changed is built
+      # again: GHC 9.4 compares sources by hash, not by time. Keyed by the
+      # sources, and falling back to the latest. Only main saves it.
+      - id: dist
+        uses: actions/cache/restore@v4
+        with:
+          path: haskell/dist-newstyle
+          key: dist-newstyle-${{ runner.os }}-ghc9.4.8-${{ hashFiles('haskell/**/*.hs', 'haskell/*.cabal', 'haskell/cabal.project*') }}
+          restore-keys: dist-newstyle-${{ runner.os }}-ghc9.4.8-
+      # Warnings are errors in every step, through one configuration, so that
+      # building, testing and documenting share one build rather than each
+      # reconfiguring and compiling again with options of its own.
+      - name: Make warnings errors
+        run: |
+          printf 'package caliper-contracts\n  ghc-options: -Werror\n' > cabal.project.local
       - name: Plan the build
         run: cabal build all --enable-tests --dry-run
       # The store holds compiled dependencies, keyed by the build plan, so a
@@ -67,7 +82,7 @@ jobs:
           path: ${{ steps.setup.outputs.cabal-store }}
           key: cabal-store-${{ runner.os }}-ghc9.4.8-${{ hashFiles('haskell/dist-newstyle/cache/plan.json') }}
           restore-keys: cabal-store-${{ runner.os }}-ghc9.4.8-
-      - run: cabal build all --enable-tests --ghc-options=-Werror
+      - run: cabal build all --enable-tests
       - if: github.ref == 'refs/heads/main' && steps.store.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -76,6 +91,11 @@ jobs:
       - run: cabal test all --test-show-details=direct
       - run: cabal run caliper -- conformance ../conformance
       - run: cabal haddock --haddock-all
+      - if: github.ref == 'refs/heads/main' && steps.dist.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: haskell/dist-newstyle
+          key: ${{ steps.dist.outputs.cache-primary-key }}
 
   format:
     name: Format
