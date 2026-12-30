@@ -175,6 +175,33 @@ document every CLI reads, or a case document. It prints the reference's result i
 only where it differs, after dropping the parts that implementation doesn't guarantee. An implementation whose profile
 is below the case's is skipped, with the reason. It exits nonzero when any implementation differs.
 
+## Names, Labels and Descriptions
+
+The corpus is the ground of the user guide: a reader walks a topic in its `INDEX.md`'s order, and each case's page is
+built from its names, labels and descriptions. So they are written for that reader, someone learning to write
+contracts, in one voice: plain words, the present tense, and no history.
+
+- **A case's name** is a noun phrase in `snake_case` that names what the contract shows: `affine_inverse`,
+  `exact_quotient`, `hidden_product`. Not a number, a level (the topic gives it), or a word for "test".
+- **A case's label** is its title, at most 80 characters: a phrase in sentence case, with no final period, that says
+  what the case shows a reader: "A quotient that must divide exactly". Not a file name, an issue number or a rule's
+  internal name.
+- **A case's description** is Markdown. Its first paragraph says what the contract says, in words, as a reader of
+  the YAML would put it; the next, what the case shows, and why a contract author would care; then, where it helps,
+  what its tests try, and what each outcome means. Variables, keys and operators are in backticks: `` `$div` ``,
+  `` `for_some` ``. It names no result file, profile file or issue; where a profile matters, it says which and why
+  ("from L3, where the quotient's sign is known").
+- **A test's name** is a short `snake_case` phrase for the call: `fits`, `too_short`, `zero_divisor`. **Its label**
+  says what happens to it, in sentence case: "Accepted: the rows divide evenly", "Rejected: 7 rows don't divide
+  by 2", "Refused: the instance fixes a negative stride". **Its description**, optional, says why, where the label
+  can't.
+- **Order** is a walkthrough. A topic's `INDEX.md` goes from the simplest case to the hardest, each building on the
+  ones before. A case's tests go from the common call to its edges, then to its failures; a `tests/INDEX.md` gives
+  that order where the names' order doesn't.
+- **Renaming** a case renames its folder, its contract's `name` and its topic's `INDEX.md` entry, and every reference
+  to it: `git grep` for `<topic>/<name>` across the repository, and, in `docs/`, a page's `case="<name>"` and
+  `docs/guide.yaml`. Then bless its `normalized.yaml`, which holds the name, label and description as read.
+
 ## Adding a Case
 
 1. Make the case's folder, `<topic>/<name>/`, with its `contract.yaml`: its `name`, the folder's; a one-line `label`;
