@@ -1,0 +1,4 @@
+entries:
+  - then_branch
+  - else_branch
+  - zero_divisor

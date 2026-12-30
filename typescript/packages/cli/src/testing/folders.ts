@@ -45,7 +45,7 @@ function same(a: ResultData | undefined, b: ResultData | undefined): boolean {
 
 /** How to lay a case out. */
 export interface FolderOptions {
-  /** Whether to write `tests/INDEX.md`, listing the tests in the document's order. */
+  /** Whether to write `tests/index.yaml`, listing the tests in the document's order. */
   readonly index: boolean;
   /** Each test's label, by name: by default, its name. */
   readonly testLabel?: (name: string) => string;
@@ -135,27 +135,27 @@ export function caseFolderFiles(doc: YNode, profiles: readonly Profile[], option
     }
     files.set(`tests/${name}.yaml`, writeYaml(test));
   }
-  if (options.index) {
-    const lines = names.map((n) => `* [${n}](${n}.yaml) - ${options.testLabel?.(n) ?? n}\n`);
-    files.set("tests/INDEX.md", lines.join(""));
-  }
+  if (options.index) files.set("tests/index.yaml", indexText(undefined, names));
   return files;
 }
 
+/** An `index.yaml`'s text: its `title`, where it has one, and its `entries`, in order. */
+export function indexText(title: string | undefined, entries: readonly string[]): string {
+  const list = entries.length === 0 ? "entries: []\n" : `entries:\n${entries.map((e) => `  - ${e}\n`).join("")}`;
+  return `${title === undefined ? "" : `title: ${JSON.stringify(title)}\n`}${list}`;
+}
+
 /**
- * A corpus of one topic, `topic`, holding the given case folders, each by name, with the topic's `INDEX.md`, each
- * line's label its case's `label` in `labels`.
+ * A corpus of one group, `group`, holding the given case folders, each by name, in that order: the corpus's
+ * `index.yaml`, naming the group, the group's, naming its cases, and the cases' files.
  */
-export function corpusOf(
-  topic: string,
-  cases: ReadonlyMap<string, ReadonlyMap<string, string>>,
-  labels: ReadonlyMap<string, string>,
-): CorpusFile[] {
-  const files: CorpusFile[] = [];
-  const index = [...cases.keys()].map((n) => `* [${n}](${n}/) - ${labels.get(n) ?? n}\n`).join("");
-  files.push({ path: `${topic}/INDEX.md`, text: index });
+export function corpusOf(group: string, cases: ReadonlyMap<string, ReadonlyMap<string, string>>): CorpusFile[] {
+  const files: CorpusFile[] = [
+    { path: "index.yaml", text: indexText("The corpus", [group]) },
+    { path: `${group}/index.yaml`, text: indexText(`The group ${group}`, [...cases.keys()]) },
+  ];
   for (const [name, folder] of cases) {
-    for (const [path, text] of folder) files.push({ path: `${topic}/${name}/${path}`, text });
+    for (const [path, text] of folder) files.push({ path: `${group}/${name}/${path}`, text });
   }
   return files;
 }

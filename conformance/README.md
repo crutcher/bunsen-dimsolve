@@ -10,18 +10,21 @@ corpus only pins what they give on these inputs.
 
 ## Layout
 
-The corpus is a folder of topics, each a folder of cases, laid out by
-[`format.md`](../spec/format.md#the-corpus). A topic's `INDEX.md` lists every case in it once, a line each, in
-order: `* [name](name/) - label`, with the case's name and its contract's label.
+The corpus is a tree of groups and cases, laid out by [`format.md`](../spec/format.md#the-corpus). A folder with a
+`contract.yaml` is a case; any other folder is a group, this one included. The corpus's entries are groups, and
+groups nest at most two deep. Each group has an `index.yaml`: its `title`, one line, and its `entries`, the names
+of its cases and groups, each once, in a reader's order. Its `README.md`, optional, says what the group is for; a
+runner doesn't read it. Groups are for a reader alone: nothing a case means depends on the group it is in.
 
-Each case is a folder, `<topic>/<name>/`, named by its contract's `name`:
+Each case is a folder named by its contract's `name`, and identified by its path, such as `l0/rounds`:
 
 | Path | Written by | What |
 |----|----|----|
 | `contract.yaml` | hand | The contract alone, with its `name` (the folder's), `label` and `description`. The description is Markdown, for a reader. |
 | `instances.yaml` | hand | The instances' parameter values, where the case has any. |
 | `tests/<name>.yaml` | hand, then bless | A test: `name`, `label`, `description`, `instance` and `given` by hand; `resolved`, and `expect` for a new test, by bless. |
-| `tests/INDEX.md` | hand | Optional: the tests' order, `* [name](name.yaml) - label`. Without it, the names' order. |
+| `tests/index.yaml` | hand | Optional: the tests' order, `entries: [name, ...]`. Without it, the names' order. |
+| `README.md` | hand | Optional: more about the case, for a reader. A runner doesn't read it. |
 | `normalized.yaml` | bless | Read's output: the contract and instances in normal form, or read's problems. |
 | `resolved.yaml` | bless | Resolve's output: the system, or resolve's problems. Absent when read has problems. |
 | `compiled.yaml` | bless | The case's level, its outcome and signature, and at each profile it is pinned at, the determination, the template and the instances' outcomes. The level is hand-written: bless writes it for a new case where it can, and keeps it. |
@@ -45,24 +48,9 @@ profile order: by level, then by extensions, fewer first.
 **A result is the reference's.** It holds the reference's outcomes, its reports, and pruning's marks in the complete
 template, so one set of files serves every implementation, whatever it guarantees.
 
-The topics:
-
-| Topic | What it pins |
-|----|----|
-| `examples/` | The spec's examples, which [`format.md`](../spec/format.md#examples) explains: every feature in one case (`all_features`), and a case for each of L0 (`ground`), L1 (`inversion`), L2 (`blocks`), L3 (`divisions`), L4 (`piecewise`) and L5 (`powers`). |
-| `docs/` | The examples of the documentation site's Writing Contracts pages: what each level solves, what needs a higher level or an extension, and what no level solves. |
-| `burn/` | Process signatures of burn's tensor operations, each at a fixed rank, with its options as parameters: `flatten` (`flatten`); `matmul` with equal batch dims (`matmul`); `narrow`, and a slice that runs past its dim (`narrow`); `reshape` with an inferred dim (`reshape`); `unfold` on one dim, and a dim shorter than a window rejected (`unfold`); `conv2d` with stride, padding, dilation and groups (`conv2d`); `conv_transpose2d` (`conv_transpose2d`). |
-| `read/` | What read keeps and what it refuses: a contract's name, label and description, kept for a reader and left out of the solve (`pad`); integers as YAML 1.2 reads them (`integers`); the name rules and the reserved words (`name_rules`); the text rules for a contract's own name, label and description (`long_label`, `control_characters`); a problem in each kind of position (`malformed_positions`) and in each term (`malformed_terms`); a membership's words, and a `let` map with no `domain` (`membership_keys`); a number written past the bound (`numbers_past_bound`); an integer past YAML's limit (`integer_past_limit`); a key written twice (`duplicate_key`). |
-| `resolve/` | Resolve's problems: names and relations (`names_and_relations`); memberships (`malformed_memberships`), and residues against a wrong `mod` (`malformed_residues`); an empty `params` with no instances (`empty_params`); an invocation's given values (`malformed_invocations`); an instance's own problems, which make it invalid while the case stays valid (`invalid_instances`); constant divisors of 0 (`zero_divisors`); rules and declared requirements over constants, failing (`failing_constant_checks`) and holding (`passing_constant_checks`); constants past the bound (`constants_past_bound`), and partial results past it (`partial_results`); and the guards on operators' requirements (`requirement_guards`). |
-| `instantiate/` | The parameter domain, in the order its checks run, and the refusal each gives (`parameter_domain`); a term over parameters past the bound (`terms_past_bound`). |
-| `levels/` | What a level cuts: every operator and relation above L0, over values bound, evaluated forward and solved at L0 as at L5 (`forward_evaluation`); a term above the level over unknowns left unbound, beyond profile at L1 before the under-determined part, and `undetermined` at L4 (`max_of_unknowns`). |
-| `l0/` | A membership with values left out (`excluded_values`); operator words as names (`operator_words`); a dim that is checked, and fails as `equality` with its value (`dim_check`); rules that bind in rounds, and the checks left over (`rounds`); the failures a rejection reports, and those it leaves out (`reported_failures`); a constant divisor, which needs no check (`constant_operand`); a value past the bound at the call (`term_past_bound`), and the partial results of a long sum or product (`partial_results`). |
-| `l1/` | A factor of 0, which never solves for its unknown (`constant_zero_factor`); unknowns that the sizes never determine (`undetermined_sum`, `division_in_yield`); conditions on an instance, one marked pruned, and a refused instance (`determinacy_conditions`); an unknown in a divisor, whose quotient must not be 0, at the call and at the instance (`unknown_divisor`), a quotient that must be 0 (`constant_zero_quotient`), and one over a numerator known at the call (`vacuous_numerator`); an unsolvable instance before a refused one (`conditions_and_vacuity`); an internal variable (`internal_variable`); a divisor checked though its dividend has no value (`divisor_without_dividend`); a solved value past the bound (`inverse_past_bound`), and partial results on the way to an unknown (`partial_inversion`). |
-| `l2/` | Blocks: of one equation (`repeated_unknown`), in later rounds (`chained_blocks`), and in path order (`block_order`). Exact rank (`rank`), and free variables that differ from L1's (`free_by_level`); coefficients that cancel (`cancelled_coefficient`), a term over constants (`constant_term`), and a coefficient of 0, still read (`zero_coefficient_cycle`); a product of unknowns, beyond L2 (`product_of_unknowns`). When a block is singular: never (`constant_determinant`), decided at the instance though written with call-time values (`cancelled_call_term`, `cancelled_call_factor`, `call_time_denominator`, `call_time_rests`). Divisors in coefficients: over a parameter (`parameter_divisor`), in terms that cancel (`cancelled_divisor`), and with no value (`zero_divisor`). A block that reads a failed value (`tainted_block`, `tainted_given_dim`); the bound on a block's values and terms (`block_past_bound`); powers past the exponent limit in coefficients, over parameters (`exponent_limit`) and over a value known at the call (`exponent_limit_call`). |
-| `l3/` | A division of a solved variable, computed forward (`known_dividend`); a variable rebuilt from its quotient and remainder (`quotient_and_remainder`); a quotient that must be an integer and a remainder below its divisor, and a ceiling's division (`division_ranges`); two divisions of one variable, the second a check (`two_divisions`); a variable and its quotient solved as a block (`quotient_block`); a quotient alone, which leaves a family of values, beyond L3 (`quotient_alone`); coefficients that are rational functions of the parameters, beyond L3 (`rational_coefficients`). |
-| `l4/` | Piecewise terms over solved values, checks at every level from L0 (`forward_evaluation`); an `$abs` split into two cases, with one case, two and none holding (`abs_split`); a `$max` and a `$min` whose ties go to the first argument (`tie_breaking`); inversion before any split (`inversion_before_split`); an `$abs` in a rule, with no case taken (`abs_in_rule`). What L4 can't solve: a variable nothing reads (`unread_variable`), and a case that leaves its variable open (`case_left_open`). Parameters and guards: an `$if` over a parameter (`parameter_guard`); guards that constants decide (`constant_guards`), leaving one piece (`one_piece`); a division under an `$if`, checked where it is reached (`guarded_division`); a block under a guard (`guarded_block`); a guard read at the call (`call_time_guard`); the free variables of an unsolvable instance, over its cases (`free_union`); a case no input satisfies, dropped (`vacuous_cases`), and a zero quotient left to the call (`vacuous_numerator`). Deciding among cases: a case that can't follow its way (`undecided_case`), zero over zero (`undecided_zero_quotient`), and an undecided case when none holds (`undecided_none_holds`); where the cases taken part (`cases_parting`); guards read with later choices (`later_guards`). Internal variables, which hold back no split (`internal_split`) and don't count in deciding one (`internal_gate`). |
-| `l5/` | Roots, with the sign from a variable's or a sym's membership (`roots`); a square whose base has no known sign, beyond L5 (`unsigned_square`); logs (`logs`); exponents and bases read at the call (`call_time_powers`) and fixed by parameters (`parameter_powers`); powers as a block's coefficients (`power_coefficients`). |
-| `latent/` | An internal variable the shapes solve, with no `latent` needed (`bound_internal`); a sealed product (`sealed_product`), sealed terms in a dim and a rule (`sealed_term`), and a product sealed by a parameter (`sealed_by_parameter`); an internal variable exposed by a yield (`exposed_internal`); two products that share a variable (`shared_variable`), and two with no variable of their own, beyond profile (`no_private_variable`); a product over a membership in an unlisted form, beyond profile (`membership_as_written`); a sealed sum (`sealed_sum`); affine nodes, solved or sealed (`affine_nodes`); a sealed sum bounded below, with gaps (`bounded_below`), with coefficients that share a factor (`shared_factor`), and with too many gaps, beyond profile (`too_many_gaps`). |
+The groups, in [`index.yaml`](index.yaml)'s order, each with its own `README.md`: [`examples/`](examples/),
+[`docs/`](docs/), [`burn/`](burn/), [`read/`](read/), [`resolve/`](resolve/), [`instantiate/`](instantiate/),
+[`levels/`](levels/), [`l0/`](l0/) to [`l5/`](l5/), and [`latent/`](latent/).
 
 ## Reading YAML
 
@@ -74,9 +62,9 @@ reads `off` as a boolean and `017` as octal. A runner reads the corpus with its 
 
 A runner reads every case under `conformance/`, assembles its case document and its results, and checks them.
 
-- **The corpus is checked first.** Each topic has an `INDEX.md` that agrees with its cases, and each case's folder
+- **The corpus is checked first.** Each group has an `index.yaml` that agrees with its entries, and each case's folder
   keeps the form of [`format.md`](../spec/format.md#checking-the-corpus): its required files, names that are their
-  folders' and files' names, labels and descriptions that keep the text rules, a `tests/INDEX.md` that agrees with
+  folders' and files' names, labels and descriptions that keep the text rules, a `tests/index.yaml` that agrees with
   the tests, `expect` exactly where a test runs at a pinned profile, `resolved` exactly where the case resolves, and
   `except` only for a pinned profile where the test runs. A contract's `name`, `label` or `description` at which
   `normalized.yaml` holds a problem is the input read refuses, so it is not held to the form; nor is a
@@ -126,7 +114,7 @@ file, its place in the file, its profile, what the file holds there and what the
 by kind. It exits nonzero on any difference or malformed corpus.
 
 - **Selectors**, after the corpus's directory, narrow the check to the cases and parts they name. A selector is a glob
-  over case ids, `<topic>/<name>`: `*` matches any text, `/` included, `?` one character, and `{a,b}` either
+  over case ids, their paths: `*` matches any text, `/` included, `?` one character, and `{a,b}` either
   alternative. After a colon, it may name one part of each case: `:normalized`; `:resolved`, with each test's
   `resolved`; `:compiled`, or `:compiled/<label>` for what it shares and one profile's entry; `:tests`, or
   `:tests/<glob>` for the tests whose names match, their claims but not their `resolved`, which is
@@ -145,7 +133,7 @@ l2/cancelled_divisor
     compiled.yaml: profiles.L2.determination.cases[0].bindings[0].round (at L2): expected 2, got 1
   outcome
     tests/fits.yaml: expect.witness.w (at L2): expected 2, got 1
-1 cases: 0 passed, 1 differ, 0 malformed; 0 topic indexes malformed; 0 profiles skipped
+1 cases: 0 passed, 1 differ, 0 malformed; 0 groups malformed; 0 profiles skipped
 differences: index 0, normalized 0, resolved 0, compiled 1, outcome 1, report 0
 ```
 
@@ -188,12 +176,12 @@ is below the case's is skipped, with the reason. It exits nonzero when any imple
 
 ## Names, Labels and Descriptions
 
-The corpus is the ground of the user guide: a reader walks a topic in its `INDEX.md`'s order, and each case's page is
+The corpus is the ground of the user guide: a reader walks a group in its `index.yaml`'s order, and each case's page is
 built from its names, labels and descriptions. So they are written for that reader, someone learning to write
 contracts, in one voice: plain words, the present tense, and no history.
 
 - **A case's name** is a noun phrase in `snake_case` that names what the contract shows: `affine_inverse`,
-  `exact_quotient`, `hidden_product`. Not a number, a level (the topic gives it), or a word for "test".
+  `exact_quotient`, `hidden_product`. Not a number, a level, or a word for "test".
 - **A case's label** is its title, at most 80 characters: a phrase in sentence case, with no final period, that says
   what the case shows a reader: "A quotient that must divide exactly". Not a file name, an issue number or a rule's
   internal name.
@@ -206,25 +194,25 @@ contracts, in one voice: plain words, the present tense, and no history.
   says what happens to it, in sentence case: "Accepted: the rows divide evenly", "Rejected: 7 rows don't divide
   by 2", "Not run: the instance fixes a negative stride, and is refused". **Its description**, optional, says why, where the label
   can't.
-- **Order** is a walkthrough. A topic's `INDEX.md` goes from the simplest case to the hardest, each building on the
-  ones before. A case's tests go from the common call to its edges, then to its failures; a `tests/INDEX.md` gives
+- **Order** is a walkthrough. A group's `index.yaml` goes from the simplest case to the hardest, each building on the
+  ones before. A case's tests go from the common call to its edges, then to its failures; a `tests/index.yaml` gives
   that order where the names' order doesn't.
-- **Renaming** a case renames its folder, its contract's `name` and its topic's `INDEX.md` entry, and every reference
-  to it: `git grep` for `<topic>/<name>` across the repository, and, in `docs/`, a page's `case="<name>"` and
+- **Renaming** a case renames its folder, its contract's `name` and its group's `index.yaml` entry, and every reference
+  to it: `git grep` for its path across the repository, and, in `docs/`, a page's `case="<name>"` and
   `docs/guide.yaml`. Then bless its `normalized.yaml`, which holds the name, label and description as read.
 
 ## Adding a Case
 
-1. Make the case's folder, `<topic>/<name>/`, with its `contract.yaml`: its `name`, the folder's; a one-line `label`;
+1. Make the case's folder, `<group>/<name>/`, with its `contract.yaml`: its `name`, the folder's; a one-line `label`;
    and a `description` in Markdown, saying what the case pins. Add `instances.yaml` where the case has instances, and
    a test a file under `tests/`, each with its `name`, `label`, and `instance` and `given` as its invocation needs;
-   order them with `tests/INDEX.md` where their names' order is not the one to read them in. Every name, tests and
+   order them with `tests/index.yaml` where their names' order is not the one to read them in. Every name, tests and
    instances included, follows the spec's name rule ([`format.md`](../spec/format.md), Reserved names): words such
    as `on`, `off`, `yes`, `no`, `if`, `in` and `max` are `reserved_name`, unless the case is about them.
-2. List the case in its topic's `INDEX.md`, with its label; a new topic gets its folder, its `INDEX.md`, and a row in
-   the table above.
-3. Bless it (`bless ../conformance '<topic>/<name>'`): bless finds its level, writes it, and pins the case there.
-   Name a higher profile to pin where the result changes (`'<topic>/<name>:compiled/<label>'`); for a case no profile
+2. Name the case in its group's `index.yaml`; a new group gets its folder, its `index.yaml` and a `README.md`, and an
+   entry in its parent's `index.yaml`.
+3. Bless it (`bless ../conformance '<group>/<name>'`): bless finds its level, writes it, and pins the case there.
+   Name a higher profile to pin where the result changes (`'<group>/<name>:compiled/<label>'`); for a case no profile
    the reference implements solves, write its `level` by hand, a profile's label or `never`, and name the profiles
    below it to pin. Read each file written against the spec. A result that disagrees with the spec is an implementation's bug, or
    the spec's: fix the one that is wrong, and bless again.

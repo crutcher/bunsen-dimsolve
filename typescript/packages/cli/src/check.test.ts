@@ -42,7 +42,7 @@ function corpus(changes: Record<string, string | undefined> = {}): CorpusFile[] 
     if (text === undefined) files.delete(path);
     else files.set(path, text);
   }
-  return corpusOf("t", new Map([["one", files]]), new Map([["one", LABEL]]));
+  return corpusOf("t", new Map([["one", files]]));
 }
 
 /** A file of the base case's folder. */
@@ -74,7 +74,7 @@ function check(
 
 /** Each of a check's findings, as `kind file: place (profile)`. */
 function findings(c: CorpusCheck): string[] {
-  return [...c.topics.flatMap((t) => t.findings), ...c.cases.flatMap((x) => x.findings)].map(
+  return [...c.groups.flatMap((g) => g.findings), ...c.cases.flatMap((x) => x.findings)].map(
     (f) => `${f.kind} ${f.file}: ${f.place}${f.profile === undefined ? "" : ` (${f.profile})`}`,
   );
 }
@@ -88,7 +88,7 @@ describe("checkCorpus", () => {
       passed: 1,
       differ: 0,
       malformed: 0,
-      topicsMalformed: 0,
+      groupsMalformed: 0,
       skipped: 0,
       kinds: { index: 0, normalized: 0, resolved: 0, compiled: 0, outcome: 0, report: 0 },
     });
@@ -105,16 +105,59 @@ describe("checkCorpus", () => {
     expect(checkPassed(c)).toBe(false);
   });
 
-  it("reports a topic index that disagrees with its cases, and still compares the cases", () => {
+  it("reports a group whose index disagrees with its entries, and still compares the cases", () => {
     const files = corpus().map((f) =>
-      f.path === "t/INDEX.md" ? { ...f, text: "* [one](one/) - Another label\n" } : f,
+      f.path === "t/index.yaml" ? { ...f, text: "title: T\nentries: [one, two]\n" } : f,
     );
     const c = checkCorpus(files, { implemented: IMPLEMENTED, guarantees: FULL });
-    expect(c.topics[0]?.findings).toEqual([
-      { kind: "index", file: "INDEX.md", place: "line 1", expected: LABEL, got: "Another label" },
+    expect(c.groups.map((g) => [g.group, g.malformed])).toEqual([
+      [".", false],
+      ["t", true],
     ]);
-    expect(corpusCounts(c)).toMatchObject({ passed: 1, topicsMalformed: 1 });
+    expect(c.groups[1]?.findings).toEqual([
+      {
+        kind: "index",
+        file: "index.yaml",
+        place: "entries[1]",
+        expected: "the name of a case or group",
+        got: "two, no case or group",
+      },
+    ]);
+    expect(corpusCounts(c)).toMatchObject({ passed: 1, groupsMalformed: 1 });
     expect(checkPassed(c)).toBe(false);
+    expect(formatText(c)).toMatch(/\nt \(group\)\n {2}index\n {4}index.yaml: entries\[1\]: /);
+    expect(formatText(c)).toMatch(/; 1 groups malformed; /);
+    expect(formatYaml(c)).toContain('- {case: "t", kind: index, file: "index.yaml", at: {path: "entries[1]"}');
+  });
+
+  it("checks a case at the corpus's own folder, and a group's under a group, and reports the corpus's form", () => {
+    const one = corpus().filter((f) => f.path.startsWith("t/one/"));
+    const files = [
+      { path: "index.yaml", text: "title: C\nentries: [g]\n" },
+      { path: "g/index.yaml", text: "title: G\nentries: [h]\n" },
+      { path: "g/h/index.yaml", text: "title: H\nentries: [one]\n" },
+      ...one.map((f) => ({ ...f, path: f.path.replace(/^t\//, "g/h/") })),
+      ...one.map((f) => ({ ...f, path: f.path.replace(/^t\//, "") })),
+    ];
+    const c = checkCorpus(files, { implemented: IMPLEMENTED, guarantees: FULL });
+    expect(c.cases.map((x) => [x.id, x.status])).toEqual([
+      ["g/h/one", "passed"],
+      ["one", "passed"],
+    ]);
+    expect(findings(c)).toEqual(["index one/: (folder)", "index index.yaml: entries"]);
+    expect(c.groups.map((g) => [g.group, g.malformed])).toEqual([
+      [".", true],
+      ["g", false],
+      ["g/h", false],
+    ]);
+    // Under a selector, only the groups that hold a case it covers.
+    const sel = checkCorpus(files, {
+      implemented: IMPLEMENTED,
+      guarantees: FULL,
+      selectors: [parseSelector("g/h/*") as Selector],
+    });
+    expect(sel.groups.map((g) => g.group)).toEqual([".", "g", "g/h"]);
+    expect(sel.cases.map((x) => x.id)).toEqual(["g/h/one"]);
   });
 
   it("reports normalized.yaml's differences as normalized, and its problems as report", () => {
@@ -144,7 +187,7 @@ describe("checkCorpus", () => {
       "tests/fits.yaml": "name: fits\nlabel: fits\n",
       "tests/apart.yaml": undefined,
       "tests/unrun.yaml": undefined,
-      "tests/INDEX.md": undefined,
+      "tests/index.yaml": undefined,
     });
     const right = '  - {at: "accepts.x[0]", code: arity}\n  - {at: "accepts.x[0].$neg[1]", code: reserved_name}\n';
     const wrong = '  - {at: "accepts.x[0]", code: arity}\n  - {at: "accepts.x[0].$neg[1]", code: syntax}\n';
@@ -284,7 +327,7 @@ describe("checkCorpus", () => {
         "t/one",
         "  outcome",
         "    tests/fits.yaml: expect.witness.b (at L1): expected 4, got 3",
-        "1 cases: 0 passed, 1 differ, 0 malformed; 0 topic indexes malformed; 0 profiles skipped",
+        "1 cases: 0 passed, 1 differ, 0 malformed; 0 groups malformed; 0 profiles skipped",
         "differences: index 0, normalized 0, resolved 0, compiled 0, outcome 1, report 0",
         "",
       ].join("\n"),
@@ -407,11 +450,11 @@ describe("a case's folder", () => {
   it("assembles back to its single document and its results, and passes the corpus's check", async () => {
     const seen = { invalid: 0, valid: 0, run: 0, notRun: 0, except: 0, index: 0, ordered: 0, altered: 0 };
     await fc.assert(
-      fc.property(arbFolderCase, ({ doc, label, profiles, index, testLabel, claim }) => {
+      fc.property(arbFolderCase, ({ doc, profiles, index, testLabel, claim }) => {
         // Sometimes, a claim at the last profile that differs from what this implementation gives.
         const alter = claimRejected(claim ? profileLabel(profiles[profiles.length - 1] as Profile) : undefined);
         const files = caseFolderFiles(doc, profiles, { index, testLabel, alter });
-        const folder: CaseFolder = { topic: "t", name: "generated", id: "t/generated", files };
+        const folder: CaseFolder = { groups: ["t"], name: "generated", id: "t/generated", files };
         const l = loadCase(folder);
         expect(l.issues).toEqual([]);
         const c = l.loaded;
@@ -432,10 +475,10 @@ describe("a case's folder", () => {
           }
         }
         seen[c.compiled.outcome]++;
-        if (files.has("tests/INDEX.md")) seen.index++;
+        if (files.has("tests/index.yaml")) seen.index++;
         else if (c.tests.length > 1) seen.ordered++;
 
-        const check = checkCorpus(corpusOf("t", new Map([["generated", files]]), new Map([["generated", label]])), {
+        const check = checkCorpus(corpusOf("t", new Map([["generated", files]])), {
           implemented: IMPLEMENTED,
           guarantees: FULL,
           target: { strategies: [strategy("reference")], select: "first" },
@@ -448,7 +491,7 @@ describe("a case's folder", () => {
           expect(f.place, formatText(check)).toMatch(new RegExp(`^(expect|except\\.${altered})\\.`));
           seen.altered++;
         }
-        expect(corpusCounts(check).malformed + corpusCounts(check).topicsMalformed).toBe(0);
+        expect(corpusCounts(check).malformed + corpusCounts(check).groupsMalformed).toBe(0);
       }),
       { numRuns: 200 },
     );

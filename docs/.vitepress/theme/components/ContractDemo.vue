@@ -39,7 +39,7 @@ const editable: { path: string; text: string }[] = [
   }),
 ];
 const original: Record<string, string> = Object.fromEntries(editable.map((f) => [f.path, f.text]));
-const order = folder.files.get("tests/INDEX.md");
+const order = folder.files.get("tests/index.yaml");
 
 const [atLevel, ...atExtensions] = props.at.split("-");
 const asked = { level: atLevel as Level, extensions: atExtensions.filter(isExtension) };
@@ -55,7 +55,7 @@ const latent = ref(live && asked.extensions.includes("latent"));
 const output = computed(() => {
   const extensions: Extension[] = latent.value ? ["latent"] : [];
   const files = new Map(Object.entries(texts));
-  if (order !== undefined) files.set("tests/INDEX.md", order);
+  if (order !== undefined) files.set("tests/index.yaml", order);
   try {
     return writeYaml(runRead(readCaseNode(assembleDocument(files)), { level: level.value, extensions }));
   } catch (e) {

@@ -1,0 +1,14 @@
+title: "Resolve's problems"
+entries:
+  - names_and_relations
+  - malformed_memberships
+  - malformed_residues
+  - empty_params
+  - malformed_invocations
+  - invalid_instances
+  - zero_divisors
+  - failing_constant_checks
+  - passing_constant_checks
+  - constants_past_bound
+  - partial_results
+  - requirement_guards

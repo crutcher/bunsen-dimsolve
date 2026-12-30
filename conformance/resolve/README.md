@@ -1,0 +1,3 @@
+# Resolve's problems
+
+Resolve's problems: names and relations (`names_and_relations`); memberships (`malformed_memberships`), and residues against a wrong `mod` (`malformed_residues`); an empty `params` with no instances (`empty_params`); an invocation's given values (`malformed_invocations`); an instance's own problems, which make it invalid while the case stays valid (`invalid_instances`); constant divisors of 0 (`zero_divisors`); rules and declared requirements over constants, failing (`failing_constant_checks`) and holding (`passing_constant_checks`); constants past the bound (`constants_past_bound`), and partial results past it (`partial_results`); and the guards on operators' requirements (`requirement_guards`).

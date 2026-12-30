@@ -1,0 +1,6 @@
+entries:
+  - fits
+  - strided
+  - grouped
+  - channel_mismatch
+  - input_too_small

@@ -138,25 +138,25 @@ export function casePage(c: CorpusCase): string {
   return page(out);
 }
 
-/** A topic's index: what it pins, and its cases in its `INDEX.md` order. */
+/** A topic's index: what it pins, and its cases in its `index.yaml`'s order. */
 export function topicPage(t: CorpusTopic): string {
   return page([
-    `# Topic ${code(t.name)}`,
+    `# ${t.title}`,
     t.about,
     t.cases.map((c, i) => `${i + 1}. [${code(c.name)}](${casePath(c.id)}): ${c.label}`).join("\n"),
     `[All topics](${CORPUS_BASE})`,
   ]);
 }
 
-/** The index over every topic, in the order of the README's topic table. */
+/** The index over every topic, in the order of the corpus's `index.yaml`. */
 export function corpusPage(corpus: Corpus): string {
   return page([
     "# The conformance corpus",
     `Every case of the [conformance corpus](${REPO}/blob/main/conformance/README.md), a page each: its contract, its ` +
       "tests, and what each pinned profile gives. These are the results every implementation is tested against. " +
-      "The topics are in the order of the corpus's README.",
+      "The topics are in the order of the corpus's index.",
     ...corpus.topics.flatMap((t) => [
-      `## [${code(t.name)}](${topicPath(t.name)})`,
+      `## [${t.title}](${topicPath(t.name)})`,
       `${t.about}\n\n${t.cases.length} case${t.cases.length === 1 ? "" : "s"}.`,
     ]),
   ]);

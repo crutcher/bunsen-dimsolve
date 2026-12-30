@@ -5,8 +5,8 @@ import Caliper.Conformance
 import Caliper.Corpus (
     CaseFolder (..),
     CaseId (..),
-    Topic (..),
     loadCase,
+    orderedCases,
     readCorpus,
     renderCaseId,
  )
@@ -41,7 +41,7 @@ type Files = Map FilePath ByteString
 
 -- | A case's folder, @l0/ground@.
 folder :: Files -> CaseFolder
-folder = CaseFolder (CaseId "l0" "ground")
+folder = CaseFolder (CaseId ["l0"] "ground")
 
 -- | The files, with bless's writes made.
 applied :: Files -> Blessing -> Files
@@ -294,10 +294,9 @@ tests =
             corpusOk
                 =<< checkCorpus defaultSettings{settingsTarget = onlyStrategy FastRejectStrategy} [] "../conformance"
         , testCase "the corpus, blessed, writes nothing" $ do
-            topics <- readCorpus "../conformance"
+            root <- readCorpus "../conformance"
             [ (renderCaseId (folderId f), writeFile' w)
-              | t <- topics
-              , f <- topicCases t
+              | f <- orderedCases root
               , w <- blessWrites (blessFolder [] fullScope (loadCase f))
               ]
                 @?= []
@@ -306,5 +305,5 @@ tests =
 -- | A check of the corpus with no item, no malformed case, and no profile skipped.
 corpusOk :: CorpusCheck -> Assertion
 corpusOk r = case corpusItems r of
-    [] -> (corpusMalformed r, corpusTopicsMalformed r, corpusSkipped r) @?= (0, 0, [])
+    [] -> (corpusMalformed r, corpusGroupsMalformed r, corpusSkipped r) @?= (0, 0, [])
     items -> assertFailure (T.unpack (renderText items))

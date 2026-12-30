@@ -25,7 +25,7 @@ commands:
   run CASE [PROFILE]   print the result of a case, at PROFILE (default: the implementation's)
   conformance DIR [SEL]...
                        check the conformance corpus under DIR, or the cases and parts the
-                       selectors name: a glob over case ids, <topic>/<name>, then, after a
+                       selectors name: a glob over case ids, <group>/<name>, then, after a
                        colon, one part: normalized, resolved, compiled, compiled/<label>,
                        tests or tests/<glob>
   help                 print this message

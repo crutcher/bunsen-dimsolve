@@ -748,7 +748,7 @@ A case's folder is named by its contract's `name`, and holds:
 |----|----|----|
 | `contract.yaml` | hand | The case's `contract`: its value alone, with no `contract:` around it. The corpus requires its `name`, `label` and `description`, and its `name` is the folder's name. |
 | `instances.yaml` | hand | The case's `instances`, where it has any: a map from each instance's name to its values. |
-| `tests/<name>.yaml` | hand, then bless | A test: one invocation, and its expected outcome (below). |
+| `tests/<name>.yaml` | hand, then bless | A test: one invocation, and its expected outcome (below). No test is named `index`: that file is the tests' order. |
 | `tests/index.yaml` | hand | Optional: the tests' order (below). |
 | `README.md` | hand | Optional: Markdown about the case, for a reader. A runner doesn't read it. |
 | `normalized.yaml` | bless | Read's output: [the tree](#the-tree), less its `invocations`; or `{outcome: invalid, problems}`, with read's problems. |

@@ -1,0 +1,24 @@
+title: "L2: simultaneous affine systems"
+entries:
+  - repeated_unknown
+  - chained_blocks
+  - block_order
+  - rank
+  - free_by_level
+  - cancelled_coefficient
+  - constant_term
+  - zero_coefficient_cycle
+  - product_of_unknowns
+  - constant_determinant
+  - cancelled_call_term
+  - cancelled_call_factor
+  - call_time_denominator
+  - call_time_rests
+  - parameter_divisor
+  - cancelled_divisor
+  - zero_divisor
+  - tainted_block
+  - tainted_given_dim
+  - block_past_bound
+  - exponent_limit
+  - exponent_limit_call

@@ -1,10 +1,11 @@
 /**
- * The conformance corpus's layout (spec/format.md, The corpus): topics, each a folder of cases, and each case a
- * folder of files, read from a corpus given as files in memory, so that this module needs no file system
- * (corpus.ts reads them from disk).
+ * The conformance corpus's layout (spec/format.md, The corpus): a tree of groups, each a folder of cases and groups
+ * with an `index.yaml`, and each case a folder of files, read from a corpus given as files in memory, so that this
+ * module needs no file system (corpus.ts reads them from disk).
  *
- * - {@link corpusTopics} sorts the files into {@link TopicFolder}s and {@link CaseFolder}s.
- * - {@link checkTopicIndex} checks a topic's `INDEX.md` against its cases (Checking the corpus).
+ * - {@link corpusTree} sorts the files into {@link GroupFolder}s and {@link CaseFolder}s, the corpus's own folder
+ *   the root group; {@link corpusGroups} and {@link corpusCases} give them in the indexes' order.
+ * - {@link checkGroup} checks a group's form, its `index.yaml` against its entries among it (Checking the corpus).
  * - {@link loadCase} checks a case folder's own form, and gives the {@link CorpusCase} it holds, or each way it
  *   breaks the form: a **malformed corpus**, kind `index`.
  * - {@link assembleDocument} gives the case document from a folder's hand-written files; {@link expectedResult}
@@ -19,6 +20,8 @@ import {
   compareProfiles,
   compareText,
   Description,
+  isNameToken,
+  isReserved,
   isYamlFailure,
   Label,
   type Profile,
@@ -40,26 +43,33 @@ export interface CorpusFile {
   readonly text: string;
 }
 
-/** A case's folder, `<topic>/<name>/`, with its files. */
+/** A case's folder, `<group>/<name>/` or `<group>/<group>/<name>/`, with its files. */
 export interface CaseFolder {
-  /** The topic's folder name. */
-  readonly topic: string;
+  /** The groups it is in, outermost first: its folder's path from the corpus's, less its own name. */
+  readonly groups: readonly string[];
   /** The case's folder name. */
   readonly name: string;
-  /** The case's id, `<topic>/<name>`. */
+  /** The case's id, its path from the corpus's folder, `/` between folders: `l0/rounds`. */
   readonly id: string;
   /** Each file in the folder, by its path within it, `/` between directories: `contract.yaml`, `tests/a.yaml`. */
   readonly files: ReadonlyMap<string, string>;
 }
 
-/** A topic's folder, with its `INDEX.md` and its cases. */
-export interface TopicFolder {
-  /** The topic's folder name. */
-  readonly name: string;
-  /** The text of its `INDEX.md`, or `undefined` when it has none. */
+/** An entry of a group: a case's folder or a group's, by its folder's name. */
+export type GroupEntry =
+  | { readonly kind: "case"; readonly name: string; readonly folder: CaseFolder }
+  | { readonly kind: "group"; readonly name: string; readonly group: GroupFolder };
+
+/** A group's folder, the corpus's own included: its `index.yaml`, and its entries. */
+export interface GroupFolder {
+  /** The group's path, outermost first: empty for the corpus's own folder. */
+  readonly path: readonly string[];
+  /** Its id: its path, `/` between folders, or `.` for the corpus's own folder. */
+  readonly id: string;
+  /** The text of its `index.yaml`, or `undefined` when it has none. */
   readonly index: string | undefined;
-  /** Its cases' folders, by name, compared as text by code point. */
-  readonly cases: readonly CaseFolder[];
+  /** Its entries, by their names, compared as text by code point. */
+  readonly entries: readonly GroupEntry[];
 }
 
 /**
@@ -67,9 +77,9 @@ export interface TopicFolder {
  * holds. A malformed corpus's difference, kind `index`.
  */
 export interface IndexIssue {
-  /** The file, relative to its case's folder, or to its topic's for `INDEX.md`. */
+  /** The file, relative to its case's folder or its group's; `(folder)` for the folder itself. */
   readonly file: string;
-  /** Where in the file: a key's path, `line N`, or `(file)` for the file as a whole. */
+  /** Where in the file: a key's path, `entries[i]`, or `(file)` for the file as a whole. */
   readonly place: string;
   /** What the form needs there. */
   readonly expected: string;
@@ -77,134 +87,258 @@ export interface IndexIssue {
   readonly got: string;
 }
 
+/** The deepest a group may be, below the corpus's own folder (spec/format.md, Groups). */
+export const GROUP_DEPTH = 2;
+
+interface GroupBuild {
+  index: string | undefined;
+  readonly groups: Map<string, GroupBuild>;
+  readonly cases: Map<string, Map<string, string>>;
+}
+
+function newGroup(): GroupBuild {
+  return { index: undefined, groups: new Map(), cases: new Map() };
+}
+
+function getOr<K, V>(m: Map<K, V>, k: K, make: () => V): V {
+  let v = m.get(k);
+  if (v === undefined) {
+    v = make();
+    m.set(k, v);
+  }
+  return v;
+}
+
+function groupFolder(path: readonly string[], b: GroupBuild): GroupFolder {
+  const entries: GroupEntry[] = [
+    ...[...b.groups].map(([name, g]): GroupEntry => ({ kind: "group", name, group: groupFolder([...path, name], g) })),
+    ...[...b.cases].map(
+      ([name, files]): GroupEntry => ({
+        kind: "case",
+        name,
+        folder: { groups: path, name, id: [...path, name].join("/"), files },
+      }),
+    ),
+  ].sort((a, c) => compareText(a.name, c.name));
+  return { path, id: path.length === 0 ? "." : path.join("/"), index: b.index, entries };
+}
+
 /**
- * Sorts a corpus's files into topics and cases: each folder at the root is a topic, and each folder in a topic a
- * case. Files at the root, such as `README.md`, are no topic's.
+ * Sorts a corpus's files into its tree (spec/format.md, Groups): a folder that holds a `contract.yaml` is a case,
+ * with every file under it; any other folder is a group, the corpus's own folder the root, with its `index.yaml`.
+ * A group's other files, such as `README.md`, are no entry's, and are not read; nor is a file or folder whose name
+ * begins with `.`.
  *
  * @example
  * ```ts
- * corpusTopics([{ path: "l0/INDEX.md", text: "" }, { path: "l0/rounds/contract.yaml", text: "" }]);
- * // [{ name: "l0", index: "", cases: [{ id: "l0/rounds", files: Map { "contract.yaml" => "" }, … }] }]
+ * corpusTree([{ path: "index.yaml", text: "…" }, { path: "l0/rounds/contract.yaml", text: "" }]);
+ * // { path: [], id: ".", index: "…", entries: [{ kind: "group", name: "l0", group: { entries: [{ kind: "case", … }] } }] }
  * ```
  */
-export function corpusTopics(files: readonly CorpusFile[]): TopicFolder[] {
-  const topics = new Map<string, { index: string | undefined; cases: Map<string, Map<string, string>> }>();
-  for (const f of files) {
+export function corpusTree(files: readonly CorpusFile[]): GroupFolder {
+  const visible = files.filter((f) => !f.path.split("/").some((p) => p.startsWith(".")));
+  const caseDirs = new Set(
+    visible.flatMap((f) => {
+      const parts = f.path.split("/");
+      return parts.length > 1 && parts[parts.length - 1] === "contract.yaml" ? [parts.slice(0, -1).join("/")] : [];
+    }),
+  );
+  const root = newGroup();
+  for (const f of visible) {
     const parts = f.path.split("/");
-    const [topic, second] = parts;
-    if (parts.length < 2 || topic === undefined || second === undefined) continue;
-    if (parts.some((p) => p.startsWith("."))) continue;
-    let t = topics.get(topic);
-    if (t === undefined) {
-      t = { index: undefined, cases: new Map() };
-      topics.set(topic, t);
+    let group = root;
+    let placed = false;
+    for (let i = 0; i < parts.length - 1 && !placed; i++) {
+      const name = parts[i] as string;
+      if (caseDirs.has(parts.slice(0, i + 1).join("/"))) {
+        getOr(group.cases, name, () => new Map()).set(parts.slice(i + 1).join("/"), f.text);
+        placed = true;
+      } else {
+        group = getOr(group.groups, name, newGroup);
+      }
     }
-    if (parts.length === 2) {
-      if (second === "INDEX.md") t.index = f.text;
-      continue;
-    }
-    let c = t.cases.get(second);
-    if (c === undefined) {
-      c = new Map();
-      t.cases.set(second, c);
-    }
-    c.set(parts.slice(2).join("/"), f.text);
+    if (!placed && parts[parts.length - 1] === "index.yaml") group.index = f.text;
   }
-  return [...topics.entries()]
-    .sort(([a], [b]) => compareText(a, b))
-    .map(([name, t]) => ({
-      name,
-      index: t.index,
-      cases: [...t.cases.entries()]
-        .sort(([a], [b]) => compareText(a, b))
-        .map(([caseName, caseFiles]) => ({ topic: name, name: caseName, id: `${name}/${caseName}`, files: caseFiles })),
-    }));
+  return groupFolder([], root);
+}
+
+/** A group's entries in its index's order: those it names, then the rest, by name. */
+function orderedEntries(g: GroupFolder): GroupEntry[] {
+  const byName = new Map(g.entries.map((e) => [e.name, e]));
+  const listed =
+    g.index === undefined ? [] : (readIndex(g.index, "index.yaml", "group").entries ?? []).map((e) => e.name);
+  return indexOrder([...byName.keys()], listed).map((n) => byName.get(n) as GroupEntry);
+}
+
+/**
+ * Every group of the corpus, in the indexes' order: the corpus's own folder first, then each group before its own
+ * entries, a group's entries in its `index.yaml`'s order, and those it doesn't name after them, by name.
+ *
+ * @example
+ * ```ts
+ * corpusGroups(corpusTree(files)).map((g) => g.id); // [".", "examples", "docs", …, "levels", "levels/l3", …]
+ * ```
+ */
+export function corpusGroups(root: GroupFolder): GroupFolder[] {
+  return [root, ...orderedEntries(root).flatMap((e) => (e.kind === "group" ? corpusGroups(e.group) : []))];
+}
+
+/**
+ * Every case of the corpus, in the indexes' order: each group's entries in its `index.yaml`'s order, and those it
+ * doesn't name after them, by name, a group's cases where the group is.
+ *
+ * @example
+ * ```ts
+ * corpusCases(corpusTree(files)).map((c) => c.id); // ["examples/ground", "examples/blocks", …]
+ * ```
+ */
+export function corpusCases(root: GroupFolder): CaseFolder[] {
+  return orderedEntries(root).flatMap((e) => (e.kind === "case" ? [e.folder] : corpusCases(e.group)));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Index files.
 
-/** One line of an index: the name and the label it gives, and its line number, from 1. */
-interface IndexLine {
+/** Which index a file is: a group's, `title` and `entries`, or a case's tests', `entries` alone. */
+type IndexKind = "group" | "tests";
+
+/** An entry of an index that is a string: its name, and its place in `entries`, from 0. */
+interface IndexEntry {
   readonly name: string;
-  readonly label: string;
-  readonly line: number;
+  readonly at: number;
+}
+
+/** An index, read: each way it breaks the form, and its entries that are strings, or none where it has no list. */
+interface ReadIndex {
+  readonly issues: readonly IndexIssue[];
+  readonly entries: readonly IndexEntry[] | undefined;
 }
 
 /**
- * Reads an index, a line each, `* [<name>](<name><suffix>) - <label>`, with `suffix` `/` for a topic's cases and
- * `.yaml` for a case's tests: its lines, and each line that breaks the form. An empty line is allowed.
+ * Reads an index's form (spec/format.md, Checking the corpus): a map with only `entries`, a list of names, and, for
+ * a group's, `title`, one line by the text rules.
  */
-function parseIndex(text: string, file: string, suffix: string): { lines: IndexLine[]; issues: IndexIssue[] } {
-  const lines: IndexLine[] = [];
-  const issues: IndexIssue[] = [];
-  const seen = new Set<string>();
-  const form = `* [<name>](<name>${suffix}) - <label>`;
-  for (const [i, raw] of text.split("\n").entries()) {
-    if (raw === "") continue;
-    const place = `line ${i + 1}`;
-    // A label may hold a character JavaScript takes for a line's end, such as U+2028: `s` lets `.` match it.
-    const m = /^\* \[([^\]]*)\]\(([^)]*)\) - (.*)$/s.exec(raw);
-    if (m === null || m[2] !== `${m[1]}${suffix}`) {
-      issues.push({ file, place, expected: form, got: raw });
-      continue;
-    }
-    const name = m[1] as string;
-    if (seen.has(name)) {
-      issues.push({ file, place, expected: `${name} listed once`, got: `${name} listed again` });
-      continue;
-    }
-    seen.add(name);
-    lines.push({ name, label: m[3] as string, line: i + 1 });
+function readIndex(text: string, file: string, kind: IndexKind): ReadIndex {
+  const node = readYaml(text);
+  if (isYamlFailure(node)) {
+    return { issues: [{ file, place: "(file)", expected: "YAML", got: node.message }], entries: undefined };
   }
-  return { lines, issues };
+  if (node.kind !== "map") {
+    return { issues: [{ file, place: "(file)", expected: "a map", got: describeNode(node) }], entries: undefined };
+  }
+  const issues: IndexIssue[] = [];
+  const keys = kind === "group" ? ["title", "entries"] : ["entries"];
+  for (const e of node.entries) {
+    if (!keys.includes(e.text)) issues.push({ file, place: e.text, expected: "no such key", got: e.text });
+  }
+  if (kind === "group") {
+    const t = textIssue(file, "title", entry(node, "title"), true, Label.parse);
+    if (t !== undefined) issues.push(t);
+  }
+  const list = entry(node, "entries");
+  if (list?.kind !== "seq") {
+    const got = list === undefined ? "none" : describeNode(list);
+    return { issues: [...issues, { file, place: "entries", expected: "a list of names", got }], entries: undefined };
+  }
+  const entries: IndexEntry[] = [];
+  for (const [at, item] of list.items.entries()) {
+    if (item.kind === "str") entries.push({ name: item.value, at });
+    else issues.push({ file, place: `entries[${at}]`, expected: "a name", got: describeNode(item) });
+  }
+  return { issues, entries };
 }
 
 /**
- * Checks an index against what it lists, both ways: every item is listed, every line names an item, and each line's
- * label is the item's, where `labels` gives one (`undefined` for an item whose label isn't held to the form).
+ * Checks an index (spec/format.md, Checking the corpus): its form, and, where it has a list of entries, their
+ * agreement with its items both ways.
  */
-function checkIndex(
+function indexIssues(
   text: string,
   file: string,
-  suffix: string,
-  labels: ReadonlyMap<string, string | undefined>,
+  kind: IndexKind,
+  items: readonly string[],
   what: string,
 ): IndexIssue[] {
-  const { lines, issues } = parseIndex(text, file, suffix);
-  const listed = new Set(lines.map((l) => l.name));
-  for (const l of lines) {
-    const place = `line ${l.line}`;
-    if (!labels.has(l.name)) {
-      issues.push({ file, place, expected: `a line for each ${what}`, got: `${l.name}, which is no ${what}` });
-      continue;
-    }
-    const label = labels.get(l.name);
-    if (label !== undefined && label !== l.label) issues.push({ file, place, expected: label, got: l.label });
+  const index = readIndex(text, file, kind);
+  return [...index.issues, ...(index.entries === undefined ? [] : checkEntries(file, items, index.entries, what))];
+}
+
+/**
+ * Checks an index's entries against its items, both ways (spec/format.md, Checking the corpus): each entry names an
+ * item, and no earlier entry names it; then each item that no entry names.
+ */
+function checkEntries(
+  file: string,
+  items: readonly string[],
+  entries: readonly IndexEntry[],
+  what: string,
+): IndexIssue[] {
+  const issues: IndexIssue[] = [];
+  const seen = new Set<string>();
+  for (const { name, at } of entries) {
+    const place = `entries[${at}]`;
+    if (!items.includes(name))
+      issues.push({ file, place, expected: `the name of a ${what}`, got: `${name}, no ${what}` });
+    else if (seen.has(name)) issues.push({ file, place, expected: `${name} named once`, got: `${name} named again` });
+    seen.add(name);
   }
-  for (const name of labels.keys()) {
-    if (!listed.has(name)) issues.push({ file, place: "(file)", expected: `a line for ${name}`, got: "none" });
+  for (const name of items) {
+    if (!seen.has(name)) issues.push({ file, place: "entries", expected: `an entry for ${name}`, got: "none" });
   }
   return issues;
 }
 
+/** The items in an index's order: those it names, in its order, then the rest, by name. */
+function indexOrder(items: readonly string[], listed: readonly string[]): string[] {
+  const first = [...new Set(listed.filter((n) => items.includes(n)))];
+  return [...first, ...items.filter((n) => !first.includes(n)).sort(compareText)];
+}
+
 /**
- * Checks a topic's `INDEX.md` against its cases (spec/format.md, A topic's folder): it is there; it lists every case
- * once and names no other, each line in the form `* [<name>](<name>/) - <label>`, with the case's contract's label
- * where the case holds one to the form (`labels`, by case name: `undefined` where it doesn't). A file in the topic's
- * folder other than `INDEX.md` is no case's, and breaks the form too.
+ * Checks a group's form (spec/format.md, Checking the corpus): its name keeps the rules of a name, and it is at most
+ * two deep; the corpus's own folder holds no case; and its `index.yaml` is there, a map with only `title`, one line
+ * by the text rules, and `entries`, which agree with its entries both ways.
  *
  * @example
  * ```ts
- * checkTopicIndex(topic, new Map([["rounds", "L0's rounds"]]));
- * // [] when INDEX.md is "* [rounds](rounds/) - L0's rounds\n"
+ * const l0 = corpusGroups(corpusTree(files)).find((g) => g.id === "l0");
+ * checkGroup(l0); // [{ file: "index.yaml", place: "entries", expected: "an entry for rounds", got: "none" }]
+ * // where l0/index.yaml is "title: L0\nentries: []\n", and l0/rounds/contract.yaml is there
  * ```
  */
-export function checkTopicIndex(topic: TopicFolder, labels: ReadonlyMap<string, string | undefined>): IndexIssue[] {
-  if (topic.index === undefined) {
-    return [{ file: "INDEX.md", place: "(file)", expected: "a topic's INDEX.md", got: "none" }];
+export function checkGroup(g: GroupFolder): IndexIssue[] {
+  const issues: IndexIssue[] = [];
+  const name = g.path[g.path.length - 1];
+  if (name !== undefined && (!isNameToken(name) || isReserved(name))) {
+    issues.push({
+      file: "(folder)",
+      place: "name",
+      expected: "a name, by the rules of a name",
+      got: JSON.stringify(name),
+    });
   }
-  return checkIndex(topic.index, "INDEX.md", "/", labels, "case");
+  if (g.path.length > GROUP_DEPTH) {
+    issues.push({
+      file: "(folder)",
+      place: "(path)",
+      expected: `a group at most ${GROUP_DEPTH} deep`,
+      got: `${g.path.length} deep`,
+    });
+  }
+  if (g.path.length === 0) {
+    for (const e of g.entries) {
+      if (e.kind === "case") {
+        const expected = "a group, since the corpus's entries are groups";
+        issues.push({ file: `${e.name}/`, place: "(folder)", expected, got: "a case" });
+      }
+    }
+  }
+  if (g.index === undefined) {
+    issues.push({ file: "index.yaml", place: "(file)", expected: "a group's index.yaml", got: "none" });
+    return issues;
+  }
+  const items = g.entries.map((e) => e.name);
+  return [...issues, ...indexIssues(g.index, "index.yaml", "group", items, "case or group")];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -245,29 +379,38 @@ function describeNode(n: YNode): string {
 // The case document.
 
 const TEST_FILE = /^tests\/([^/]+)\.yaml$/;
+const TEST_INDEX = "tests/index.yaml";
+
+/** The names of a case folder's tests, `tests/<name>.yaml` but `tests/index.yaml`, by name. */
+function testNames(files: ReadonlyMap<string, string>): string[] {
+  return [...files.keys()]
+    .flatMap((p) => {
+      const m = TEST_FILE.exec(p);
+      return m === null || p === TEST_INDEX ? [] : [m[1] as string];
+    })
+    .sort(compareText);
+}
 
 /**
- * The tests' names, in the tests' order (spec/format.md, A case's folder, Order): `tests/INDEX.md`'s, where it
- * lists exactly the tests, each once; otherwise their names' order, compared as text by code point.
+ * The tests' names, in the tests' order (spec/format.md, A case's folder, Order): `tests/index.yaml`'s `entries`,
+ * where there is one, then any test it doesn't name, by name; with no index, their names' order, compared as text
+ * by code point.
  *
  * @example
  * ```ts
  * testOrder(new Map([["tests/b.yaml", ""], ["tests/a.yaml", ""]])); // ["a", "b"]
- * testOrder(new Map([["tests/b.yaml", ""], ["tests/a.yaml", ""], ["tests/INDEX.md", "* [b](b.yaml) - b\n* [a](a.yaml) - a\n"]]));
+ * testOrder(new Map([["tests/b.yaml", ""], ["tests/a.yaml", ""], ["tests/index.yaml", "entries: [b, a]\n"]]));
  * // ["b", "a"]
  * ```
  */
 export function testOrder(files: ReadonlyMap<string, string>): string[] {
-  const names = [...files.keys()]
-    .map((p) => TEST_FILE.exec(p)?.[1])
-    .filter((n): n is string => n !== undefined)
-    .sort(compareText);
-  const index = files.get("tests/INDEX.md");
+  const names = testNames(files);
+  const index = files.get(TEST_INDEX);
   if (index === undefined) return names;
-  const { lines } = parseIndex(index, "tests/INDEX.md", ".yaml");
-  const listed = lines.map((l) => l.name);
-  const same = listed.length === names.length && listed.every((n) => names.includes(n));
-  return same ? listed : names;
+  return indexOrder(
+    names,
+    (readIndex(index, TEST_INDEX, "tests").entries ?? []).map((e) => e.name),
+  );
 }
 
 /** A test's invocation, `{instance, shapes}`, from its `instance` and `given`: what it has of them. */
@@ -357,7 +500,7 @@ export interface Compiled {
 
 /** A case of the corpus, its folder's form checked. */
 export interface CorpusCase {
-  /** The case's id, `<topic>/<name>`. */
+  /** The case's id, its path: `l0/rounds`. */
   readonly id: string;
   /** The case document, or the failure of a hand-written file that YAML can't read. */
   readonly document: YNode | YamlFailure;
@@ -373,14 +516,12 @@ export interface CorpusCase {
   readonly compiled: Compiled;
 }
 
-/** What loading a case's folder gives: the case, or each way the folder breaks the form; and its label for the index. */
+/** What loading a case's folder gives: the case, or each way the folder breaks the form. */
 export interface LoadedCase {
   /** The case, or `undefined` for a malformed folder. */
   readonly loaded: CorpusCase | undefined;
   /** Each way the folder breaks the form. */
   readonly issues: readonly IndexIssue[];
-  /** The contract's label, as the topic's index must give it, or `undefined` where it isn't held to the form. */
-  readonly label: string | undefined;
 }
 
 const TEST_KEYS = ["name", "label", "description", "instance", "given", "resolved", "expect", "except"];
@@ -514,11 +655,12 @@ export function runsAt(pinned: PinnedProfile, instance: string | undefined): boo
 
 /**
  * Loads a case's folder, and checks its form (spec/format.md, Checking the corpus): `contract.yaml`, `normalized.yaml`
- * and `compiled.yaml` are there, and `resolved.yaml` exactly when `normalized.yaml` holds no problems; no other file
- * but `instances.yaml`, the tests and `tests/INDEX.md`; each `name` is its folder's or its file's; each `label` and
- * `description` keeps the text rules; `tests/INDEX.md` agrees with the tests; a test has `expect` exactly when it runs
- * at some pinned profile, `resolved` exactly when the case resolves, and an `except` key only for a pinned profile
- * where it runs; and `compiled.yaml` holds what its outcome needs, with its profiles' labels in profile order.
+ * and `compiled.yaml` are there, and `resolved.yaml` exactly when `normalized.yaml` holds no problems; a file the
+ * layout doesn't name is not read; each `name` is its folder's or its file's; each `label` and `description` keeps
+ * the text rules; `tests/index.yaml`, where there is one, is a map with only `entries`, which agree with the tests
+ * both ways; a test has `expect` exactly when it runs at some pinned profile, `resolved` exactly when the case
+ * resolves, and an `except` key only for a pinned profile where it runs; and `compiled.yaml` holds what its outcome
+ * needs, with its profiles' labels in profile order.
  *
  * A contract's `name`, `label` or `description` at which `normalized.yaml` holds a problem is the input read refuses,
  * and is not held to the form; nor is a hand-written file that YAML can't read, where `normalized.yaml` holds `yaml`
@@ -552,7 +694,6 @@ export function loadCase(folder: CaseFolder): LoadedCase {
   const contractRefused = unreadable || refused.has("$case.contract");
 
   // The contract.
-  let label: string | undefined;
   const contract = yamlOf("contract.yaml");
   if (contract === undefined) {
     issues.push({ file: "contract.yaml", place: "(file)", expected: "contract.yaml", got: "none" });
@@ -568,11 +709,7 @@ export function loadCase(folder: CaseFolder): LoadedCase {
       if (i !== undefined) issues.push(i);
     };
     if (held("name")) check(nameIssue("contract.yaml", entry(contract, "name"), folder.name));
-    if (held("label")) {
-      check(textIssue("contract.yaml", "label", entry(contract, "label"), true, Label.parse));
-      const l = entry(contract, "label");
-      if (l?.kind === "str") label = l.value;
-    }
+    if (held("label")) check(textIssue("contract.yaml", "label", entry(contract, "label"), true, Label.parse));
     if (held("description")) {
       check(textIssue("contract.yaml", "description", entry(contract, "description"), true, Description.parse));
     }
@@ -602,18 +739,15 @@ export function loadCase(folder: CaseFolder): LoadedCase {
   // The tests.
   const order = testOrder(files);
   const tests: CorpusTest[] = [];
-  const testLabels = new Map<string, string | undefined>();
   for (const name of order) {
     const file = `tests/${name}.yaml`;
     const y = yamlOf(file) as YNode | YamlFailure;
     if (isYamlFailure(y)) {
       if (!unreadable) issues.push({ file, place: "(file)", expected: "YAML", got: y.message });
-      testLabels.set(name, undefined);
       continue;
     }
     if (y.kind !== "map") {
       issues.push({ file, place: "(file)", expected: "a map", got: describeNode(y) });
-      testLabels.set(name, undefined);
       continue;
     }
     for (const e of y.entries) {
@@ -621,10 +755,8 @@ export function loadCase(folder: CaseFolder): LoadedCase {
     }
     const n = nameIssue(file, entry(y, "name"), name);
     if (n !== undefined) issues.push(n);
-    const l = entry(y, "label");
-    const li = textIssue(file, "label", l, true, Label.parse);
+    const li = textIssue(file, "label", entry(y, "label"), true, Label.parse);
     if (li !== undefined) issues.push(li);
-    testLabels.set(name, l?.kind === "str" ? l.value : undefined);
     const di = textIssue(file, "description", entry(y, "description"), false, Description.parse);
     if (di !== undefined) issues.push(di);
 
@@ -664,11 +796,13 @@ export function loadCase(folder: CaseFolder): LoadedCase {
     }
     tests.push({ name, file, resolved: testResolved, expect, except, instance });
   }
-  const testIndex = files.get("tests/INDEX.md");
-  if (testIndex !== undefined) issues.push(...checkIndex(testIndex, "tests/INDEX.md", ".yaml", testLabels, "test"));
+  const testIndex = files.get(TEST_INDEX);
+  if (testIndex !== undefined) {
+    issues.push(...indexIssues(testIndex, TEST_INDEX, "tests", testNames(files), "test"));
+  }
 
   if (issues.length > 0 || normalized === undefined || compiled === undefined) {
-    return { loaded: undefined, issues, label };
+    return { loaded: undefined, issues };
   }
   return {
     loaded: {
@@ -681,7 +815,6 @@ export function loadCase(folder: CaseFolder): LoadedCase {
       compiled,
     },
     issues,
-    label,
   };
 }
 

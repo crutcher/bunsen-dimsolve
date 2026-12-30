@@ -82,21 +82,22 @@ impl fmt::Display for Kind {
 /// One difference, with its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
-    /// The case's id, `<topic>/<name>`; or, for a topic's `INDEX.md`, the
-    /// topic's name.
+    /// The case's id, its path from the corpus's folder, such as
+    /// `l0/rounds`; or, for a group's own form, the group's, `.` for the
+    /// corpus's own.
     pub case: String,
     /// The test, where the difference is in one.
     pub test: Option<String>,
     /// The difference's kind.
     pub kind: Kind,
-    /// The file, relative to the case's folder, or to the topic's for its
-    /// `INDEX.md`.
+    /// The file, relative to the case's folder, or to the group's for its
+    /// own form: its `index.yaml`, or `<name>/` for an entry's folder.
     pub file: String,
     /// The label of the profile the difference was found at, where it was
     /// found at one.
     pub profile: Option<String>,
     /// The place in the file: a path into its document, such as
-    /// `profiles.L2.template.call[0]`, or a line of an index, `line 3`.
+    /// `profiles.L2.template.call[0]`, or an index's entry, `entries[3]`.
     pub path: Option<String>,
     /// What the file holds there, or, for the corpus's form, what the form
     /// requires.
