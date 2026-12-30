@@ -120,7 +120,8 @@ by kind. It exits nonzero on any difference or malformed corpus.
   over case ids, `<topic>/<name>`: `*` matches any text, `/` included, `?` one character, and `{a,b}` either
   alternative. After a colon, it may name one part of each case: `:normalized`; `:resolved`, with each test's
   `resolved`; `:compiled`, or `:compiled/<label>` for what it shares and one profile's entry; `:tests`, or
-  `:tests/<glob>` for the tests whose names match. Bless takes the same selectors.
+  `:tests/<glob>` for the tests whose names match, their claims but not their `resolved`, which is
+  `:resolved`'s. A selector that names no case is a usage error, exit status 2. Bless takes the same selectors.
 - **`--only KIND`**, repeated, reports only the kinds named.
 - **`--format yaml`** writes the differences for an agent: a YAML list, an item each,
   `{case, test, kind, file, at: {profile, path}, expected, got}`, `test` and each part of `at` only where the

@@ -60,8 +60,6 @@ export interface TopicFolder {
   readonly index: string | undefined;
   /** Its cases' folders, by name, compared as text by code point. */
   readonly cases: readonly CaseFolder[];
-  /** The files in the topic's folder other than `INDEX.md`, which the layout doesn't name. */
-  readonly stray: readonly string[];
 }
 
 /**
@@ -86,26 +84,23 @@ export interface IndexIssue {
  * @example
  * ```ts
  * corpusTopics([{ path: "l0/INDEX.md", text: "" }, { path: "l0/rounds/contract.yaml", text: "" }]);
- * // [{ name: "l0", index: "", cases: [{ id: "l0/rounds", files: Map { "contract.yaml" => "" }, … }], stray: [] }]
+ * // [{ name: "l0", index: "", cases: [{ id: "l0/rounds", files: Map { "contract.yaml" => "" }, … }] }]
  * ```
  */
 export function corpusTopics(files: readonly CorpusFile[]): TopicFolder[] {
-  const topics = new Map<
-    string,
-    { index: string | undefined; cases: Map<string, Map<string, string>>; stray: string[] }
-  >();
+  const topics = new Map<string, { index: string | undefined; cases: Map<string, Map<string, string>> }>();
   for (const f of files) {
     const parts = f.path.split("/");
     const [topic, second] = parts;
     if (parts.length < 2 || topic === undefined || second === undefined) continue;
+    if (parts.some((p) => p.startsWith("."))) continue;
     let t = topics.get(topic);
     if (t === undefined) {
-      t = { index: undefined, cases: new Map(), stray: [] };
+      t = { index: undefined, cases: new Map() };
       topics.set(topic, t);
     }
     if (parts.length === 2) {
       if (second === "INDEX.md") t.index = f.text;
-      else t.stray.push(second);
       continue;
     }
     let c = t.cases.get(second);
@@ -120,7 +115,6 @@ export function corpusTopics(files: readonly CorpusFile[]): TopicFolder[] {
     .map(([name, t]) => ({
       name,
       index: t.index,
-      stray: t.stray.sort(compareText),
       cases: [...t.cases.entries()]
         .sort(([a], [b]) => compareText(a, b))
         .map(([caseName, caseFiles]) => ({ topic: name, name: caseName, id: `${name}/${caseName}`, files: caseFiles })),
@@ -207,11 +201,10 @@ function checkIndex(
  * ```
  */
 export function checkTopicIndex(topic: TopicFolder, labels: ReadonlyMap<string, string | undefined>): IndexIssue[] {
-  const stray = topic.stray.map((f) => ({ file: f, place: "(file)", expected: "INDEX.md or a case's folder", got: f }));
   if (topic.index === undefined) {
-    return [{ file: "INDEX.md", place: "(file)", expected: "a topic's INDEX.md", got: "none" }, ...stray];
+    return [{ file: "INDEX.md", place: "(file)", expected: "a topic's INDEX.md", got: "none" }];
   }
-  return [...checkIndex(topic.index, "INDEX.md", "/", labels, "case"), ...stray];
+  return checkIndex(topic.index, "INDEX.md", "/", labels, "case");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -390,14 +383,6 @@ export interface LoadedCase {
   readonly label: string | undefined;
 }
 
-const CASE_FILES = new Set([
-  "contract.yaml",
-  "instances.yaml",
-  "normalized.yaml",
-  "resolved.yaml",
-  "compiled.yaml",
-  "tests/INDEX.md",
-]);
 const TEST_KEYS = ["name", "label", "description", "instance", "given", "resolved", "expect", "except"];
 const COMPILED_KEYS = ["outcome", "problems", "signature", "profiles"];
 const PROFILE_KEYS = ["determination", "template", "instances"];
@@ -548,11 +533,6 @@ export function runsAt(pinned: PinnedProfile, instance: string | undefined): boo
 export function loadCase(folder: CaseFolder): LoadedCase {
   const issues: IndexIssue[] = [];
   const files = folder.files;
-  for (const path of files.keys()) {
-    if (!CASE_FILES.has(path) && !TEST_FILE.test(path)) {
-      issues.push({ file: path, place: "(file)", expected: "a file the layout names", got: path });
-    }
-  }
   const yamlOf = (path: string): YNode | YamlFailure | undefined => {
     const text = files.get(path);
     return text === undefined ? undefined : readYaml(text);
