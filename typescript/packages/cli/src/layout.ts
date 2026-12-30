@@ -49,7 +49,7 @@ export interface CaseFolder {
   readonly groups: readonly string[];
   /** The case's folder name. */
   readonly name: string;
-  /** The case's id, its path from the corpus's folder, `/` between folders: `l0/rounds`. */
+  /** The case's id, its path from the corpus's folder, `/` between folders: `levels/l0/rounds`. */
   readonly id: string;
   /** Each file in the folder, by its path within it, `/` between directories: `contract.yaml`, `tests/a.yaml`. */
   readonly files: ReadonlyMap<string, string>;
@@ -500,7 +500,7 @@ export interface Compiled {
 
 /** A case of the corpus, its folder's form checked. */
 export interface CorpusCase {
-  /** The case's id, its path: `l0/rounds`. */
+  /** The case's id, its path: `levels/l0/rounds`. */
   readonly id: string;
   /** The case document, or the failure of a hand-written file that YAML can't read. */
   readonly document: YNode | YamlFailure;

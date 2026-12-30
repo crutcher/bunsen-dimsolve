@@ -109,7 +109,7 @@ impl Entry {
 #[derive(Clone, Debug)]
 pub struct CaseFolder {
     /// The case's id: its path from the corpus's folder, `/`-joined, such as
-    /// `l0/rounds`.
+    /// `levels/l0/rounds`.
     pub id: String,
     /// The case's folder.
     pub dir: PathBuf,

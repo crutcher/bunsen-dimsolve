@@ -1,6 +1,6 @@
 /**
  * Case selectors (conformance/README.md, The reference's check): which cases, and which parts of each, a check
- * covers. A selector is a glob over case ids, each a case's path, `l0/rounds`, and, after a colon, one part of each
+ * covers. A selector is a glob over case ids, each a case's path, `levels/l0/rounds`, and, after a colon, one part of each
  * case: `normalized`; `resolved`, with each test's `resolved`; `compiled`, or `compiled/<label>` for what the results
  * share and one profile's entry; `tests`, or `tests/<glob>` for the tests whose names match.
  *
@@ -117,8 +117,8 @@ export function parseSelector(text: string): Selector | string {
  *
  * @example
  * ```ts
- * selectionFor("l2/rank", []); // WHOLE
- * selectionFor("l2/rank", [parseSelector("l2/*:normalized") as Selector])?.normalized; // true
+ * selectionFor("levels/l2/rank", []); // WHOLE
+ * selectionFor("levels/l2/rank", [parseSelector("levels/l2/*:normalized") as Selector])?.normalized; // true
  * ```
  */
 export function selectionFor(id: string, selectors: readonly Selector[]): Selection | undefined {

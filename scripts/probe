@@ -3,7 +3,7 @@
 
 Usage: scripts/probe CASE PROFILE [--strategies LIST] [--select first|all] [--build]
 
-CASE is a case's folder, such as conformance/l0/rounds, or a case document. A
+CASE is a case's folder, such as conformance/levels/l0/rounds, or a case document. A
 folder is assembled into its case document (spec/format.md, The corpus), by
 text, so that comments and scalars stay as written, and every CLI reads that.
 

@@ -39,11 +39,11 @@ function sameStageFile(printed: string, expectedPath: string): void {
 
 describe("caliper read and resolve", () => {
   it("prints a case folder's tree, with a comment naming its case", () => {
-    const r = run("read", `${CORPUS}/l0/rounds`);
+    const r = run("read", `${CORPUS}/levels/l0/rounds`);
     expect(r.code).toBe(0);
     expect(r.out.split("\n")[0]).toBe("# Read's output for rounds.");
     expect(r.out).toMatch(/\ninvocations: {fits: /);
-    sameStageFile(r.out, `${CORPUS}/l0/rounds/normalized.yaml`);
+    sameStageFile(r.out, `${CORPUS}/levels/l0/rounds/normalized.yaml`);
   });
 
   it("prints a case folder's system", () => {
@@ -60,10 +60,10 @@ describe("caliper read and resolve", () => {
   });
 
   it("prints read's problems, and no system, for a case read has problems with", () => {
-    expect(run("read", `${CORPUS}/read/malformed_positions`).out).toMatch(
+    expect(run("read", `${CORPUS}/stages/read/malformed_positions`).out).toMatch(
       /^# Read's output for malformed_positions.\noutcome: invalid\n/,
     );
-    const r = run("resolve", `${CORPUS}/read/malformed_positions`);
+    const r = run("resolve", `${CORPUS}/stages/read/malformed_positions`);
     expect(r.code).toBe(1);
     expect(r.out).toBe("");
     expect(r.err).toMatch(/no resolve stage/);
@@ -77,7 +77,7 @@ describe("caliper read and resolve", () => {
 
 describe("caliper conformance", () => {
   it("checks the cases the selectors name, and refuses a selector that names none", () => {
-    const r = run("conformance", CORPUS, "examples/g*", "l0/rounds:tests");
+    const r = run("conformance", CORPUS, "examples/g*", "levels/l0/rounds:tests");
     expect(r.code, r.out).toBe(0);
     expect(r.out).toMatch(/\n2 cases: 2 passed, 0 differ, 0 malformed; 0 groups malformed; 0 profiles skipped\n/);
     const none = run("conformance", CORPUS, "nowhere/*");

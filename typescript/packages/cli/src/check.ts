@@ -111,7 +111,7 @@ export interface Skip {
 
 /** What became of one case. */
 export interface CaseCheck {
-  /** The case's id, its path: `l0/rounds`. */
+  /** The case's id, its path: `levels/l0/rounds`. */
   readonly id: string;
   /** `malformed` where its folder breaks the form; else `differ` where there is a finding, or `passed`. */
   readonly status: "passed" | "differ" | "malformed";

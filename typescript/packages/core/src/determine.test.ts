@@ -223,7 +223,7 @@ instances: {i: {t: 1, k: 1}}
   });
 
   it("is undetermined with the under-determined part's variables free", () => {
-    // spec/levels.md, L1, and l1/undetermined_sum.
+    // spec/levels.md, L1, and levels/l1/undetermined_sum.
     const text = `
 contract:
   for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int, witness: public}, v: {domain: int}}
@@ -235,7 +235,7 @@ contract:
   });
 
   it("is beyond profile, needing latent, for an internal variable left unbound, before the under-determined part", () => {
-    // conformance/l1/undetermined_sum with z internal: h and w are free, but z, unbound, needs latent first.
+    // conformance/levels/l1/undetermined_sum with z internal: h and w are free, but z, unbound, needs latent first.
     const text = `
 contract:
   for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}
@@ -247,7 +247,7 @@ contract:
       needs: { level: "L2", extensions: ["latent"] },
       at: "for_some.z",
     });
-    // conformance/latent/bound_internal/: the rounds bind gh and gw, internal, so L1 solves it.
+    // conformance/extensions/latent/bound_internal/: the rounds bind gh and gw, internal, so L1 solves it.
     const bound = `
 contract:
   for_some: {b: {domain: int}, gh: {domain: int, ge: 1, witness: internal}, gw: {domain: int, ge: 1, witness: internal}}
@@ -459,7 +459,7 @@ contract:
         `contract: {${PARAMS}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, k, w]], [$add, h, [$mul, [$add, k, 1], w]]]}}${K}`,
       ),
     ).toEqual(["h w constant"]);
-    // conformance/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so its determinant, -1 - k, is decided at instantiate.
+    // conformance/levels/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so its determinant, -1 - k, is decided at instantiate.
     expect(
       blocks2(
         `contract: {${PARAMS}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, [$add, k, [$sub, n, n]], w]], [$sub, h, w]]}}${K}`,
@@ -476,7 +476,7 @@ contract:
         `contract: {${PARAMS}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, [$ratio, k, n], w]], [$add, h, [$mul, [$ratio, [$add, k, n], n], w]]]}}${K}`,
       ),
     ).toEqual(["h w constant"]);
-    // conformance/l2/call_time_denominator: k/n is singular where k is 0, decided at instantiate.
+    // conformance/levels/l2/call_time_denominator: k/n is singular where k is 0, decided at instantiate.
     expect(
       blocks2(
         `contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, n: {domain: rat}}, accepts: {a: [n, [$add, [$mul, [$ratio, k, n], h], [$mul, 0, h], 1]]}}${K}`,
@@ -489,7 +489,7 @@ contract:
   });
 
   it("takes a term that reads only constants as its value, not a symbol", () => {
-    // conformance/l2/constant_term/: [$max, 1, 2] is 2, so a₁ adds no rank.
+    // conformance/levels/l2/constant_term/: [$max, 1, 2] is 2, so a₁ adds no rank.
     expect(
       at2(
         `contract: {for_some: {h: {domain: rat}, w: {domain: rat}}, accepts: {a: [[$add, h, [$mul, [$max, 1, 2], w]], [$add, h, [$mul, 2, w]]]}}`,
@@ -498,7 +498,7 @@ contract:
   });
 
   it("binds a block only when its equations read, where the variables occur, only its own", () => {
-    // conformance/l2/zero_coefficient_cycle: a₂ reads h, whose coefficient is 0, so neither equation binds.
+    // conformance/levels/l2/zero_coefficient_cycle: a₂ reads h, whose coefficient is 0, so neither equation binds.
     expect(
       at2(
         `contract: {params: {k: {domain: int}}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, k, w]], [$add, w, [$mul, 0, h], 1]]}}\ninstances: {i: {k: 1}}`,
@@ -511,7 +511,7 @@ contract:
   });
 
   it("is undetermined with the under-determined part of the first basis and the equations that are not affine", () => {
-    // conformance/l2/rank/: the basis is a₀ and a₂, in three unknowns.
+    // conformance/levels/l2/rank/: the basis is a₀ and a₂, in three unknowns.
     const rank = `contract: {for_some: {h: {domain: int}, w: {domain: int}, z: {domain: int}}, accepts: {a: [[$add, h, w, z], [$mul, 2, [$add, h, w, z]], [$sub, h, w]]}}`;
     expect(at2(rank)).toEqual({ outcome: "undetermined", free: ["h", "w", "z"] });
     // A coefficient of zero is no edge: w occurs, but h + w − w doesn't read it.
@@ -528,7 +528,7 @@ contract:
   });
 
   it("is beyond L2, needing monomial, for a product of unknowns with no under-determined part", () => {
-    // conformance/l2/product_of_unknowns.
+    // conformance/levels/l2/product_of_unknowns.
     expect(at2(`contract: {${VARS}, accepts: {a: [n, [$mul, h, w], [$add, h, w]]}}`)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L2", extensions: ["monomial"] },
@@ -627,7 +627,7 @@ describe("determine at L3", () => {
   });
 
   it("solves the variables first, and binds a quotient only by inversion or in a block, never by L0's rounds", () => {
-    // conformance/l3/division_ranges/: half has the quotient alone on one side, but it binds it in the round of
+    // conformance/levels/l3/division_ranges/: half has the quotient alone on one side, but it binds it in the round of
     // inversion, with the other parts; then L0 binds h, and inversion g.
     const text = `
 contract:
@@ -647,7 +647,7 @@ contract:
   });
 
   it("solves a variable and its quotient in one block, the variable first among its unknowns", () => {
-    // conformance/l3/quotient_block/.
+    // conformance/levels/l3/quotient_block/.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {a: [[$add, [$div, h, 4], [$mul, 2, h]], [$add, [$div, h, 4], h], [$mod, h, 4]]}}`;
     expect(steps3(text)).toEqual([
       "1 remainder accepts.a[0].$add[0] accepts.a[2]",
@@ -673,7 +673,7 @@ instances: {i: {t: 4}}
   });
 
   it("is beyond L3, needing propagate, when the under-determined part holds a quotient or a remainder", () => {
-    // conformance/l3/quotient_alone/, and a division in a yield alone, which is undetermined below L3.
+    // conformance/levels/l3/quotient_alone/, and a division in a yield alone, which is undetermined below L3.
     const stride = resolvedCase(
       "contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {a: [[$div, h, 32], w]}}",
     ).system;
@@ -850,7 +850,7 @@ describe("determine at L4", () => {
     expect(cases4("contract: {for_some: {h: {domain: int}}, accepts: {x: [h, [$max, h, 1]]}}")).toEqual([
       " | 0 h accepts.x[0]",
     ]);
-    // conformance/l4/inversion_before_split/: h by inversion first, then the max, which reads only w.
+    // conformance/levels/l4/inversion_before_split/: h by inversion first, then the max, which reads only w.
     const lowest = `contract: {for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}, accepts: {x: [[$add, h, 1], [$max, [$mul, 2, w], [$add, w, h]]]}}`;
     expect(cases4(lowest)).toEqual([
       "[$ge, [$mul, 2, w], [$add, w, h]] | 1 h accepts.x[0] | 2 w accepts.x[1]",
@@ -891,7 +891,7 @@ describe("determine at L4", () => {
   });
 
   it("splits a term in an equality rule, and through a sym", () => {
-    // conformance/l4/abs_in_rule/: k by inversion, then n by L0's round where the abs is n, by inversion where it
+    // conformance/levels/l4/abs_in_rule/: k by inversion, then n by L0's round where the abs is n, by inversion where it
     // is -n.
     const text = `contract: {for_some: {k: {domain: int}, n: {domain: int}}, rules: {r: [$eq, k, [$abs, n]]}, accepts: {x: [[$add, k, 5]]}}`;
     expect(cases4(text)).toEqual([
@@ -906,13 +906,13 @@ describe("determine at L4", () => {
   });
 
   it("drops a piece with a guard false of constants, and leaves a true one out of its guards", () => {
-    // conformance/l4/constant_guards/: the piece 1 is dropped, and 2 >= 1 is left out of the piece 2's guards.
+    // conformance/levels/l4/constant_guards/: the piece 1 is dropped, and 2 >= 1 is left out of the piece 2's guards.
     const text = `contract: {for_some: {v: {domain: int}}, accepts: {x: [[$add, v, [$max, 2, 1, v]]]}}`;
     expect(cases4(text)).toEqual(["[$ge, 2, v] | 1 v accepts.x[0]", "[$gt, v, 2] [$gt, v, 1] | 1 [v] accepts.x[0]"]);
   });
 
   it("makes no split where one piece is left: the term is that piece, with no choice and no guard", () => {
-    // conformance/l4/one_piece/: the if over 2 > 1 is its then piece.
+    // conformance/levels/l4/one_piece/: the if over 2 > 1 is its then piece.
     const text = `contract: {for_some: {h: {domain: int}}, accepts: {x: [[$if, [$gt, 1, 0], [$add, h, 1], [$mul, 2, h]]]}}`;
     const d = determine(resolvedCase(text).system, L4);
     if (d.outcome !== "solvable") throw new Error(d.outcome);
@@ -947,7 +947,7 @@ contract:
 
   it("decides the under-determined part before any split, and a case left with one is beyond profile, needing propagate", () => {
     const at = (text: string) => determine(resolvedCase(text).system, L4);
-    // conformance/levels/max_of_unknowns and l4/unread_variable.
+    // conformance/levels/max_of_unknowns and levels/l4/unread_variable.
     expect(at("contract: {for_some: {h: {domain: int}, w: {domain: int}}, accepts: {x: [[$max, h, w]]}}")).toEqual({
       outcome: "undetermined",
       free: ["h", "w"],
@@ -955,7 +955,7 @@ contract:
     expect(
       at("contract: {for_some: {h: {domain: int}, w: {domain: int, witness: public}}, accepts: {x: [[$abs, h]]}}"),
     ).toEqual({ outcome: "undetermined", free: ["w"] });
-    // conformance/l4/case_left_open/: where [$lt, h, 1], the max is 1, and reads nothing.
+    // conformance/levels/l4/case_left_open/: where [$lt, h, 1], the max is 1, and reads nothing.
     expect(at("contract: {for_some: {h: {domain: int, ge: 1}}, accepts: {x: [[$max, h, 1]]}}")).toMatchObject({
       outcome: "beyond_profile",
       needs: { extensions: ["propagate"] },
@@ -985,7 +985,7 @@ instances: {i: {pad: 0, s: 1}}
     expect(d.reference.conditions.map((c) => `${c.at} ${c.guards.map(printRel).join(" ")}`)).toEqual([
       "accepts.x[0].$if[2].$mul[0] [$le, pad, 0]",
     ]);
-    // conformance/l4/guarded_block/: a block condition in one case alone.
+    // conformance/levels/l4/guarded_block/: a block condition in one case alone.
     const block = `
 contract:
   params: {d: {domain: int}}
@@ -1090,7 +1090,7 @@ describe("determine at L5", () => {
   });
 
   it("never defines an unknown by a requirement that fails of a constant: an even root of no sign, a log of base 1", () => {
-    // conformance/l5/unsigned_square/: the exponent 2 fails {domain: int, mod: 2, rem: 1}.
+    // conformance/levels/l5/unsigned_square/: the exponent 2 fails {domain: int, mod: 2, rem: 1}.
     expect(determine(resolvedCase(POWERS("{domain: int}")).system, L5)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L5", extensions: ["monomial"] },
@@ -1111,7 +1111,7 @@ describe("determine at L5", () => {
   });
 
   it("publishes a requirement over parameters as a determinacy condition, with its membership", () => {
-    // conformance/l5/parameter_powers/.
+    // conformance/levels/l5/parameter_powers/.
     const text = `
 contract:
   params: {k: {domain: int}, c: {domain: rat}}
@@ -1131,7 +1131,7 @@ instances: {odd: {k: 3, c: 2}}
   });
 
   it("takes a base's sign from a sym's declared membership, and inverts through the sym", () => {
-    // conformance/l5/roots/.
+    // conformance/levels/l5/roots/.
     const text = `contract: {for_some: {w: {domain: int}}, let: {s: {be: [$add, w, 1], domain: int, ge: 0}}, accepts: {x: [[$pow, s, 2]]}}`;
     expect(cases5(text)).toEqual([" | 1 w accepts.x[0]"]);
     const unsigned = `contract: {for_some: {w: {domain: int}}, let: {s: [$add, w, 1]}, accepts: {x: [[$pow, s, 2]]}}`;
@@ -1199,7 +1199,7 @@ describe("determine with latent (spec/levels.md, latent)", () => {
   const G = "{domain: int, ge: 1, witness: internal}";
 
   it("seals one node a round, in the path order of the equations, and the rounds go on", () => {
-    // conformance/latent/sealed_term/: the dim seals a term; the rule, then, a second.
+    // conformance/extensions/latent/sealed_term/: the dim seals a term; the rule, then, a second.
     const text = `
 contract:
   for_some: {b: {domain: int}, gh: {domain: rat, gt: 0, witness: internal}, gw: ${G}, gd: ${G}, ge: ${G}}
@@ -1244,7 +1244,7 @@ instances: {six: {n: 6}}
   });
 
   it("finds a choice of an internal variable's value exposed other than through a sealed node: undetermined", () => {
-    // conformance/latent/exposed_internal/: z reads gh directly, and h is never bound.
+    // conformance/extensions/latent/exposed_internal/: z reads gh directly, and h is never bound.
     const text = `
 contract:
   for_some: {h: {domain: int}, gh: ${G}, gw: ${G}}
@@ -1270,7 +1270,7 @@ contract:
   });
 
   it("splits first, and seals in each case after it", () => {
-    // conformance/l4/internal_split/.
+    // conformance/levels/l4/internal_split/.
     const text = `
 contract:
   for_some: {w: {domain: int}, g: ${G}, k: ${G}}

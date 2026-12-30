@@ -2826,7 +2826,7 @@ instances: {}
 
     #[test]
     fn a_block_condition_is_decided_by_its_determinant() {
-        // l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so the
+        // levels/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so the
         // determinant, -1 - k, is known at instantiate, though the coefficient
         // reads n.
         let (t, _) = template(

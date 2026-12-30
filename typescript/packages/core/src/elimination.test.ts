@@ -40,7 +40,7 @@ const arbRows: fc.Arbitrary<Row[]> = fc
 
 describe("rank and the first basis", () => {
   it("is exact over the coefficients as symbols, not structural", () => {
-    // conformance/l2/rank/: the second row is twice the first.
+    // conformance/levels/l2/rank/: the second row is twice the first.
     expect(rank([rowOf({ h: 1, w: 1, z: 1 }), rowOf({ h: 2, w: 2, z: 2 }), rowOf({ h: 1, w: -1 })])).toBe(2);
     expect(rank([rowOf({ h: 1, w: k }), rowOf({ h: k, w: k.mul(k) })])).toBe(1);
     expect(rank([rowOf({ h: 1, w: k }), rowOf({ h: 1, w: -1 })])).toBe(2);

@@ -185,7 +185,7 @@ pnpm test         # vitest run, the conformance corpus included, under each stra
 pnpm conformance  # build, then caliper conformance ../conformance
 ```
 
-`pnpm conformance` takes the runner's options after it: selectors (`'l2/*'`, `'l0/rounds:tests'`), `--only KIND`,
+`pnpm conformance` takes the runner's options after it: selectors (`'levels/l2/*'`, `'levels/l0/rounds:tests'`), `--only KIND`,
 `--format yaml`, and `--strategies` and `--select`.
 
 **Docs**, from `docs/` (CI: `.github/workflows/docs.yml`):

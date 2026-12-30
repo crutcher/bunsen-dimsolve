@@ -449,7 +449,7 @@ reprinted text = case loadSystem (encodeUtf8 (renderOut (resolveOut (caseOf text
     Right (StagedProblems _) -> Left "problems"
     Left why -> Left why
 
--- | @l0/rounds@, the spec's example of the reference determination.
+-- | @levels/l0/rounds@, the spec's example of the reference determination.
 rounds :: B.ByteString
 rounds =
     B.intercalate
@@ -618,7 +618,9 @@ tests =
             ]
         , testGroup
             "the reference determination"
-            [ testCase "l0/rounds: round 1 binds n by half and w by same; wide and x[2] are checks" roundsExample
+            [ testCase
+                "levels/l0/rounds: round 1 binds n by half and w by same; wide and x[2] are checks"
+                roundsExample
             ]
         ]
   where

@@ -89,7 +89,7 @@ instances: {i: {t: 0, u: 1}}
 });
 
 describe("instantiate at L1", () => {
-  // l1/determinacy_conditions, with a second quotient over a parameter, and n marked public.
+  // levels/l1/determinacy_conditions, with a second quotient over a parameter, and n marked public.
   const text = `
 contract:
   params: {tile: {domain: int}, scale: {domain: int, ge: 1}, k: {domain: rat}, j: {domain: rat}}
@@ -128,7 +128,7 @@ instances: {i: {tile: 1, scale: 1, k: 1, j: 1}}
   });
 
   it("refuses no instance for a zero quotient over a numerator read at the call: the call decides", () => {
-    // conformance/l1/vacuous_numerator/: (n - 6) / h = 0 holds for every h where n = 6.
+    // conformance/levels/l1/vacuous_numerator/: (n - 6) / h = 0 holds for every h where n = 6.
     const t1 = compile(
       resolvedCase(`
 contract:
@@ -197,7 +197,7 @@ instances: {i: {p: 0}}
   });
 
   it("settles a block condition on its determinant, though a coefficient is written with a bound variable", () => {
-    // conformance/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so the determinant, −1 − k, is known here.
+    // conformance/levels/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so the determinant, −1 − k, is known here.
     const t2 = compile(
       resolvedCase(`
 contract:
@@ -270,7 +270,7 @@ instances: {i: {p: 1}}
   });
 
   it("drops no case for a zero quotient over a numerator read at the call, nor for a guard read there", () => {
-    // conformance/l4/vacuous_numerator/: where h > 5, (n - 6) / h must be u, and n is read at the call.
+    // conformance/levels/l4/vacuous_numerator/: where h > 5, (n - 6) / h must be u, and n is read at the call.
     const text = `
 contract:
   params: {u: {domain: int}}
@@ -280,7 +280,7 @@ contract:
 instances: {i: {u: 0}}
 `;
     expect(cases(compile4(text), { u: 0n })).toEqual(["0", "1"]);
-    // conformance/l4/free_union/: free is the union over the cases where a condition fails.
+    // conformance/levels/l4/free_union/: free is the union over the cases where a condition fails.
     const union = compile4(`
 contract:
   params: {t: {domain: int}, u: {domain: int}}
@@ -296,7 +296,7 @@ instances: {i: {t: 2, u: 1}}
   });
 
   it("settles a block condition in its case, and passes over one with no value here", () => {
-    // conformance/l4/guarded_block/: the block where n > 1 is singular when d = -1; under d = 0 its determinant
+    // conformance/levels/l4/guarded_block/: the block where n > 1 is singular when d = -1; under d = 0 its determinant
     // has no value, and the divisor's requirement waits for the call.
     const t = compile4(`
 contract:
@@ -316,7 +316,7 @@ describe("instantiate at L5", () => {
   const at = (t: ProcessTemplate, values: Record<string, bigint>) =>
     instantiate(t, new Map(Object.entries(values).map(([k, v]) => [k, Rat.of(v)])));
 
-  // conformance/l5/parameter_powers/: h's sign is known, so k must be nonzero; w's isn't, so k must be odd; c must be
+  // conformance/levels/l5/parameter_powers/: h's sign is known, so k must be nonzero; w's isn't, so k must be odd; c must be
   // positive and not 1.
   const POWERS = compile(
     resolvedCase(`

@@ -89,12 +89,12 @@ describe("the command line's target options", () => {
 
   it("run a case under each strategy, with the same result", () => {
     const outs = ["reference", "factored", "fast-reject"].map((s) =>
-      run("run", `${CORPUS}/l2/tainted_block`, "--strategies", s),
+      run("run", `${CORPUS}/levels/l2/tainted_block`, "--strategies", s),
     );
     for (const o of outs) expect(o.code).toBe(0);
     expect(outs[0]?.out).toMatch(/outcome: rejected, failures: \[\{check: membership/);
     expect(new Set(outs.map((o) => o.out)).size).toBe(1);
-    expect(run("run", `${CORPUS}/l2/tainted_block`, "--strategies", "fast-reject", "--select", "all").out).toBe(
+    expect(run("run", `${CORPUS}/levels/l2/tainted_block`, "--strategies", "fast-reject", "--select", "all").out).toBe(
       outs[0]?.out,
     );
   });
@@ -106,7 +106,7 @@ describe("the command line's target options", () => {
   });
 
   it("refuse the options for read and resolve, and a wrong value", () => {
-    expect(run("read", `${CORPUS}/l0/rounds`, "--select", "all").code).toBe(2);
+    expect(run("read", `${CORPUS}/levels/l0/rounds`, "--select", "all").code).toBe(2);
     expect(run("conformance", CORPUS, "--strategies", "quick").code).toBe(2);
   });
 });

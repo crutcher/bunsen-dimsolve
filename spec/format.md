@@ -666,7 +666,7 @@ file](#the-system) does: a variable by its name, and a quotient or a remainder a
 | `sealed` | Present only with `latent` when some are: each sealed node, as `{node, at, round}`: the node as an operand, a sym's name or `{term: P}`; the path of the equation that sealed it; and the round. Ordered by round, then by `at`. |
 | `checks` | The paths of the equations that define nothing, sorted. |
 
-For example, `l0/rounds` gives this. `half` and `same` read only `b` and `c`, so round 1 binds `n` and `w`; `wide`
+For example, `levels/l0/rounds` gives this. `half` and `same` read only `b` and `c`, so round 1 binds `n` and `w`; `wide`
 reads `twice_n`, which reads `n`, so it is a check:
 
 ```yaml

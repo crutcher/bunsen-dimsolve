@@ -22,7 +22,7 @@ Right "l2/{bound,taint}:tests/z*"
 >>> let Right s = parseSelector "l*/b?und:compiled/L2"
 >>> scopeOf [s] "l2/bound"
 Scope {scopeNormalized = False, scopeResolved = False, scopeCompiled = CompiledScope {compiledWhole = False, compiledNamed = ["L2"]}, scopeTests = TestsNamed []}
->>> scopeOf [s] "read/numbers_past_bound" == noScope
+>>> scopeOf [s] "stages/read/numbers_past_bound" == noScope
 True
 -}
 module Caliper.Corpus.Select (
@@ -236,9 +236,9 @@ noScope = Scope False False (CompiledScope False []) (TestsNamed [])
 what each that matches it covers. No selector covers every part of every case.
 
 >>> let sel = either (error . show) id . parseSelector
->>> scopeOf [] "l0/rounds" == fullScope
+>>> scopeOf [] "levels/l0/rounds" == fullScope
 True
->>> scopeOf [sel "l0/*:normalized", sel "l0/rounds:tests/a"] "l0/rounds"
+>>> scopeOf [sel "levels/l0/*:normalized", sel "levels/l0/rounds:tests/a"] "levels/l0/rounds"
 Scope {scopeNormalized = True, scopeResolved = False, scopeCompiled = CompiledScope {compiledWhole = False, compiledNamed = []}, scopeTests = TestsNamed [Glob "a" [Literal 'a']]}
 -}
 scopeOf :: [Selector] -> Text -> Scope

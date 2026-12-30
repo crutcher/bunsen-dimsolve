@@ -2710,9 +2710,9 @@ instances: {i: {t: 1}}",
 
     #[test]
     fn a_block_s_terms_meet_the_bound() {
-        // l2/block_past_bound's terms_past_bound: p = 2⁵² and q = 2⁵² - 1 are
-        // within the bound, but [$mul, 3, p] and [$mul, 2, p] are past it, once
-        // the block is solved.
+        // levels/l2/block_past_bound's terms_past_bound: p = 2⁵² and q = 2⁵² -
+        // 1 are within the bound, but [$mul, 3, p] and [$mul, 2, p] are past
+        // it, once the block is solved.
         let sys = system(
             "contract: {for_some: {p: {domain: int}, q: {domain: int}},
               accepts: {b: [[$sub, [$sub, [$mul, 3, p], [$mul, 2, p]], q], [$add, p, q]]}}",

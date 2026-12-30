@@ -141,7 +141,29 @@ describe("a test's claims", () => {
   it("refuses an index that leaves out a topic", () => {
     assert.throws(
       () => corpusOf({ "index.yaml": "title: C\nentries: []\n", "t/index.yaml": "title: T\nentries: []\n" }),
-      /index.yaml must name each topic folder once: t is not named/,
+      /index.yaml must name each folder once: t is not named/,
+    );
+  });
+
+  it("reads nested groups depth first, a topic each, its cases those directly in it", () => {
+    const k = (name: string) => ({
+      [`${name}/contract.yaml`]: `name: ${name.split("/").at(-1)}\nlabel: K\ndescription: K.\n`,
+      [`${name}/normalized.yaml`]: "contract: {}\n",
+      [`${name}/compiled.yaml`]: "outcome: invalid\nproblems: []\n",
+    });
+    const nested = corpusOf({
+      "index.yaml": "title: C\nentries: [g]\n",
+      "g/index.yaml": "title: G\nentries: [h, a]\n",
+      "g/h/index.yaml": "title: H\nentries: [b]\n",
+      ...k("g/a"),
+      ...k("g/h/b"),
+    });
+    assert.deepEqual(
+      nested.topics.map((t) => [t.name, t.title, t.cases.map((x) => x.id)]),
+      [
+        ["g", "G", ["g/a"]],
+        ["g/h", "H", ["g/h/b"]],
+      ],
     );
   });
 
