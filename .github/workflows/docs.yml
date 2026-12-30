@@ -1,11 +1,24 @@
 name: Docs
 
+# Only where its inputs change: the site reads its own tree and the corpus,
+# and imports the TypeScript core and layout. A pull request is compared with
+# its base, so a layer of a stack runs only for what it changes itself.
 on:
   push:
     branches: ["main"]
+    paths:
+      - "docs/**"
+      - "conformance/**"
+      - "typescript/packages/**"
+      - ".github/workflows/docs.yml"
   # Every pull request, whatever its base: a layer of a stack targets the
   # layer below it, not main.
   pull_request:
+    paths:
+      - "docs/**"
+      - "conformance/**"
+      - "typescript/packages/**"
+      - ".github/workflows/docs.yml"
   # A by-hand rebuild and deploy of main.
   workflow_dispatch:
 
