@@ -169,12 +169,11 @@ then shows up as a diff in review: read it against the spec, fix whichever is wr
 ## Probing
 
 To see how every implementation handles one case, before it is blessed or while a trial's finding is settled, run
-`scripts/probe CASE PROFILE` from the repository's root, with `--strategies` and `--select` passed through and
-`--build` to build each CLI first. CASE is a case document every CLI reads, such as one of `conformance-v1/`. It
-prints the reference's result in full, and each other implementation's only where it differs, after dropping the
-parts that implementation doesn't guarantee. An implementation whose profile is below the case's is skipped, with
-the reason. It exits nonzero when any implementation differs. The reference's own `caliper run` also reads a case's
-folder.
+`scripts/probe CASE PROFILE` from the repository's root, with `--strategies` and `--select` passed through and `--build`
+to build each CLI first. CASE is a case's folder, such as `conformance/l0/rounds`, which it assembles into the case
+document every CLI reads, or a case document. It prints the reference's result in full, and each other implementation's
+only where it differs, after dropping the parts that implementation doesn't guarantee. An implementation whose profile
+is below the case's is skipped, with the reason. It exits nonzero when any implementation differs.
 
 ## Adding a Case
 

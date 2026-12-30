@@ -1,6 +1,0 @@
-# With h >= 1, [$max, h, 1] is h, which bounds would show: L4 needs propagate.
-contract:
-  for_some:
-    h: {domain: int, ge: 1}
-  accepts:
-    x: [[$max, h, 1]]

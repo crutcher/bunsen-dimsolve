@@ -1,6 +1,0 @@
-# Read's output for text-lines.yaml.
-outcome: invalid
-problems:
-  - {at: description, code: text_form}
-  - {at: label, code: text_form}
-  - {at: name, code: reserved_name}

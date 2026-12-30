@@ -1,6 +1,0 @@
-# The result of partial.yaml under L0.
-profile: {level: L0, extensions: []}
-outcome: invalid
-problems:
-  - {at: "yields.y[0]", code: bound}
-  - {at: "yields.y[2]", code: bound}

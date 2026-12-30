@@ -3,14 +3,16 @@
 
 Usage: scripts/probe CASE PROFILE [--strategies LIST] [--select first|all] [--build]
 
-CASE is a case document, such as conformance-v1/l0/rounds.yaml, which every
-CLI reads.
+CASE is a case's folder, such as conformance/l0/rounds, or a case document. A
+folder is assembled into its case document (spec/format.md, The corpus), by
+text, so that comments and scalars stay as written, and every CLI reads that.
 
 The reference's result is printed in full; each other implementation's is printed
 only where it differs. Before comparing, each result drops what its
 implementation doesn't guarantee (spec/stages.md, Outcomes and reports): the
 determination's cases without `stages`, pruning's marks without `pruning`, and
-a rejection's failures without `diagnostics`. An implementation whose profile is below
+a rejection's failures without `diagnostics`; and every implementation's own
+`x_` keys. An implementation whose profile is below
 PROFILE is skipped, with the reason.
 
 Each CLI must be built: --build builds all three first. Needs Python 3 and PyYAML.
@@ -19,8 +21,10 @@ Each CLI must be built: --build builds all three first. Needs Python 3 and PyYAM
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -31,8 +35,8 @@ LEVELS = ["L0", "L1", "L2", "L3", "L4", "L5"]
 # conformance/README.md's table of runners gives them. Keep the two in step.
 IMPLEMENTATIONS = {
     "haskell": {"level": "L5", "latent": True, "guarantees": {"diagnostics", "pruning", "stages"}},
-    "rust": {"level": "L3", "latent": False, "guarantees": {"diagnostics", "pruning"}},
-    "typescript": {"level": "L3", "latent": False, "guarantees": {"diagnostics", "pruning", "stages"}},
+    "rust": {"level": "L5", "latent": True, "guarantees": {"diagnostics", "pruning"}},
+    "typescript": {"level": "L5", "latent": True, "guarantees": {"diagnostics", "pruning", "stages"}},
 }
 
 
@@ -47,6 +51,66 @@ def command(name, case, profile, target):
     if name == "rust":
         return [os.path.join(ROOT, "rust", "target", "debug", "caliper"), "run", case, profile, *target]
     return ["node", os.path.join(ROOT, "typescript", "packages", "cli", "dist", "main.js"), "run", case, profile, *target]
+
+
+def indented(text, by="  "):
+    """A YAML text, each line indented, so that it nests under a key."""
+    return "".join(by + line if line.strip() else line for line in text.splitlines(keepends=True))
+
+
+def key_block(text, key):
+    """The lines of a top-level key's value in a block map's text, or None."""
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if line.startswith(f"{key}:"):
+            rest = line[len(key) + 1:].strip()
+            body = []
+            for more in lines[i + 1:]:
+                if more.strip() and not more[0].isspace():
+                    break
+                body.append(more)
+            return rest, "".join(body)
+    return None
+
+
+def test_order(folder):
+    """The tests' names, in tests/INDEX.md's order, or else their names' order."""
+    tests = os.path.join(folder, "tests")
+    if not os.path.isdir(tests):
+        return []
+    index = os.path.join(tests, "INDEX.md")
+    if os.path.exists(index):
+        with open(index, encoding="utf-8") as f:
+            return [m.group(1) for m in re.finditer(r"^\* \[([^\]]+)\]", f.read(), re.M)]
+    return sorted(f[:-5] for f in os.listdir(tests) if f.endswith(".yaml") and not f.startswith("."))
+
+
+def assemble(folder):
+    """A case folder's case document, as text: its contract, its instances, and a test's invocation each."""
+
+    def read(name):
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            return None
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    out = "contract:\n" + indented(read("contract.yaml"))
+    instances = read("instances.yaml")
+    if instances is not None:
+        out += "instances:\n" + indented(instances)
+    names = test_order(folder)
+    if names:
+        out += "invocations:\n"
+        for name in names:
+            text = read(os.path.join("tests", f"{name}.yaml"))
+            out += f"  {json.dumps(name)}:\n"
+            for key, as_key in (("instance", "instance"), ("given", "shapes")):
+                block = key_block(text, key)
+                if block is not None:
+                    rest, body = block
+                    out += f"    {as_key}: {rest}\n" + indented(body, "    ")
+    return out
 
 
 def build():
@@ -75,6 +139,8 @@ def guaranteed(result, guarantees):
             out = {}
             for k, v in node.items():
                 if k == "profile" and key is None:
+                    continue
+                if isinstance(k, str) and k.startswith("x_"):
                     continue
                 if k == "cases" and key == "determination" and "stages" not in guarantees:
                     continue
@@ -125,6 +191,10 @@ def main():
     if args.build:
         build()
     case = os.path.abspath(args.case)
+    if os.path.isdir(case):
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            f.write(assemble(case))
+        case = f.name
     target = []
     if args.strategies:
         target += ["--strategies", args.strategies]
