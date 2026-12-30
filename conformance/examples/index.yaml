@@ -7,3 +7,4 @@ entries:
   - piecewise
   - powers
   - all_features
+  - tensors

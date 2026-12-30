@@ -1,4 +1,4 @@
-title: "Burn's tensor operations"
+title: Tensor operations, such as used in pytorch or burn
 entries:
   - flatten
   - matmul

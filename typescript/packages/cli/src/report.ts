@@ -103,7 +103,7 @@ function yamlItem(where: string, f: Finding): string {
  * @example
  * ```ts
  * formatYaml(check);
- * // "# profile: L5-latent\n…\n- {case: \"l2/rank\", kind: compiled, file: \"compiled.yaml\", at: {profile: \"L2\", path: …}, …}\n…"
+ * // "# profile: L5-latent\n…\n- {case: \"levels/l2/rank\", kind: compiled, file: \"compiled.yaml\", at: {profile: \"L2\", path: …}, …}\n…"
  * ```
  */
 export function formatYaml(c: CorpusCheck): string {

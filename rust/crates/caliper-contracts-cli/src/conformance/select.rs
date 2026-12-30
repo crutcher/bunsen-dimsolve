@@ -2,8 +2,8 @@
 //! (`conformance/README.md`, The reference's check).
 //!
 //! A [`Selector`] is a [`Glob`] over case ids, each a case's path from the
-//! corpus's folder, such as `l0/rounds`, and, after a colon, one [`Part`] of
-//! each case it matches.
+//! corpus's folder, such as `levels/l0/rounds`, and, after a colon, one
+//! [`Part`] of each case it matches.
 
 use std::fmt;
 

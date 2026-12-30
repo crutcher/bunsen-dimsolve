@@ -1076,7 +1076,7 @@ export const arbL5CaseText: fc.Arbitrary<string> = fc
   });
 
 /**
- * The text of a case that L4 and L5 solve by different ways, as conformance/l4/undecided_case/ does: a split that
+ * The text of a case that L4 and L5 solve by different ways, as conformance/levels/l4/undecided_case/ does: a split that
  * binds `c` in each case, by an `$abs`, a `$max` or an `$if`; then `h` two ways, by a power that L5 inverts, a root
  * whose exponent is `c` or `c + b`, or a log whose base is `c + b`, and by a product, `h · (c + d)`, or a `$ratio`
  * with `h` in its numerator or its divisor, plus `e · c`, which L4 inverts. Which comes first in path order is

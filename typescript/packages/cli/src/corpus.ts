@@ -13,7 +13,7 @@ import type { CorpusFile } from "./layout.js";
  *
  * @example
  * ```ts
- * loadCorpus("../conformance").find((f) => f.path === "l0/rounds/contract.yaml");
+ * loadCorpus("../conformance").find((f) => f.path === "levels/l0/rounds/contract.yaml");
  * ```
  */
 export function loadCorpus(dir: string): CorpusFile[] {

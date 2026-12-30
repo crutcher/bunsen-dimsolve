@@ -2,15 +2,6 @@ title: The conformance corpus
 entries:
   - examples
   - docs
-  - burn
-  - read
-  - resolve
-  - instantiate
+  - stages
   - levels
-  - l0
-  - l1
-  - l2
-  - l3
-  - l4
-  - l5
-  - latent
+  - extensions

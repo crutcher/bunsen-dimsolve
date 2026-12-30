@@ -171,7 +171,7 @@ export function parseTarget(
  *
  * @example
  * ```ts
- * stageFile("Read", "../conformance/l0/rounds", { outcome: "invalid", problems: [] });
+ * stageFile("Read", "../conformance/levels/l0/rounds", { outcome: "invalid", problems: [] });
  * // "# Read's output for rounds.\noutcome: invalid\nproblems: []\n"
  * ```
  */

@@ -395,7 +395,7 @@ export type LoadedStage =
  *
  * @example
  * ```ts
- * const y = readYaml(text); // the text of l0/rounds/resolved.yaml, with its tests' resolved put back
+ * const y = readYaml(text); // the text of levels/l0/rounds/resolved.yaml, with its tests' resolved put back
  * if (!isYamlFailure(y)) loadSystem(y); // { ok: true, resolved: { system: …, instances: undefined, invocations: […] } }
  * ```
  */

@@ -16,7 +16,7 @@ groups nest at most two deep. Each group has an `index.yaml`: its `title`, one l
 of its cases and groups, each once, in a reader's order. Its `README.md`, optional, says what the group is for; a
 runner doesn't read it. Groups are for a reader alone: nothing a case means depends on the group it is in.
 
-Each case is a folder named by its contract's `name`, and identified by its path, such as `l0/rounds`:
+Each case is a folder named by its contract's `name`, and identified by its path, such as `levels/l0/rounds`:
 
 | Path | Written by | What |
 |----|----|----|
@@ -48,9 +48,10 @@ profile order: by level, then by extensions, fewer first.
 **A result is the reference's.** It holds the reference's outcomes, its reports, and pruning's marks in the complete
 template, so one set of files serves every implementation, whatever it guarantees.
 
-The groups, in [`index.yaml`](index.yaml)'s order, each with its own `README.md`: [`examples/`](examples/),
-[`docs/`](docs/), [`burn/`](burn/), [`read/`](read/), [`resolve/`](resolve/), [`instantiate/`](instantiate/),
-[`levels/`](levels/), [`l0/`](l0/) to [`l5/`](l5/), and [`latent/`](latent/).
+The groups, in [`index.yaml`](index.yaml)'s order, each with its own `README.md`: [`examples/`](examples/), the spec's
+examples, with [`examples/tensors/`](examples/tensors/); [`docs/`](docs/); [`stages/`](stages/), what read, resolve and
+instantiate keep and refuse; [`levels/`](levels/), with a group per level, [`levels/l0/`](levels/l0/) to
+[`levels/l5/`](levels/l5/); and [`extensions/`](extensions/), with [`extensions/latent/`](extensions/latent/).
 
 ## Reading YAML
 
@@ -125,10 +126,10 @@ by kind. It exits nonzero on any difference or malformed corpus.
   difference has one, with the counts as comments.
 
 ```text
-$ cabal run caliper -- conformance ../conformance 'l2/cancelled_divisor'
+$ cabal run caliper -- conformance ../conformance 'levels/l2/cancelled_divisor'
 guarantees: diagnostics, pruning, stages
 strategies: reference (select first)
-l2/cancelled_divisor
+levels/l2/cancelled_divisor
   compiled
     compiled.yaml: profiles.L2.determination.cases[0].bindings[0].round (at L2): expected 2, got 1
   outcome
@@ -169,7 +170,7 @@ then shows up as a diff in review: read it against the spec, fix whichever is wr
 
 To see how every implementation handles one case, before it is blessed or while a trial's finding is settled, run
 `scripts/probe CASE PROFILE` from the repository's root, with `--strategies` and `--select` passed through and `--build`
-to build each CLI first. CASE is a case's folder, such as `conformance/l0/rounds`, which it assembles into the case
+to build each CLI first. CASE is a case's folder, such as `conformance/levels/l0/rounds`, which it assembles into the case
 document every CLI reads, or a case document. It prints the reference's result in full, and each other implementation's
 only where it differs, after dropping the parts that implementation doesn't guarantee. An implementation whose profile
 is below the case's is skipped, with the reason. It exits nonzero when any implementation differs.

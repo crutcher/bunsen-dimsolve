@@ -385,7 +385,7 @@ repeated =
         , "  accepts: {x: [b, b, n]}"
         ]
 
--- | @$abs@, split into two cases (@conformance/l4/abs_split/@).
+-- | @$abs@, split into two cases (@conformance/levels/l4/abs_split/@).
 pieces :: Resolved
 pieces =
     caseOf

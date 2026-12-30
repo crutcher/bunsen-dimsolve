@@ -82,7 +82,7 @@ instances: {k2: {k: 2}}
 invocations: {i: {instance: k2, shapes: {x: [8, 2]}}}
 `;
 
-/** spec/format.md, The system: a guard of each kind, as conformance/resolve/requirement_guards writes them. */
+/** spec/format.md, The system: a guard of each kind, as conformance/stages/resolve/requirement_guards writes them. */
 const GUARDS = `
 contract:
   params: {t: {domain: rat}}

@@ -83,7 +83,7 @@ impl fmt::Display for Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
     /// The case's id, its path from the corpus's folder, such as
-    /// `l0/rounds`; or, for a group's own form, the group's, `.` for the
+    /// `levels/l0/rounds`; or, for a group's own form, the group's, `.` for the
     /// corpus's own.
     pub case: String,
     /// The test, where the difference is in one.
@@ -136,10 +136,10 @@ impl Finding {
     /// ```
     /// use caliper_contracts_cli::conformance::Finding;
     ///
-    /// let f = Finding::index("l0/rounds", "contract.yaml", None, "rounds", "round");
+    /// let f = Finding::index("levels/l0/rounds", "contract.yaml", None, "rounds", "round");
     /// assert_eq!(
     ///     f.to_doc().to_flow(),
-    ///     "{case: \"l0/rounds\", kind: index, file: contract.yaml, expected: rounds, got: round}"
+    ///     "{case: \"levels/l0/rounds\", kind: index, file: contract.yaml, expected: rounds, got: round}"
     /// );
     /// ```
     pub fn to_doc(&self) -> Doc {
