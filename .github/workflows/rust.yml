@@ -41,9 +41,12 @@ jobs:
         with:
           components: clippy
           targets: wasm32-unknown-unknown
+      # Every run restores the cache; only main saves it, since a pull
+      # request's cache serves that pull request alone.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets --all-features
       - run: cargo test --workspace
       - name: Run the conformance corpus
