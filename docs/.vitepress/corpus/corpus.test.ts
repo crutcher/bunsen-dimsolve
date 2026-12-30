@@ -15,13 +15,13 @@ describe("the corpus", () => {
   const c = corpus();
 
   it("has every group, in the indexes' order, and every case once", () => {
-    assert.equal(c.topics[0]?.name, "examples");
+    assert.equal(c.groups[0]?.name, "examples");
     assert.equal(
       c.cases.size,
-      c.topics.map((t) => t.cases.length).reduce((a, b) => a + b, 0),
+      c.groups.map((t) => t.cases.length).reduce((a, b) => a + b, 0),
     );
     assert.deepEqual(
-      c.topics.find((t) => t.name === "levels/l0")?.cases.slice(0, 3).map((x) => x.name),
+      c.groups.find((t) => t.name === "levels/l0")?.cases.slice(0, 3).map((x) => x.name),
       ["ground", "conv_forward", "max_check"],
     );
   });
@@ -138,14 +138,14 @@ describe("a test's claims", () => {
     });
   });
 
-  it("refuses an index that leaves out a topic", () => {
+  it("refuses an index that leaves out a group", () => {
     assert.throws(
       () => corpusOf({ "index.yaml": "title: C\nentries: []\n", "t/index.yaml": "title: T\nentries: []\n" }),
       /index.yaml must name each folder once: t is not named/,
     );
   });
 
-  it("reads nested groups depth first, a topic each, its cases those directly in it", () => {
+  it("reads nested groups depth first, each with its entries, and its cases those directly in it", () => {
     const k = (name: string) => ({
       [`${name}/contract.yaml`]: `name: ${name.split("/").at(-1)}\nlabel: K\ndescription: K.\n`,
       [`${name}/normalized.yaml`]: "contract: {}\n",
@@ -159,7 +159,7 @@ describe("a test's claims", () => {
       ...k("g/h/b"),
     });
     assert.deepEqual(
-      nested.topics.map((t) => [t.name, t.title, t.cases.map((x) => x.id)]),
+      nested.groups.map((t) => [t.name, t.title, t.cases.map((x) => x.id)]),
       [
         ["g", "G", ["g/a"]],
         ["g/h", "H", ["g/h/b"]],
@@ -167,10 +167,14 @@ describe("a test's claims", () => {
     );
   });
 
-  it("reads a topic's title, and its README less its heading, its links absolute", () => {
-    const t = c.topics[0];
+  it("reads a group's title, and its README less its heading, as written", () => {
+    const t = c.groups[0];
     assert.equal(t?.title, "T");
-    assert.equal(t?.about, "A topic, [spec](https://github.com/zspacelabs/caliper-contracts/blob/main/spec/x.md).");
+    assert.equal(t?.readme, "A topic, [spec](../../spec/x.md).");
+    assert.deepEqual(
+      c.root.entries.map((e) => (e.kind === "group" ? e.group.name : e.case.id)),
+      ["t"],
+    );
   });
 });
 

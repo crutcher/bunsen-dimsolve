@@ -1,6 +1,6 @@
 /**
- * The conformance corpus, read from `conformance/` at build time for the site's generated pages: its groups, each a
- * topic, in the order of their `index.yaml`s, depth first, each with its own cases in order, and each case's files
+ * The conformance corpus, read from `conformance/` at build time for the site's generated pages: its groups, in the
+ * order of their `index.yaml`s, depth first, each with its README and its entries in order, and each case's files
  * (spec/format.md, The corpus). A case keeps the text of each file as written, for the pages to show, and the parts
  * a page states in words: its label and description, its pinned profiles, and each test's claim at each of them.
  *
@@ -62,12 +62,12 @@ export interface CorpusTest {
   readonly claims: ReadonlyMap<string, Claim>;
 }
 
-/** A case of the corpus: `<topic>/<name>/`, its topic the path of the group it is in. */
+/** A case of the corpus: its folder, `<group>/<name>/`. */
 export interface CorpusCase {
-  /** `<topic>/<name>`. */
+  /** Its path: `<group>/<name>`. */
   readonly id: string;
-  /** The topic's name: its group's path, such as `levels/l0`. */
-  readonly topic: string;
+  /** The path of the group it is in, such as `levels/l0`. */
+  readonly group: string;
   /** The case's name, its folder's. */
   readonly name: string;
   /** Its contract's label, or its name where the contract holds none that read accepts. */
@@ -92,21 +92,31 @@ export interface CorpusCase {
   readonly profiles: readonly PinnedProfile[];
 }
 
-/** A topic of the corpus: one of its groups, with the cases directly in it. */
-export interface CorpusTopic {
-  /** Its name: its path in the corpus, such as `levels/l0`. */
+/** An entry of a group: a case, or a group in it. */
+export type CorpusEntry =
+  | { readonly kind: "case"; readonly case: CorpusCase }
+  | { readonly kind: "group"; readonly group: CorpusGroup };
+
+/** A group of the corpus: a folder with an `index.yaml`, the corpus's own folder included. */
+export interface CorpusGroup {
+  /** Its path in the corpus, `/` between folders, such as `levels/l0`; `""` for the corpus's own folder. */
   readonly name: string;
   /** Its title, from its `index.yaml`. */
   readonly title: string;
-  /** What it pins: its `README.md`, less its heading, Markdown, with links made absolute. */
-  readonly about: string;
-  /** The cases directly in it, in its `index.yaml`'s order. */
+  /** Its `README.md`, less its first heading, Markdown as written, where it has one. */
+  readonly readme: string | undefined;
+  /** Its entries, in its `index.yaml`'s order. */
+  readonly entries: readonly CorpusEntry[];
+  /** The cases directly in it, in order. */
   readonly cases: readonly CorpusCase[];
 }
 
-/** The corpus: its groups, as topics, in its indexes' order, depth first, each before the groups in it. */
+/** The corpus: its own folder's group, every other group, depth first, and every case, by id. */
 export interface Corpus {
-  readonly topics: readonly CorpusTopic[];
+  /** The corpus's own folder. */
+  readonly root: CorpusGroup;
+  /** Every group but the root, depth first, each before the groups in it, in the indexes' order. */
+  readonly groups: readonly CorpusGroup[];
   /** Every case, by id. */
   readonly cases: ReadonlyMap<string, CorpusCase>;
 }
@@ -278,8 +288,8 @@ function testNames(dir: string): string[] {
   return index === undefined ? all : readIndex(index, `${dir}/tests/index.yaml`).entries;
 }
 
-function readCase(root: string, topic: string, name: string): CorpusCase {
-  const dir = join(root, topic, name);
+function readCase(root: string, group: string, name: string): CorpusCase {
+  const dir = join(root, group, name);
   const contract = read(dir, "contract.yaml");
   const contractDoc = yamlDoc(contract);
   const compiledText = read(dir, "compiled.yaml");
@@ -291,8 +301,8 @@ function readCase(root: string, topic: string, name: string): CorpusCase {
   const problems = compiled.get("problems", true);
   const signature = compiled.get("signature", true);
   return {
-    id: `${topic}/${name}`,
-    topic,
+    id: `${group}/${name}`,
+    group,
     name,
     label: (readAccepts ? str(contractDoc, "label") : undefined) ?? name,
     description: readAccepts ? str(contractDoc, "description") : undefined,
@@ -308,20 +318,21 @@ function readCase(root: string, topic: string, name: string): CorpusCase {
 }
 
 /**
- * Reads the corpus at `root`: its groups, depth first, in the order of their `index.yaml`s, each of which must name
- * every folder in it once, and each group's cases in that order. A folder with a `contract.yaml` is a case.
+ * Reads the corpus at `root`: each group's `index.yaml`, which must name every folder in it once, its README and its
+ * entries in that order, and each case's files. A folder with a `contract.yaml` is a case.
  */
 export function loadCorpus(root: string = CORPUS_ROOT): Corpus {
   const cases = new Map<string, CorpusCase>();
-  const topics: CorpusTopic[] = [];
-  const walk = (path: string[]): void => {
+  const groups: (CorpusGroup | undefined)[] = [];
+  const walk = (path: string[]): CorpusGroup => {
     const dir = join(root, ...path);
     const where = ["conformance", ...path, "index.yaml"].join("/");
     const folders = readdirSync(dir, { withFileTypes: true })
       .filter((e) => e.isDirectory() && !e.name.startsWith("."))
       .map((e) => e.name)
       .sort(compareText);
-    const listed = readIndex(read(dir, "index.yaml"), where).entries;
+    const index = readIndex(read(dir, "index.yaml"), where);
+    const listed = index.entries;
     const missing = folders.filter((f) => !listed.includes(f));
     const extra = listed.filter((t) => !folders.includes(t));
     if (missing.length > 0 || extra.length > 0) {
@@ -332,28 +343,29 @@ export function loadCorpus(root: string = CORPUS_ROOT): Corpus {
         ].join("; ")}`,
       );
     }
-    if (path.length > 0) {
-      const name = path.join("/");
-      const own = listed
-        .filter((e) => existsSync(join(dir, e, "contract.yaml")))
-        .map((e) => readCase(root, name, e));
-      for (const c of own) cases.set(c.id, c);
-      const index = readIndex(read(dir, "index.yaml"), where);
-      const readme = readOptional(dir, "README.md");
-      topics.push({
-        name,
-        title: index.title ?? name,
-        about:
-          readme === undefined
-            ? ""
-            : absoluteLinks(readmeBody(readme), ["conformance", ...path, "README.md"].join("/")),
-        cases: own,
-      });
-    }
-    for (const e of listed) if (!existsSync(join(dir, e, "contract.yaml"))) walk([...path, e]);
+    // A slot in depth-first order, filled once the group's entries are read.
+    const slot = groups.length;
+    if (path.length > 0) groups.push(undefined);
+    const name = path.join("/");
+    const entries: CorpusEntry[] = listed.map((e) => {
+      if (!existsSync(join(dir, e, "contract.yaml"))) return { kind: "group", group: walk([...path, e]) };
+      const c = readCase(root, name, e);
+      cases.set(c.id, c);
+      return { kind: "case", case: c };
+    });
+    const readme = readOptional(dir, "README.md");
+    const group: CorpusGroup = {
+      name,
+      title: index.title ?? (name === "" ? "The corpus" : name),
+      readme: readme === undefined ? undefined : readmeBody(readme),
+      entries,
+      cases: entries.flatMap((e) => (e.kind === "case" ? [e.case] : [])),
+    };
+    if (path.length > 0) groups[slot] = group;
+    return group;
   };
-  walk([]);
-  return { topics, cases };
+  const rootGroup = walk([]);
+  return { root: rootGroup, groups: groups as CorpusGroup[], cases };
 }
 
 let cached: Corpus | undefined;

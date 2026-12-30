@@ -22,7 +22,8 @@ import { computed, reactive, ref } from "vue";
 import { onlyKeys, withoutKeys } from "../../corpus/yamltext";
 import { corpusCase } from "../corpusCases";
 
-const props = defineProps<{ case: string; at: string }>();
+// `standalone` where no verdict from the corpus is shown above the demo, as in the playground.
+const props = defineProps<{ case: string; at: string; standalone?: boolean }>();
 
 const folder = corpusCase(props.case);
 
@@ -80,8 +81,8 @@ const reset = () => Object.assign(texts, original);
     </div>
     <p v-if="!live" class="demo-note">
       The live solver is the TypeScript trial, which implements {{ profileLabel(IMPLEMENTED) }}. This example needs
-      {{ props.at }}, so its verdict above is the corpus's expected result, and the live answer below is
-      the trial's: beyond its profile.
+      {{ props.at }}, so {{ props.standalone ? "its expected result is on its page" : "its verdict above is the corpus's expected result" }},
+      and the live answer below is the trial's: beyond its profile.
     </p>
     <div class="demo-files" role="tablist" aria-label="The case's files">
       <button

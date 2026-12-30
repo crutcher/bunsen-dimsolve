@@ -219,3 +219,22 @@ a.file {
 a.file:hover {
   text-decoration: underline;
 }
+
+/* The playground's selector, over every case of the corpus. */
+.playground-pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.playground-pick select {
+  flex: 1;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  font-family: var(--vp-font-family-mono);
+  font-size: 14px;
+}
