@@ -8,7 +8,10 @@
 //! [`Doc::without_skipped`] has left out what is for information only, what
 //! starts with `x_`, and what the implementation's guarantees don't cover.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::BTreeSet,
+    fmt,
+};
 
 use crate::{
     expr::{
@@ -234,6 +237,24 @@ impl Doc {
         Doc::Map(out)
     }
 
+    /// Writes the document in flow style, on one line.
+    ///
+    /// ```
+    /// use caliper_contracts::{
+    ///     doc::Doc,
+    ///     rational::Rat,
+    /// };
+    ///
+    /// let d = Doc::map([
+    ///     ("at", Doc::str("accepts.x[1]")),
+    ///     ("value", Doc::Num(Rat::from(2))),
+    /// ]);
+    /// assert_eq!(d.to_flow(), "{at: \"accepts.x[1]\", value: 2}");
+    /// ```
+    pub fn to_flow(&self) -> String {
+        flow(self)
+    }
+
     /// Writes the document as YAML: maps in block style, and a map or list in
     /// flow style where it fits on its line.
     ///
@@ -301,10 +322,111 @@ fn each_entry(
     }
 }
 
+/// One step of a path into a document: a map's key, or a list's index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// A map's key.
+    Key(String),
+    /// A list's index.
+    Index(usize),
+}
+
+/// A path into a document, written as keys joined by `.`, each index as
+/// `[i]`: `instances.base.check`, `problems[0].at`. The root is the empty
+/// string.
+///
+/// ```
+/// use caliper_contracts::doc::{
+///     Step,
+///     path_text,
+/// };
+///
+/// let path = [
+///     Step::Key("problems".into()),
+///     Step::Index(0),
+///     Step::Key("at".into()),
+/// ];
+/// assert_eq!(path_text(&path), "problems[0].at");
+/// assert_eq!(path_text(&[]), "");
+/// ```
+pub fn path_text(path: &[Step]) -> String {
+    let mut out = String::new();
+    for step in path {
+        match step {
+            Step::Key(k) => {
+                if !out.is_empty() {
+                    out.push('.');
+                }
+                out.push_str(k);
+            }
+            Step::Index(i) => out.push_str(&format!("[{i}]")),
+        }
+    }
+    out
+}
+
+/// A difference between an expected document and an actual one, at a path
+/// into both: what each holds there, `None` where a map has no such key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Difference {
+    /// Where the documents differ.
+    pub path: Vec<Step>,
+    /// What the expected document holds there.
+    pub expected: Option<Doc>,
+    /// What the actual document holds there.
+    pub got: Option<Doc>,
+}
+
+impl fmt::Display for Difference {
+    fn fmt(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let path = path_text(&self.path);
+        let here = if path.is_empty() { "(root)" } else { &path };
+        match (&self.expected, &self.got) {
+            (Some(x), Some(y)) => write!(f, "{here}: expected {}, got {}", flow(x), flow(y)),
+            (Some(x), None) => write!(f, "{here}: missing, expected {}", flow(x)),
+            (None, Some(y)) => write!(f, "{here}: unexpected {}", flow(y)),
+            (None, None) => write!(f, "{here}: absent from both"),
+        }
+    }
+}
+
 /// Compares an expected document with an actual one by structure: maps by their
 /// keys, whatever their order; lists in order; numbers by value, so `10`,
-/// `"10"` and `"20/2"` are equal; everything else exactly. Gives
-/// each difference, with its path into the document.
+/// `"10"` and `"20/2"` are equal; everything else exactly. Gives each
+/// difference, with its path into the documents: a key one side lacks, a list
+/// whose lengths differ, as a whole, or a scalar.
+///
+/// ```
+/// use caliper_contracts::{
+///     doc::{
+///         Doc,
+///         Step,
+///         differences,
+///     },
+///     rational::Rat,
+/// };
+///
+/// let a = Doc::map([("v", Doc::str("20/2")), ("w", Doc::str("int"))]);
+/// let b = Doc::map([("w", Doc::str("rat")), ("v", Doc::Num(Rat::from(10)))]);
+/// let diffs = differences(&a, &b);
+/// assert_eq!(diffs.len(), 1);
+/// assert_eq!(diffs[0].path, [Step::Key("w".into())]);
+/// assert_eq!(diffs[0].got, Some(Doc::str("rat")));
+/// ```
+pub fn differences(
+    expected: &Doc,
+    actual: &Doc,
+) -> Vec<Difference> {
+    let mut diffs = Vec::new();
+    differences_at(&mut Vec::new(), expected, actual, &mut diffs);
+    diffs
+}
+
+/// Compares an expected document with an actual one by structure, as
+/// [`differences`] does, and writes each difference on a line.
 ///
 /// ```
 /// use caliper_contracts::{
@@ -325,49 +447,50 @@ pub fn compare(
     expected: &Doc,
     actual: &Doc,
 ) -> Vec<String> {
-    let mut diffs = Vec::new();
-    compare_at("", expected, actual, &mut diffs);
-    diffs
+    differences(expected, actual)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
 }
 
-fn compare_at(
-    path: &str,
+fn differences_at(
+    path: &mut Vec<Step>,
     expected: &Doc,
     actual: &Doc,
-    diffs: &mut Vec<String>,
+    diffs: &mut Vec<Difference>,
 ) {
-    let here = if path.is_empty() { "(root)" } else { path };
-    let join = |k: &str| {
-        if path.is_empty() {
-            k.to_string()
-        } else {
-            format!("{path}.{k}")
-        }
-    };
+    fn differ(
+        diffs: &mut Vec<Difference>,
+        path: &[Step],
+        x: Option<&Doc>,
+        y: Option<&Doc>,
+    ) {
+        diffs.push(Difference {
+            path: path.to_vec(),
+            expected: x.cloned(),
+            got: y.cloned(),
+        })
+    }
     match (expected, actual) {
         (Doc::Map(e), Doc::Map(a)) => {
             let keys: BTreeSet<&str> = e.iter().chain(a.iter()).map(|(k, _)| k.as_str()).collect();
             for k in keys {
+                path.push(Step::Key(k.to_string()));
                 match (expected.get(k), actual.get(k)) {
-                    (Some(x), Some(y)) => compare_at(&join(k), x, y, diffs),
-                    (Some(x), None) => {
-                        diffs.push(format!("{}: missing, expected {}", join(k), flow(x)))
-                    }
-                    (None, Some(y)) => diffs.push(format!("{}: unexpected {}", join(k), flow(y))),
-                    (None, None) => {}
+                    (Some(x), Some(y)) => differences_at(path, x, y, diffs),
+                    (x, y) => differ(diffs, path, x, y),
                 }
+                path.pop();
             }
         }
         (Doc::List(e), Doc::List(a)) => {
             if e.len() != a.len() {
-                diffs.push(format!(
-                    "{here}: expected {}, got {}",
-                    flow(expected),
-                    flow(actual)
-                ));
+                differ(diffs, path, Some(expected), Some(actual));
             } else {
                 for (i, (x, y)) in e.iter().zip(a).enumerate() {
-                    compare_at(&format!("{path}[{i}]"), x, y, diffs);
+                    path.push(Step::Index(i));
+                    differences_at(path, x, y, diffs);
+                    path.pop();
                 }
             }
         }
@@ -377,7 +500,7 @@ fn compare_at(
                 _ => x == y,
             };
             if !same {
-                diffs.push(format!("{here}: expected {}, got {}", flow(x), flow(y)));
+                differ(diffs, path, Some(x), Some(y));
             }
         }
     }

@@ -3,7 +3,7 @@
 //! A [`Profile`] is a [`Level`] plus a set of [`Extension`]s
 //! (`spec/levels.md`). An implementation states the profile it implements, and
 //! the [`Guarantee`]s it makes (`spec/stages.md`, Outcomes and reports). A
-//! conformance result is made under one profile, and its file name carries the profile's [label](Profile::label).
+//! conformance result is made under one profile, and the corpus names it by the profile's [label](Profile::label).
 
 use std::{
     collections::BTreeSet,

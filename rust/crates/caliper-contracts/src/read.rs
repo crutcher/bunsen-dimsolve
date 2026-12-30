@@ -70,20 +70,56 @@ use crate::{
 /// assert_eq!(found, ["accepts.a[0] arity", "for_some.h wrong_kind"]);
 /// ```
 pub fn read_case(text: &str) -> Result<Case, Problems> {
-    let node = match yaml::read(text) {
-        Ok(node) => node,
-        Err(_) => {
-            let mut problems = Problems::default();
-            problems.add(Path::case(), ProblemCode::Yaml);
-            return Err(problems);
-        }
-    };
+    match yaml::read(text) {
+        Ok(node) => read_case_node(&node),
+        Err(_) => Err(unreadable()),
+    }
+}
+
+/// Reads a case document already read as YAML: the checks of every position
+/// that [`read_case`] makes after the YAML rules.
+///
+/// # Errors
+///
+/// The case's problems, when it has any.
+///
+/// ```
+/// use caliper_contracts::{
+///     read::{
+///         read_case,
+///         read_case_node,
+///     },
+///     yaml,
+/// };
+///
+/// let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}";
+/// let node = yaml::read(text).unwrap();
+/// assert_eq!(read_case_node(&node), read_case(text));
+/// ```
+pub fn read_case_node(node: &Node) -> Result<Case, Problems> {
     let mut reader = Reader::default();
-    let case = reader.case(&node);
+    let case = reader.case(node);
     match case {
         Some(case) if reader.problems.is_empty() => Ok(case),
         _ => Err(reader.problems),
     }
+}
+
+/// The problems of a case document that can't be read as YAML: `yaml`, alone,
+/// at `$case`.
+///
+/// ```
+/// use caliper_contracts::read::{
+///     read_case,
+///     unreadable,
+/// };
+///
+/// assert_eq!(read_case("a: 1\na: 2"), Err(unreadable()));
+/// ```
+pub fn unreadable() -> Problems {
+    let mut problems = Problems::default();
+    problems.add(Path::case(), ProblemCode::Yaml);
+    problems
 }
 
 /// The keys of a membership.

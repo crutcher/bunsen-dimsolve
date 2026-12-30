@@ -5,6 +5,7 @@
 //! stage gives as a [`Doc`] in the result format (`spec/format.md`, Results).
 
 use crate::{
+    case::Case,
     determine::{
         Determination,
         Unsupported,
@@ -125,8 +126,52 @@ pub fn try_run_case_under(
     profile: &Profile,
     target: &TargetConfig,
 ) -> Result<Doc, Unsupported> {
+    try_run_read_under(read_case(text), profile, target)
+}
+
+/// Runs a case that has been read, at a profile, under a target config, and
+/// gives its result document: [`try_run_case_under`] for a case document
+/// built some other way than from one text, such as one a loader assembles
+/// from several files. `read` is read's output: the case's tree, or its
+/// problems.
+///
+/// # Errors
+///
+/// [`Unsupported`] when the case is valid and the profile is beyond this
+/// implementation's.
+///
+/// ```
+/// use caliper_contracts::{
+///     determine::implemented_profile,
+///     read::{
+///         read_case,
+///         unreadable,
+///     },
+///     result::{
+///         try_run_case,
+///         try_run_read_under,
+///     },
+///     strategy::TargetConfig,
+/// };
+///
+/// let text = "contract: {for_some: {h: {domain: int}}, accepts: {a: [h]}}";
+/// let profile = implemented_profile();
+/// let target = TargetConfig::default();
+/// assert_eq!(
+///     try_run_read_under(read_case(text), &profile, &target).unwrap(),
+///     try_run_case(text, &profile).unwrap()
+/// );
+/// let unread =
+///     try_run_read_under(Err(unreadable()), &profile, &target).unwrap();
+/// assert!(unread.to_yaml().contains("code: yaml"));
+/// ```
+pub fn try_run_read_under(
+    read: Result<Case, Problems>,
+    profile: &Profile,
+    target: &TargetConfig,
+) -> Result<Doc, Unsupported> {
     let mut doc = vec![("profile".to_string(), profile_doc(profile))];
-    let case = match read_case(text) {
+    let case = match read {
         Ok(case) => case,
         Err(problems) => return Ok(invalid(doc, &problems)),
     };

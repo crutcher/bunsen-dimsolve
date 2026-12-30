@@ -1,4 +1,5 @@
-//! Shared test helpers: random contracts over L0's operators, as case text.
+//! Shared test helpers: random contracts over L0's operators, as case text,
+//! and the conformance corpus's cases ([`corpus_cases`]).
 //!
 //! [`case`] generates a case whose contract has up to four variables, an
 //! optional parameter `k`, one accepted shape `x` of one to four dims, up to
@@ -53,7 +54,100 @@
 
 use proptest::prelude::*;
 
-use crate::rational::Rat;
+use crate::{
+    case::Case,
+    problem::Problems,
+    rational::Rat,
+    read::{
+        read_case_node,
+        unreadable,
+    },
+    yaml::{
+        self,
+        Node,
+        Scalar,
+    },
+};
+
+/// The conformance corpus's cases, each by its id, `<topic>/<name>`, as read
+/// from the case document its folder gives (`spec/format.md`, A case's
+/// folder): `contract.yaml` as `contract`, `instances.yaml` as `instances`,
+/// and each test's `instance` and `given` as an invocation. The order of the
+/// invocations and the corpus's form don't matter here; the conformance
+/// runner checks both.
+pub fn corpus_cases() -> Vec<(String, Result<Case, Problems>)> {
+    fn dirs(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut out: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect();
+        out.sort();
+        out
+    }
+    fn file(path: &std::path::Path) -> Option<Result<Node, ()>> {
+        let text = std::fs::read_to_string(path).ok()?;
+        Some(yaml::read(&text).map_err(|_| ()))
+    }
+    fn entry(
+        key: &str,
+        value: Node,
+    ) -> (Scalar, Node) {
+        (Scalar::string(key), value)
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../conformance");
+    let mut out = Vec::new();
+    for topic in dirs(&root) {
+        for case in dirs(&topic) {
+            let id = format!(
+                "{}/{}",
+                topic.file_name().unwrap().to_string_lossy(),
+                case.file_name().unwrap().to_string_lossy()
+            );
+            let assembled = (|| {
+                let mut doc = vec![entry(
+                    "contract",
+                    file(&case.join("contract.yaml")).unwrap()?,
+                )];
+                if let Some(instances) = file(&case.join("instances.yaml")) {
+                    doc.push(entry("instances", instances?));
+                }
+                let mut invocations = Vec::new();
+                let tests = case.join("tests");
+                let mut names: Vec<_> = std::fs::read_dir(&tests)
+                    .map(|d| d.map(|e| e.unwrap().path()).collect())
+                    .unwrap_or_default();
+                names.retain(|p: &std::path::PathBuf| p.extension().is_some_and(|e| e == "yaml"));
+                names.sort();
+                for path in names {
+                    let Node::Map(keys) = file(&path).unwrap()? else {
+                        return Err(());
+                    };
+                    let name = path.file_stem().unwrap().to_string_lossy().to_string();
+                    let invocation = keys
+                        .into_iter()
+                        .filter_map(|(k, v)| match k.text.as_str() {
+                            "instance" => Some(entry("instance", v)),
+                            "given" => Some(entry("shapes", v)),
+                            _ => None,
+                        })
+                        .collect();
+                    invocations.push(entry(&name, Node::Map(invocation)));
+                }
+                if !invocations.is_empty() {
+                    doc.push(entry("invocations", Node::Map(invocations)));
+                }
+                Ok(Node::Map(doc))
+            })();
+            let read = match assembled {
+                Ok(node) => read_case_node(&node),
+                Err(()) => Err(unreadable()),
+            };
+            out.push((id, read));
+        }
+    }
+    out
+}
 
 /// The variables a generated contract may read.
 const VARS: [&str; 4] = ["a", "b", "c", "d"];

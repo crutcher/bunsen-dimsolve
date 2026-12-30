@@ -19,3 +19,6 @@ doc = false
 
 [dependencies]
 caliper-contracts = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
