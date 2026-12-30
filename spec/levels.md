@@ -570,8 +570,11 @@ its entry says so: a variable named in a dim is public by default.
 
 ## Outside every profile
 
-- **Products of unknowns against a ground value** (`h * w = 12`), outside `monomial`: these are ambiguous by
-  nature. They are forward-evaluable at every level, and their solve is always beyond profile.
+- **Products of unknowns against a ground value**, outside `monomial`: they are forward-evaluable at every level,
+  and no level solves them. Where their unknowns outnumber their equations, as in `h * w = 12` alone, they are the
+  under-determined part, and the determination is `undetermined`, with them as `free`, at every level that reaches
+  them. Where they don't, as in `h * w = 12` with `h / w = 3`, there is no under-determined part, and the solve is
+  beyond profile: only `monomial` takes such a system.
 - **General polynomial and rational-function solving** (class E): forward evaluation and canonical-form identity
   only. The integer case is undecidable.
 - **The non-goals of #1:** user-defined functions, lowering and code generation, and general SMT or CAS solving.
