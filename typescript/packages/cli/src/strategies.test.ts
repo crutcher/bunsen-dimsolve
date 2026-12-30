@@ -9,7 +9,7 @@ import {
   strategy,
   type TargetConfig,
   targetLabel,
-} from "@dimsolve/core";
+} from "@caliper-contracts/core";
 import { describe, expect, it } from "vitest";
 import { noCounts, strategiesAgree, TARGETS } from "../../core/src/testing/strategies.js";
 import { loadCorpus } from "./corpus.js";

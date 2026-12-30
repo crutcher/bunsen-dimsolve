@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { formatCorpusReport, IMPLEMENTED, runCorpus } from "@dimsolve/core";
+import { formatCorpusReport, IMPLEMENTED, runCorpus } from "@caliper-contracts/core";
 import { describe, expect, it } from "vitest";
 import { loadCorpus } from "./corpus.js";
 import { GUARANTEES } from "./main.js";

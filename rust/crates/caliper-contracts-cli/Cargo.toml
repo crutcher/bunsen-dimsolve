@@ -1,0 +1,21 @@
+[package]
+name = "caliper-contracts-cli"
+description = "The caliper command line: run a conformance case, or run the conformance corpus."
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "caliper"
+path = "src/main.rs"
+# Document the library crates, not the binary.
+doc = false
+
+[dependencies]
+caliper-contracts = { workspace = true }

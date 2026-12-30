@@ -4,7 +4,7 @@ import { defineConfig } from "vitepress";
 const repo = "https://github.com/crutcher/bunsen-dimsolve";
 
 export default defineConfig({
-  title: "dimsolve",
+  title: "caliper-contracts",
   description:
     "The satisfier for shape contracts' dimension expressions: a spec, a conformance suite and three implementations.",
   // Served by GitHub Pages under the repository's name: zspacelabs.ai/bunsen-dimsolve/.
@@ -19,7 +19,7 @@ export default defineConfig({
     sidebar: [
       {
         text: "Getting started",
-        items: [{ text: "What dimsolve does", link: "/getting-started/" }],
+        items: [{ text: "What caliper-contracts does", link: "/getting-started/" }],
       },
       {
         text: "Concepts",
@@ -57,7 +57,7 @@ export default defineConfig({
     server: { fs: { allow: [".."] } },
     resolve: {
       // The live demos run the TypeScript trial's core, from its source.
-      alias: { "@dimsolve/core": fileURLToPath(new URL("../../typescript/packages/core/src/index.ts", import.meta.url)) },
+      alias: { "@caliper-contracts/core": fileURLToPath(new URL("../../typescript/packages/core/src/index.ts", import.meta.url)) },
       // The core's one dependency, from the docs' own install.
       dedupe: ["yaml"],
     },

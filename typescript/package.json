@@ -1,7 +1,7 @@
 {
-  "name": "dimsolve-typescript",
+  "name": "caliper-contracts-typescript",
   "private": true,
-  "description": "The TypeScript trial implementation of dimsolve: a pnpm workspace of packages under packages/.",
+  "description": "The TypeScript trial implementation of caliper-contracts: a pnpm workspace of packages under packages/.",
   "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=22.12"

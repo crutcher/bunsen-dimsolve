@@ -1,6 +1,6 @@
-# The dimsolve Conformance Corpus
+# The caliper-contracts Conformance Corpus
 
-Conformance cases, each next to its expected results. Every implementation of dimsolve runs the same cases and
+Conformance cases, each next to its expected results. Every implementation of caliper-contracts runs the same cases and
 compares its results with the same files, so two implementations agree exactly when both pass, and a new
 implementation needs only a runner. The corpus belongs to no one language: this page is all a runner's author needs.
 
@@ -82,8 +82,8 @@ Runners today:
 
 | Language | Profile | Guarantees | Check | Bless |
 |----|----|----|----|----|
-| Haskell, the reference ([`haskell/`](../haskell)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
-| Rust ([`rust/`](../rust)) | `L0` to `L3` | `diagnostics`, `pruning` | `cargo run --bin dimsolve -- conformance ../conformance`, from `rust/`; also a test of `cargo test` | none |
+| Haskell, the reference ([`haskell/`](../haskell)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | `cabal run caliper -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run caliper -- bless ../conformance`, or `… bless CASE LABEL` for a new result |
+| Rust ([`rust/`](../rust)) | `L0` to `L3` | `diagnostics`, `pruning` | `cargo run --bin caliper -- conformance ../conformance`, from `rust/`; also a test of `cargo test` | none |
 | TypeScript ([`typescript/`](../typescript)) | `L0` to `L3` | `diagnostics`, `pruning`, `stages` | `pnpm conformance`, from `typescript/`; also a test of `pnpm test` | none |
 
 ## Probing

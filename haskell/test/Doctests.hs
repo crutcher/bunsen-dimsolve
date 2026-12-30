@@ -4,6 +4,6 @@ module Main (main) where
 import System.Environment (getArgs)
 import Test.DocTest (mainFromCabal)
 
--- | Runs the doctests of the @dimsolve@ package.
+-- | Runs the doctests of the @caliper-contracts@ package.
 main :: IO ()
-main = mainFromCabal "dimsolve" =<< getArgs
+main = mainFromCabal "caliper-contracts" =<< getArgs

@@ -206,7 +206,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@dimsolve/core':
+      '@caliper-contracts/core':
         specifier: workspace:*
         version: link:../core
 

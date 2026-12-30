@@ -14,7 +14,7 @@ import {
   runCase,
   withinProfile,
   writeYaml,
-} from "@dimsolve/core";
+} from "@caliper-contracts/core";
 import { computed, ref } from "vue";
 
 const files = import.meta.glob("../../../../conformance-v1/docs/*.yaml", {

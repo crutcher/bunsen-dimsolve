@@ -1,0 +1,391 @@
+{- |
+Module      : Caliper.Expr
+Description : Surface expressions: names, operators, relations, and reading them from YAML
+
+An expression, as a case writes it (@spec/format.md@, Expressions): a
+number, a name, an operator applied to its arguments, or a relation between two
+expressions. This is the read stage's view. It knows each operator's spelling,
+arity and level, but not what a name refers to, nor whether a relation stands
+where a relation may stand: those are the resolve stage's.
+
+An expression is YAML: an atom is a scalar, and a term is a list whose first
+item is its operator or relation. 'readExpr' reads an expression position's
+YAML node into an 'Expr', and reports every malformed term by its term path
+(@spec/format.md@, Reading a case). 'Caliper.Out.exprOut' writes one back.
+
+>>> readExpr (node "[$add, [$mul, h_win, tile], 2]")
+Right (Apply Add [Apply Mul [Ref (Name "h_win"),Ref (Name "tile")],Number (2 % 1)])
+>>> renderExpr <$> readExpr (node "[$add,   [$mul, h_win, tile],\n  \"2\"]")
+Right "[$add, [$mul, h_win, tile], 2]"
+-}
+module Caliper.Expr (
+    -- * Names
+    Name,
+    nameText,
+    mkName,
+    NameError (..),
+    isReserved,
+
+    -- * Operators and relations
+    Operator (..),
+    operatorWord,
+    Relation (..),
+    relationWord,
+    negated,
+    Arity (..),
+    operatorArity,
+    operatorLevel,
+    relationLevel,
+
+    -- * Expressions
+    Expr (..),
+    readExpr,
+    expandIf,
+) where
+
+import Caliper.Diagnostic (Code (..))
+import Caliper.Number (isBounded, parseNumber)
+import Caliper.Path (TermStep (..))
+import Caliper.Profile (Level (..))
+import Caliper.Yaml (Node (..), Scalar (..), Value (..))
+import Data.Char (isAsciiLower, isDigit)
+import Data.Either (partitionEithers)
+import Data.Text (Text)
+import Data.Text qualified as T
+
+{- $setup
+>>> import Data.Ratio ((%))
+>>> import Data.Text.Encoding (encodeUtf8)
+>>> import Caliper.Out (renderExpr)
+>>> import Caliper.Yaml (readYaml)
+>>> let node = either (error . show) id . readYaml . encodeUtf8
+-}
+
+{- | A name: of a parameter, a variable, a sym, a shape, a rule, an instance, a
+case. It follows the @name@ grammar, and is not a reserved word.
+-}
+newtype Name = Name Text
+    deriving stock (Eq, Ord, Show)
+
+-- | A name's text.
+nameText :: Name -> Text
+nameText (Name t) = t
+
+-- | Why a text is not a name.
+data NameError
+    = -- | It does not follow the @name@ grammar, lowercase snake_case: @[a-z] [a-z0-9]* ('_' [a-z0-9]+)*@.
+      NotAName
+    | -- | It is a reserved word ('isReserved').
+      ReservedWord
+    deriving stock (Eq, Show)
+
+{- | A name, if the text is one.
+
+An operator's word without its @$@ is an ordinary name; @if@ is not, as a
+Python keyword.
+
+>>> map (fmap nameText . mkName) ["h_win", "x2", "n", "max", "div"]
+[Right "h_win",Right "x2",Right "n",Right "max",Right "div"]
+>>> map mkName ["2x", "a-b", "H", "_p", "a__b", "c_", "Off", "$max", "$n"]
+[Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName,Left NotAName]
+>>> map mkName ["if", "off", "class", "type"]
+[Left ReservedWord,Left ReservedWord,Left ReservedWord,Left ReservedWord]
+-}
+mkName :: Text -> Either NameError Name
+mkName t = case T.uncons t of
+    Just (c, _)
+        | isAsciiLower c
+        , all wordOk (T.splitOn "_" t) ->
+            if isReserved t then Left ReservedWord else Right (Name t)
+    _ -> Left NotAName
+  where
+    -- Each run between single underscores is non-empty, of lowercase letters and digits.
+    wordOk w = not (T.null w) && T.all (\x -> isAsciiLower x || isDigit x) w
+
+{- | Whether a word is reserved: a Python keyword, hard or soft, that the
+grammar allows, or a word that a YAML reader may read as other than a string
+(@spec/format.md@, Reserved names). An operator is @$@ and a word, and no name
+holds @$@, so an operator's word is not reserved by being one.
+-}
+isReserved :: Text -> Bool
+isReserved t =
+    t `elem` pythonKeywords
+        || t `elem` ["true", "false", "null", "yes", "no", "on", "off"]
+  where
+    pythonKeywords =
+        [ "and"
+        , "as"
+        , "assert"
+        , "async"
+        , "await"
+        , "break"
+        , "case"
+        , "class"
+        , "continue"
+        , "def"
+        , "del"
+        , "elif"
+        , "else"
+        , "except"
+        , "finally"
+        , "for"
+        , "from"
+        , "global"
+        , "if"
+        , "import"
+        , "in"
+        , "is"
+        , "lambda"
+        , "match"
+        , "nonlocal"
+        , "not"
+        , "or"
+        , "pass"
+        , "raise"
+        , "return"
+        , "try"
+        , "type"
+        , "while"
+        , "with"
+        , "yield"
+        ]
+
+-- | The operators.
+data Operator
+    = -- | @$add@: the sum of all its arguments.
+      Add
+    | -- | @$mul@: the product of all its arguments.
+      Mul
+    | -- | @$sub@: the difference.
+      Sub
+    | -- | @$neg@: negation.
+      Neg
+    | -- | @$ratio@: exact division.
+      Quot
+    | -- | @$div@: the floored quotient.
+      Div
+    | -- | @$mod@: the floored remainder.
+      Mod
+    | -- | @$floor@: rounding down to an integer.
+      Floor
+    | -- | @$ceil@: rounding up to an integer.
+      Ceil
+    | -- | @$min@: the least of its arguments.
+      Min
+    | -- | @$max@: the greatest of its arguments.
+      Max
+    | -- | @$abs@: the absolute value.
+      Abs
+    | -- | @$if@: @[$if, relation, then, else]@.
+      If
+    | -- | @$pow@: power.
+      Pow
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | An operator's spelling.
+operatorWord :: Operator -> Text
+operatorWord = \case
+    Add -> "$add"
+    Mul -> "$mul"
+    Sub -> "$sub"
+    Neg -> "$neg"
+    Quot -> "$ratio"
+    Div -> "$div"
+    Mod -> "$mod"
+    Floor -> "$floor"
+    Ceil -> "$ceil"
+    Min -> "$min"
+    Max -> "$max"
+    Abs -> "$abs"
+    If -> "$if"
+    Pow -> "$pow"
+
+-- | The relations, which compare two expressions.
+data Relation
+    = -- | @$eq@
+      Eq
+    | -- | @$lt@
+      Lt
+    | -- | @$le@
+      Le
+    | -- | @$gt@
+      Gt
+    | -- | @$ge@
+      Ge
+    | -- | @$ne@
+      Ne
+    deriving stock (Eq, Ord, Show, Enum, Bounded)
+
+-- | A relation's spelling.
+relationWord :: Relation -> Text
+relationWord = \case
+    Eq -> "$eq"
+    Lt -> "$lt"
+    Le -> "$le"
+    Gt -> "$gt"
+    Ge -> "$ge"
+    Ne -> "$ne"
+
+{- | The relation that holds exactly when this one doesn't: it swaps @$eq@ and
+@$ne@, @$lt@ and @$ge@, and @$gt@ and @$le@.
+
+>>> map (relationWord . negated) [minBound ..]
+["$ne","$ge","$gt","$le","$lt","$eq"]
+-}
+negated :: Relation -> Relation
+negated = \case
+    Eq -> Ne
+    Lt -> Ge
+    Le -> Gt
+    Gt -> Le
+    Ge -> Lt
+    Ne -> Eq
+
+-- | How many arguments an operator takes.
+data Arity
+    = -- | Exactly this many.
+      Exactly Int
+    | -- | This many or more.
+      AtLeast Int
+    | -- | From the first number to the second, both included.
+      Between Int Int
+    deriving stock (Eq, Show)
+
+-- | An operator's arity. A relation takes exactly two.
+operatorArity :: Operator -> Arity
+operatorArity = \case
+    Add -> AtLeast 2
+    Mul -> AtLeast 2
+    Min -> AtLeast 2
+    Max -> AtLeast 2
+    Neg -> Exactly 1
+    Floor -> Exactly 1
+    Ceil -> Exactly 1
+    Abs -> Exactly 1
+    If -> Between 1 3
+    _ -> Exactly 2
+
+-- | The level that admits an operator (@spec/levels.md@).
+operatorLevel :: Operator -> Level
+operatorLevel = \case
+    Div -> L3
+    Mod -> L3
+    Floor -> L3
+    Ceil -> L3
+    Min -> L4
+    Max -> L4
+    Abs -> L4
+    If -> L4
+    Pow -> L5
+    _ -> L0
+
+-- | The level that admits a relation.
+relationLevel :: Relation -> Level
+relationLevel = \case
+    Eq -> L0
+    _ -> L4
+
+-- | An expression, as written.
+data Expr
+    = -- | A number.
+      Number Rational
+    | -- | A name.
+      Ref Name
+    | -- | An operator and its arguments, in order.
+      Apply Operator [Expr]
+    | -- | A relation and its two sides.
+      Compare Relation Expr Expr
+    deriving stock (Eq, Ord, Show)
+
+{- | Reads the YAML node of an expression position as an expression. Gives
+every problem in it, each with its term path: one 'TermStep' for each list it
+steps into, naming the list's operator or relation and the argument's index,
+the operator not counted.
+
+The expression itself, and each argument of a term, is an expression position:
+
+* A YAML integer is a number, and a string is an atom: a number atom or a
+  name. A string that is neither is 'Syntax'. An operator or a relation is
+  @$@ and a word, and no name holds @$@, so this covers an operator or a
+  relation where a value goes, any other @$@ word, and S-expression text such
+  as @"($add a b)"@.
+* A number atom past the bound, once reduced ("Caliper.Number".'isBounded'):
+  'Bound'.
+* A reserved word, a bool or a null: 'ReservedName'.
+* A float: 'Syntax'. A map: 'WrongKind'.
+* A list is a term. One that is empty, or whose first item is not an operator
+  or a relation, such as a name (@[add, a, b]@), a @$@ word that is neither
+  (@[$foo, a]@) or a list, is 'Syntax', and nothing inside it is checked.
+* An operator or a relation with the wrong number of arguments: v'Arity', at
+  the list's path. Its arguments are checked as well.
+
+>>> readExpr (node "[$add, a]")
+Left [([],Arity)]
+>>> readExpr (node "[$mul, 1.5, [$neg, off], [f, $x], {b: 1}]")
+Left [([TermStep {stepOp = "$mul", stepIndex = 0}],Syntax),([TermStep {stepOp = "$mul", stepIndex = 1},TermStep {stepOp = "$neg", stepIndex = 0}],ReservedName),([TermStep {stepOp = "$mul", stepIndex = 2}],Syntax),([TermStep {stepOp = "$mul", stepIndex = 3}],WrongKind)]
+>>> readExpr (node "[$add, 18014398509481982/2, 1/9007199254740992]")
+Left [([TermStep {stepOp = "$add", stepIndex = 1}],Bound)]
+>>> map (readExpr . node) ["[[$add, a], true]", "[]", "[add, a, $x]", "($add a b)"]
+[Left [([],Syntax)],Left [([],Syntax)],Left [([],Syntax)],Left [([],Syntax)]]
+>>> readExpr (node "[$add, a, $neg]")
+Left [([TermStep {stepOp = "$add", stepIndex = 1}],Syntax)]
+-}
+readExpr :: Node -> Either [([TermStep], Code)] Expr
+readExpr = go
+  where
+    go (Node _ v) = case v of
+        Scalar s -> scalar s
+        Mapping _ -> Left [([], WrongKind)]
+        Sequence (Node _ (Scalar (YStr w)) : args)
+            | Just op <- lookup w operators ->
+                withArity (operatorArity op) args (Apply op <$> arguments w args)
+            | Just rel <- lookup w relations ->
+                withArity (Exactly 2) args $
+                    arguments w args >>= \case
+                        [l, r] -> Right (Compare rel l r)
+                        -- Not reached: withArity has refused any other count.
+                        _ -> Left []
+        Sequence _ -> Left [([], Syntax)]
+    scalar = \case
+        YInt i -> number (fromInteger i)
+        YStr t
+            | Just q <- parseNumber t -> number q
+            | otherwise -> case mkName t of
+                Right n -> Right (Ref n)
+                Left ReservedWord -> Left [([], ReservedName)]
+                Left NotAName -> Left [([], Syntax)]
+        YBool _ -> Left [([], ReservedName)]
+        YNull -> Left [([], ReservedName)]
+        YFloat _ -> Left [([], Syntax)]
+    number q
+        | isBounded q = Right (Number q)
+        | otherwise = Left [([], Bound)]
+    arguments w args = case partitionEithers (zipWith (argument w) [0 :: Int ..] args) of
+        ([], es) -> Right es
+        (ps, _) -> Left (concat ps)
+    argument w i e = either (Left . map (\(p, c) -> (TermStep w i : p, c))) Right (go e)
+    withArity a args r
+        | fits a (length args) = r
+        | otherwise = Left (([], Arity) : either id (const []) r)
+    fits a n = case a of
+        Exactly k -> n == k
+        AtLeast k -> n >= k
+        Between lo hi -> lo <= n && n <= hi
+    operators = [(operatorWord o, o) | o <- [minBound ..]]
+    relations = [(relationWord r, r) | r <- [minBound ..]]
+
+{- | An expression with each short form of @$if@ written out: @[$if, p, e]@ is
+@[$if, p, e, 0]@, and @[$if, p]@ is @[$if, p, 1, 0]@ (@spec/format.md@, Operators).
+Resolve expands every expression, so no later stage sees a short form.
+
+>>> let p = Compare Lt (Number 0) (Number 1)
+>>> map (renderExpr . expandIf) [Apply If [p], Apply If [p, Number 7]]
+["[$if, [$lt, 0, 1], 1, 0]","[$if, [$lt, 0, 1], 7, 0]"]
+-}
+expandIf :: Expr -> Expr
+expandIf = \case
+    Apply If [c] -> Apply If [expandIf c, Number 1, Number 0]
+    Apply If [c, t] -> Apply If [expandIf c, expandIf t, Number 0]
+    Apply op args -> Apply op (map expandIf args)
+    Compare rel a b -> Compare rel (expandIf a) (expandIf b)
+    e -> e

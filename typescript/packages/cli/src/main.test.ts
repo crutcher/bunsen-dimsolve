@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareStageData, isYamlFailure, readYaml, yamlToData } from "@dimsolve/core";
+import { compareStageData, isYamlFailure, readYaml, yamlToData } from "@caliper-contracts/core";
 import { describe, expect, it } from "vitest";
 import { GUARANTEES, main, parseLabel } from "./main.js";
 
@@ -29,7 +29,7 @@ function sameStageFile(printed: string, expectedPath: string): void {
   expect(compareStageData(yamlToData(e), yamlToData(a), GUARANTEES)).toEqual([]);
 }
 
-describe("dimsolve read and resolve", () => {
+describe("caliper read and resolve", () => {
   it("prints a case's tree file, with a comment naming its case", () => {
     const r = run("read", `${CORPUS}/l0/rounds.yaml`);
     expect(r.code).toBe(0);

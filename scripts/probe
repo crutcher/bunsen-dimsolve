@@ -40,19 +40,19 @@ def command(name, case, profile, target):
     """The command line that runs one case through one implementation."""
     if name == "haskell":
         binary = subprocess.run(
-            ["cabal", "list-bin", "dimsolve"], cwd=os.path.join(ROOT, "haskell"),
+            ["cabal", "list-bin", "caliper"], cwd=os.path.join(ROOT, "haskell"),
             capture_output=True, text=True, check=True,
         ).stdout.strip()
         return [binary, "run", case, "--profile", profile, *target]
     if name == "rust":
-        return [os.path.join(ROOT, "rust", "target", "debug", "dimsolve"), "run", case, profile, *target]
+        return [os.path.join(ROOT, "rust", "target", "debug", "caliper"), "run", case, profile, *target]
     return ["node", os.path.join(ROOT, "typescript", "packages", "cli", "dist", "main.js"), "run", case, profile, *target]
 
 
 def build():
     """Build every CLI."""
-    subprocess.run(["cabal", "build", "-v0", "exe:dimsolve"], cwd=os.path.join(ROOT, "haskell"), check=True)
-    subprocess.run(["cargo", "build", "-q", "--bin", "dimsolve"], cwd=os.path.join(ROOT, "rust"), check=True)
+    subprocess.run(["cabal", "build", "-v0", "exe:caliper"], cwd=os.path.join(ROOT, "haskell"), check=True)
+    subprocess.run(["cargo", "build", "-q", "--bin", "caliper"], cwd=os.path.join(ROOT, "rust"), check=True)
     subprocess.run(["pnpm", "-s", "build"], cwd=os.path.join(ROOT, "typescript"), check=True)
 
 

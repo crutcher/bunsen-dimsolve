@@ -1,32 +1,32 @@
 {- |
 Module      : Main
-Description : The dimsolve command: solve a conformance case, check its result, print read's and resolve's outputs, and check and bless the corpus
+Description : The caliper command: solve a conformance case, check its result, print read's and resolve's outputs, and check and bless the corpus
 
-@dimsolve run CASE@ writes the result of a conformance case (@spec/format.md@)
+@caliper run CASE@ writes the result of a conformance case (@spec/format.md@)
 as YAML. The case is a case document, or a case's folder of the corpus,
 whose case document is assembled from its files (@spec/format.md@, The
 corpus). The file may also be a system file, as @resolved.yaml@ holds one,
-and the result is then run from the system it holds. @dimsolve check CASE
+and the result is then run from the system it holds. @caliper check CASE
 EXPECTED@ compares the result with an expected one, by structure, at the
 expected result's profile, and lists where they differ. This implementation
 solves at L0 to L5, and at L2 to L5 with @latent@: @run@ solves at L5 with
 @latent@ unless another @--profile@ is given, and @check@ skips an expected
 result at any other profile.
 
-@dimsolve read CASE@ and @dimsolve resolve CASE@ write read's tree, and
+@caliper read CASE@ and @caliper resolve CASE@ write read's tree, and
 resolve's system, for a case document or a case's folder.
 
-@dimsolve conformance DIR@ runs the conformance corpus under a directory
+@caliper conformance DIR@ runs the conformance corpus under a directory
 (@conformance/README.md@): it checks the corpus's own form, then each case's
 files against what this implementation gives, under the guarantees, and,
 under @stages@, each stage from the expected output of the one before it. It
 reports each difference with its kind, @index@, @normalized@, @resolved@,
 @compiled@, @outcome@ or @report@, grouped by case, then kind, and the
 counts, failing on any difference or malformed corpus. Selectors after
-@DIR@ narrow it to the cases and parts they name ("DimSolve.Corpus.Select"); @--only KIND@, repeated, to the kinds named;
+@DIR@ narrow it to the cases and parts they name ("Caliper.Corpus.Select"); @--only KIND@, repeated, to the kinds named;
 @--format yaml@ writes the differences as a YAML list, for agents.
 
-@dimsolve bless DIR [SEL]...@ writes the files bless writes, from the
+@caliper bless DIR [SEL]...@ writes the files bless writes, from the
 reference's outputs, in the cases and parts the selectors name: each stage
 file, @compiled.yaml@, each test's @resolved@, and a new test's @expect@
 and @except@. It rewrites a report in a test's claim, never an outcome; it
@@ -35,7 +35,7 @@ it changes. Naming a profile, @CASE:compiled/LABEL@, pins the case there.
 What it leaves, it reports, and then fails.
 
 @run@, @check@ and @conformance@ compile each case for a target config
-("DimSolve.Strategy"): the reference strategy alone, unless
+("Caliper.Strategy"): the reference strategy alone, unless
 @--strategies@ lists others, in order, joined by commas, and @--select
 first@, the default, or @--select all@ keeps the first sufficient section, or
 every one. An instance or an
@@ -46,18 +46,13 @@ reference's results.
 -}
 module Main (main) where
 
-import Control.Monad (forM_, unless, when)
-import Data.ByteString qualified as B
-import Data.List.NonEmpty (nonEmpty)
-import Data.Text qualified as T
-import Data.Text.IO qualified as T
-import DimSolve.Compare (renderDifference)
-import DimSolve.Conformance
-import DimSolve.Corpus (CaseId (..), caseDocument, loadCase, readCaseFolder)
-import DimSolve.Corpus.Select (Selector, parseSelector)
-import DimSolve.Diagnostic (Diagnostic)
-import DimSolve.Plan (Solver, solverFor, solverProfile, solvers)
-import DimSolve.Profile (
+import Caliper.Compare (renderDifference)
+import Caliper.Conformance
+import Caliper.Corpus (CaseId (..), caseDocument, loadCase, readCaseFolder)
+import Caliper.Corpus.Select (Selector, parseSelector)
+import Caliper.Diagnostic (Diagnostic)
+import Caliper.Plan (Solver, solverFor, solverProfile, solvers)
+import Caliper.Profile (
     Guarantee,
     extensionName,
     guaranteeName,
@@ -66,7 +61,7 @@ import DimSolve.Profile (
     profileExtensions,
     profileLevel,
  )
-import DimSolve.Result (
+import Caliper.Result (
     Comparison (..),
     checkCaseWith,
     renderOut,
@@ -74,8 +69,8 @@ import DimSolve.Result (
     solveReadWith,
     stagedOutWith,
  )
-import DimSolve.Stages (loadSystem, problemsOut, resolveOut, treeOut)
-import DimSolve.Strategy (
+import Caliper.Stages (loadSystem, problemsOut, resolveOut, treeOut)
+import Caliper.Strategy (
     Restrictions (..),
     TargetConfig (..),
     defaultTarget,
@@ -84,8 +79,13 @@ import DimSolve.Strategy (
     selectName,
     strategyName,
  )
-import DimSolve.Syntax (Case, readCase, readCaseNode)
-import DimSolve.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
+import Caliper.Syntax (Case, readCase, readCaseNode)
+import Caliper.Yaml (Entry (..), Node (..), Scalar (..), Value (..), readYaml)
+import Control.Monad (forM_, unless, when)
+import Data.ByteString qualified as B
+import Data.List.NonEmpty (nonEmpty)
+import Data.Text qualified as T
+import Data.Text.IO qualified as T
 import System.Directory (doesDirectoryExist)
 import System.Environment (getArgs)
 import System.Exit (ExitCode (..), exitWith)
@@ -295,13 +295,13 @@ runBless kinds selectors dir = do
 usage :: T.Text
 usage =
     T.unlines
-        [ "usage: dimsolve run CASE|CASE_DIR|SYSTEM_FILE [--profile " <> labels <> "] [TARGET]"
-        , "       dimsolve read CASE|CASE_DIR"
-        , "       dimsolve resolve CASE|CASE_DIR"
-        , "       dimsolve check CASE EXPECTED [--guarantees diagnostics,pruning,stages|none] [TARGET]"
-        , "       dimsolve conformance DIR [SEL]... [--only KIND]... [--format text|yaml]"
+        [ "usage: caliper run CASE|CASE_DIR|SYSTEM_FILE [--profile " <> labels <> "] [TARGET]"
+        , "       caliper read CASE|CASE_DIR"
+        , "       caliper resolve CASE|CASE_DIR"
+        , "       caliper check CASE EXPECTED [--guarantees diagnostics,pruning,stages|none] [TARGET]"
+        , "       caliper conformance DIR [SEL]... [--only KIND]... [--format text|yaml]"
         , "                [--guarantees diagnostics,pruning,stages|none] [TARGET]"
-        , "       dimsolve bless DIR [SEL]... [--only KIND]..."
+        , "       caliper bless DIR [SEL]... [--only KIND]..."
         , ""
         , "TARGET: [--strategies " <> strategies <> ", joined by commas] [--select first|all]"
         , "SEL:    a glob over case ids, <topic>/<name> (*, ?, {a,b}), then, optionally,"
