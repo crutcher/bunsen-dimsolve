@@ -5,8 +5,7 @@
  * a page states in words: its label and description, its pinned profiles, and each test's claim at each of them.
  *
  * The runners check the corpus's form; this module reads a corpus that passes, and throws, naming the file, where
- * what it needs is not there. render.ts writes the pages, and guide.ts checks the guide's template against the
- * cases.
+ * what it needs is not there. render.ts writes the pages.
  *
  * @module
  */

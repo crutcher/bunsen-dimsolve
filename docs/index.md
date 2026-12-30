@@ -15,9 +15,9 @@ features:
   - title: Getting started
     details: What a contract is, a first contract, and running it.
     link: /getting-started/
-  - title: Concepts
-    details: The stages from a case document to a solution, and the outcomes at each.
-    link: /concepts/
+  - title: The corpus
+    details: Every case, by stage, level and extension, with the prose that places each, and its expected results.
+    link: /reference/corpus/
   - title: Writing contracts
     details: Which contracts each level solves, as rules of thumb, with checked examples and what each costs.
     link: /writing-contracts/
