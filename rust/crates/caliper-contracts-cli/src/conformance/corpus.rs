@@ -12,6 +12,12 @@
 //! ([`CaseFiles::case_document`]) and, at each profile it is pinned at, its
 //! expected result ([`CaseFiles::expected`]).
 //!
+//! A valid case's [`CaseLevel`] is held to the rules of a case's level as
+//! far as the files alone can say (`spec/format.md`, A case's level): which
+//! pins it has, which are `solvable`, that each changes from those below it,
+//! and that a case where a call can run has a test. Proving the level, which
+//! needs an implementation, is [`check()`](super::check())'s.
+//!
 //! A group's own findings, those of its `index.yaml`, its name and its
 //! entries' places in the tree, are the group's ([`Group::index`]); a case's
 //! are its folder's. The form is checked from the files alone, apart from any
@@ -34,7 +40,10 @@ use caliper_contracts::{
         Description,
         Label,
     },
-    doc::Doc,
+    doc::{
+        Doc,
+        differences,
+    },
     expr::is_name,
     profile::{
         Extension,
@@ -161,11 +170,68 @@ pub enum Compiled {
     },
     /// The case is valid.
     Valid {
+        /// Its level.
+        level: CaseLevel,
         /// Its signature.
         signature: Doc,
         /// The profiles it is pinned at, in profile order.
         pins: Vec<Pin>,
     },
+}
+
+/// A valid case's level (`spec/format.md`, A case's level): a profile that
+/// solves it while no profile below it does, or `never`, where no profile
+/// solves it.
+///
+/// ```
+/// use caliper_contracts_cli::conformance::CaseLevel;
+///
+/// assert_eq!(CaseLevel::parse("L2-latent").unwrap().label(), "L2-latent");
+/// assert_eq!(CaseLevel::parse("never"), Some(CaseLevel::Never));
+/// // Not a profile: extensions out of order, or below the level they need.
+/// assert_eq!(CaseLevel::parse("L2-latent-monomial"), None);
+/// assert_eq!(CaseLevel::parse("L1-latent"), None);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaseLevel {
+    /// The profile that solves the case while none below it does.
+    At(Profile),
+    /// No profile solves the case.
+    Never,
+}
+
+impl CaseLevel {
+    /// The level a `level` value names: a profile's label, or `never`.
+    pub fn parse(text: &str) -> Option<CaseLevel> {
+        if text == "never" {
+            Some(CaseLevel::Never)
+        } else {
+            profile_of(text).map(CaseLevel::At)
+        }
+    }
+
+    /// The level as `compiled.yaml` writes it: its profile's label, or
+    /// `never`.
+    pub fn label(&self) -> String {
+        match self {
+            CaseLevel::At(p) => p.label(),
+            CaseLevel::Never => "never".to_string(),
+        }
+    }
+
+    /// The level's profile, unless it is `never`.
+    pub fn profile(&self) -> Option<&Profile> {
+        match self {
+            CaseLevel::At(p) => Some(p),
+            CaseLevel::Never => None,
+        }
+    }
+}
+
+/// The profile a label names: a profile's label as a result writes it, with
+/// each extension on a level it requires.
+fn profile_of(label: &str) -> Option<Profile> {
+    Profile::parse_label(label).filter(|p| p.label() == label && p.keeps_requirements())
 }
 
 /// A profile a valid case is pinned at, with its own parts of the result.
@@ -184,13 +250,30 @@ pub struct Pin {
 }
 
 impl Pin {
+    /// Whether the determination here is `solvable`.
+    pub fn solvable(&self) -> bool {
+        self.determination.get("outcome").and_then(Doc::as_str) == Some("solvable")
+    }
+
+    /// The pin's own parts of the result, `determination`, `template` and
+    /// `instances`, with what is never compared left out.
+    fn compared(&self) -> Doc {
+        let mut parts = vec![
+            ("determination", self.determination.clone()),
+            ("template", self.template.clone()),
+        ];
+        if let Some(i) = &self.instances {
+            parts.push(("instances", i.clone()));
+        }
+        Doc::map(parts).without_information()
+    }
+
     /// Whether a test runs here: the determination is `solvable`, and the
     /// test's instance is `instantiated`, or it names none.
     pub fn runs(
         &self,
         test: &TestFile,
     ) -> bool {
-        let solvable = self.determination.get("outcome").and_then(Doc::as_str) == Some("solvable");
         let instantiated = match &test.instance {
             None => true,
             Some(node) => {
@@ -200,7 +283,20 @@ impl Pin {
                     == Some("instantiated")
             }
         };
-        solvable && instantiated
+        self.solvable() && instantiated
+    }
+
+    /// Whether a call can run here: the determination is `solvable`, and the
+    /// case has no instances, or one of them is `instantiated`.
+    fn call_runs(&self) -> bool {
+        self.solvable()
+            && match &self.instances {
+                None => true,
+                Some(Doc::Map(outcomes)) => outcomes
+                    .iter()
+                    .any(|(_, o)| o.get("outcome").and_then(Doc::as_str) == Some("instantiated")),
+                Some(_) => false,
+            }
     }
 }
 
@@ -286,8 +382,7 @@ impl CaseFiles {
         if let Some(instances) = &pin.instances {
             doc.push(("instances", instances.clone()));
         }
-        let solvable = pin.determination.get("outcome").and_then(Doc::as_str) == Some("solvable");
-        if solvable && !self.tests.is_empty() {
+        if pin.solvable() && !self.tests.is_empty() {
             let outcomes = self.tests.iter().map(|t| {
                 let outcome = if pin.runs(t) {
                     t.except
@@ -322,7 +417,9 @@ impl CaseFiles {
                     ("problems", problems.clone()),
                 ]),
             )],
-            Compiled::Valid { signature, pins } => pins
+            Compiled::Valid {
+                signature, pins, ..
+            } => pins
                 .iter()
                 .map(|pin| (Some(pin), self.expected_at(signature, pin)))
                 .collect(),
@@ -786,7 +883,7 @@ impl Checker<'_> {
         let outcome = doc.get("outcome").and_then(Doc::as_str);
         let compiled = match outcome {
             Some("invalid") => {
-                for k in ["signature", "profiles"] {
+                for k in ["level", "signature", "profiles"] {
                     if doc.get(k).is_some() {
                         self.add(FILE, Some(k), "absent, the case being invalid", "present");
                     }
@@ -810,6 +907,31 @@ impl Checker<'_> {
                         "present",
                     );
                 }
+                let level = match doc.get("level") {
+                    None => {
+                        self.add(FILE, Some("level"), "the case's level", "none");
+                        None
+                    }
+                    Some(Doc::Str(text)) => {
+                        if entries.first().is_some_and(|(k, _)| k != "level") {
+                            self.add(FILE, Some("level"), "the first key", "a later key");
+                        }
+                        let level = CaseLevel::parse(text);
+                        if level.is_none() {
+                            self.add(
+                                FILE,
+                                Some("level"),
+                                "a profile's label, or never",
+                                text.clone(),
+                            );
+                        }
+                        level
+                    }
+                    Some(_) => {
+                        self.add(FILE, Some("level"), "a string", "not a string");
+                        None
+                    }
+                };
                 let Some(signature) = doc.get("signature") else {
                     self.add(FILE, Some("signature"), "a signature", "none");
                     return None;
@@ -821,8 +943,7 @@ impl Checker<'_> {
                 let mut pins: Vec<Pin> = Vec::new();
                 for (label, entry) in profiles {
                     let at = format!("profiles.{label}");
-                    let Some(profile) = Profile::parse_label(label).filter(|p| p.label() == *label)
-                    else {
+                    let Some(profile) = profile_of(label) else {
                         self.add(FILE, Some(&at), "a profile's label", label.clone());
                         continue;
                     };
@@ -887,6 +1008,7 @@ impl Checker<'_> {
                     });
                 }
                 Compiled::Valid {
+                    level: level?,
                     signature: signature.clone(),
                     pins,
                 }
@@ -959,6 +1081,116 @@ impl Checker<'_> {
             except,
             name,
         }))
+    }
+
+    /// The rules of a valid case's level that the files alone can check
+    /// (`spec/format.md`, A case's level): its pins, and its tests.
+    ///
+    /// A level that is pinned is the lowest pin: every pin is at or above
+    /// it, and its determination is `solvable`. A level that isn't, `never`
+    /// among them, has at least one pin, none at or above it, and none
+    /// `solvable`. Either way, each pin's result changes from every pin below
+    /// it, as results are compared; and a case where a call can run at a pin
+    /// has a test.
+    fn level(
+        &mut self,
+        compiled: &Compiled,
+        tests: &[TestFile],
+    ) {
+        const FILE: &str = "compiled.yaml";
+        let Compiled::Valid { level, pins, .. } = compiled else {
+            return;
+        };
+        let at = |pin: &Pin| format!("profiles.{}", pin.label);
+        let outcome = |pin: &Pin| {
+            pin.determination
+                .get("outcome")
+                .and_then(Doc::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let pinned = level
+            .profile()
+            .and_then(|l| pins.iter().find(|p| p.profile == *l));
+        match pinned {
+            Some(lowest) => {
+                for pin in pins {
+                    if !lowest.profile.within(&pin.profile) {
+                        self.add(
+                            FILE,
+                            Some(&at(pin)),
+                            format!("a pin at or above the level, {}", lowest.label),
+                            pin.label.clone(),
+                        );
+                    }
+                }
+                if !lowest.solvable() {
+                    self.add(
+                        FILE,
+                        Some(&format!("{}.determination.outcome", at(lowest))),
+                        "solvable, at the case's level",
+                        outcome(lowest),
+                    );
+                }
+            }
+            None => {
+                if pins.is_empty() {
+                    self.add(
+                        FILE,
+                        Some("profiles"),
+                        format!("a pin, the level, {}, not being pinned", level.label()),
+                        "none",
+                    );
+                }
+                for pin in pins {
+                    if level.profile().is_some_and(|l| l.within(&pin.profile)) {
+                        self.add(
+                            FILE,
+                            Some(&at(pin)),
+                            format!(
+                                "no pin at or above the level, {}, it not being pinned",
+                                level.label()
+                            ),
+                            pin.label.clone(),
+                        );
+                    }
+                    if pin.solvable() {
+                        self.add(
+                            FILE,
+                            Some(&format!("{}.determination.outcome", at(pin))),
+                            format!(
+                                "not solvable, the level, {}, not being pinned",
+                                level.label()
+                            ),
+                            outcome(pin),
+                        );
+                    }
+                }
+            }
+        }
+        for (i, pin) in pins.iter().enumerate() {
+            // A pin below another is before it, in profile order.
+            for lower in pins[..i].iter().filter(|p| p.profile.below(&pin.profile)) {
+                if differences(&lower.compared(), &pin.compared()).is_empty() {
+                    self.add(
+                        FILE,
+                        Some(&at(pin)),
+                        format!("a result that changes from {}'s, below it", lower.label),
+                        "the same result",
+                    );
+                }
+            }
+        }
+        if tests.is_empty()
+            && let Some(pin) = pins.iter().find(|p| p.call_runs())
+        {
+            self.add(
+                "tests/",
+                None,
+                format!("a test, a call running at {}", pin.label),
+                "none",
+            );
+        }
     }
 
     /// The tests' `expect` and `except` against where each runs.
@@ -1102,6 +1334,7 @@ impl CaseFolder {
             && compiled_whole
         {
             c.claims(&tests, compiled);
+            c.level(compiled, &tests);
         }
 
         let findings = c.findings;
@@ -1136,6 +1369,7 @@ mod tests {
         edit,
         replace,
         tiny,
+        untested,
     };
 
     /// The corpus the files make.
@@ -1730,6 +1964,215 @@ invocations:
         );
     }
 
+    /// `tiny()`'s `compiled.yaml`, with a second pin, `label`, after L0's:
+    /// a copy of L0's, with `from` replaced by `to` in it.
+    fn pinned_again(
+        files: Vec<(String, String)>,
+        label: &str,
+        from: &str,
+        to: &str,
+    ) -> Vec<(String, String)> {
+        let c = "t/tiny/compiled.yaml";
+        let compiled = files.iter().find(|(p, _)| p == c).unwrap().1.clone();
+        let entry = compiled
+            .split_once("profiles:\n")
+            .unwrap()
+            .1
+            .replace("  L0:", &format!("  {label}:"))
+            .replace(from, to);
+        edit(files, c, Some(&format!("{compiled}{entry}")))
+    }
+
+    #[test]
+    fn a_level_keeps_its_form() {
+        let c = "t/tiny/compiled.yaml";
+        assert_finds(
+            replace(tiny(), c, "level: L0\n", ""),
+            &["compiled.yaml: level"],
+        );
+        assert_finds(
+            replace(
+                tiny(),
+                c,
+                "level: L0\noutcome: valid\n",
+                "outcome: valid\nlevel: L0\n",
+            ),
+            &["compiled.yaml: level"],
+        );
+        for bad in ["L9", "l0", "L2-latent-monomial", "L1-latent", "[L0]"] {
+            assert_finds(
+                replace(tiny(), c, "level: L0", &format!("level: {bad}")),
+                &["compiled.yaml: level"],
+            );
+        }
+        // A pin's label is a profile's too.
+        assert_finds(
+            replace(tiny(), c, "  L0:", "  L1-latent:"),
+            &["compiled.yaml: profiles.L1-latent"],
+        );
+        // An invalid case has no level.
+        let problems = "outcome: invalid\nproblems: [{at: for_some.b, code: wrong_kind}]\n";
+        let invalid = edit(untested(), "t/tiny/normalized.yaml", Some(problems));
+        let invalid = edit(invalid, "t/tiny/resolved.yaml", None);
+        assert_finds(edit(invalid.clone(), c, Some(problems)), &[]);
+        assert_finds(
+            edit(invalid, c, Some(&format!("level: L0\n{problems}"))),
+            &["compiled.yaml: level"],
+        );
+    }
+
+    #[test]
+    fn a_pinned_level_is_the_lowest_pin() {
+        let c = "t/tiny/compiled.yaml";
+        // L1 above L0, and changed from it: the level at L0 keeps the rules,
+        // and at L1 doesn't, L0 being below it.
+        let two = pinned_again(tiny(), "L1", "round: 0", "round: 1");
+        assert_finds(two.clone(), &[]);
+        assert_finds(
+            replace(two, c, "level: L0", "level: L1"),
+            &["compiled.yaml: profiles.L0"],
+        );
+        // L2-latent and L3 are neither below the other.
+        let two = pinned_again(tiny(), "L3", "round: 0", "round: 1");
+        let two = replace(two, c, "  L0:", "  L2-latent:");
+        assert_finds(
+            replace(two, c, "level: L0", "level: L2-latent"),
+            &["compiled.yaml: profiles.L3"],
+        );
+    }
+
+    #[test]
+    fn a_pinned_level_is_solvable() {
+        let c = "t/tiny/compiled.yaml";
+        let undetermined = replace(
+            untested(),
+            c,
+            "      outcome: solvable\n      cases: [{bindings: [{unknown: b, at: \"accepts.x[0]\", \
+             round: 0}], checks: []}]\n",
+            "      outcome: undetermined\n      free: [b]\n",
+        );
+        assert_finds(
+            undetermined.clone(),
+            &["compiled.yaml: profiles.L0.determination.outcome"],
+        );
+        // Not pinned, the level may be `never`.
+        assert_finds(replace(undetermined, c, "level: L0", "level: never"), &[]);
+    }
+
+    #[test]
+    fn a_level_not_pinned_has_no_pin_at_or_above_it_and_none_solvable() {
+        let c = "t/tiny/compiled.yaml";
+        // A `solvable` pin below a level that is not pinned.
+        for level in ["never", "L2", "L5-monomial"] {
+            assert_finds(
+                replace(tiny(), c, "level: L0", &format!("level: {level}")),
+                &["compiled.yaml: profiles.L0.determination.outcome"],
+            );
+        }
+        // A pin above it.
+        let above = replace(tiny(), c, "  L0:", "  L5-latent:");
+        assert_finds(
+            replace(above, c, "level: L0", "level: L2-latent"),
+            &[
+                "compiled.yaml: profiles.L5-latent",
+                "compiled.yaml: profiles.L5-latent.determination.outcome",
+            ],
+        );
+        // No pin at all.
+        let compiled = untested().into_iter().find(|(p, _)| p == c).unwrap().1;
+        let unpinned = format!(
+            "{}profiles: {{}}\n",
+            compiled.split_once("profiles:\n").unwrap().0
+        );
+        let unpinned = unpinned.replace("level: L0", "level: never");
+        assert_finds(
+            edit(untested(), c, Some(&unpinned)),
+            &["compiled.yaml: profiles"],
+        );
+    }
+
+    #[test]
+    fn each_pin_changes_from_those_below_it() {
+        let c = "t/tiny/compiled.yaml";
+        // The same result at L1 as at L0.
+        assert_finds(
+            pinned_again(tiny(), "L1", "", ""),
+            &["compiled.yaml: profiles.L1"],
+        );
+        // Numbers by value, maps in any order: no change.
+        assert_finds(
+            pinned_again(
+                tiny(),
+                "L1",
+                "{domain: int, ge: 1}",
+                "{ge: \"2/2\", domain: int}",
+            ),
+            &["compiled.yaml: profiles.L1"],
+        );
+        // A change in the instances' outcomes, or in a report, is a change.
+        assert_finds(pinned_again(tiny(), "L1", "value: 0", "value: 1"), &[]);
+        // A change only in what is for information only is none.
+        let beyond = replace(
+            untested(),
+            c,
+            "      outcome: solvable\n      cases: [{bindings: [{unknown: b, at: \"accepts.x[0]\", \
+             round: 0}], checks: []}]\n",
+            "      outcome: beyond_profile\n      needs: {level: L1, extensions: []}\n",
+        );
+        let beyond = replace(beyond, c, "level: L0", "level: never");
+        assert_finds(beyond.clone(), &[]);
+        assert_finds(
+            pinned_again(beyond.clone(), "L1", "level: L1", "level: L2"),
+            &["compiled.yaml: profiles.L1"],
+        );
+        assert_finds(
+            pinned_again(
+                beyond.clone(),
+                "L1",
+                "extensions: []}\n",
+                "extensions: []}\n      x_note: L1\n",
+            ),
+            &["compiled.yaml: profiles.L1"],
+        );
+        // Neither below the other, two pins may agree.
+        let side = pinned_again(beyond, "L3", "", "");
+        assert_finds(replace(side, c, "  L0:", "  L2-latent:"), &[]);
+    }
+
+    #[test]
+    fn a_case_where_a_call_runs_has_a_test() {
+        let c = "t/tiny/compiled.yaml";
+        assert_finds(untested(), &["tests/"]);
+        // No call runs where no instance is instantiated.
+        assert_finds(
+            replace(
+                untested(),
+                c,
+                "two: {outcome: instantiated}",
+                "two: {outcome: refused, check: membership, at: $values.k, value: 2}",
+            ),
+            &[],
+        );
+        // Nor where the case has no instances, and isn't solvable.
+        let no_instances: Vec<_> = untested()
+            .into_iter()
+            .filter(|(p, _)| !p.ends_with("instances.yaml"))
+            .map(|(p, t)| match t.split_once("    instances:\n") {
+                Some((before, _)) if p == c => (p, before.to_string()),
+                _ => (p, t),
+            })
+            .collect();
+        assert_finds(no_instances.clone(), &["tests/"]);
+        let unsolvable = replace(
+            no_instances,
+            c,
+            "      outcome: solvable\n      cases: [{bindings: [{unknown: b, at: \"accepts.x[0]\", \
+             round: 0}], checks: []}]\n",
+            "      outcome: beyond_profile\n",
+        );
+        assert_finds(replace(unsolvable, c, "level: L0", "level: never"), &[]);
+    }
+
     // The property: a case written in the corpus's layout, read and
     // assembled, gives back its case document and the result at each
     // profile it is pinned at, as the old single-document form wrote them.
@@ -1790,8 +2233,8 @@ invocations:
     #[derive(Clone, Debug)]
     enum OldCompiled {
         Invalid(Doc),
-        /// The signature, and each pin.
-        Valid(Doc, Vec<OldPin>),
+        /// The level, the signature, and each pin.
+        Valid(String, Doc, Vec<OldPin>),
     }
 
     /// A pin: its label, determination, template, instances' outcomes, and
@@ -1799,6 +2242,11 @@ invocations:
     type OldPin = (String, Doc, Doc, Vec<(String, Doc)>, Vec<Doc>);
 
     const LABELS: [&str; 7] = ["L0", "L1", "L2", "L2-latent", "L3", "L5", "L5-latent"];
+
+    /// How a generated case's level is written: at its first pin, or, not
+    /// pinned, as `never` or as a profile no label in [`LABELS`] is at or
+    /// above.
+    const LEVELS: [&str; 5] = ["pinned", "pinned", "pinned", "never", "L5-monomial"];
 
     fn old() -> impl Strategy<Value = Old> {
         let instances = prop::option::of(unique_names(0..3));
@@ -1851,8 +2299,15 @@ invocations:
                     );
                     let compiled = prop_oneof![
                         1 => prop::collection::vec(opaque(), 0..3).prop_map(|p| (None, Some(p))),
-                        4 => (opaque(), pins, prop::sample::subsequence(LABELS.to_vec(), 0..5))
-                            .prop_map(|(sig, pins, labels)| (Some((sig, pins, labels)), None)),
+                        4 => (
+                            opaque(),
+                            pins,
+                            prop::sample::subsequence(LABELS.to_vec(), 1..5),
+                            prop::sample::select(LEVELS.to_vec()),
+                        )
+                            .prop_map(|(sig, pins, labels, level)| {
+                                (Some((sig, pins, labels, level)), None)
+                            }),
                     ];
                     (
                         Just((name, label, description, body, instances, tests, indexed, read_problems)),
@@ -1897,12 +2352,33 @@ invocations:
                     }
                     let compiled = match compiled {
                         (None, Some(problems)) => OldCompiled::Invalid(Doc::List(problems)),
-                        (Some((sig, pins, labels)), _) => OldCompiled::Valid(
-                            sig,
-                            labels
+                        (Some((sig, pins, labels, level)), _) => {
+                            // The level's rules: pinned, it is the first pin,
+                            // `solvable`, with every pin at or above it; not
+                            // pinned, no pin is `solvable`.
+                            let pinned = level == "pinned";
+                            let lowest = Profile::parse_label(labels[0]).unwrap();
+                            let level = if pinned {
+                                labels[0].to_string()
+                            } else {
+                                level.to_string()
+                            };
+                            let pins: Vec<OldPin> = labels
                                 .into_iter()
                                 .zip(pins)
-                                .map(|(label, (outcome, cases, template, inst, outs))| {
+                                .enumerate()
+                                .filter(|(_, (label, _))| {
+                                    !pinned || lowest.within(&Profile::parse_label(label).unwrap())
+                                })
+                                .map(|(i, (label, (outcome, cases, template, inst, outs)))| {
+                                    let outcome = match (pinned, i, outcome) {
+                                        (true, 0, _) => "solvable",
+                                        (false, _, "solvable") => "undetermined",
+                                        (_, _, o) => o,
+                                    };
+                                    // Each pin's result changes from those
+                                    // below it.
+                                    let template = Doc::List(vec![Doc::str(label), template]);
                                     let mut det = vec![("outcome".to_string(), Doc::str(outcome))];
                                     if outcome == "solvable" {
                                         det.push(("cases".to_string(), cases));
@@ -1920,10 +2396,34 @@ invocations:
                                         .collect();
                                     (label.to_string(), Doc::Map(det), template, inst, outs)
                                 })
-                                .collect(),
-                        ),
+                                .collect();
+                            OldCompiled::Valid(level, sig, pins)
+                        }
                         _ => unreachable!(),
                     };
+                    // A case where a call can run at a pin has a test.
+                    let mut compiled = compiled;
+                    if let OldCompiled::Valid(_, _, pins) = &mut compiled {
+                        let call_runs = pins.iter().any(|(_, det, _, inst, _)| {
+                            Old::solvable(det)
+                                && (instances.is_none()
+                                    || inst.iter().any(|(_, o)| {
+                                        o.get("outcome").and_then(Doc::as_str)
+                                            == Some("instantiated")
+                                    }))
+                        });
+                        if tests.is_empty() && call_runs {
+                            tests.push((
+                                "t".to_string(),
+                                "T".to_string(),
+                                names.first().cloned(),
+                                Doc::Map(vec![]),
+                            ));
+                            for (_, _, _, _, outs) in pins.iter_mut() {
+                                outs.push(Doc::map([("outcome", Doc::str("accepted"))]));
+                            }
+                        }
+                    }
                     Old {
                         name,
                         contract: Doc::Map(contract),
@@ -2012,7 +2512,7 @@ invocations:
                         ("problems", problems.clone()),
                     ]),
                 )],
-                OldCompiled::Valid(sig, pins) => pins
+                OldCompiled::Valid(_, sig, pins) => pins
                     .iter()
                     .map(|(label, det, template, inst, outs)| {
                         let profile = Profile::parse_label(label).unwrap();
@@ -2090,7 +2590,8 @@ invocations:
                     ("outcome", Doc::str("invalid")),
                     ("problems", problems.clone()),
                 ]),
-                OldCompiled::Valid(sig, pins) => Doc::map([
+                OldCompiled::Valid(level, sig, pins) => Doc::map([
+                    ("level", Doc::str(level)),
                     ("outcome", Doc::str("valid")),
                     ("signature", sig.clone()),
                     (
@@ -2118,7 +2619,7 @@ invocations:
                 if resolves {
                     doc.push(("resolved", Doc::map([("shapes", given.clone())])));
                 }
-                if let OldCompiled::Valid(_, pins) = &self.compiled {
+                if let OldCompiled::Valid(_, _, pins) = &self.compiled {
                     let runs: Vec<_> = pins
                         .iter()
                         .filter(|(_, det, _, inst, _)| self.runs(det, inst, t))
@@ -2156,8 +2657,9 @@ invocations:
     }
 
     /// The generator's coverage: of a fixed sample, enough cases are invalid,
-    /// have instances, have an indexed test order, and have tests that run,
-    /// don't run, and differ from `expect` at a later profile.
+    /// have instances, have an indexed test order, have tests that run,
+    /// don't run, and differ from `expect` at a later profile, and have a
+    /// level that is not pinned.
     #[test]
     fn the_generator_covers_the_layouts() {
         use proptest::{
@@ -2166,10 +2668,15 @@ invocations:
         };
         let mut runner = TestRunner::deterministic();
         let (mut invalid, mut instances, mut indexed, mut not_run, mut except) = (0, 0, 0, 0, 0);
+        let mut unpinned = 0;
         for _ in 0..1000 {
             let old = old().new_tree(&mut runner).unwrap().current();
             let files = old.files();
             invalid += usize::from(matches!(old.compiled, OldCompiled::Invalid(_)));
+            unpinned += usize::from(matches!(
+                &old.compiled,
+                OldCompiled::Valid(level, _, pins) if !pins.iter().any(|p| p.0 == *level)
+            ));
             instances += usize::from(old.instances.as_ref().is_some_and(|i| !i.is_empty()));
             indexed += usize::from(files.iter().any(|(p, _)| p.ends_with("tests/index.yaml")));
             except += usize::from(files.iter().any(|(_, t)| t.contains("except:")));
@@ -2179,13 +2686,14 @@ invocations:
                     .any(|(_, d)| d.to_yaml().contains("not_run")),
             );
         }
-        let seen = (invalid, instances, indexed, not_run, except);
+        let seen = (invalid, instances, indexed, not_run, except, unpinned);
         assert!(invalid >= 100, "{seen:?}");
+        assert!(unpinned >= 100, "{seen:?}");
         assert!(instances >= 300, "{seen:?}");
         assert!(indexed >= 200, "{seen:?}");
         assert!(not_run >= 40, "{seen:?}");
         assert!(except >= 50, "{seen:?}");
-        eprintln!("coverage (invalid, instances, indexed, not_run, except): {seen:?}");
+        eprintln!("coverage (invalid, instances, indexed, not_run, except, unpinned): {seen:?}");
     }
 
     proptest! {

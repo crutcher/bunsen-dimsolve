@@ -37,7 +37,7 @@ options, for run and conformance:
 
 options, for conformance:
   --only KIND          report only differences of this kind, repeated for more: index,
-                       normalized, resolved, compiled, outcome, report
+                       normalized, resolved, compiled, level, outcome, report
   --format text|yaml   write the differences as text (default), or as a YAML list";
 
 /// The options a command takes.

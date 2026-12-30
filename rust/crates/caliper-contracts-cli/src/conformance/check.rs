@@ -8,6 +8,13 @@
 //! its kind and its place, each case's [`CaseState`], and each pinned profile
 //! skipped as beyond this implementation's, with the reason.
 //!
+//! It also proves each selected valid case's level as far as this
+//! implementation's profile reaches (`spec/format.md`, A case's level): a
+//! level within the profile is pinned, and the case is `beyond_profile` at
+//! each profile immediately below it; a level that is `never`, or beyond the
+//! profile, is checked instead at the profile itself, where the case must not
+//! be `solvable`, and counted as checked, not proven.
+//!
 //! This implementation doesn't guarantee `stages`, so each result is run from
 //! the case document alone, and the stage files are not compared.
 
@@ -17,7 +24,11 @@ use std::{
 };
 
 use caliper_contracts::{
-    determine::implemented_profile,
+    case::Case,
+    determine::{
+        Unsupported,
+        implemented_profile,
+    },
     doc::{
         Difference,
         Doc,
@@ -25,6 +36,8 @@ use caliper_contracts::{
         differences,
         path_text,
     },
+    problem::Problems,
+    process::ProcessTemplate,
     profile::{
         Guarantee,
         Profile,
@@ -33,6 +46,7 @@ use caliper_contracts::{
         read_case_node,
         unreadable,
     },
+    resolve::resolve_case,
     result::{
         guarantees,
         try_run_read_under,
@@ -44,6 +58,7 @@ use super::{
     corpus::{
         CaseFiles,
         CaseFolder,
+        CaseLevel,
         Compiled,
         Corpus,
         Entry,
@@ -114,6 +129,9 @@ pub struct Report {
     pub groups_malformed: usize,
     /// The pinned profiles skipped.
     pub skipped: Vec<Skip>,
+    /// The cases whose level was checked at this implementation's profile,
+    /// not proven: a level that is `never`, or beyond the profile.
+    pub levels_checked: usize,
 }
 
 impl Report {
@@ -176,8 +194,9 @@ impl Report {
         ]
     }
 
-    /// The counts, on two lines: the cases, the groups malformed and the
-    /// profiles skipped; then the differences, by kind.
+    /// The counts, on two lines: the cases, the groups malformed, the
+    /// profiles skipped and the levels checked, not proven; then the
+    /// differences, by kind.
     fn counts(&self) -> Vec<String> {
         let kinds: Vec<String> = Kind::ALL
             .iter()
@@ -186,14 +205,16 @@ impl Report {
         vec![
             format!(
                 "{} cases: {} passed, {} differ, {} malformed, {} skipped; {} groups \
-                 malformed; {} profiles skipped",
+                 malformed; {} profiles skipped; {} levels checked, not proven (up to {})",
                 self.cases.len(),
                 self.passed(),
                 self.differ(),
                 self.malformed(),
                 self.skipped_cases(),
                 self.groups_malformed,
-                self.skipped.len()
+                self.skipped.len(),
+                self.levels_checked,
+                implemented_profile()
             ),
             format!("differences: {}", kinds.join(", ")),
         ]
@@ -332,6 +353,7 @@ pub fn check(
         cases: Vec::new(),
         groups_malformed: 0,
         skipped: Vec::new(),
+        levels_checked: 0,
     };
     check_group(&corpus.group, options, &mut report);
     Ok(report)
@@ -413,13 +435,21 @@ fn check_folder(
             CaseState::Malformed
         }
         Ok(files) => {
-            let (compared, findings) = check_case(
+            let (compared, mut findings) = check_case(
                 &case.id,
                 files,
                 &parts,
                 &options.target,
                 &mut report.skipped,
             );
+            if parts
+                .iter()
+                .any(|p| matches!(p, Part::All | Part::Compiled(_)))
+            {
+                let (checked, level) = prove_level(&case.id, files, &options.target);
+                report.levels_checked += usize::from(checked);
+                findings.extend(level);
+            }
             let findings: Vec<Finding> = findings
                 .into_iter()
                 .filter(|f| reported(options, f) && parts.iter().any(|p| covers(p, f)))
@@ -555,6 +585,92 @@ fn check_case(
         shared_done = true;
     }
     (compared, findings)
+}
+
+/// Proves a valid case's level as far as this implementation's profile
+/// reaches (`spec/format.md`, A case's level). A level within the profile
+/// must be pinned, and the case is determined at each profile immediately
+/// below it, where it must be `beyond_profile`; its determination at the
+/// level is a pin's, compared with the pin's results. A level that is
+/// `never`, or beyond the profile, is checked at the profile itself, where the
+/// case must not be `solvable`. Gives whether the level was checked rather
+/// than proven, and the differences, kind `level`.
+fn prove_level(
+    id: &str,
+    files: &CaseFiles,
+    target: &TargetConfig,
+) -> (bool, Vec<Finding>) {
+    let Compiled::Valid { level, pins, .. } = &files.compiled else {
+        return (false, Vec::new());
+    };
+    let mine = implemented_profile();
+    let read = match files.case_document() {
+        Some(node) => read_case_node(&node),
+        None => Err(unreadable()),
+    };
+    let outcome_at = |profile: &Profile| match determination_at(&read, profile, target) {
+        Ok(Some(outcome)) => outcome.to_string(),
+        Ok(None) => "invalid, with no determination".to_string(),
+        Err(e) => e.to_string(),
+    };
+    let mut findings = Vec::new();
+    match level {
+        CaseLevel::At(at) if at.within(&mine) => {
+            if !pins.iter().any(|p| p.profile == *at) {
+                findings.push(Finding::level(
+                    id,
+                    &at.label(),
+                    format!("a pin at the level, within this implementation's profile {mine}"),
+                    "none",
+                ));
+            }
+            for below in at.immediately_below() {
+                let got = outcome_at(&below);
+                if got != "beyond_profile" {
+                    findings.push(Finding::level(id, &below.label(), "beyond_profile", got));
+                }
+            }
+            (false, findings)
+        }
+        _ => {
+            let got = outcome_at(&mine);
+            if got == "solvable" {
+                findings.push(Finding::level(
+                    id,
+                    &mine.label(),
+                    format!("not solvable, the level being {}", level.label()),
+                    got,
+                ));
+            }
+            (true, findings)
+        }
+    }
+}
+
+/// The case's determination's outcome at a profile: its name, or `None` where
+/// the case is invalid.
+///
+/// # Errors
+///
+/// [`Unsupported`] where the profile is beyond this implementation's.
+fn determination_at(
+    read: &Result<Case, Problems>,
+    profile: &Profile,
+    target: &TargetConfig,
+) -> Result<Option<&'static str>, Unsupported> {
+    let Ok(case) = read else {
+        return Ok(None);
+    };
+    let Ok(resolved) = resolve_case(case) else {
+        return Ok(None);
+    };
+    let template = ProcessTemplate::try_compile(
+        case.contract.clone(),
+        resolved.system,
+        profile,
+        target.clone(),
+    )?;
+    Ok(Some(template.determination().outcome_name()))
 }
 
 /// A map with only the keys named.
@@ -747,6 +863,7 @@ mod tests {
     use crate::conformance::testing::{
         Scratch,
         edit,
+        one_case,
         replace,
         tiny,
     };
@@ -870,14 +987,15 @@ mod tests {
             .find(|(p, _)| p == "t/tiny/compiled.yaml")
             .unwrap()
             .1;
+        // A pin above L0, whose result changes from L0's.
         let entry = compiled.split_once("profiles:\n").unwrap().1;
+        let entry = entry
+            .replace("  L0:", "  L5-monomial:")
+            .replace("round: 0", "round: 1");
         let files = edit(
             tiny(),
             "t/tiny/compiled.yaml",
-            Some(&format!(
-                "{compiled}{}",
-                entry.replace("  L0:", "  L5-monomial:")
-            )),
+            Some(&format!("{compiled}{entry}")),
         );
         let report = run(&files, &Options::default());
         assert!(report.ok(), "{report}");
@@ -889,10 +1007,34 @@ mod tests {
                 .contains("skipped t/tiny at L5-monomial: profile L5-monomial is beyond")
         );
 
-        // Pinned only beyond the profile, the case is skipped, not passed.
+        // Pinned only beyond the profile, at a level beyond it too, the
+        // tests are skipped, not passed; the level, checked at this
+        // implementation's profile, solves the case there.
         let files = replace(files, "t/tiny/compiled.yaml", "  L0:", "  L4-monomial:");
-        let report = run(&files, &Options::default());
+        let files = replace(
+            files,
+            "t/tiny/compiled.yaml",
+            "level: L0",
+            "level: L4-monomial",
+        );
+        let tests = Options {
+            selectors: vec![Selector::try_parse("t/tiny:tests").unwrap()],
+            ..Options::default()
+        };
+        let report = run(&files, &tests);
         assert_eq!((report.passed(), report.skipped_cases()), (0, 1));
+        assert_eq!((report.skipped.len(), report.levels_checked), (2, 0));
+        let report = run(&files, &Options::default());
+        assert_eq!((report.skipped_cases(), report.differ()), (0, 1));
+        assert_eq!(report.levels_checked, 1);
+        assert_eq!(
+            lines(&report),
+            [format!(
+                "level compiled.yaml: level (at {mine}): expected not solvable, the level \
+                 being L4-monomial, got solvable",
+                mine = implemented_profile()
+            )]
+        );
     }
 
     #[test]
@@ -968,6 +1110,148 @@ mod tests {
         let s = Scratch::with(&files);
         let corpus = Corpus::load(s.path()).unwrap();
         assert!(check(&corpus, &with(&["u/*"])).is_err());
+    }
+
+    /// `known`: `b` from `x[0] = b + 1`, which needs L1, pinned at `pins`,
+    /// each `solvable` with one test, `fits`, or, with no test, at L0,
+    /// `beyond_profile`.
+    fn known(
+        level: &str,
+        pins: &[&str],
+    ) -> Vec<(String, String)> {
+        let mut compiled = format!(
+            "level: {level}\noutcome: valid\nsignature: {{params: {{}}, rules: [], requires: []}}\n\
+             profiles:\n"
+        );
+        for pin in pins {
+            compiled.push_str(&format!(
+                "  {pin}:\n    determination: {{outcome: solvable}}\n    \
+                 template: {{implied: [], determinacy: [], call: []}}\n"
+            ));
+        }
+        let fits = "name: fits\nlabel: fits\ngiven: {x: [3]}\nresolved: {shapes: {x: [3]}}\n\
+                    expect: {outcome: accepted, witness: {b: 2}, shapes: {x: [3]}}\n";
+        let tests: &[(&str, &str)] = if pins.is_empty() {
+            compiled.push_str(
+                "  L0:\n    determination: {outcome: beyond_profile}\n    \
+                 template: {implied: [], call: []}\n",
+            );
+            &[]
+        } else {
+            &[("fits", fits)]
+        };
+        one_case(
+            "known",
+            "for_some: {b: {domain: int, ge: 1}}\naccepts: {x: [[$add, b, 1]]}\n",
+            &compiled,
+            tests,
+        )
+    }
+
+    /// `free`: `x[0] = b * c`, which no profile solves, pinned at L0 and L1.
+    fn free(level: &str) -> Vec<(String, String)> {
+        one_case(
+            "free",
+            "for_some: {b: {domain: int, ge: 1}, c: {domain: int, ge: 1}}\n\
+             accepts: {x: [[$mul, b, c]]}\n",
+            &format!(
+                "level: {level}\noutcome: valid\nsignature: {{params: {{}}, rules: [], requires: \
+                 []}}\nprofiles:\n  L0:\n    determination: {{outcome: beyond_profile}}\n    \
+                 template: {{implied: [], call: []}}\n  L1:\n    determination: {{outcome: \
+                 undetermined, free: [b, c]}}\n    template: {{implied: [], call: []}}\n"
+            ),
+            &[],
+        )
+    }
+
+    #[test]
+    fn a_level_is_proven_below_it() {
+        // L0 has nothing below it.
+        let report = run(&tiny(), &Options::default());
+        assert!(report.ok(), "{report}");
+        assert_eq!(report.levels_checked, 0);
+        // `known` is beyond profile at L0, immediately below L1.
+        let report = run(&known("L1", &["L1"]), &Options::default());
+        assert!(report.ok(), "{report}");
+        assert_eq!((report.passed(), report.levels_checked), (1, 0));
+        assert!(
+            report
+                .to_string()
+                .contains("0 levels checked, not proven (up to ")
+        );
+    }
+
+    #[test]
+    fn a_case_solvable_below_its_level_differs() {
+        // `known` is solvable at L1, immediately below L2.
+        let report = run(&known("L2", &["L2"]), &Options::default());
+        assert_eq!(report.differ(), 1);
+        assert_eq!(
+            lines(&report),
+            ["level compiled.yaml: level (at L1): expected beyond_profile, got solvable"]
+        );
+        assert_eq!(report.count(Kind::Level), 1);
+        assert!(report.to_yaml().contains("kind: level"));
+        // Proven only where the selectors name what the case shares.
+        let with = |sel: &str| Options {
+            selectors: vec![Selector::try_parse(sel).unwrap()],
+            ..Options::default()
+        };
+        assert_eq!(
+            run(&known("L2", &["L2"]), &with("t/known:compiled/L2")).differ(),
+            1
+        );
+        assert_eq!(
+            run(&known("L2", &["L2"]), &with("t/known:tests")).passed(),
+            1
+        );
+        let only = Options {
+            only: [Kind::Outcome].into(),
+            ..Options::default()
+        };
+        assert_eq!(run(&known("L2", &["L2"]), &only).passed(), 1);
+    }
+
+    #[test]
+    fn a_level_within_the_profile_is_pinned() {
+        // `known`'s level, L1, is within this implementation's profile, so
+        // it must be pinned there; it is pinned at L0 alone.
+        let report = run(&known("L1", &[]), &Options::default());
+        assert_eq!(
+            lines(&report),
+            [format!(
+                "level compiled.yaml: level (at L1): expected a pin at the level, within this \
+                 implementation's profile {}, got none",
+                implemented_profile()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_level_beyond_the_profile_is_checked_not_proven() {
+        for level in ["never", "L5-monomial"] {
+            let report = run(&free(level), &Options::default());
+            assert!(report.ok(), "{report}");
+            assert_eq!(report.levels_checked, 1);
+            assert!(
+                report.to_string().contains(&format!(
+                    "0 profiles skipped; 1 levels checked, not proven (up to {})",
+                    implemented_profile()
+                )),
+                "{report}"
+            );
+        }
+        // `known` is solvable at this implementation's profile.
+        let report = run(&known("never", &[]), &Options::default());
+        assert_eq!(report.levels_checked, 1);
+        assert_eq!(
+            lines(&report),
+            [format!(
+                "level compiled.yaml: level (at {}): expected not solvable, the level being \
+                 never, got solvable",
+                implemented_profile()
+            )]
+        );
     }
 
     #[test]
