@@ -1,10 +1,10 @@
 name: narrow
-label: "burn's `narrow`: a slice of one dim, which must fit inside it"
+label: "`narrow`: a slice of one dim, which must fit inside it"
 description: |
   The contract reads `x` as `[n, len]`, and yields `[n, length]`, for parameters `start`, at least 0, and
   `length`, at least 1. Its rule, `inside`, says that `start` + `length` ≤ `len`.
 
-  It is burn's `narrow(1, start, length)` at rank 2: `length` elements of dim 1, from `start`. The rule keeps
+  It is `narrow(1, start, length)` at rank 2: `length` elements of dim 1, from `start`. The rule keeps
   the slice inside the tensor. It reads `len`, which only the call gives, so it is checked at each call.
 params:
   start: {domain: int, ge: 0}

@@ -1031,8 +1031,6 @@ The spec's examples are cases of the conformance corpus, each a case's folder
 ([`conformance/README.md`](../conformance/README.md)). Each level's opens its group under
 [`conformance/levels/`](../conformance/levels/):
 
-- [`all_features/`](../conformance/examples/all_features/) uses every feature of this page in one case; its
-  [`compiled.yaml`](../conformance/examples/all_features/compiled.yaml) gives its level, `L2 + latent`.
 - [`ground/`](../conformance/levels/l0/ground/) is a case that L0 solves whole, with refused and instantiated
   instances, and accepted, rejected and unrun tests; its level, in
   [`compiled.yaml`](../conformance/levels/l0/ground/compiled.yaml), is `L0`.
