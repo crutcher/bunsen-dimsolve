@@ -1,0 +1,12 @@
+name: values_past_bound
+label: "Rejected: h and w are past the bound"
+given: {a: [1, 9007199254740991], b: [1, 1]}
+resolved:
+  shapes:
+    a: [1, 9007199254740991]
+    b: [1, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: bound, at: for_some.h}
+    - {check: bound, at: for_some.w}

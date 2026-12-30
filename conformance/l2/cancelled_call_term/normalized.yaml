@@ -1,0 +1,23 @@
+contract:
+  name: cancelled_call_term
+  label: "A call-time term that cancels out of a coefficient"
+  description: |
+    `n` is read from `m[0]`. `a[0]` is `h + (k + (n - n))·w`, with `k` a parameter, and `a[1]` is
+    `h - w`.
+
+    Whether a block is singular is decided as soon as its determinant is known. `w`'s coefficient in
+    `a[0]` is written with `n`, known only at the call, but `n - n` cancels: the coefficient is `k`.
+    So the determinant, `-1 - k`, is known at the instance, and is checked there: the instance `flat`,
+    with `k` = -1, is unsolvable, with `h` and `w` free.
+  params:
+    k: {domain: int}
+  for_some:
+    n: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    m: [n]
+    a: [[$add, h, [$mul, [$add, k, [$sub, n, n]], w]], [$sub, h, w]]
+instances:
+  flat: {k: -1}
+  one: {k: 1}

@@ -1,0 +1,28 @@
+name: conditions_and_vacuity
+label: Two conditions on one factor, and what an instance reports
+description: |
+  The sym `s` is `c·1`, with `c` a parameter, and `a` is `[s·h, s·w]`. The rules `one` and `two` say
+  `6/u = k` and `4/v = k`, with `k` a parameter.
+
+  Solving `h` and `w` divides by `s` twice, but the condition that `s` isn't 0 is one: the second is
+  marked pruned, since the first covers it, and `c` = 0 leaves both `h` and `w` free. `k` = 0 makes
+  both rules impossible, and the first in path order, `one`, is reported.
+
+  An instance that is unsolvable is not checked further: `both`, with `c` and `k` both 0, is
+  unsolvable, and is not refused for its rules. `vacuous`, with `k` = 0 alone, is refused, at `one`.
+  `u` and `v`, named in no dim, are internal: solved and checked, but left out of the witness.
+params:
+  c: {domain: int}
+  k: {domain: int}
+for_some:
+  h: {domain: rat}
+  w: {domain: rat}
+  u: {domain: rat}
+  v: {domain: rat}
+let:
+  s: [$mul, c, 1]
+rules:
+  one: [$eq, [$ratio, 6, u], k]
+  two: [$eq, [$ratio, 4, v], k]
+accepts:
+  a: [[$mul, s, h], [$mul, s, w]]

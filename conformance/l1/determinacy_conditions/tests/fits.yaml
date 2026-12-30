@@ -1,0 +1,14 @@
+name: fits
+label: "Accepted: h is 2, s is 3, q is 2 and n is 3"
+instance: base
+given: {a: [8, 6]}
+resolved:
+  instance: base
+  shapes:
+    a: [8, 6]
+expect:
+  outcome: accepted
+  witness: {h: 2, n: 3, q: 2, s: 3}
+  shapes:
+    a: [8, 6]
+    y: [3, 2]

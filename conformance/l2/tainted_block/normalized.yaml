@@ -1,0 +1,16 @@
+contract:
+  name: tainted_block
+  label: "A block that reads a failed value reports nothing more"
+  description: |
+    `n` is read from `m[0]`, and is at most 4. `p` is `[s + (n - 4)·t, s + t]`.
+
+    The block in `s` and `t` has the determinant `5 - n`, so it is singular where `n` is 5. But there
+    `n` has already failed its membership, and the block reads `n`: its failure would follow from
+    `n`'s, so it is not reported. Only `n`'s failure is.
+  for_some:
+    n: {domain: int, le: 4}
+    s: {domain: int}
+    t: {domain: int}
+  accepts:
+    m: [n]
+    p: [[$add, s, [$mul, [$sub, n, 4], t]], [$add, s, t]]

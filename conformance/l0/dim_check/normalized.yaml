@@ -1,0 +1,14 @@
+contract:
+  name: dim_check
+  label: "A dim that is checked, not read"
+  description: |
+    `b` is read from `x[0]`. `x[1]` is `b - 5`.
+
+    `x[1]` reads only `b`, which `x[0]` already gives, so it binds nothing: it is a check. It passes
+    when its value is the size given, and fails as `equality`, with the value it computes. The given
+    size must be a dim, at least 1, but the computed value need not be one: where it is negative, the
+    failure is still `equality`, and not a membership.
+  for_some:
+    b: {domain: int, ge: 1}
+  accepts:
+    x: [b, [$sub, b, 5]]

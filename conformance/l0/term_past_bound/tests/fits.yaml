@@ -1,0 +1,12 @@
+name: fits
+label: "Accepted: w is 3, so sq is 9 and y is [9, 10]"
+given: {x: [3]}
+resolved:
+  shapes:
+    x: [3]
+expect:
+  outcome: accepted
+  witness: {w: 3}
+  shapes:
+    x: [3]
+    y: [9, 10]

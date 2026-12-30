@@ -1,0 +1,15 @@
+name: fits
+label: "Accepted: n/q is 2, so q is 3"
+instance: two
+given: {a: [6], b: [3]}
+resolved:
+  instance: two
+  shapes:
+    a: [6]
+    b: [3]
+expect:
+  outcome: accepted
+  witness: {n: 6, q: 3}
+  shapes:
+    a: [6]
+    b: [3]

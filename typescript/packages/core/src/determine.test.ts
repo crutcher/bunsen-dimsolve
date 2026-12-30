@@ -223,7 +223,7 @@ instances: {i: {t: 1, k: 1}}
   });
 
   it("is undetermined with the under-determined part's variables free", () => {
-    // spec/levels.md, L1, and l1/undetermined.yaml.
+    // spec/levels.md, L1, and l1/undetermined_sum.
     const text = `
 contract:
   for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int, witness: public}, v: {domain: int}}
@@ -235,7 +235,7 @@ contract:
   });
 
   it("is beyond profile, needing latent, for an internal variable left unbound, before the under-determined part", () => {
-    // conformance/l1/undetermined.yaml with z internal: h and w are free, but z, unbound, needs latent first.
+    // conformance/l1/undetermined_sum with z internal: h and w are free, but z, unbound, needs latent first.
     const text = `
 contract:
   for_some: {b: {domain: int}, h: {domain: int}, w: {domain: int}, z: {domain: int}}
@@ -459,7 +459,7 @@ contract:
         `contract: {${PARAMS}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, k, w]], [$add, h, [$mul, [$add, k, 1], w]]]}}${K}`,
       ),
     ).toEqual(["h w constant"]);
-    // conformance/l2/stage.yaml: [$add, k, [$sub, n, n]] is k, so its determinant, -1 - k, is decided at instantiate.
+    // conformance/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so its determinant, -1 - k, is decided at instantiate.
     expect(
       blocks2(
         `contract: {${PARAMS}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, [$add, k, [$sub, n, n]], w]], [$sub, h, w]]}}${K}`,
@@ -476,7 +476,7 @@ contract:
         `contract: {${PARAMS}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, [$ratio, k, n], w]], [$add, h, [$mul, [$ratio, [$add, k, n], n], w]]]}}${K}`,
       ),
     ).toEqual(["h w constant"]);
-    // conformance/l2/denominator.yaml: k/n is singular where k is 0, decided at instantiate.
+    // conformance/l2/call_time_denominator: k/n is singular where k is 0, decided at instantiate.
     expect(
       blocks2(
         `contract: {params: {k: {domain: int}}, for_some: {h: {domain: rat}, n: {domain: rat}}, accepts: {a: [n, [$add, [$mul, [$ratio, k, n], h], [$mul, 0, h], 1]]}}${K}`,
@@ -498,7 +498,7 @@ contract:
   });
 
   it("binds a block only when its equations read, where the variables occur, only its own", () => {
-    // conformance/l2/reads.yaml: a₂ reads h, whose coefficient is 0, so neither equation binds.
+    // conformance/l2/zero_coefficient_cycle: a₂ reads h, whose coefficient is 0, so neither equation binds.
     expect(
       at2(
         `contract: {params: {k: {domain: int}}, ${VARS}, accepts: {a: [n, [$add, h, [$mul, k, w]], [$add, w, [$mul, 0, h], 1]]}}\ninstances: {i: {k: 1}}`,
@@ -528,7 +528,7 @@ contract:
   });
 
   it("is beyond L2, needing monomial, for a product of unknowns with no under-determined part", () => {
-    // conformance/l2/product.yaml.
+    // conformance/l2/product_of_unknowns.
     expect(at2(`contract: {${VARS}, accepts: {a: [n, [$mul, h, w], [$add, h, w]]}}`)).toMatchObject({
       outcome: "beyond_profile",
       needs: { level: "L2", extensions: ["monomial"] },

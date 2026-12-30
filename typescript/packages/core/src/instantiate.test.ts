@@ -89,7 +89,7 @@ instances: {i: {t: 0, u: 1}}
 });
 
 describe("instantiate at L1", () => {
-  // l1/requirements.yaml, with a second quotient over a parameter, and n marked public.
+  // l1/determinacy_conditions, with a second quotient over a parameter, and n marked public.
   const text = `
 contract:
   params: {tile: {domain: int}, scale: {domain: int, ge: 1}, k: {domain: rat}, j: {domain: rat}}
@@ -197,7 +197,7 @@ instances: {i: {p: 0}}
   });
 
   it("settles a block condition on its determinant, though a coefficient is written with a bound variable", () => {
-    // conformance/l2/stage.yaml: [$add, k, [$sub, n, n]] is k, so the determinant, −1 − k, is known here.
+    // conformance/l2/cancelled_call_term: [$add, k, [$sub, n, n]] is k, so the determinant, −1 − k, is known here.
     const t2 = compile(
       resolvedCase(`
 contract:

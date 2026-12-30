@@ -1,0 +1,16 @@
+name: repeated_unknown
+label: An unknown that occurs twice in one dim
+description: |
+  `a[0]` is `h + h + 1`, `a[1]` is `d + 1`, and `a[2]` is `t + t/d`.
+
+  L1 solves an equation only for an unknown that occurs in it once, so it can't solve `h` or `t`: at
+  L1 the contract is beyond profile. L2 solves such an equation as a block of one: `a[0]` gives `h`
+  = `(a[0] - 1)/2`, which `h`'s membership then checks is an integer. `t`'s coefficient, `1 + 1/d`,
+  reads `d`, known only at the call: `d` must not be 0, and where it is, that is the failure, and
+  `t` is not solved.
+for_some:
+  h: {domain: int}
+  d: {domain: rat}
+  t: {domain: rat}
+accepts:
+  a: [[$add, h, h, 1], [$add, d, 1], [$add, t, [$ratio, t, d]]]

@@ -89,12 +89,14 @@ describe("the command line's target options", () => {
 
   it("run a case under each strategy, with the same result", () => {
     const outs = ["reference", "factored", "fast-reject"].map((s) =>
-      run("run", `${CORPUS}/l2/taint`, "--strategies", s),
+      run("run", `${CORPUS}/l2/tainted_block`, "--strategies", s),
     );
     for (const o of outs) expect(o.code).toBe(0);
     expect(outs[0]?.out).toMatch(/outcome: rejected, failures: \[\{check: membership/);
     expect(new Set(outs.map((o) => o.out)).size).toBe(1);
-    expect(run("run", `${CORPUS}/l2/taint`, "--strategies", "fast-reject", "--select", "all").out).toBe(outs[0]?.out);
+    expect(run("run", `${CORPUS}/l2/tainted_block`, "--strategies", "fast-reject", "--select", "all").out).toBe(
+      outs[0]?.out,
+    );
   });
 
   it("run the corpus under a strategy, and name it in the report", () => {

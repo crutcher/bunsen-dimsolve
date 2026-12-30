@@ -1,0 +1,14 @@
+name: constant_zero_factor
+label: A factor of 0 never solves for its unknown
+description: |
+  `w` is read from `a[0]`. `a[1]` is `0·h + w`, and `a[2]` is `2·h`.
+
+  L1 solves an equation for an unknown that occurs in it once, by undoing each operator on the way
+  to it: here, by dividing by the factor beside `h`. A factor that is the constant 0 can't be
+  divided by, so `a[1]` never solves for `h`. `a[2]`, the next equation in path order that can,
+  does, and `a[1]` is a check.
+for_some:
+  h: {domain: int}
+  w: {domain: int}
+accepts:
+  a: [w, [$add, [$mul, 0, h], w], [$mul, 2, h]]

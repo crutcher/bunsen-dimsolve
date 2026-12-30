@@ -1,0 +1,12 @@
+name: zero_dim
+label: "Rejected: a[0] is 0, which no dim can be"
+instance: two
+given: {a: [0, 1]}
+resolved:
+  instance: two
+  shapes:
+    a: [0, 1]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.a[0]", value: 0}

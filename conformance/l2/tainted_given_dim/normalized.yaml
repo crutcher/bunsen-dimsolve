@@ -1,0 +1,19 @@
+contract:
+  name: tainted_given_dim
+  label: "A block that reads a size of 0"
+  description: |
+    `a` is `[h + k·w, h - w]`, with `k` a parameter.
+
+    The block's coefficients read only `k`, so its determinant is known at the instance, and an
+    implementation may prepare the block's solution there, before any call. A call still checks the
+    sizes it is given: a dim is at least 1, so `a[0]` = 0 fails. The block reads it, so `h` and `w`
+    get no values, and the dim's failure is the only one reported.
+  params:
+    k: {domain: int}
+  for_some:
+    h: {domain: rat}
+    w: {domain: rat}
+  accepts:
+    a: [[$add, h, [$mul, k, w]], [$sub, h, w]]
+instances:
+  two: {k: 2}

@@ -1,0 +1,13 @@
+contract:
+  name: no_calls
+  label: "A contract with no calls"
+  description: |
+    `b` is read from `x[0]`, and `x[1]` must be twice `b`. The case has no tests.
+
+    A contract has answers before any call, worked out from the contract alone: L0 solves it, reading
+    `b` from `x[0]` and checking `x[1]`, and nothing is left to check at an instance or at a call
+    beyond the dims themselves. Without tests, those answers are all the case holds.
+  for_some:
+    b: {domain: int, ge: 1}
+  accepts:
+    x: [b, [$mul, b, 2]]

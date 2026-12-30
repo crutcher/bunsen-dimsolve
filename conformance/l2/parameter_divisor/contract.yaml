@@ -1,0 +1,17 @@
+name: parameter_divisor
+label: A parameter as a divisor in a block's coefficient
+description: |
+  `a[0]` is `h + k·w`, and `a[1]` is `h/d - w`, with `k` and `d` parameters.
+
+  `h`'s coefficient in `a[1]` is `1/d`, and `d` must not be 0, as any divisor. That check reads only
+  a parameter, so it runs at the instance: the instance `zero` is refused before the block is looked
+  at. The block's determinant reads `k` and `d`, so whether it is singular is a condition on the
+  instance too.
+params:
+  d: {domain: int}
+  k: {domain: int}
+for_some:
+  h: {domain: rat}
+  w: {domain: rat}
+accepts:
+  a: [[$add, h, [$mul, k, w]], [$sub, [$ratio, h, d], w]]

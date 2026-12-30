@@ -1,13 +1,17 @@
 name: partial_inversion
-label: An inversion's way down through a sum's partial results
+label: Partial results on the way to an unknown
 description: |
-  An inversion's way down goes through the partial results between the top and
-  the unknown. a[1] must be 5: its partial h + w is 5 - (-w) = 5 + w, so with
-  w = 2⁵³ - 1 it is past the bound, `bound` at a[1], and h has no value. b[1]
-  writes the same sum with g second: its partial (-v) + g is 5 - v, within
-  the bound, and g is 5. The rule `seen` reads h: in past it is not checked,
-  since h has no value, which pins that the partial is checked on the way down
-  and not only when a[1] is evaluated forward.
+  `w` and `v` are read from `a[0]` and `b[0]`. `a[1]` is `h + w + (0 - w)`, and `b[1]` is
+  `(0 - v) + g + v`: each is its unknown plus terms that cancel. The rule `seen` says `h` is not 5.
+
+  Solving `h` undoes the sum from the right, through its partial results, and each is held to the
+  bound: `h + w` must be `a[1] - (0 - w)`. With `a[1]` = 5 and `w` = 2⁵³ - 1, that is past the
+  bound, so the call fails as `bound` at `a[1]`, and `h` has no value. `b[1]` has its unknown in the
+  middle: its partial `(0 - v) + g` is `5 - v`, within the bound, and `g` is 5. Where an unknown
+  sits in a long sum or product can decide whether a call is accepted.
+
+  `seen` reads `h`, so where `h` has no value it is not checked. A solve that skipped the partial
+  results would find `h` = 5, and `seen` would fail too.
 for_some:
   h: {domain: int}
   g: {domain: int}

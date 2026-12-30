@@ -1,0 +1,30 @@
+name: determinacy_conditions
+label: Conditions that an instance must meet to solve
+description: |
+  The parameters are `tile`, an integer, `scale`, an integer of at least 1, and `k`, a rational.
+  `a[0]` is `h·tile` and `a[1]` is `s·scale`. The rule `after` says `n = h + 1`, and `ratio` that
+  `6/q = k`. `y` yields `n` and `q`.
+
+  To solve `h` from `a[0]`, L1 divides by `tile`, so `tile` must not be 0. That is known once the
+  parameters are, so it is a condition on the instance: the instance `free`, with `tile` = 0, is
+  unsolvable, with `h` free, and `n`, which is solved from `h`. `scale` must not be 0 either, but
+  its membership already says so: that condition is listed, and marked pruned.
+
+  `6/q` is never 0, so `ratio` can't hold where `k` is 0: the instance `flat`, with `k` = 0, can
+  accept no call, and is refused.
+params:
+  tile:  {domain: int}
+  scale: {domain: int, ge: 1}
+  k:     {domain: rat}
+for_some:
+  h: {domain: rat}
+  n: {domain: rat}
+  s: {domain: rat}
+  q: {domain: rat}
+rules:
+  after: [$eq, n, [$add, h, 1]]
+  ratio: [$eq, [$ratio, 6, q], k]
+accepts:
+  a: [[$mul, h, tile], [$mul, s, scale]]
+yields:
+  y: [n, q]

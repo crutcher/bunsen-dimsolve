@@ -1,0 +1,12 @@
+name: fits
+label: "Accepted: max is 3 and div is 5, so y is [5, 8]"
+given: {x: [3, 5]}
+resolved:
+  shapes:
+    x: [3, 5]
+expect:
+  outcome: accepted
+  witness: {div: 5, max: 3}
+  shapes:
+    x: [3, 5]
+    y: [5, 8]

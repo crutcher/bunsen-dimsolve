@@ -1,0 +1,20 @@
+contract:
+  name: inverse_past_bound
+  label: "A solved value past the bound"
+  description: |
+    `h` is solved from `a[0] = h/3`, and `w` is read from `a[1]`. The sym `sq` is `w·w`, at most 10.
+    `y` yields `h`, `sq` and `w·w + 1`.
+
+    A value that L1 solves for is held to the bound as a computed one is: where it is past it, the
+    failure is `bound`, at the variable. Here `h` is 3·(2⁵³ - 1), and `w·w` is past the bound, at
+    `sq`'s definition and in `y[2]`. `y[0]` and `y[1]` read `h` and `sq`, so they are not checked, and
+    neither is `sq`'s membership.
+  for_some:
+    h: {domain: rat}
+    w: {domain: int, ge: 1}
+  let:
+    sq: {be: [$mul, w, w], domain: int, le: 10}
+  accepts:
+    a: [[$ratio, h, 3], w]
+  yields:
+    y: [h, sq, [$add, [$mul, w, w], 1]]

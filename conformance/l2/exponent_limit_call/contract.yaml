@@ -1,0 +1,18 @@
+name: exponent_limit_call
+label: A power past the exponent limit, over a value known at the call
+description: |
+  `m` is read from `d[0]`. `b` is `[p + (m - 2)⁷¹·q, p - q]`, with the power written
+  `[$pow, [$sub, m, 2], 71]`.
+
+  In the coefficient, the power is taken as its base, `m - 2`, which is exact wherever the power has
+  a value: where `m - 2` is 0, 1 or -1. The block's determinant is then `1 - m`, known at the call.
+  Where the base is 0 or 1, the block is solved with the power's value; where it is -1, `m` is 1,
+  and the block is singular: a `determinacy` failure at `b[0]`. Where it is 2, the power is past the
+  bound, at its term, and the block, which reads it, is not solved.
+for_some:
+  m: {domain: int}
+  p: {domain: rat}
+  q: {domain: rat}
+accepts:
+  d: [m]
+  b: [[$add, p, [$mul, [$pow, [$sub, m, 2], 71], q]], [$sub, p, q]]

@@ -1,0 +1,13 @@
+name: fits
+label: "Accepted: with k = 2, h is 2 and w is 1"
+instance: two
+given: {a: [4, 1]}
+resolved:
+  instance: two
+  shapes:
+    a: [4, 1]
+expect:
+  outcome: accepted
+  witness: {h: 2, w: 1}
+  shapes:
+    a: [4, 1]

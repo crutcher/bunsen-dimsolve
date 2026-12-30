@@ -1,0 +1,16 @@
+name: block_order
+label: Two blocks in one round, in path order
+description: |
+  `a` is `[z + v, h + w, h - w, z - v]`.
+
+  `a[0]` and `a[3]` fix `z` and `v`, and `a[1]` and `a[2]` fix `h` and `w`. The two blocks don't
+  depend on each other, so they are solved in one round, in the path order of their first equations:
+  `a[0]`'s block, then `a[1]`'s. Every failure is reported, whichever block it comes from, listed by
+  path.
+for_some:
+  h: {domain: int}
+  w: {domain: int}
+  z: {domain: int}
+  v: {domain: int}
+accepts:
+  a: [[$add, z, v], [$add, h, w], [$sub, h, w], [$sub, z, v]]

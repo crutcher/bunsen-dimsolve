@@ -1,0 +1,13 @@
+name: not_integers
+label: "Rejected: each block gives halves, not integers"
+given: {a: [3, 3, 2, 2]}
+resolved:
+  shapes:
+    a: [3, 3, 2, 2]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: for_some.h, value: "5/2"}
+    - {check: membership, at: for_some.v, value: "1/2"}
+    - {check: membership, at: for_some.w, value: "1/2"}
+    - {check: membership, at: for_some.z, value: "5/2"}

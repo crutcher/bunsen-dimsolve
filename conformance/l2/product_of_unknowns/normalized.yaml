@@ -1,0 +1,14 @@
+contract:
+  name: product_of_unknowns
+  label: "A product of unknowns, beyond L2"
+  description: |
+    `a` is `[h·w, h + w]`.
+
+    Two dims for two unknowns, but `h·w` is not affine: L2 solves only equations in which each unknown
+    is multiplied by known values. It finds nothing to solve, and nothing free, so the contract is
+    beyond profile. Only the `monomial` extension takes a product of unknowns.
+  for_some:
+    h: {domain: int}
+    w: {domain: int}
+  accepts:
+    a: [[$mul, h, w], [$add, h, w]]

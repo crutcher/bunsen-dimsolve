@@ -1,11 +1,18 @@
 name: rounds
-label: L0's reference determination
+label: Rules that bind in rounds
 description: |
-  L0's reference determination: round 0 reads b and c from dims that are the
-  variable alone; then the equality rules bind in rounds, each from variables
-  already bound, by either side and through a sym: half and same read only b
-  and c, so round 1 binds n and w. Every equation left over is checked: the
-  third dim of x, and the rule wide, which reads n through twice_n.
+  `b` and `c` are read from `x[0]` and `x[1]`, and `x[2]` is their sum. The sym `twice_n` is `2·n`.
+  The rules relate the rest: `wide` says `twice_n = w`, `half` that `b + c = n`, and `same` that
+  `w = 2·(b + c)`. `y` yields `n` and `w`.
+
+  L0 binds a variable by reading it from a dim where it stands alone, or from an equality rule with
+  it alone on one side, either side, once everything on the other side is known. It works in rounds:
+  round 0 reads `b` and `c` from the dims, and round 1 binds `n` by `half` and `w` by `same`, since
+  each reads only `b` and `c`. What binds nothing is a check: `x[2]`, and `wide`, which reads `n`
+  through `twice_n`.
+
+  So the order the rules are written in doesn't matter: `wide` comes first, but it can't bind `w`
+  before `n` is known, and by then `same` has bound it.
 for_some:
   b: {domain: int, ge: 1}
   c: {domain: int, ge: 1}

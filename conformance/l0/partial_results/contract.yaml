@@ -1,0 +1,22 @@
+name: partial_results
+label: Partial results of a long sum or product
+description: |
+  `n` is read from `x[0]`, and `m` is a parameter. `y` yields `n·n·(1/n)` and `(1/n)·n·n`, and `z`
+  yields `m + m + (0 - m)`.
+
+  A `$mul` or an `$add` of more than two arguments is worked out from the left, and each partial
+  result is a value, held to the bound like any other. So the order of the arguments matters near
+  the bound: with `n` = 2³⁰, `y[0]` is past the bound, since `n·n` = 2⁶⁰ is, though its result is
+  2³⁰, while `y[1]` is 2³⁰, with every partial result within.
+
+  The same holds at an instance: `z[0]` reads only `m`, so where `m + m` is past the bound the
+  instance is refused, though `z[0]` is `m`. The instance `past`, with `m` = 2⁵², is refused so.
+params:
+  m: {domain: int}
+for_some:
+  n: {domain: int}
+accepts:
+  x: [n]
+yields:
+  y: [[$mul, n, n, [$ratio, 1, n]], [$mul, [$ratio, 1, n], n, n]]
+  z: [[$add, m, m, [$sub, 0, m]]]

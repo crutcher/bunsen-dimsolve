@@ -1,0 +1,9 @@
+name: k_zero
+label: "Not run: with k = 0, 6/v = k can't hold, and the instance is refused"
+instance: zero
+given: {a: [6], b: [3]}
+resolved:
+  instance: zero
+  shapes:
+    a: [6]
+    b: [3]

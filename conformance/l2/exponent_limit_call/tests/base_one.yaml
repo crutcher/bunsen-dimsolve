@@ -1,0 +1,13 @@
+name: base_one
+label: "Accepted: m - 2 is 1, so p is 3 and q is 2"
+given: {d: [3], b: [5, 1]}
+resolved:
+  shapes:
+    d: [3]
+    b: [5, 1]
+expect:
+  outcome: accepted
+  witness: {m: 3, p: 3, q: 2}
+  shapes:
+    d: [3]
+    b: [5, 1]

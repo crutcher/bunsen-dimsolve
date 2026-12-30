@@ -322,7 +322,7 @@ contract:
   });
 
   it("fails a divisor of 0 in a coefficient at the divisor, once, and taints the block's variables", () => {
-    // conformance/l2/repeated.yaml.
+    // conformance/l2/repeated_unknown.
     const text = `contract: {for_some: {d: {domain: rat}, t: {domain: rat}}, accepts: {a: [[$add, d, 1], [$add, t, [$ratio, t, d]]]}, yields: {y: [[$mul, 3, t]]}}`;
     expect(run(instance2(text), { a: [1n, 4n] })).toEqual(["membership accepts.a[1].$add[1].$ratio[1] 0"]);
     expect(run(instance2(text), { a: [3n, 4n] })).toEqual(["d=2", "t=8/3"]);

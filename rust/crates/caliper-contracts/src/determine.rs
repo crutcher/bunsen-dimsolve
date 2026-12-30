@@ -2348,8 +2348,8 @@ instances: {}
 
     #[test]
     fn an_equation_reads_a_variable_whatever_its_coefficient() {
-        // l2/reads: a[1] reads h, with a coefficient of 0, so no block binds
-        // w before h, nor h before w.
+        // l2/zero_coefficient_cycle: a[1] reads h, with a coefficient of 0, so
+        // no block binds w before h, nor h before w.
         let text =
             "contract: {params: {k: {domain: int}}, for_some: {h: {domain: int}, w: {domain: int}},
                      accepts: {a: [[$add, h, [$mul, k, w]], [$add, w, [$mul, 0, h], 1]]}}\ninstances: {}";

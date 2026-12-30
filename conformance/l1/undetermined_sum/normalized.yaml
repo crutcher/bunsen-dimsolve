@@ -1,0 +1,21 @@
+contract:
+  name: undetermined_sum
+  label: "Two unknowns seen only in their sum"
+  description: |
+    `b` is read from `a[0]`, and `a[1]` is `h + w`. The rule `same` says `z = h`.
+
+    The sizes give `h + w`, but never `h` and `w` apart, so no call could fix them: at L1 the contract
+    is undetermined, with `h`, `w` and `z`, which follows `h`, free. A contract like this needs
+    another dim, or a rule, that tells the two apart. At L0, which can't undo a sum, it is beyond
+    profile: L0 can't tell an unknown it can't reach from one that nothing determines.
+
+    `z` is marked public. Named in no dim, it would be internal, and an internal variable left unbound
+    needs the `latent` extension.
+  for_some:
+    b: {domain: int}
+    h: {domain: int}
+    w: {domain: int}
+    z: {domain: int, witness: public}
+  rules: {same: [$eq, z, h]}
+  accepts:
+    a: [b, [$add, h, w]]

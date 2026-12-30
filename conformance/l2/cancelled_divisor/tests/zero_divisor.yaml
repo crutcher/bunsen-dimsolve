@@ -1,0 +1,12 @@
+name: zero_divisor
+label: "Rejected: d is 0, at both divisors"
+given: {m: [1], a: [4, 2]}
+resolved:
+  shapes:
+    m: [1]
+    a: [4, 2]
+expect:
+  outcome: rejected
+  failures:
+    - {check: membership, at: "accepts.a[0].$add[2].$sub[0].$ratio[1]", value: 0}
+    - {check: membership, at: "accepts.a[0].$add[2].$sub[1].$ratio[1]", value: 0}

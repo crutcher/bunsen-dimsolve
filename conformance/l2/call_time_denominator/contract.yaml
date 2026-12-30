@@ -1,0 +1,17 @@
+name: call_time_denominator
+label: A determinant whose denominator is known only at the call
+description: |
+  `n` is read from `m[0]`. `a[0]` is `h/n + w`, and `a[1]` is `h + (n + k)·w`, with `k` a parameter.
+
+  The block's determinant is `k/n`. Its denominator, `n`, is known only at the call, but as a
+  divisor it can't be 0 there; so whether the block is singular rests on `k` alone, and is decided
+  at the instance: `zero`, with `k` = 0, is unsolvable. `n`'s check as a divisor runs at the call.
+params:
+  k: {domain: int}
+for_some:
+  n: {domain: int}
+  h: {domain: rat}
+  w: {domain: rat}
+accepts:
+  m: [n]
+  a: [[$add, [$ratio, h, n], w], [$add, h, [$mul, [$add, n, k], w]]]
