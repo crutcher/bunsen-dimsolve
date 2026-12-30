@@ -28,16 +28,16 @@ import { type CorpusCheck, checkCorpus, checkPassed, corpusCounts, type Finding,
 import { type CaseFolder, type CorpusFile, expectedResult, loadCase } from "./layout.js";
 import { formatText, formatYaml } from "./report.js";
 import { parseSelector, type Selector } from "./select.js";
-import { BASE_CASE, caseFolderFiles, corpusOf } from "./testing/folders.js";
+import { allowedPins, BASE_CASE, caseFolderFiles, corpusOf } from "./testing/folders.js";
 
 const FULL = { diagnostics: true, pruning: true, stages: true };
 const L0: Profile = { level: "L0", extensions: [] };
 const L1: Profile = { level: "L1", extensions: [] };
 const LABEL = "One variable, times a parameter";
 
-/** A corpus of the base case, `t/one`, blessed at L0 and L1, with each file in `changes` replaced or removed. */
+/** A corpus of the base case, `t/one`, blessed at its level, L1, with each file in `changes` replaced or removed. */
 function corpus(changes: Record<string, string | undefined> = {}): CorpusFile[] {
-  const files = caseFolderFiles(readYaml(BASE_CASE) as YNode, [L0, L1], { index: true });
+  const files = caseFolderFiles(readYaml(BASE_CASE) as YNode, [L1], { index: true });
   for (const [path, text] of Object.entries(changes)) {
     if (text === undefined) files.delete(path);
     else files.set(path, text);
@@ -90,7 +90,8 @@ describe("checkCorpus", () => {
       malformed: 0,
       groupsMalformed: 0,
       skipped: 0,
-      kinds: { index: 0, normalized: 0, resolved: 0, compiled: 0, outcome: 0, report: 0 },
+      levelsChecked: 0,
+      kinds: { index: 0, normalized: 0, resolved: 0, compiled: 0, level: 0, outcome: 0, report: 0 },
     });
     expect(checkPassed(c)).toBe(true);
   });
@@ -234,7 +235,7 @@ describe("checkCorpus", () => {
       "compiled compiled.yaml: profiles.L1.determination.cases[0].bindings[0].round (L1)",
     ]);
     expect(findings(check(edit("compiled.yaml", "rules: []", "rules: [r]")))).toEqual([
-      "compiled compiled.yaml: signature.rules (L0)",
+      "compiled compiled.yaml: signature.rules (L1)",
     ]);
     const refusal = "zero: {outcome: refused, check: membership, at: $values.k, value: 0}";
     const wrong = "zero: {outcome: refused, check: membership, at: $values.k, value: 1}";
@@ -244,10 +245,7 @@ describe("checkCorpus", () => {
           "compiled.yaml": baseText("compiled.yaml").replaceAll(refusal, wrong),
         }),
       ),
-    ).toEqual([
-      "report compiled.yaml: profiles.L0.instances.zero.value (L0)",
-      "report compiled.yaml: profiles.L1.instances.zero.value (L1)",
-    ]);
+    ).toEqual(["report compiled.yaml: profiles.L1.instances.zero.value (L1)"]);
   });
 
   it("reports a test's outcome, witness and shapes as outcome, and its failures as report, at its claim's place", () => {
@@ -327,8 +325,8 @@ describe("checkCorpus", () => {
         "t/one",
         "  outcome",
         "    tests/fits.yaml: expect.witness.b (at L1): expected 4, got 3",
-        "1 cases: 0 passed, 1 differ, 0 malformed; 0 groups malformed; 0 profiles skipped",
-        "differences: index 0, normalized 0, resolved 0, compiled 0, outcome 1, report 0",
+        "1 cases: 0 passed, 1 differ, 0 malformed; 0 groups malformed; 0 profiles skipped; 0 levels checked, not proven (up to L5-latent)",
+        "differences: index 0, normalized 0, resolved 0, compiled 0, level 0, outcome 1, report 0",
         "",
       ].join("\n"),
     );
@@ -338,6 +336,101 @@ describe("checkCorpus", () => {
     );
     const items = readYaml(y);
     expect(items).toMatchObject({ kind: "seq", items: [{ kind: "map" }] });
+  });
+});
+
+/** A corpus of one case, `t/<name>`, from a case document's text, blessed at `pins`, with `level` written. */
+function corpusAt(text: string, pins: readonly Profile[], level?: string): CorpusFile[] {
+  const doc = readYaml(text) as YNode;
+  const name = (/name: (\w+)/.exec(text) as RegExpExecArray)[1] as string;
+  const files = caseFolderFiles(doc, pins, { index: false, ...(level === undefined ? {} : { level }) });
+  return corpusOf("t", new Map([[name, files]]));
+}
+
+/** A product of two unknowns against one dim: undetermined wherever a profile reaches it, and solved by none. */
+const PRODUCT_CASE = `contract:
+  name: product
+  label: A product of two unknowns
+  description: Two variables, one dim.
+  for_some: {h: {domain: int, ge: 1}, w: {domain: int, ge: 1}}
+  accepts: {x: [[$mul, h, w]]}
+`;
+
+describe("checkCorpus, a case's level", () => {
+  const run = (files: CorpusFile[]) => checkCorpus(files, { implemented: IMPLEMENTED, guarantees: FULL });
+
+  it("proves a level it reaches below it, and counts no level as only checked", () => {
+    const c = run(corpus());
+    expect(findings(c)).toEqual([]);
+    expect(c.cases[0]?.level).toBe("proven");
+    expect(corpusCounts(c).levelsChecked).toBe(0);
+  });
+
+  it("reports a case solvable below its level, at each profile immediately below it", () => {
+    // The base case is solvable at L1: written at L2, and pinned there, it is solvable immediately below.
+    const c = run(corpus(edit("compiled.yaml", /level: L1\n([\s\S]*) {2}L1:/, "level: L2\n$1  L2:")));
+    expect(findings(c)).toEqual(["level compiled.yaml: level (L1)"]);
+    expect(c.cases[0]?.findings[0]).toMatchObject({
+      expected: "beyond_profile, immediately below the level, L2",
+      got: "solvable",
+    });
+    expect(c.cases[0]?.status).toBe("differ");
+    expect(checkPassed(c)).toBe(false);
+    expect(formatText(c)).toMatch(/\nt\/one\n {2}level\n {4}compiled.yaml: level \(at L1\): expected beyond_profile/);
+    expect(
+      corpusCounts(run(corpus(edit("compiled.yaml", /level: L1\n([\s\S]*) {2}L1:/, "level: L2\n$1  L2:")))).kinds.level,
+    ).toBe(1);
+  });
+
+  it("reports a level it reaches that is not pinned", () => {
+    // Pinned at L0 alone, where it is beyond profile, the form allows L2 as its level; but L2 is this
+    // implementation's to prove, so it is pinned, and the case is solvable at L1, immediately below it.
+    const c = run(corpusAt(BASE_CASE, [L0], "L2"));
+    expect(findings(c)).toEqual(["level compiled.yaml: level", "level compiled.yaml: level (L1)"]);
+    expect(c.cases[0]?.findings[0]?.expected).toBe("a pin at the level, L2, which this implementation reaches");
+  });
+
+  it("checks never at its own profile, where the case must not be solvable, and counts it as not proven", () => {
+    const product = run(corpusAt(PRODUCT_CASE, [L0]));
+    expect(findings(product)).toEqual([]);
+    expect(product.cases[0]?.level).toBe("checked");
+    expect(corpusCounts(product).levelsChecked).toBe(1);
+    expect(formatText(product)).toMatch(/; 1 levels checked, not proven \(up to L5-latent\)\n/);
+    // The base case, written as never and pinned where it isn't solvable, is solvable at this implementation's own.
+    const base = run(corpusAt(BASE_CASE, [L0], "never"));
+    expect(findings(base)).toEqual(["level compiled.yaml: level (L5-latent)"]);
+    expect(base.cases[0]?.findings[0]?.expected).toBe("a determination that isn't solvable, since the level is never");
+    expect(base.cases[0]?.level).toBe("checked");
+  });
+
+  it("checks a level beyond its own profile at its own profile, and counts it as not proven", () => {
+    const monomial = run(corpusAt(PRODUCT_CASE, [L0], "L2-monomial"));
+    expect(findings(monomial)).toEqual([]);
+    expect(monomial.cases[0]?.level).toBe("checked");
+    const base = run(corpusAt(BASE_CASE, [L0], "L1-symbolic"));
+    expect(findings(base)).toEqual(["level compiled.yaml: level (L5-latent)"]);
+  });
+
+  it("reports a malformed level as index, and proves nothing", () => {
+    const c = run(corpus(edit("compiled.yaml", "level: L1", "level: L0")));
+    expect(findings(c)).toEqual(["index compiled.yaml: profiles.L1"]);
+    expect(c.cases[0]?.level).toBeUndefined();
+    const untested = run(
+      corpus({
+        "tests/fits.yaml": undefined,
+        "tests/apart.yaml": undefined,
+        "tests/unrun.yaml": undefined,
+        "tests/index.yaml": undefined,
+      }),
+    );
+    expect(findings(untested)).toEqual(["index tests/: (folder)"]);
+  });
+
+  it("proves the level only where the selectors cover what the results share", () => {
+    const changes = edit("compiled.yaml", /level: L1\n([\s\S]*) {2}L1:/, "level: L2\n$1  L2:");
+    expect(findings(check(changes, { selectors: ["t/one:tests"] }))).toEqual([]);
+    expect(findings(check(changes, { selectors: ["t/one:compiled"] }))).toEqual(["level compiled.yaml: level (L1)"]);
+    expect(findings(check(changes, { only: ["outcome"] }))).toEqual([]);
   });
 });
 
@@ -446,22 +539,52 @@ function claimRejected(at: string | undefined) {
   };
 }
 
+/** Whether a call can run where a result is: its determination is solvable, and it has no instance, or one instantiated. */
+function callRuns(r: ResultMap): boolean {
+  if ((r.determination as ResultMap | undefined)?.outcome !== "solvable") return false;
+  const instances = Object.values((r.instances ?? {}) as ResultMap);
+  return instances.length === 0 || instances.some((i) => (i as ResultMap).outcome === "instantiated");
+}
+
 describe("a case's folder", () => {
   it("assembles back to its single document and its results, and passes the corpus's check", async () => {
-    const seen = { invalid: 0, valid: 0, run: 0, notRun: 0, except: 0, index: 0, ordered: 0, altered: 0 };
+    const seen = {
+      invalid: 0,
+      valid: 0,
+      run: 0,
+      notRun: 0,
+      except: 0,
+      index: 0,
+      ordered: 0,
+      altered: 0,
+      untested: 0,
+      checked: 0,
+      proven: 0,
+    };
     await fc.assert(
-      fc.property(arbFolderCase, ({ doc, profiles, index, testLabel, claim }) => {
+      fc.property(arbFolderCase, ({ doc, profiles: candidates, index, testLabel, claim }) => {
+        // The pins the corpus allows of the candidates: the level, and above it only where the result changes.
+        const profiles = allowedPins(doc, candidates);
         // Sometimes, a claim at the last profile that differs from what this implementation gives.
         const alter = claimRejected(claim ? profileLabel(profiles[profiles.length - 1] as Profile) : undefined);
         const files = caseFolderFiles(doc, profiles, { index, testLabel, alter });
         const folder: CaseFolder = { groups: ["t"], name: "generated", id: "t/generated", files };
         const l = loadCase(folder);
+        // A case with no test where a call can run at a pin breaks the form: a test is needed there.
+        const read = readCaseNode(doc);
+        const callable = profiles.find((p) => callRuns(runRead(read, p)));
+        const tested = doc.kind === "map" && doc.entries.some((e) => e.text === "invocations");
+        if (!tested && callable !== undefined) {
+          const expected = `a test, since a call can run at ${profileLabel(callable)}`;
+          expect(l.issues).toEqual([{ file: "tests/", place: "(folder)", expected, got: "none" }]);
+          seen.untested++;
+          return;
+        }
         expect(l.issues).toEqual([]);
         const c = l.loaded;
         if (c === undefined) throw new Error("malformed");
         expect(c.document).toEqual(doc);
 
-        const read = readCaseNode(doc);
         const pinned = c.compiled.outcome === "invalid" ? [undefined] : c.compiled.profiles;
         for (const p of pinned) {
           const profile = p?.profile ?? IMPLEMENTED;
@@ -492,11 +615,18 @@ describe("a case's folder", () => {
           seen.altered++;
         }
         expect(corpusCounts(check).malformed + corpusCounts(check).groupsMalformed).toBe(0);
+        // A valid case's level is proven below it, or checked at this implementation's own profile.
+        const level = check.cases[0]?.level;
+        expect(level === undefined).toBe(c.compiled.outcome === "invalid");
+        if (level !== undefined) seen[level]++;
       }),
       { numRuns: 200 },
     );
-    // Valid cases and invalid ones; tests that run, and tests that don't; a claim in an except; tests ordered by an
-    // index and by name; and a claim this implementation doesn't give, found.
-    for (const [k, n] of Object.entries(seen)) expect(n, `${k}: ${JSON.stringify(seen)}`).toBeGreaterThan(0);
+    // Valid cases and invalid ones; tests that run, and tests that don't; tests ordered by an index and by name; a
+    // claim this implementation doesn't give, found; a case with no test where one is needed; and levels proven and
+    // checked. A claim in an except needs two pins whose results differ, both above the level, which the generated
+    // cases seldom give: the unit tests above take that path.
+    const { except: _, ...covered } = seen;
+    for (const [k, n] of Object.entries(covered)) expect(n, `${k}: ${JSON.stringify(seen)}`).toBeGreaterThan(0);
   }, 60_000);
 });

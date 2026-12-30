@@ -16,12 +16,11 @@ import {
 } from "./layout.js";
 import { BASE_CASE, caseFolderFiles, flowText, indexText } from "./testing/folders.js";
 
-const L0: Profile = { level: "L0", extensions: [] };
 const L1: Profile = { level: "L1", extensions: [] };
 
-/** The base case's folder, blessed at L0 and L1, with a tests/index.yaml. */
+/** The base case's folder, blessed at its level, L1, with a tests/index.yaml. */
 function base(): Map<string, string> {
-  return caseFolderFiles(readYaml(BASE_CASE) as YNode, [L0, L1], { index: true });
+  return caseFolderFiles(readYaml(BASE_CASE) as YNode, [L1], { index: true });
 }
 
 function folder(files: ReadonlyMap<string, string>, name = "one"): CaseFolder {
@@ -255,16 +254,15 @@ describe("loadCase", () => {
       ["apart", true, true],
       ["unrun", false, true],
     ]);
-    expect(loaded?.compiled.profiles.map((p) => p.label)).toEqual(["L0", "L1"]);
+    expect(loaded?.compiled.profiles.map((p) => p.label)).toEqual(["L1"]);
+    expect(loaded?.compiled.level).toEqual({ kind: "profile", label: "L1", profile: L1 });
     expect(loaded?.readProblems).toBeUndefined();
   });
 
   it("assembles each pinned profile's result, with each test's claim, or not_run", () => {
     const c = loadCase(folder(base())).loaded;
     if (c === undefined) throw new Error("malformed");
-    const [l0, l1] = c.compiled.profiles;
-    expect(expectedResult(c, l0, L0).result.invocations).toBeUndefined();
-    const r = expectedResult(c, l1, L1);
+    const r = expectedResult(c, c.compiled.profiles[0], L1);
     expect(Object.keys(r.result)).toEqual([
       "profile",
       "outcome",
@@ -287,7 +285,7 @@ describe("loadCase", () => {
       folder(changed(edit("tests/fits.yaml", /\nexpect:/, "\nexcept: {L1: {outcome: rejected}}\nexpect:"))),
     ).loaded;
     if (c === undefined) throw new Error("malformed");
-    const r = expectedResult(c, c.compiled.profiles[1], L1);
+    const r = expectedResult(c, c.compiled.profiles[0], L1);
     expect(r.result.invocations).toMatchObject({ fits: { outcome: "rejected" } });
     expect(r.claims.get("fits")).toEqual({ place: "except.L1" });
   });
@@ -434,10 +432,133 @@ describe("loadCase", () => {
     expect(c(compiled.replace("  L1:", "  L1-latent-monomial:"))).toEqual([
       "compiled.yaml: profiles.L1-latent-monomial",
     ]);
-    const swapped = compiled.replace("  L0:", "  LX:").replace("  L1:", "  L0:").replace("  LX:", "  L1:");
-    expect(c(swapped)).toEqual(["compiled.yaml: profiles.L0"]);
+    const before = compiled.replace("  L1:", `  L2: ${OTHER_ENTRY}\n  L1:`);
+    expect(c(before)).toEqual(["compiled.yaml: profiles.L1"]);
     expect(c(compiled.replace("    template:", "    colour: red\n    template:"))).toEqual([
-      "compiled.yaml: profiles.L0.colour",
+      "compiled.yaml: profiles.L1.colour",
     ]);
+  });
+});
+
+/** A pin's entry, in flow style, unlike any the base case's determination gives. */
+const OTHER_ENTRY = "{determination: {outcome: solvable}, template: {implied: [], call: []}}";
+
+/** A beyond_profile pin's entry, with what it needs. */
+const beyond = (needs: string) =>
+  `{determination: {outcome: beyond_profile, needs: {level: ${needs}, extensions: []}, at: "accepts.x[0]"}, template: {implied: [], call: []}, instances: {base: {outcome: instantiated}, zero: {outcome: refused, check: membership, at: $values.k, value: 0}}}`;
+
+describe("loadCase, a case's level", () => {
+  const compiled = () => base().get("compiled.yaml") as string;
+  /** The base case, less the tests that run, for a case pinned where none runs: only unrun, of the refused instance. */
+  const untested = { "tests/fits.yaml": undefined, "tests/apart.yaml": undefined, "tests/index.yaml": undefined };
+  const c = (text: string, more: Record<string, string | undefined> = {}) =>
+    issuesOf({ "compiled.yaml": text, ...more }).map((i) => `${i.file}: ${i.place}: ${i.expected}`);
+
+  it("requires a valid case's level, first, a profile's label or never, and an invalid case's none", () => {
+    expect(compiled()).toMatch(/^level: L1\noutcome: valid\n/);
+    expect(c(compiled().replace("level: L1\n", ""))).toEqual(["compiled.yaml: level: level, since the case is valid"]);
+    expect(c(compiled().replace("level: L1\n", "level: L9\n"))).toEqual([
+      "compiled.yaml: level: a profile's label, or never",
+    ]);
+    expect(c(compiled().replace("level: L1\n", "level: [L1]\n"))).toEqual([
+      "compiled.yaml: level: a profile's label, or never",
+    ]);
+    expect(c(compiled().replace("level: L1\noutcome: valid\n", "outcome: valid\nlevel: L1\n"))).toEqual([
+      "compiled.yaml: level: level, first",
+    ]);
+    const invalid = "level: L1\noutcome: invalid\nproblems:\n  - {at: for_some.b, code: never_holds}\n";
+    const resolved = "outcome: invalid\nproblems:\n  - {at: for_some.b, code: never_holds}\n";
+    const untested = {
+      "resolved.yaml": resolved,
+      "tests/fits.yaml": undefined,
+      "tests/apart.yaml": undefined,
+      "tests/unrun.yaml": undefined,
+      "tests/index.yaml": undefined,
+    };
+    expect(c(invalid, untested)).toEqual(["compiled.yaml: level: no level, since the case is invalid"]);
+    expect(c(invalid.replace("level: L1\n", ""), untested)).toEqual([]);
+  });
+
+  it("refuses a pin below the level", () => {
+    const below = compiled().replace("profiles:\n", `profiles:\n  L0: ${beyond("L1")}\n`);
+    expect(c(below)).toEqual(["compiled.yaml: profiles.L0: a pin at or above the case's level, L1"]);
+    // A level that is neither below a pin nor above it, pinned: L2-latent is not below L3.
+    const apart = compiled()
+      .replace("level: L1", "level: L2-latent")
+      .replace("  L1:", "  L2-latent:")
+      .concat(`  L3: ${OTHER_ENTRY}\n`);
+    expect(c(apart)).toContain("compiled.yaml: profiles.L3: a pin at or above the case's level, L2-latent");
+  });
+
+  it("requires the determination at the level to be solvable", () => {
+    const text = compiled()
+      .replace("level: L1", "level: L0")
+      .replace(/ {2}L1:[\s\S]*/, `  L0: ${beyond("L1")}\n`);
+    expect(c(text, untested)).toContain(
+      "compiled.yaml: profiles.L0.determination.outcome: solvable, at the case's level",
+    );
+  });
+
+  it("refuses, where the level is not pinned, a pin above it, a solvable pin, and no pin at all", () => {
+    // L0 is not pinned, and L1, above it, is.
+    expect(c(compiled().replace("level: L1", "level: L0"))).toEqual([
+      "compiled.yaml: profiles.L1: no pin above the case's level, L0, since it is not pinned there",
+    ]);
+    // never, pinned where the case is solvable.
+    expect(c(compiled().replace("level: L1", "level: never"))).toEqual([
+      "compiled.yaml: profiles.L1.determination.outcome: a determination that isn't solvable, below the case's level, never",
+    ]);
+    // A level beyond every pin, pinned at none.
+    const none = compiled()
+      .replace("level: L1", "level: L5-monomial")
+      .replace(/profiles:[\s\S]*/, "profiles: {}\n");
+    expect(c(none)).toEqual([
+      "compiled.yaml: profiles: a pin below the case's level, L5-monomial, since it is not pinned there",
+    ]);
+    // A level no implementation reaches, pinned where the profiles below get to.
+    const unpinned = compiled()
+      .replace("level: L1", "level: L5-monomial")
+      .replace(/ {2}L1:[\s\S]*/, `  L0: ${beyond("L1")}\n`);
+    expect(c(unpinned, untested)).toEqual([]);
+  });
+
+  it("refuses a pin whose result is the same as a pin's below it, a needs or an at alone no change", () => {
+    const same = compiled().replace(/\n {2}L1:([\s\S]*)/, (_, rest: string) => `\n  L1:${rest}  L2:${rest}`);
+    expect(c(same)).toEqual(["compiled.yaml: profiles.L2: a result that changes from L1's, a pin below it"]);
+    // Neither L2-latent nor L3 is below the other, so the two may agree.
+    expect(c(`${compiled()}  L2-latent: ${OTHER_ENTRY}\n  L3: ${OTHER_ENTRY}\n`)).toEqual([]);
+    const needs = compiled()
+      .replace("level: L1", "level: never")
+      .replace(/ {2}L1:[\s\S]*/, `  L0: ${beyond("L1")}\n  L1: ${beyond("L2")}\n`);
+    expect(c(needs, untested)).toEqual(["compiled.yaml: profiles.L1: a result that changes from L0's, a pin below it"]);
+    expect(
+      c(
+        needs
+          .replace("L2, extensions", "L1, extensions")
+          .replace(
+            /(L1: .*)\{base: \{outcome: instantiated\}/,
+            "$1{base: {outcome: refused, check: rule, at: rules.r}",
+          ),
+        untested,
+      ),
+    ).toEqual([]);
+  });
+
+  it("requires a test where a call can run at a pin", () => {
+    const noTests = {
+      "tests/fits.yaml": undefined,
+      "tests/apart.yaml": undefined,
+      "tests/unrun.yaml": undefined,
+      "tests/index.yaml": undefined,
+    };
+    expect(issuesOf(noTests)).toEqual([
+      { file: "tests/", place: "(folder)", expected: "a test, since a call can run at L1", got: "none" },
+    ]);
+    // No call can run where the one instance with a result is refused.
+    const refused = compiled().replace(
+      "base: {outcome: instantiated}",
+      "base: {outcome: refused, check: rule, at: rules.r}",
+    );
+    expect(issuesOf({ ...noTests, "compiled.yaml": refused })).toEqual([]);
   });
 });

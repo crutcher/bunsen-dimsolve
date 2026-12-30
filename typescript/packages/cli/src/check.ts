@@ -10,6 +10,7 @@
  * | `normalized` | `normalized.yaml`, read's output; only under `stages` |
  * | `resolved` | `resolved.yaml`, or a test's `resolved`, resolve's output; only under `stages` |
  * | `compiled` | `compiled.yaml`: the outcome, the signature, each profile's determination, template and instances |
+ * | `level` | the case's level, as this implementation proves it: a determination immediately below it that isn't `beyond_profile`, one at this implementation's profile that is `solvable`, or a level it reaches unpinned |
  * | `outcome` | a test's outcome, and an accepted test's witness and shapes |
  * | `report` | a report, wherever it is; only under `diagnostics`, as compare.ts in the core skips it otherwise |
  *
@@ -21,6 +22,13 @@
  *
  * **Skips are explicit:** a pinned profile beyond this implementation's is skipped, with the reason, and counted.
  *
+ * **Each level it reaches is proven** (spec/format.md, A case's level, Proof): where a valid case's level is a profile
+ * within this implementation's, the level is pinned, and the case is determined at each profile immediately below it,
+ * where it must be `beyond_profile`; the pin at the level is compared as any pin is. Otherwise, where the level is
+ * `never` or beyond this implementation's profile, the case is determined at this implementation's own profile, where
+ * it must not be `solvable`, and the level is counted as checked up to that profile, not proven. The level's form, and
+ * the pins' agreement with it, are the corpus's own (layout.ts).
+ *
  * @module
  */
 import {
@@ -29,6 +37,7 @@ import {
   DEFAULT_TARGET,
   type Difference,
   type Guarantees,
+  immediatelyBelow,
   invalidResult,
   LoadError,
   loadSystem,
@@ -48,6 +57,7 @@ import {
   yamlToData,
 } from "@caliper-contracts/core";
 import {
+  type CaseLevel,
   type CorpusCase,
   type CorpusFile,
   checkGroup,
@@ -65,7 +75,7 @@ import {
 import { coversAnyTest, coversProfile, coversTest, type Selection, type Selector, selectionFor } from "./select.js";
 
 /** The kinds of difference, in the order a report gives them. */
-export const KINDS = ["index", "normalized", "resolved", "compiled", "outcome", "report"] as const;
+export const KINDS = ["index", "normalized", "resolved", "compiled", "level", "outcome", "report"] as const;
 
 /** A kind of difference. */
 export type Kind = (typeof KINDS)[number];
@@ -109,6 +119,12 @@ export interface Skip {
   readonly reason: string;
 }
 
+/**
+ * How a case's level was settled (spec/format.md, A case's level, Proof): `proven`, below a level this implementation
+ * reaches; or `checked`, at this implementation's own profile, for a level that is `never` or beyond it.
+ */
+export type LevelProof = "proven" | "checked";
+
 /** What became of one case. */
 export interface CaseCheck {
   /** The case's id, its path: `levels/l0/rounds`. */
@@ -119,6 +135,8 @@ export interface CaseCheck {
   readonly findings: readonly Finding[];
   /** The pinned profiles skipped. */
   readonly skipped: readonly Skip[];
+  /** How its level was settled: `undefined` where it wasn't, for a malformed or invalid case, or one not selected. */
+  readonly level: LevelProof | undefined;
 }
 
 /** What became of a group's form: its name, its depth, and its `index.yaml`. */
@@ -348,8 +366,55 @@ function checkStages(
   }
 }
 
-/** Checks one case, its folder's form already checked: its findings, and the profiles skipped. */
-function checkCase(c: CorpusCase, sel: Selection, o: Required<Omit<CheckOptions, "only" | "selectors">>) {
+/** A result's determination's outcome, or `none` where it has none. */
+function determinationOutcome(r: ResultMap): string {
+  const outcome = (r.determination as ResultMap | undefined)?.outcome;
+  return typeof outcome === "string" ? outcome : "none";
+}
+
+/**
+ * Proves a valid case's level as far as `implemented` reaches (spec/format.md, A case's level, Proof), with each
+ * failure a finding of kind `level`: `proven` for a level within `implemented`, which must be pinned, and below which,
+ * at each profile immediately below it, the case must be `beyond_profile`; `checked` for a level that is `never` or
+ * beyond `implemented`, where the case must not be `solvable` at `implemented` itself.
+ */
+function proveLevel(
+  c: CorpusCase,
+  level: CaseLevel,
+  run: (p: Profile) => ResultMap,
+  implemented: Profile,
+  findings: Finding[],
+): LevelProof {
+  const file = "compiled.yaml";
+  if (level.kind === "profile" && withinProfile(level.profile, implemented)) {
+    if (!c.compiled.profiles.some((p) => p.label === level.label)) {
+      const expected = `a pin at the level, ${level.label}, which this implementation reaches`;
+      findings.push({ kind: "level", file, place: "level", expected, got: "none" });
+    }
+    for (const below of immediatelyBelow(level.profile)) {
+      const got = determinationOutcome(run(below));
+      if (got !== "beyond_profile") {
+        const expected = `beyond_profile, immediately below the level, ${level.label}`;
+        findings.push({ kind: "level", file, place: "level", profile: profileLabel(below), expected, got });
+      }
+    }
+    return "proven";
+  }
+  const got = determinationOutcome(run(implemented));
+  if (got === "solvable") {
+    const label = level.kind === "never" ? "never" : level.label;
+    const expected = `a determination that isn't solvable, since the level is ${label}`;
+    findings.push({ kind: "level", file, place: "level", profile: profileLabel(implemented), expected, got });
+  }
+  return "checked";
+}
+
+/** Checks one case, its folder's form already checked: its findings, the profiles skipped, and its level's proof. */
+function checkCase(
+  c: CorpusCase,
+  sel: Selection,
+  o: Required<Omit<CheckOptions, "only" | "selectors">>,
+): { findings: Finding[]; skipped: Skip[]; level: LevelProof | undefined } {
   const findings: Finding[] = [];
   const skipped: Skip[] = [];
   const g = o.guarantees;
@@ -359,7 +424,7 @@ function checkCase(c: CorpusCase, sel: Selection, o: Required<Omit<CheckOptions,
     const read = readCaseNode(c.document);
     run = (p) => runRead(read, p, o.target);
   }
-  if (run === undefined) return { findings, skipped };
+  if (run === undefined) return { findings, skipped, level: undefined };
   const runAt = run;
 
   const compare = (profile: Profile, label: string | undefined, keep: (d: Difference) => boolean) => {
@@ -374,7 +439,7 @@ function checkCase(c: CorpusCase, sel: Selection, o: Required<Omit<CheckOptions,
   // An invalid case is pinned at no profile: its result is the same at every profile, compared at this one's.
   if (c.compiled.outcome === "invalid") {
     if (sel.shared) compare(o.implemented, undefined, () => true);
-    return { findings, skipped };
+    return { findings, skipped, level: undefined };
   }
   let sharedDone = !sel.shared;
   for (const p of c.compiled.profiles) {
@@ -396,7 +461,12 @@ function checkCase(c: CorpusCase, sel: Selection, o: Required<Omit<CheckOptions,
   }
   // What the results share, where no pinned profile ran: compared at this implementation's own.
   if (!sharedDone) compare(o.implemented, undefined, shared);
-  return { findings, skipped };
+  // The level, from the same results: proven as far as this implementation reaches, or checked at its own profile.
+  const level =
+    sel.shared && c.compiled.level !== undefined
+      ? proveLevel(c, c.compiled.level, runAt, o.implemented, findings)
+      : undefined;
+  return { findings, skipped, level };
 }
 
 /** Whether `path` is `groups` or one of its outer groups. */
@@ -442,11 +512,13 @@ export function checkCorpus(files: readonly CorpusFile[], options: CheckOptions)
   const cases: CaseCheck[] = selected.map(({ folder, sel }) => {
     const l = loadCase(folder);
     if (l.loaded === undefined) {
-      return { id: folder.id, status: "malformed", findings: l.issues.map(issueFinding).filter(shown), skipped: [] };
+      const findings = l.issues.map(issueFinding).filter(shown);
+      return { id: folder.id, status: "malformed", findings, skipped: [], level: undefined };
     }
     const r = checkCase(l.loaded, sel, o);
     const findings = r.findings.filter(shown);
-    return { id: folder.id, status: findings.length > 0 ? "differ" : "passed", findings, skipped: r.skipped };
+    const status = findings.length > 0 ? "differ" : "passed";
+    return { id: folder.id, status, findings, skipped: r.skipped, level: r.level };
   });
   const unmatched = selectors.filter((s) => !matched.has(s.text)).map((s) => s.text);
   return { ...o, kinds, groups, cases, unmatched };
@@ -466,16 +538,19 @@ export interface CorpusCounts {
   readonly groupsMalformed: number;
   /** The pinned profiles skipped. */
   readonly skipped: number;
+  /** The levels checked at this implementation's profile, `never` or beyond it, and so not proven. */
+  readonly levelsChecked: number;
   /** The findings of each kind. */
   readonly kinds: Readonly<Record<Kind, number>>;
 }
 
 /**
- * A check's counts: of cases by status, of malformed groups, of profiles skipped, and of findings by kind.
+ * A check's counts: of cases by status, of malformed groups, of profiles skipped, of levels checked but not proven,
+ * and of findings by kind.
  *
  * @example
  * ```ts
- * corpusCounts(check).kinds; // { index: 0, normalized: 0, resolved: 0, compiled: 1, outcome: 1, report: 0 }
+ * corpusCounts(check).kinds; // { index: 0, normalized: 0, resolved: 0, compiled: 1, level: 0, outcome: 1, report: 0 }
  * ```
  */
 export function corpusCounts(c: CorpusCheck): CorpusCounts {
@@ -489,6 +564,7 @@ export function corpusCounts(c: CorpusCheck): CorpusCounts {
     malformed: status("malformed"),
     groupsMalformed: c.groups.filter((g) => g.malformed).length,
     skipped: c.cases.reduce((n, x) => n + x.skipped.length, 0),
+    levelsChecked: c.cases.filter((x) => x.level === "checked").length,
     kinds,
   };
 }
