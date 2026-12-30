@@ -3,9 +3,9 @@ resolver = "2"
 
 members = [
     # The core library: pure Rust, and builds for wasm.
-    "crates/dimsolve",
+    "crates/caliper-contracts",
     # The command line: `run` and the conformance runner.
-    "crates/dimsolve-cli",
+    "crates/caliper-contracts-cli",
 ]
 
 [workspace.package]
@@ -31,7 +31,7 @@ overflow-checks = true
 debug-assertions = true
 
 [workspace.dependencies]
-dimsolve = { path = "crates/dimsolve" }
+caliper-contracts = { path = "crates/caliper-contracts" }
 num-bigint = "0.4.6"
 num-integer = "0.1.46"
 num-rational = "0.4.2"

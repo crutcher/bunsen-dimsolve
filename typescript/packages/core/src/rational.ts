@@ -1,5 +1,5 @@
 /**
- * Exact rationals on `bigint`: dimsolve's only value domain (spec/format.md, Numbers).
+ * Exact rationals on `bigint`: the only value domain of caliper-contracts (spec/format.md, Numbers).
  *
  * A {@link Rat} is always reduced, with a positive denominator, so two equal values have the same fields. The
  * invariant is kept by the one private constructor: every value is made by {@link Rat.of}, which reduces. There

@@ -4,7 +4,7 @@ Instructions for coding agents (and people) working in this repository.
 
 ## What this is
 
-`dimsolve` is a research prototype of the satisfier for the dimension expressions in
+`caliper-contracts` is a research prototype of the satisfier for the dimension expressions in
 [bunsen](https://github.com/zspacelabs/bunsen)'s shape contracts (`bunsen::contracts`), and in the flow
 description language, [fdl](https://github.com/zspacelabs/bunsen-fdl-dev). Given a contract's `for_some`
 variables, `such_that` definitions and per-dimension expressions, and a set of observed values, it produces the
@@ -47,9 +47,9 @@ settle on one implementation for bunsen. So:
 |----|----|----|
 | `spec/` | The language-neutral specification: semantics, levels, solver obligations, diagnostics | [`spec/levels.md`](spec/levels.md), [`spec/format.md`](spec/format.md) (the conformance case and result format), [`spec/stages.md`](spec/stages.md) (processing stages) |
 | `conformance/` | Shared cases, each next to its expected results, read by every implementation's runner ([`conformance/README.md`](conformance/README.md)) | started |
-| `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/dimsolve` (the core: pure Rust, builds for wasm) and `crates/dimsolve-cli` (the `dimsolve` binary and the conformance runner) | started: `L5` with `latent`, guarantees `diagnostics`, `pruning`; strategies `reference`, `factored`, `fast-reject` |
+| `rust/` | Rust trial implementation, built from the spec's text alone ([#87](https://github.com/crutcher/bunsen-dimsolve/issues/87)): a cargo workspace, `crates/caliper-contracts` (the core: pure Rust, builds for wasm) and `crates/caliper-contracts-cli` (the `caliper` binary and the conformance runner) | started: `L5` with `latent`, guarantees `diagnostics`, `pruning`; strategies `reference`, `factored`, `fast-reject` |
 | `haskell/` | The Haskell **reference** implementation: a cabal project ([#17](https://github.com/crutcher/bunsen-dimsolve/issues/17)) | started |
-| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@dimsolve/core` (pure, no Node APIs) and `@dimsolve/cli` | started: `L5`, `latent`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
+| `typescript/` | TypeScript trial implementation, built from the spec's text alone ([#88](https://github.com/crutcher/bunsen-dimsolve/issues/88)): a pnpm workspace, `@caliper-contracts/core` (pure, no Node APIs) and `@caliper-contracts/cli` | started: `L5`, `latent`, guarantees `diagnostics`, `pruning`, `stages`; strategies `reference`, `factored`, `fast-reject` |
 | `docs/` | The documentation site, for authors of contracts: VitePress pages whose examples are the corpus's `docs/` cases | started: the index, and Writing Contracts |
 
 Each tree is created in its own pull request. That PR adds the tree's check commands to [Checks](#checks) below.
@@ -125,8 +125,8 @@ These are defaults until the first PR for each tree settles them. That PR update
   toolchain, edition 2024; workspace lints deny warnings and warn on missing docs. Values are `Rat`, a reduced
   `num-rational` bignum, never floats. YAML is read from `saphyr-parser`'s events, with the YAML 1.2 core schema,
   the tags, the integer limit and duplicate keys applied by our own code; never a serde-based YAML reader. Laws are
-  `proptest` properties; every public item with behaviour has a doctest; `crates/dimsolve-cli/tests/corpus.rs` runs
-  the corpus.
+  `proptest` properties; every public item with behaviour has a doctest;
+  `crates/caliper-contracts-cli/tests/corpus.rs` runs the corpus.
 - **TypeScript.** Follow bunsen-fdl-dev's TypeScript setup: a pnpm workspace, strict `tsc`, Biome for lint and
   format, and vitest. pnpm is pinned by `packageManager` (`pnpm@12.30.1`), with Node ≥ 22.12 (`.node-version`).
   `tsc` is strict, with `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and `erasableSyntaxOnly` (no enums
@@ -159,7 +159,7 @@ Every change passes its tree's checks locally and in CI. Each tree's first PR ad
 ```sh
 cabal build all --enable-tests --ghc-options=-Werror
 cabal test all --test-show-details=direct
-cabal run dimsolve -- conformance ../conformance
+cabal run caliper -- conformance ../conformance
 cabal haddock --haddock-all
 fourmolu --mode check app src test
 ```
@@ -170,9 +170,9 @@ fourmolu --mode check app src test
 cargo +nightly fmt --check
 cargo clippy --workspace --all-targets --all-features
 cargo test --workspace
-cargo run --bin dimsolve -- conformance ../conformance
+cargo run --bin caliper -- conformance ../conformance
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --workspace
-cargo build -p dimsolve --target wasm32-unknown-unknown
+cargo build -p caliper-contracts --target wasm32-unknown-unknown
 ```
 
 **TypeScript**, from `typescript/` (CI: `.github/workflows/typescript.yml`):
@@ -182,7 +182,7 @@ pnpm install --frozen-lockfile
 pnpm check        # biome check
 pnpm typecheck    # tsc, strict
 pnpm test         # vitest run, the conformance corpus included
-pnpm conformance  # build, then dimsolve conformance ../conformance
+pnpm conformance  # build, then caliper conformance ../conformance
 ```
 
 **Docs**, from `docs/` (CI: `.github/workflows/docs.yml`):

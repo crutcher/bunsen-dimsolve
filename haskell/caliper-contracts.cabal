@@ -1,0 +1,150 @@
+cabal-version:   3.0
+name:            caliper-contracts
+version:         0.1.0.0
+synopsis:        Reference implementation of caliper-contracts, the dimension-expression solver
+description:
+  The Haskell reference implementation of the specification in @spec/@: a plain
+  transcription of it, favouring obvious correctness over speed. See
+  "Caliper" for the module map.
+
+license:         MIT
+author:          Crutcher Dunnavant
+maintainer:      Crutcher Dunnavant
+category:        Math
+build-type:      Simple
+tested-with:     GHC ==9.4.8
+extra-doc-files: README.md
+
+common language
+  default-language:   GHC2021
+  default-extensions:
+    DerivingStrategies
+    LambdaCase
+    OverloadedStrings
+
+  ghc-options:
+    -Wall -Wcompat -Widentities -Wincomplete-record-updates
+    -Wincomplete-uni-patterns -Wmissing-deriving-strategies
+    -Wredundant-constraints -Wunused-packages
+
+library
+  import:          language
+  hs-source-dirs:  src
+  exposed-modules:
+    Caliper
+    Caliper.Algebra
+    Caliper.Compare
+    Caliper.Conformance
+    Caliper.Corpus
+    Caliper.Corpus.Index
+    Caliper.Corpus.Select
+    Caliper.Corpus.Splice
+    Caliper.Diagnostic
+    Caliper.Eval
+    Caliper.Expr
+    Caliper.Factored
+    Caliper.Instantiate
+    Caliper.Membership
+    Caliper.Number
+    Caliper.Operand
+    Caliper.Out
+    Caliper.Path
+    Caliper.Plan
+    Caliper.Profile
+    Caliper.Resolve
+    Caliper.Result
+    Caliper.Run
+    Caliper.Semigroup
+    Caliper.Signature
+    Caliper.Stages
+    Caliper.Strategy
+    Caliper.Syntax
+    Caliper.System
+    Caliper.Template
+    Caliper.Yaml
+
+  build-depends:
+    , base          >=4.17  && <5
+    , bytestring    >=0.11  && <0.13
+    , conduit       >=1.3   && <1.4
+    , containers    >=0.6   && <0.8
+    , directory     >=1.3   && <1.4
+    , filepath      >=1.4   && <1.6
+    , libyaml       >=0.1.4 && <0.2
+    , text          >=2.0   && <2.2
+    , transformers  >=0.5   && <0.7
+
+executable caliper
+  import:         language
+  hs-source-dirs: app
+  main-is:        Main.hs
+  build-depends:
+    , base
+    , bytestring
+    , caliper-contracts
+    , directory
+    , filepath
+    , text
+
+test-suite spec
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Main.hs
+  other-modules:
+    Caliper.AlgebraSpec
+    Caliper.CompareSpec
+    Caliper.ConformanceSpec
+    Caliper.Corpus.IndexSpec
+    Caliper.Corpus.SelectSpec
+    Caliper.Corpus.SpliceSpec
+    Caliper.CorpusSpec
+    Caliper.DiagnosticSpec
+    Caliper.EvalSpec
+    Caliper.ExprSpec
+    Caliper.FactoredSpec
+    Caliper.InstantiateSpec
+    Caliper.MembershipSpec
+    Caliper.NumberSpec
+    Caliper.OperandSpec
+    Caliper.PathSpec
+    Caliper.PlanSpec
+    Caliper.ProfileSpec
+    Caliper.ResolveSpec
+    Caliper.ResultSpec
+    Caliper.RunSpec
+    Caliper.SemigroupSpec
+    Caliper.SignatureSpec
+    Caliper.StagesSpec
+    Caliper.StrategySpec
+    Caliper.SyntaxSpec
+    Caliper.SystemSpec
+    Caliper.TemplateSpec
+    Caliper.Testing.Corpus
+    Caliper.YamlSpec
+
+  ghc-options:    -threaded -rtsopts -with-rtsopts=-N
+  build-depends:
+    , base
+    , containers
+    , caliper-contracts
+    , bytestring
+    , filepath
+    , tasty             >=1.4  && <1.6
+    , tasty-hunit       >=0.10 && <0.11
+    , tasty-quickcheck  >=0.10 && <0.12
+    , text
+
+test-suite doctests
+  import:         language
+  type:           exitcode-stdio-1.0
+  hs-source-dirs: test
+  main-is:        Doctests.hs
+
+  -- The suite reads the library through cabal, without importing it; the
+  -- dependency makes cabal build the library first.
+  ghc-options:    -threaded -Wno-unused-packages
+  build-depends:
+    , base
+    , caliper-contracts
+    , doctest-parallel  >=0.3 && <0.5

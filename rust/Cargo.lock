@@ -70,6 +70,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
+name = "caliper-contracts"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-rational",
+ "num-traits",
+ "proptest",
+ "saphyr-parser",
+]
+
+[[package]]
+name = "caliper-contracts-cli"
+version = "0.1.0"
+dependencies = [
+ "caliper-contracts",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -105,25 +124,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "792875f53bfca91efff5671af88fdc4e2522c9f2252002f23045316c3aaaba4f"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "dimsolve"
-version = "0.1.0"
-dependencies = [
- "num-bigint",
- "num-integer",
- "num-rational",
- "num-traits",
- "proptest",
- "saphyr-parser",
-]
-
-[[package]]
-name = "dimsolve-cli"
-version = "0.1.0"
-dependencies = [
- "dimsolve",
 ]
 
 [[package]]

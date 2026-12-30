@@ -1,11 +1,11 @@
 {
-  "name": "@dimsolve/cli",
+  "name": "@caliper-contracts/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "The dimsolve command line: run a case, or run the conformance corpus.",
+  "description": "The caliper command line: run a case, or run the conformance corpus.",
   "type": "module",
   "bin": {
-    "dimsolve": "./dist/main.js"
+    "caliper": "./dist/main.js"
   },
   "files": [
     "dist"
@@ -14,6 +14,6 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@dimsolve/core": "workspace:*"
+    "@caliper-contracts/core": "workspace:*"
   }
 }

@@ -1,13 +1,13 @@
-# bunsen-dimsolve
+# caliper-contracts
 
 A research prototype of the solver for **dimension expressions**: the shape contracts of
 [bunsen](https://github.com/zspacelabs/bunsen) (`bunsen::contracts`), and the flow description language,
 [fdl](https://github.com/zspacelabs/bunsen-fdl-dev).
 
 A contract says which shapes an operation accepts and which it yields. It names its variables (`for_some`) and
-writes each dimension as an expression over them. Given the shapes a caller passes, dimsolve finds the variables'
-values (the **witness**) and evaluates the yielded shapes. If no values work, it **rejects** the call, and names
-the constraint that failed.
+writes each dimension as an expression over them. Given the shapes a caller passes, caliper-contracts finds the
+variables' values (the **witness**) and evaluates the yielded shapes. If no values work, it **rejects** the call, and
+names the constraint that failed.
 
 The documentation, with a guide to writing contracts and live examples, is at
 [zspacelabs.ai/bunsen-dimsolve](https://zspacelabs.ai/bunsen-dimsolve/).
@@ -63,7 +63,7 @@ holds exactly; a value past that is reported where it arises.
 
 **Latent variables**, an optional extension, are variables whose values a contract never reveals, only that
 some exist. For example, a token count `($mul gh gw)` from a grid of `gh` by `gw` groups: a call passes the count,
-and dimsolve checks that some `gh` and `gw` give it, without choosing them. This covers products of latent
+and caliper-contracts checks that some `gh` and `gw` give it, without choosing them. This covers products of latent
 variables, and sums like `2p + 6q + 1`, which can be any odd number, when no limit on the variables gets in the
 way.
 
@@ -101,8 +101,8 @@ Each has an issue under [#1](https://github.com/crutcher/bunsen-dimsolve/issues/
 The Haskell reference needs GHC 9.4 and cabal. From `haskell/`:
 
 ```sh
-cabal run dimsolve -- run CASE.yaml                 # solve a case, and print its result
-cabal run dimsolve -- conformance ../conformance    # run the conformance suite
+cabal run caliper -- run CASE.yaml                  # solve a case, and print its result
+cabal run caliper -- conformance ../conformance     # run the conformance suite
 ```
 
 ## License

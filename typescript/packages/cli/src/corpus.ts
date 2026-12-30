@@ -1,11 +1,11 @@
 /**
- * Reading a conformance corpus from disk, for the runner in `@dimsolve/core`.
+ * Reading a conformance corpus from disk, for the runner in `@caliper-contracts/core`.
  *
  * @module
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { CorpusFile } from "@dimsolve/core";
+import type { CorpusFile } from "@caliper-contracts/core";
 
 /**
  * Every file under `dir`, with its path relative to `dir`, `/` between directories.

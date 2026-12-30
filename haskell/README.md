@@ -1,10 +1,10 @@
-# dimsolve: the Haskell reference implementation
+# caliper-contracts: the Haskell reference implementation
 
 A plain transcription of the specification in [`../spec/`](../spec), favouring obvious correctness over speed. It is
 the implementation expected results are blessed from, and the one the Rust and TypeScript trials are checked against.
 The plan, and its milestones, are in [issue #17](https://github.com/crutcher/bunsen-dimsolve/issues/17).
 
-The module map is in the `DimSolve` module's documentation (`src/DimSolve.hs`).
+The module map is in the `Caliper` module's documentation (`src/Caliper.hs`).
 
 ## Building and testing
 

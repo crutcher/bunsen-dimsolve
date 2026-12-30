@@ -1,8 +1,8 @@
-# The dimsolve Conformance Corpus
+# The caliper-contracts Conformance Corpus
 
-Conformance cases, each with its expected results. Every implementation of dimsolve runs the same cases and compares
-its results with the same files, so two implementations agree exactly when both pass, and a new implementation needs
-only a runner. The corpus belongs to no one language: this page is all a runner's author needs.
+Conformance cases, each with its expected results. Every implementation of caliper-contracts runs the same cases and
+compares its results with the same files, so two implementations agree exactly when both pass, and a new
+implementation needs only a runner. The corpus belongs to no one language: this page is all a runner's author needs.
 
 What a case means, and what its result holds, is the spec's: [`format.md`](../spec/format.md) gives the case and the
 result, [`levels.md`](../spec/levels.md) the levels and profiles, and [`stages.md`](../spec/stages.md) the stages. The
@@ -102,14 +102,14 @@ Runners today:
 
 | Language | Profile | Guarantees | Check | Bless |
 |----|----|----|----|----|
-| Haskell, the reference ([`haskell/`](../haskell)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | `cabal run dimsolve -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run dimsolve -- bless ../conformance [SEL]...` |
-| Rust ([`rust/`](../rust)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning` | Check only, on [`conformance-v1/`](../conformance-v1), the corpus's earlier layout, until its runner reads this one: `cargo run --bin dimsolve -- conformance ../conformance-v1`, from `rust/`; also a test of `cargo test` | none |
+| Haskell, the reference ([`haskell/`](../haskell)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | `cabal run caliper -- conformance ../conformance`, from `haskell/`; also a test of `cabal test` | `cabal run caliper -- bless ../conformance [SEL]...` |
+| Rust ([`rust/`](../rust)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning` | Check only, on [`conformance-v1/`](../conformance-v1), the corpus's earlier layout, until its runner reads this one: `cargo run --bin caliper -- conformance ../conformance-v1`, from `rust/`; also a test of `cargo test` | none |
 | TypeScript ([`typescript/`](../typescript)) | `L0` to `L5`, and `L2-latent` to `L5-latent` | `diagnostics`, `pruning`, `stages` | Check only, on [`conformance-v1/`](../conformance-v1), until its runner reads this one: `pnpm conformance`, from `typescript/`; also a test of `pnpm test` | none |
 
 ### The reference's check
 
 ```sh
-cabal run dimsolve -- conformance ../conformance [SEL]... [--only KIND]... [--format text|yaml]
+cabal run caliper -- conformance ../conformance [SEL]... [--only KIND]... [--format text|yaml]
 ```
 
 It checks the corpus's form, then every case, and gives each difference grouped by case, then by kind, with its
@@ -127,7 +127,7 @@ by kind. It exits nonzero on any difference or malformed corpus.
   difference has one, with the counts as comments.
 
 ```text
-$ cabal run dimsolve -- conformance ../conformance 'l2/cancelled_divisor'
+$ cabal run caliper -- conformance ../conformance 'l2/cancelled_divisor'
 guarantees: diagnostics, pruning, stages
 strategies: reference (select first)
 l2/cancelled_divisor
@@ -142,7 +142,7 @@ differences: index 0, normalized 0, resolved 0, compiled 1, outcome 1, report 0
 ### Bless
 
 ```sh
-cabal run dimsolve -- bless ../conformance [SEL]... [--only KIND]...
+cabal run caliper -- bless ../conformance [SEL]... [--only KIND]...
 ```
 
 Bless writes what bless writes, from the reference's outputs for each case document, in the cases and parts the
@@ -172,7 +172,7 @@ To see how every implementation handles one case, before it is blessed or while 
 `--build` to build each CLI first. CASE is a case document every CLI reads, such as one of `conformance-v1/`. It
 prints the reference's result in full, and each other implementation's only where it differs, after dropping the
 parts that implementation doesn't guarantee. An implementation whose profile is below the case's is skipped, with
-the reason. It exits nonzero when any implementation differs. The reference's own `dimsolve run` also reads a case's
+the reason. It exits nonzero when any implementation differs. The reference's own `caliper run` also reads a case's
 folder.
 
 ## Adding a Case

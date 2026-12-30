@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * The dimsolve command line.
+ * The caliper command line.
  *
- * - `dimsolve run CASE [LABEL]`: runs a case at a profile (by its label, default this implementation's, `L5-latent`),
+ * - `caliper run CASE [LABEL]`: runs a case at a profile (by its label, default this implementation's, `L5-latent`),
  *   and prints its result as YAML.
- * - `dimsolve read CASE`: prints the case's tree file, read's output (spec/format.md, Stage files).
- * - `dimsolve resolve CASE`: prints the case's system file, resolve's output. A case that read has problems with
+ * - `caliper read CASE`: prints the case's tree file, read's output (spec/format.md, Stage files).
+ * - `caliper resolve CASE`: prints the case's system file, resolve's output. A case that read has problems with
  *   has none: the command says so, and exits 1.
- * - `dimsolve conformance DIR`: runs the conformance corpus under `DIR`, by stages, prints a report, and exits
+ * - `caliper conformance DIR`: runs the conformance corpus under `DIR`, by stages, prints a report, and exits
  *   nonzero when a result or a stage file fails, or the corpus is malformed.
  *
- * `run` and `conformance` take a target config (strategy.ts in `@dimsolve/core`): `--strategies LIST`, the
+ * `run` and `conformance` take a target config (strategy.ts in `@caliper-contracts/core`): `--strategies LIST`, the
  * strategies' names, in order, joined by `,` (`reference`, `factored`, `fast-reject`; default `reference`), and
  * `--select first|all` (default `first`). A result is the same under each.
  *
@@ -39,12 +39,12 @@ import {
   targetConfig,
   withinProfile,
   writeYaml,
-} from "@dimsolve/core";
+} from "@caliper-contracts/core";
 import { loadCorpus } from "./corpus.js";
 
 const USAGE = [
-  "usage: dimsolve run CASE [LABEL] [TARGET] | dimsolve read CASE | dimsolve resolve CASE",
-  "       | dimsolve conformance DIR [TARGET]",
+  "usage: caliper run CASE [LABEL] [TARGET] | caliper read CASE | caliper resolve CASE",
+  "       | caliper conformance DIR [TARGET]",
   "TARGET: [--strategies reference,factored,fast-reject] [--select first|all]",
 ].join("\n");
 
@@ -153,7 +153,7 @@ export function main(
   if (command === "resolve" && target !== undefined && words.length === 2) {
     const read = readCase(readFileSync(target, "utf8"));
     if (!read.ok) {
-      err(`read has problems with ${target}, so it has no resolve stage: see \`dimsolve read\`\n`);
+      err(`read has problems with ${target}, so it has no resolve stage: see \`caliper read\`\n`);
       return 1;
     }
     out(stageFile("Resolve", target, resolveStageData(resolveCase(read.tree))));

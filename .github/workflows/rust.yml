@@ -34,14 +34,14 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features
       - run: cargo test --workspace
       - name: Run the conformance corpus
-        run: cargo run --bin dimsolve -- conformance ../conformance-v1
+        run: cargo run --bin caliper -- conformance ../conformance-v1
       - name: Document
         run: cargo doc --no-deps --workspace
         env:
           RUSTDOCFLAGS: -D warnings
       # The core library stays pure Rust, and builds for wasm.
       - name: Build the core library for wasm
-        run: cargo build -p dimsolve --target wasm32-unknown-unknown
+        run: cargo build -p caliper-contracts --target wasm32-unknown-unknown
 
   format:
     name: Format
