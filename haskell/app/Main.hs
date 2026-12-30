@@ -51,9 +51,9 @@ import Caliper.Conformance
 import Caliper.Corpus (
     CaseFolder (..),
     CaseId (..),
-    Topic (..),
     caseDocument,
     loadCase,
+    orderedCases,
     readCaseFolder,
     readCorpus,
     renderCaseId,
@@ -212,7 +212,7 @@ command o = case optArgs o of
 -- | Fails, as a usage error, on a selector that names no case in the corpus.
 requireMatches :: [Selector] -> FilePath -> IO ()
 requireMatches sels dir = do
-    ids <- map (renderCaseId . folderId) . concatMap topicCases <$> readCorpus dir
+    ids <- map (renderCaseId . folderId) . orderedCases <$> readCorpus dir
     forM_ sels $ \s ->
         unless (any (matchGlob (selectorCases s)) ids) $
             failWith 2 ("no case matches the selector " <> renderSelector s)
@@ -226,10 +226,10 @@ readAny file = do
 -- | What read gives for a case's folder: its case document, assembled from its files.
 readFolder :: FilePath -> IO (Either [Diagnostic] Case)
 readFolder dir = do
-    let topic = case reverse (splitDirectories dir) of
-            _ : t : _ -> t
-            _ -> ""
-    folder <- readCaseFolder (CaseId (T.pack topic) (T.pack (takeFileName dir))) dir
+    let groups = case reverse (splitDirectories dir) of
+            _ : g : _ -> [T.pack g]
+            _ -> []
+    folder <- readCaseFolder (CaseId groups (T.pack (takeFileName dir))) dir
     pure (readCaseNode =<< caseDocument (fst (loadCase folder)))
 
 {- | Whether a file's text is a system file, as @resolved.yaml@ holds one,
@@ -266,8 +266,8 @@ runCorpus o dir = do
                 <> " differ, "
                 <> T.pack (show (corpusMalformed result))
                 <> " malformed; "
-                <> T.pack (show (corpusTopicsMalformed result))
-                <> " topic indexes malformed; "
+                <> T.pack (show (corpusGroupsMalformed result))
+                <> " groups malformed; "
                 <> T.pack (show (length (corpusSkipped result)))
                 <> " profiles skipped; "
                 <> T.pack (show (length (corpusLevelsUpTo result)))
@@ -289,7 +289,7 @@ runCorpus o dir = do
             T.putStr (renderYaml items)
             mapM_ (T.putStrLn . ("# " <>)) summary
     unless
-        (null items && corpusMalformed result == 0 && corpusTopicsMalformed result == 0)
+        (null items && corpusMalformed result == 0 && corpusGroupsMalformed result == 0)
         (exitWith (ExitFailure 1))
 
 -- | Blesses the corpus under a directory, and writes what it wrote, and what it left.

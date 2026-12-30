@@ -1,0 +1,15 @@
+title: The latent extension
+entries:
+  - bound_internal
+  - sealed_product
+  - sealed_term
+  - sealed_by_parameter
+  - exposed_internal
+  - shared_variable
+  - no_private_variable
+  - membership_as_written
+  - sealed_sum
+  - affine_nodes
+  - bounded_below
+  - shared_factor
+  - too_many_gaps

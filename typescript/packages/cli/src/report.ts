@@ -2,7 +2,7 @@
  * Writing a conformance check's report (conformance/README.md, The reference's check), as text for a reader, or as
  * YAML for an agent.
  *
- * - **Text:** the guarantees and strategies it ran under; then each finding, grouped by topic or case, then by kind,
+ * - **Text:** the guarantees and strategies it ran under; then each finding, grouped by group or case, then by kind,
  *   with its file, its place, its profile, what the file holds and what this implementation gives; each profile
  *   skipped, with its reason; then the counts, by case and by kind.
  * - **YAML:** a list, an item a finding, `{case, test, kind, file, at: {profile, path}, expected, got}`, `test` and
@@ -33,7 +33,7 @@ function header(c: CorpusCheck): string[] {
 function counts(c: CorpusCheck): string[] {
   const n = corpusCounts(c);
   return [
-    `${n.cases} cases: ${n.passed} passed, ${n.differ} differ, ${n.malformed} malformed; ${n.topicsMalformed} topic indexes malformed; ${n.skipped} profiles skipped`,
+    `${n.cases} cases: ${n.passed} passed, ${n.differ} differ, ${n.malformed} malformed; ${n.groupsMalformed} groups malformed; ${n.skipped} profiles skipped`,
     `differences: ${KINDS.map((k) => `${k} ${n.kinds[k]}`).join(", ")}`,
   ];
 }
@@ -55,7 +55,7 @@ function grouped(name: string, findings: readonly Finding[], more: readonly stri
 }
 
 /**
- * Writes a check as text: its settings, each topic and case with a finding or a skip, and the counts.
+ * Writes a check as text: its settings, each group and case with a finding or a skip, and the counts.
  *
  * @example
  * ```ts
@@ -65,7 +65,7 @@ function grouped(name: string, findings: readonly Finding[], more: readonly stri
  */
 export function formatText(c: CorpusCheck): string {
   const lines = header(c);
-  for (const t of c.topics) lines.push(...grouped(`${t.topic} (INDEX.md)`, t.findings, []));
+  for (const g of c.groups) lines.push(...grouped(`${g.group} (group)`, g.findings, []));
   for (const x of c.cases) {
     const skips = x.skipped.length === 0 ? [] : ["  skipped", ...x.skipped.map((s) => `    ${s.label}: ${s.reason}`)];
     lines.push(...grouped(x.id, x.findings, skips));
@@ -97,8 +97,8 @@ function yamlItem(where: string, f: Finding): string {
 }
 
 /**
- * Writes a check as YAML, for an agent: a list of the findings, a topic's under the topic's name as `case`, with the
- * settings, each skip and the counts as comments.
+ * Writes a check as YAML, for an agent: a list of the findings, a group's under the group's id as `case`, `.` for
+ * the corpus's own folder, with the settings, each skip and the counts as comments.
  *
  * @example
  * ```ts
@@ -108,7 +108,7 @@ function yamlItem(where: string, f: Finding): string {
  */
 export function formatYaml(c: CorpusCheck): string {
   const items = [
-    ...c.topics.flatMap((t) => t.findings.map((f) => yamlItem(t.topic, f))),
+    ...c.groups.flatMap((g) => g.findings.map((f) => yamlItem(g.group, f))),
     ...c.cases.flatMap((x) => x.findings.map((f) => yamlItem(x.id, f))),
   ];
   const skips = c.cases.flatMap((x) => x.skipped.map((s) => `${x.id} skipped ${s.label}: ${s.reason}`));

@@ -1,0 +1,10 @@
+title: "L0: ground evaluation"
+entries:
+  - excluded_values
+  - operator_words
+  - dim_check
+  - rounds
+  - reported_failures
+  - constant_operand
+  - term_past_bound
+  - partial_results

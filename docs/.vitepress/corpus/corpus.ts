@@ -1,6 +1,6 @@
 /**
  * The conformance corpus, read from `conformance/` at build time for the site's generated pages: its topics in the
- * order of `conformance/README.md`'s topic table, each topic's cases in its `INDEX.md` order, and each case's files
+ * order of the corpus's `index.yaml`, each topic's cases in its own `index.yaml`'s order, and each case's files
  * (spec/format.md, The corpus). A case keeps the text of each file as written, for the pages to show, and the parts
  * a page states in words: its label and description, its pinned profiles, and each test's claim at each of them.
  *
@@ -70,7 +70,7 @@ export interface CorpusCase {
   readonly topic: string;
   /** The case's name, its folder's. */
   readonly name: string;
-  /** Its contract's label, or its topic index's where the contract holds none that read accepts. */
+  /** Its contract's label, or its name where the contract holds none that read accepts. */
   readonly label: string;
   /** Its contract's description, Markdown, where it is a string. */
   readonly description: string | undefined;
@@ -96,13 +96,15 @@ export interface CorpusCase {
 export interface CorpusTopic {
   /** Its name, its folder's. */
   readonly name: string;
-  /** What it pins: its row of the README's topic table, Markdown, with links made absolute. */
+  /** Its title, from its `index.yaml`. */
+  readonly title: string;
+  /** What it pins: its `README.md`, less its heading, Markdown, with links made absolute. */
   readonly about: string;
-  /** Its cases, in its `INDEX.md` order. */
+  /** Its cases, in its `index.yaml`'s order. */
   readonly cases: readonly CorpusCase[];
 }
 
-/** The corpus: its topics, in the README's order. */
+/** The corpus: its topics, in its `index.yaml`'s order. */
 export interface Corpus {
   readonly topics: readonly CorpusTopic[];
   /** Every case, by id. */
@@ -137,29 +139,18 @@ export function absoluteLinks(markdown: string, from: string): string {
   );
 }
 
-/** Reads an index file, a line each, `* [<name>](<name><suffix>) - <label>`: its names and labels, in order. */
-export function readIndex(text: string, file: string, suffix: string): { name: string; label: string }[] {
-  const out: { name: string; label: string }[] = [];
-  for (const [i, line] of text.split("\n").entries()) {
-    if (line === "") continue;
-    const m = /^\* \[([^\]]*)\]\(([^)]*)\) - (.*)$/s.exec(line);
-    if (m === null || m[2] !== `${m[1]}${suffix}`)
-      throw new Error(`${file}, line ${i + 1}: not an index line: ${line}`);
-    out.push({ name: m[1] as string, label: m[3] as string });
-  }
-  return out;
+/** Reads an `index.yaml`: its `title`, where it has one, and its `entries`, in order. */
+export function readIndex(text: string, file: string): { title: string | undefined; entries: string[] } {
+  const doc = yamlDoc(text);
+  const entries = doc?.toJS()?.entries;
+  if (!Array.isArray(entries) || !entries.every((e) => typeof e === "string"))
+    throw new Error(`${file}: entries must be a list of names`);
+  return { title: str(doc, "title"), entries };
 }
 
-/**
- * The topics of the README's topic table, in order, with what each pins: each row `| \`<topic>/\` | <what> |`.
- */
-export function readTopicTable(readme: string): { name: string; about: string }[] {
-  const out: { name: string; about: string }[] = [];
-  for (const line of readme.split("\n")) {
-    const m = /^\| `([^`/]+)\/` \| (.*?) \|$/.exec(line);
-    if (m !== null) out.push({ name: m[1] as string, about: m[2] as string });
-  }
-  return out;
+/** A group's `README.md`, less its first heading: what the group is for. */
+export function readmeBody(text: string): string {
+  return text.replace(/^# .*\n+/, "").trim();
 }
 
 /** A YAML file's document, or `undefined` where YAML can't read it. */
@@ -274,7 +265,7 @@ function readTest(dir: string, name: string, profiles: readonly PinnedProfile[])
   };
 }
 
-/** The tests' names in order: `tests/INDEX.md`'s, or else their names' order. */
+/** The tests' names in order: `tests/index.yaml`'s, or else their names' order. */
 function testNames(dir: string): string[] {
   const tests = join(dir, "tests");
   if (!existsSync(tests)) return [];
@@ -282,11 +273,12 @@ function testNames(dir: string): string[] {
     .filter((f) => f.endsWith(".yaml"))
     .map((f) => f.slice(0, -".yaml".length))
     .sort(compareText);
-  const index = readOptional(tests, "INDEX.md");
-  return index === undefined ? names : readIndex(index, `${dir}/tests/INDEX.md`, ".yaml").map((l) => l.name);
+  const index = readOptional(tests, "index.yaml");
+  const all = names.filter((n) => n !== "index");
+  return index === undefined ? all : readIndex(index, `${dir}/tests/index.yaml`).entries;
 }
 
-function readCase(root: string, topic: string, name: string, indexLabel: string): CorpusCase {
+function readCase(root: string, topic: string, name: string): CorpusCase {
   const dir = join(root, topic, name);
   const contract = read(dir, "contract.yaml");
   const contractDoc = yamlDoc(contract);
@@ -302,7 +294,7 @@ function readCase(root: string, topic: string, name: string, indexLabel: string)
     id: `${topic}/${name}`,
     topic,
     name,
-    label: (readAccepts ? str(contractDoc, "label") : undefined) ?? indexLabel,
+    label: (readAccepts ? str(contractDoc, "label") : undefined) ?? name,
     description: readAccepts ? str(contractDoc, "description") : undefined,
     contract,
     contractBody: readAccepts ? withoutKeys(contract, ["name", "label", "description"]) : contract.trim(),
@@ -316,32 +308,38 @@ function readCase(root: string, topic: string, name: string, indexLabel: string)
 }
 
 /**
- * Reads the corpus at `root`: its topics in the order of its README's topic table, which must list every topic
- * folder once, and each topic's cases in its `INDEX.md` order.
+ * Reads the corpus at `root`: its topics in the order of its `index.yaml`, which must name every topic folder once,
+ * and each topic's cases in its own `index.yaml`'s order.
  */
 export function loadCorpus(root: string = CORPUS_ROOT): Corpus {
   const folders = readdirSync(root, { withFileTypes: true })
     .filter((e) => e.isDirectory())
     .map((e) => e.name)
     .sort(compareText);
-  const table = readTopicTable(read(root, "README.md"));
-  const listed = table.map((t) => t.name);
+  const listed = readIndex(read(root, "index.yaml"), "conformance/index.yaml").entries;
   const missing = folders.filter((f) => !listed.includes(f));
   const extra = listed.filter((t) => !folders.includes(t));
   if (missing.length > 0 || extra.length > 0) {
     throw new Error(
-      `conformance/README.md's topic table must list each topic folder once: ${[
-        ...missing.map((m) => `${m} is not listed`),
-        ...extra.map((e) => `${e} is listed, but is no folder`),
+      `conformance/index.yaml must name each topic folder once: ${[
+        ...missing.map((m) => `${m} is not named`),
+        ...extra.map((e) => `${e} is named, but is no folder`),
       ].join("; ")}`,
     );
   }
   const cases = new Map<string, CorpusCase>();
-  const topics = table.map(({ name, about }) => {
-    const index = readIndex(read(join(root, name), "INDEX.md"), `${name}/INDEX.md`, "/");
-    const topicCases = index.map((l) => readCase(root, name, l.name, l.label));
+  const topics = listed.map((name) => {
+    const dir = join(root, name);
+    const index = readIndex(read(dir, "index.yaml"), `conformance/${name}/index.yaml`);
+    const topicCases = index.entries.map((c) => readCase(root, name, c));
     for (const c of topicCases) cases.set(c.id, c);
-    return { name, about: absoluteLinks(about, "conformance/README.md"), cases: topicCases };
+    const readme = readOptional(dir, "README.md");
+    return {
+      name,
+      title: index.title ?? name,
+      about: readme === undefined ? "" : absoluteLinks(readmeBody(readme), `conformance/${name}/README.md`),
+      cases: topicCases,
+    };
   });
   return { topics, cases };
 }

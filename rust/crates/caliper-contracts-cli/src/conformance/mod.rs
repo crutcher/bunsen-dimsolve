@@ -1,9 +1,11 @@
 //! The conformance runner (`spec/format.md`, The corpus;
 //! `conformance/README.md`, Runners).
 //!
-//! The corpus is a folder of topics, each a folder of cases, each case a
-//! folder of files: `contract.yaml`, `instances.yaml`, `tests/<name>.yaml`,
-//! `normalized.yaml`, `resolved.yaml` and `compiled.yaml`.
+//! The corpus is a tree of groups, each a folder of cases and groups ordered
+//! by its `index.yaml`, nested at most two deep; each case is a folder of
+//! files: `contract.yaml`, `instances.yaml`, `tests/<name>.yaml`,
+//! `tests/index.yaml`, `normalized.yaml`, `resolved.yaml` and
+//! `compiled.yaml`.
 //!
 //! - [`corpus`]: [`Corpus::load`] reads the folders and checks the corpus's own
 //!   form; a case that keeps it assembles its case document and its expected
@@ -34,9 +36,10 @@ pub use corpus::{
     CaseFolder,
     Compiled,
     Corpus,
+    Entry,
+    Group,
     Pin,
     TestFile,
-    Topic,
 };
 pub use finding::{
     Finding,

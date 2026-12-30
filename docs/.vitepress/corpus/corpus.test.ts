@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "vitest";
-import { absoluteLinks, compareText, corpus, loadCorpus, readIndex, readTopicTable } from "./corpus.ts";
+import { absoluteLinks, compareText, corpus, loadCorpus, readIndex, readmeBody } from "./corpus.ts";
 import { casePage, chapterPage } from "./render.ts";
 import { guide } from "./site.ts";
 import { verdict } from "./verdict.ts";
@@ -14,7 +14,7 @@ import { onlyKeys, topBlocks, withoutKeys } from "./yamltext.ts";
 describe("the corpus", () => {
   const c = corpus();
 
-  it("has every topic, in the README's order, and every case once", () => {
+  it("has every topic, in the corpus's index's order, and every case once", () => {
     assert.equal(c.topics[0]?.name, "examples");
     assert.equal(
       c.cases.size,
@@ -75,8 +75,9 @@ function corpusOf(files: Record<string, string>) {
 
 describe("a test's claims", () => {
   const c = corpusOf({
-    "README.md": "| Topic | What |\n|----|----|\n| `t/` | A topic |\n",
-    "t/INDEX.md": "* [k](k/) - K\n",
+    "index.yaml": "title: C\nentries: [t]\n",
+    "t/index.yaml": "title: T\nentries: [k]\n",
+    "t/README.md": "# T\n\nA topic, [spec](../../spec/x.md).\n",
     "t/k/contract.yaml": "name: k\nlabel: K\ndescription: |\n  K.\nparams: {n: {domain: int}}\n",
     "t/k/instances.yaml": "one: {n: 1}\nzero: {n: 0}\n",
     "t/k/normalized.yaml": "contract: {}\n",
@@ -94,7 +95,7 @@ describe("a test's claims", () => {
       "    instances: {one: {outcome: instantiated}, zero: {outcome: instantiated}}",
       "",
     ].join("\n"),
-    "t/k/tests/INDEX.md": "* [b](b.yaml) - B\n* [a](a.yaml) - A\n",
+    "t/k/tests/index.yaml": "entries: [b, a]\n",
     "t/k/tests/a.yaml": "name: a\nlabel: A\ninstance: one\ngiven: {x: [1]}\nexpect: {outcome: accepted, witness: {}}\n",
     "t/k/tests/b.yaml": [
       "name: b",
@@ -137,27 +138,29 @@ describe("a test's claims", () => {
     });
   });
 
-  it("refuses a README that leaves out a topic", () => {
+  it("refuses an index that leaves out a topic", () => {
     assert.throws(
-      () => corpusOf({ "README.md": "", "t/INDEX.md": "" }),
-      /topic table must list each topic folder once: t is not listed/,
+      () => corpusOf({ "index.yaml": "title: C\nentries: []\n", "t/index.yaml": "title: T\nentries: []\n" }),
+      /index.yaml must name each topic folder once: t is not named/,
     );
+  });
+
+  it("reads a topic's title, and its README less its heading, its links absolute", () => {
+    const t = c.topics[0];
+    assert.equal(t?.title, "T");
+    assert.equal(t?.about, "A topic, [spec](https://github.com/zspacelabs/caliper-contracts/blob/main/spec/x.md).");
   });
 });
 
 describe("the corpus's index files", () => {
-  it("reads an index's lines, and refuses one out of form", () => {
-    assert.deepEqual(readIndex("* [a](a/) - The a\n\n* [b](b/) - B\n", "INDEX.md", "/"), [
-      { name: "a", label: "The a" },
-      { name: "b", label: "B" },
-    ]);
-    assert.throws(() => readIndex("* [a](b/) - A\n", "x/INDEX.md", "/"), /x\/INDEX\.md, line 1/);
+  it("reads an index's title and entries, and refuses one out of form", () => {
+    assert.deepEqual(readIndex("title: L0\nentries: [a, b]\n", "index.yaml"), { title: "L0", entries: ["a", "b"] });
+    assert.deepEqual(readIndex("entries:\n  - b\n", "tests/index.yaml"), { title: undefined, entries: ["b"] });
+    assert.throws(() => readIndex("entries: a\n", "x/index.yaml"), /x\/index\.yaml: entries must be a list/);
   });
 
-  it("reads the README's topic table", () => {
-    assert.deepEqual(readTopicTable("| Topic | What |\n|----|----|\n| `l0/` | L0's [rounds](../spec/x.md) |\n"), [
-      { name: "l0", about: "L0's [rounds](../spec/x.md)" },
-    ]);
+  it("reads a README less its heading", () => {
+    assert.equal(readmeBody("# L0\n\nWhat L0 pins.\n"), "What L0 pins.");
   });
 
   it("makes relative links absolute, and leaves the rest", () => {

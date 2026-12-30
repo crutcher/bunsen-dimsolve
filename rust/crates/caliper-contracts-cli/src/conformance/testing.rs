@@ -62,12 +62,13 @@ impl Drop for Scratch {
     }
 }
 
-/// A corpus of one topic, `t`, with one case, `t/tiny`, that keeps the form
+/// A corpus of one group, `t`, with one case, `t/tiny`, that keeps the form
 /// and that this implementation passes: a parameter `k`, two instances, one
 /// refused, and three tests, accepted, rejected and not run, pinned at L0.
 pub fn tiny() -> Vec<(String, String)> {
     let files = [
-        ("t/INDEX.md", "* [tiny](tiny/) - One variable\n"),
+        ("index.yaml", "title: The corpus\nentries: [t]\n"),
+        ("t/index.yaml", "title: Tiny cases\nentries: [tiny]\n"),
         (
             "t/tiny/contract.yaml",
             "\

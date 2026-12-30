@@ -1,0 +1,25 @@
+title: "L4: piecewise quasi-affine"
+entries:
+  - forward_evaluation
+  - abs_split
+  - tie_breaking
+  - inversion_before_split
+  - abs_in_rule
+  - unread_variable
+  - case_left_open
+  - parameter_guard
+  - constant_guards
+  - one_piece
+  - guarded_division
+  - guarded_block
+  - call_time_guard
+  - free_union
+  - vacuous_cases
+  - vacuous_numerator
+  - undecided_case
+  - undecided_zero_quotient
+  - undecided_none_holds
+  - cases_parting
+  - later_guards
+  - internal_split
+  - internal_gate

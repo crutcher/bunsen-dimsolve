@@ -1,0 +1,13 @@
+title: What read keeps, and what it refuses
+entries:
+  - pad
+  - integers
+  - name_rules
+  - long_label
+  - control_characters
+  - malformed_positions
+  - malformed_terms
+  - membership_keys
+  - numbers_past_bound
+  - integer_past_limit
+  - duplicate_key

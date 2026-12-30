@@ -3,25 +3,29 @@ import { describe, expect, it } from "vitest";
 import {
   assembleDocument,
   type CaseFolder,
-  checkTopicIndex,
-  corpusTopics,
+  type CorpusFile,
+  checkGroup,
+  corpusCases,
+  corpusGroups,
+  corpusTree,
   expectedResult,
+  type GroupFolder,
   type IndexIssue,
   loadCase,
   testOrder,
 } from "./layout.js";
-import { BASE_CASE, caseFolderFiles, flowText } from "./testing/folders.js";
+import { BASE_CASE, caseFolderFiles, flowText, indexText } from "./testing/folders.js";
 
 const L0: Profile = { level: "L0", extensions: [] };
 const L1: Profile = { level: "L1", extensions: [] };
 
-/** The base case's folder, blessed at L0 and L1, with a tests/INDEX.md. */
+/** The base case's folder, blessed at L0 and L1, with a tests/index.yaml. */
 function base(): Map<string, string> {
   return caseFolderFiles(readYaml(BASE_CASE) as YNode, [L0, L1], { index: true });
 }
 
 function folder(files: ReadonlyMap<string, string>, name = "one"): CaseFolder {
-  return { topic: "t", name, id: `t/${name}`, files };
+  return { groups: ["t"], name, id: `t/${name}`, files };
 }
 
 /** The base folder, with each file in `changes` replaced, or removed where it is `undefined`. */
@@ -51,21 +55,157 @@ function where(changes: Record<string, string | undefined>, name = "one"): strin
   return issuesOf(changes, name).map((i) => `${i.file}: ${i.place}`);
 }
 
-describe("corpusTopics", () => {
-  it("sorts files into topics and cases by folder, leaving out the root's files, a topic's other files and hidden ones", () => {
-    const topics = corpusTopics([
+describe("corpusTree", () => {
+  it("sorts files into groups and cases by folder, leaving out a group's other files and hidden ones", () => {
+    const root = corpusTree([
       { path: "README.md", text: "" },
-      { path: "b/INDEX.md", text: "i" },
+      { path: "index.yaml", text: "r" },
+      { path: "b/index.yaml", text: "i" },
       { path: "b/two/contract.yaml", text: "c" },
       { path: "b/two/tests/t.yaml", text: "t" },
+      { path: "b/two/tests/index.yaml", text: "o" },
       { path: "b/notes.txt", text: "" },
       { path: "b/.hidden/contract.yaml", text: "" },
       { path: "a/one/contract.yaml", text: "" },
+      { path: "a/deep/inner/three/contract.yaml", text: "" },
+      { path: "a/deep/inner/three/index.yaml", text: "" },
     ]);
-    expect(topics.map((t) => [t.name, t.index, t.cases.map((c) => [c.id, [...c.files.keys()]])])).toEqual([
-      ["a", undefined, [["a/one", ["contract.yaml"]]]],
-      ["b", "i", [["b/two", ["contract.yaml", "tests/t.yaml"]]]],
+    const shape = (g: GroupFolder): unknown => [
+      g.id,
+      g.index,
+      g.entries.map((e) =>
+        e.kind === "case" ? [e.folder.id, e.folder.groups, [...e.folder.files.keys()]] : shape(e.group),
+      ),
+    ];
+    expect(shape(root)).toEqual([
+      ".",
+      "r",
+      [
+        [
+          "a",
+          undefined,
+          [
+            [
+              "a/deep",
+              undefined,
+              [
+                [
+                  "a/deep/inner",
+                  undefined,
+                  [["a/deep/inner/three", ["a", "deep", "inner"], ["contract.yaml", "index.yaml"]]],
+                ],
+              ],
+            ],
+            ["a/one", ["a"], ["contract.yaml"]],
+          ],
+        ],
+        ["b", "i", [["b/two", ["b"], ["contract.yaml", "tests/t.yaml", "tests/index.yaml"]]]],
+      ],
     ]);
+  });
+
+  it("gives a case at the corpus's own folder an id of its name alone", () => {
+    const root = corpusTree([{ path: "one/contract.yaml", text: "" }]);
+    expect(corpusCases(root).map((c) => [c.id, c.groups])).toEqual([["one", []]]);
+  });
+
+  it("orders groups and cases by the indexes, then those an index doesn't name, by name", () => {
+    const root = corpusTree([
+      { path: "index.yaml", text: indexText("C", ["b", "a"]) },
+      { path: "a/index.yaml", text: indexText("A", ["z", "y"]) },
+      { path: "a/x/contract.yaml", text: "" },
+      { path: "a/y/contract.yaml", text: "" },
+      { path: "a/z/contract.yaml", text: "" },
+      { path: "b/index.yaml", text: "[not, a, map]" },
+      { path: "b/q/contract.yaml", text: "" },
+      { path: "b/p/contract.yaml", text: "" },
+      { path: "b/g/index.yaml", text: indexText("G", ["r"]) },
+      { path: "b/g/r/contract.yaml", text: "" },
+    ]);
+    expect(corpusGroups(root).map((g) => g.id)).toEqual([".", "b", "b/g", "a"]);
+    expect(corpusCases(root).map((c) => c.id)).toEqual(["b/g/r", "b/p", "b/q", "a/z", "a/y", "a/x"]);
+  });
+});
+
+describe("checkGroup", () => {
+  /** A corpus of groups `l0`, with the case `rounds`, and `levels`, with the group `l3`, with the case `known`. */
+  function files(changes: Record<string, string | undefined> = {}): CorpusFile[] {
+    const all = new Map<string, string>([
+      ["index.yaml", indexText("The corpus", ["l0", "levels"])],
+      ["l0/index.yaml", indexText("L0", ["rounds"])],
+      ["l0/README.md", "# L0\n"],
+      ["l0/rounds/contract.yaml", ""],
+      ["levels/index.yaml", indexText("Levels", ["l3"])],
+      ["levels/l3/index.yaml", indexText("L3", ["known"])],
+      ["levels/l3/known/contract.yaml", ""],
+    ]);
+    for (const [path, text] of Object.entries(changes)) {
+      if (text === undefined) all.delete(path);
+      else all.set(path, text);
+    }
+    return [...all].map(([path, text]) => ({ path, text }));
+  }
+
+  /** Each group's issues, as `group: file: place`. */
+  function at(changes: Record<string, string | undefined> = {}): string[] {
+    return corpusGroups(corpusTree(files(changes))).flatMap((g) =>
+      checkGroup(g).map((i) => `${g.id}: ${i.file}: ${i.place}`),
+    );
+  }
+
+  it("passes groups two deep, each index naming its cases and groups once", () => {
+    expect(at()).toEqual([]);
+    expect(corpusCases(corpusTree(files())).map((c) => c.id)).toEqual(["l0/rounds", "levels/l3/known"]);
+  });
+
+  it("requires an index's entries to agree with its folders both ways", () => {
+    expect(at({ "l0/index.yaml": indexText("L0", []) })).toEqual(["l0: index.yaml: entries"]);
+    expect(at({ "l0/index.yaml": indexText("L0", ["rounds", "lost"]) })).toEqual(["l0: index.yaml: entries[1]"]);
+    const twice = corpusGroups(corpusTree(files({ "l0/index.yaml": indexText("L0", ["rounds", "rounds"]) })));
+    expect(checkGroup(twice.find((g) => g.id === "l0") as GroupFolder)).toEqual([
+      { file: "index.yaml", place: "entries[1]", expected: "rounds named once", got: "rounds named again" },
+    ]);
+    expect(at({ "index.yaml": indexText("The corpus", ["levels"]) })).toEqual([".: index.yaml: entries"]);
+    // A group is an entry as a case is.
+    expect(at({ "levels/index.yaml": indexText("Levels", []) })).toEqual(["levels: index.yaml: entries"]);
+  });
+
+  it("requires a group's index.yaml, a map with only a title, one line, and entries, a list of names", () => {
+    expect(at({ "l0/index.yaml": undefined })).toEqual(["l0: index.yaml: (file)"]);
+    expect(at({ "l0/index.yaml": "entries: [rounds]\n" })).toEqual(["l0: index.yaml: title"]);
+    expect(at({ "l0/index.yaml": 'title: "two\\nlines"\nentries: [rounds]\n' })).toEqual(["l0: index.yaml: title"]);
+    expect(at({ "l0/index.yaml": "title: [L0]\nentries: [rounds]\n" })).toEqual(["l0: index.yaml: title"]);
+    expect(at({ "l0/index.yaml": `title: "${"x".repeat(81)}"\nentries: [rounds]\n` })).toEqual([
+      "l0: index.yaml: title",
+    ]);
+    expect(at({ "l0/index.yaml": "title: L0\n" })).toEqual(["l0: index.yaml: entries"]);
+    expect(at({ "l0/index.yaml": "title: L0\nentries: rounds\n" })).toEqual(["l0: index.yaml: entries"]);
+    expect(at({ "l0/index.yaml": "title: L0\nentries: [rounds, 3]\n" })).toEqual(["l0: index.yaml: entries[1]"]);
+    expect(at({ "l0/index.yaml": "title: L0\nentries: [rounds]\nlabel: L0\n" })).toEqual(["l0: index.yaml: label"]);
+    // An index with no list of entries is not compared with the folder's entries.
+    expect(at({ "l0/index.yaml": "[rounds]" })).toEqual(["l0: index.yaml: (file)"]);
+    expect(at({ "l0/index.yaml": "title: a\ntitle: b\nentries: [rounds]\n" })).toEqual(["l0: index.yaml: (file)"]);
+  });
+
+  it("refuses a case in the corpus's own folder: its entries are groups", () => {
+    const out = at({ "index.yaml": indexText("The corpus", ["l0", "levels", "stray"]), "stray/contract.yaml": "" });
+    expect(out).toEqual([".: stray/: (folder)"]);
+  });
+
+  it("refuses a group more than two deep, and a group's name that breaks the rules of a name", () => {
+    const deep = {
+      "levels/l3/index.yaml": indexText("L3", ["known", "more"]),
+      "levels/l3/more/index.yaml": indexText("More", ["four"]),
+      "levels/l3/more/four/contract.yaml": "",
+    };
+    expect(at(deep)).toEqual(["levels/l3/more: (folder): (path)"]);
+    expect(corpusCases(corpusTree(files(deep))).map((c) => c.id)).toContain("levels/l3/more/four");
+    expect(
+      at({ "index.yaml": indexText("The corpus", ["l0", "levels", "Bad"]), "Bad/index.yaml": indexText("B", []) }),
+    ).toEqual(["Bad: (folder): name"]);
+    expect(
+      at({ "index.yaml": indexText("The corpus", ["l0", "levels", "class"]), "class/index.yaml": indexText("C", []) }),
+    ).toEqual(["class: (folder): name"]);
   });
 });
 
@@ -76,14 +216,15 @@ describe("assembleDocument", () => {
     expect(flowText(doc as YNode)).toBe(flowText(readYaml(BASE_CASE) as YNode));
   });
 
-  it("orders the tests by name without an index, and by name where the index doesn't list them exactly", () => {
-    expect(testOrder(changed({ "tests/INDEX.md": undefined }))).toEqual(["apart", "fits", "unrun"]);
-    expect(testOrder(changed({ "tests/INDEX.md": "* [fits](fits.yaml) - fits\n" }))).toEqual([
+  it("orders the tests by tests/index.yaml, then those it doesn't name, by name; by name without one", () => {
+    expect(testOrder(base())).toEqual(["fits", "apart", "unrun"]);
+    expect(testOrder(changed({ "tests/index.yaml": undefined }))).toEqual(["apart", "fits", "unrun"]);
+    expect(testOrder(changed({ "tests/index.yaml": "entries: [unrun, lost, unrun]\n" }))).toEqual([
+      "unrun",
       "apart",
       "fits",
-      "unrun",
     ]);
-    expect(testOrder(base())).toEqual(["fits", "apart", "unrun"]);
+    expect(testOrder(changed({ "tests/index.yaml": "[fits]" }))).toEqual(["apart", "fits", "unrun"]);
   });
 
   it("leaves out instances and invocations a folder doesn't have, and gives a test's invocation what it has", () => {
@@ -107,9 +248,8 @@ describe("assembleDocument", () => {
 
 describe("loadCase", () => {
   it("loads a well-formed folder: its tests in order, its pinned profiles, its stage files", () => {
-    const { loaded, issues, label } = loadCase(folder(base()));
+    const { loaded, issues } = loadCase(folder(base()));
     expect(issues).toEqual([]);
-    expect(label).toBe("One variable, times a parameter");
     expect(loaded?.tests.map((t) => [t.name, t.expect !== undefined, t.resolved !== undefined])).toEqual([
       ["fits", true, true],
       ["apart", true, true],
@@ -166,7 +306,7 @@ describe("loadCase", () => {
       "tests/fits.yaml": "name: fits\nlabel: fits\n",
       "tests/apart.yaml": undefined,
       "tests/unrun.yaml": undefined,
-      "tests/INDEX.md": undefined,
+      "tests/index.yaml": undefined,
     };
     expect(where({ "normalized.yaml": normalized, "compiled.yaml": compiled, ...tests })).toEqual([
       "resolved.yaml: (file)",
@@ -209,7 +349,6 @@ describe("loadCase", () => {
     const long = edit("contract.yaml", /label: "[^"]*"/, `label: "${"x".repeat(81)}"`);
     expect(where({ ...long, ...refused("label") })).toEqual([]);
     expect(where({ ...long, ...refused("description") })).toEqual(["contract.yaml: label"]);
-    expect(loadCase(folder(changed({ ...long, ...refused("label") }))).label).toBeUndefined();
     expect(where({ ...refused("name") }, "two")).toEqual([]);
     expect(where({ ...refused("$case.contract"), "contract.yaml": "[1]" })).toEqual([]);
     // A contract.yaml that YAML can't read: only where read gives yaml, at $case.
@@ -260,19 +399,27 @@ describe("loadCase", () => {
     ]);
   });
 
-  it("requires tests/INDEX.md to agree with the tests both ways, a line each, in its form", () => {
-    const index = (text: string) => where({ "tests/INDEX.md": text });
-    const lines = base().get("tests/INDEX.md") as string;
-    expect(index(lines.replace("* [apart](apart.yaml) - apart\n", ""))).toEqual(["tests/INDEX.md: (file)"]);
-    expect(index(`${lines}* [lost](lost.yaml) - lost\n`)).toEqual(["tests/INDEX.md: line 4"]);
-    expect(index(`${lines}* [fits](fits.yaml) - fits\n`)).toEqual(["tests/INDEX.md: line 4"]);
-    expect(index(lines.replace("- apart", "- Apart"))).toEqual(["tests/INDEX.md: line 2"]);
-    expect(index(lines.replace("(apart.yaml)", "(apart/)"))).toEqual([
-      "tests/INDEX.md: line 2",
-      "tests/INDEX.md: (file)",
+  it("requires tests/index.yaml to be a map with only entries, which agree with the tests both ways", () => {
+    const index = (text: string) => where({ "tests/index.yaml": text });
+    expect(index("entries: [fits, apart, unrun]\n")).toEqual([]);
+    expect(index("entries: [unrun, apart, fits]\n")).toEqual([]);
+    expect(index("entries: [fits, unrun]\n")).toEqual(["tests/index.yaml: entries"]);
+    expect(issuesOf({ "tests/index.yaml": "entries: [fits, apart, unrun, lost]\n" })).toEqual([
+      { file: "tests/index.yaml", place: "entries[3]", expected: "the name of a test", got: "lost, no test" },
     ]);
-    expect(index(`# Tests\n${lines}`)).toEqual(["tests/INDEX.md: line 1"]);
-    expect(index(`\n${lines}\n`)).toEqual([]);
+    expect(index("entries: [fits, apart, fits, unrun]\n")).toEqual(["tests/index.yaml: entries[2]"]);
+    expect(index("entries: [fits, apart, unrun, 3]\n")).toEqual(["tests/index.yaml: entries[3]"]);
+    expect(index("title: Tests\nentries: [fits, apart, unrun]\n")).toEqual(["tests/index.yaml: title"]);
+    // An index with no list of entries is not compared with the tests.
+    expect(index("entries: fits\n")).toEqual(["tests/index.yaml: entries"]);
+    expect(index("{}")).toEqual(["tests/index.yaml: entries"]);
+    expect(index("[fits, apart, unrun]")).toEqual(["tests/index.yaml: (file)"]);
+    expect(index("entries: [fits\n")).toEqual(["tests/index.yaml: (file)"]);
+  });
+
+  it("reads no test from tests/index.yaml, and no file the layout doesn't name", () => {
+    const { loaded } = loadCase(folder(changed({ "tests/INDEX.md": "* [fits](fits.yaml) - fits\n" })));
+    expect(loaded?.tests.map((t) => t.name)).toEqual(["fits", "apart", "unrun"]);
   });
 
   it("requires compiled.yaml to hold what its outcome needs, its profiles' labels in profile order", () => {
@@ -292,33 +439,5 @@ describe("loadCase", () => {
     expect(c(compiled.replace("    template:", "    colour: red\n    template:"))).toEqual([
       "compiled.yaml: profiles.L0.colour",
     ]);
-  });
-});
-
-describe("checkTopicIndex", () => {
-  const topic = (index: string | undefined) => ({
-    name: "t",
-    index,
-    cases: [folder(base(), "one"), folder(base(), "two")],
-  });
-  const labels = new Map<string, string | undefined>([
-    ["one", "One"],
-    ["two", undefined],
-  ]);
-  const good = "* [one](one/) - One\n* [two](two/) - anything\n";
-
-  it("passes an index that lists each case once, with its label, where the case holds one to the form", () => {
-    expect(checkTopicIndex(topic(good), labels)).toEqual([]);
-  });
-
-  it("refuses a missing index, a case not listed, a line that names no case, and a wrong label", () => {
-    const at = (t: ReturnType<typeof topic>) => checkTopicIndex(t, labels).map((i) => `${i.file}: ${i.place}`);
-    expect(at(topic(undefined))).toEqual(["INDEX.md: (file)"]);
-    expect(at(topic("* [one](one/) - One\n"))).toEqual(["INDEX.md: (file)"]);
-    expect(at(topic(`${good}* [three](three/) - Three\n`))).toEqual(["INDEX.md: line 3"]);
-    expect(checkTopicIndex(topic(good.replace("- One", "- one")), labels)).toEqual([
-      { file: "INDEX.md", place: "line 1", expected: "One", got: "one" },
-    ]);
-    expect(at(topic(good.replace("(one/)", "(one)")))).toEqual(["INDEX.md: line 1", "INDEX.md: (file)"]);
   });
 });

@@ -66,7 +66,7 @@ groundFiles =
             ( "tests/two.yaml"
             , "name: two\nlabel: Two\ngiven: {x: [2]}\nresolved: {shapes: {x: [2]}}\nexpect: {outcome: accepted, witness: {b: 2}, shapes: {x: [2]}}\n"
             )
-        , ("tests/INDEX.md", "* [two](two.yaml) - Two\n* [three](three.yaml) - Three\n")
+        , ("tests/index.yaml", "entries: [two, three]\n")
         ]
   where
     compiled =
@@ -86,7 +86,7 @@ groundFiles =
 
 -- | A case's folder, @l0/ground@, of its files.
 folderOf :: Map.Map FilePath ByteString -> CaseFolder
-folderOf = CaseFolder (CaseId "l0" "ground")
+folderOf = CaseFolder (CaseId ["l0"] "ground")
 
 -- | The problems of a folder's form.
 problemsOf :: Map.Map FilePath ByteString -> [Malformed]
@@ -215,10 +215,6 @@ tests =
                     "tests/two.yaml"
                     (Just "name: to\nlabel: Two\ngiven: {x: [2]}\nresolved: {}\nexpect: {outcome: accepted}\n")
                     [WrongName "two" "to"]
-                with
-                    "tests/two.yaml"
-                    (Just "name: two\nlabel: Too\ngiven: {x: [2]}\nresolved: {}\nexpect: {outcome: accepted}\n")
-                    @?= [Malformed "tests/INDEX.md" (IndexDisagrees (WrongLabel 1 "two" "Too" "Two"))]
                 malformed
                     "tests/two.yaml"
                     ( Just
@@ -230,22 +226,18 @@ tests =
                     (Just "name: two\nlabel: Two\nexpected: {}\nresolved: {}\nexpect: {outcome: accepted}\n")
                     [UnknownField "expected"]
                 case with "tests/two.yaml" (Just "name: two\nlabel: [Two\n") of
-                    [ Malformed "tests/two.yaml" (NotYaml _)
-                        , Malformed "tests/INDEX.md" (IndexDisagrees (NoSuchItem 1 "two"))
-                        ] -> pure ()
+                    [Malformed "tests/two.yaml" (NotYaml _)] -> pure ()
                     ps -> assertFailure (show ps)
-            , testCase "tests/INDEX.md agrees with the tests both ways" $ do
-                malformed "tests/INDEX.md" (Just "* [two](two.yaml) - Two\n") [IndexDisagrees (Unlisted "three")]
+            , testCase "tests/index.yaml agrees with the tests both ways" $ do
+                malformed "tests/index.yaml" (Just "entries: [two]\n") [IndexDisagrees (Unlisted "three")]
                 malformed
-                    "tests/INDEX.md"
-                    ( Just
-                        "* [two](two.yaml) - Two\n* [three](three.yaml) - Three\n* [four](four.yaml) - Four\n* [two](two.yaml) - Two\n"
-                    )
-                    [IndexDisagrees (NoSuchItem 3 "four"), IndexDisagrees (ListedTwice 4 "two")]
+                    "tests/index.yaml"
+                    (Just "entries: [two, three, four, two]\n")
+                    [IndexDisagrees (NoSuchItem 2 "four"), IndexDisagrees (ListedTwice 3 "two")]
                 malformed
-                    "tests/INDEX.md"
-                    (Just "- [two](two.yaml) - Two\n* [three](three.yaml) - Three\n")
-                    [IndexDisagrees (NotAnEntry 1 "- [two](two.yaml) - Two"), IndexDisagrees (Unlisted "two")]
+                    "tests/index.yaml"
+                    (Just "title: Tests\nentries: [two, three]\n")
+                    [IndexDisagrees (IndexUnknownKey "title")]
             , testCase "expect exactly where a test runs, resolved exactly where the case resolves" $ do
                 malformed
                     "tests/two.yaml"
@@ -343,12 +335,30 @@ tests =
                     @?= []
                 problemsOf (Map.filterWithKey (\f _ -> take 6 f /= "tests/") groundFiles)
                     @?= [Malformed "tests/" NoTest]
-            , testCase "a topic's INDEX.md agrees with its cases both ways" $ do
-                checkTopic Nothing [] @?= [Malformed "INDEX.md" MissingFile]
-                checkTopic
-                    (Just "* [a](a/) - A\n* [b](b/) - Bee\n")
-                    [("a", Just "A"), ("b", Just "B"), ("c", Nothing)]
-                    @?= map (Malformed "INDEX.md" . IndexDisagrees) [WrongLabel 2 "b" "B" "Bee", Unlisted "c"]
+            , testCase "a group's index.yaml agrees with its entries both ways, and groups nest two deep" $ do
+                let aCase g n = (n, EntryCase (CaseFolder (CaseId g n) mempty))
+                    group path index es = GroupFolder path index es
+                    root es =
+                        group [] (Just (encodeUtf8 ("title: C\nentries: [" <> T.intercalate ", " (map fst es) <> "]\n"))) es
+                checkGroups (root [("t", EntryGroup (group ["t"] Nothing [aCase ["t"] "a"]))])
+                    @?= [(["t"], Malformed "index.yaml" MissingFile)]
+                checkGroups
+                    ( root
+                        [
+                            ( "t"
+                            , EntryGroup (group ["t"] (Just "title: T\nentries: [a, b]\n") [aCase ["t"] "a", aCase ["t"] "c"])
+                            )
+                        ]
+                    )
+                    @?= map ((["t"],) . Malformed "index.yaml" . IndexDisagrees) [NoSuchItem 1 "b", Unlisted "c"]
+                checkGroups (root [aCase [] "a"]) @?= [([], Malformed "index.yaml" (CaseAtRoot "a"))]
+                let deep = group ["t", "u", "v"] (Just "title: V\nentries: []\n") []
+                    mid = group ["t", "u"] (Just "title: U\nentries: [v]\n") [("v", EntryGroup deep)]
+                    top = group ["t"] (Just "title: T\nentries: [u]\n") [("u", EntryGroup mid)]
+                checkGroups (root [("t", EntryGroup top)])
+                    @?= [(["t", "u", "v"], Malformed "index.yaml" GroupTooDeep)]
+                checkGroups (root [("T", EntryGroup (group ["T"] (Just "title: T\nentries: []\n") []))])
+                    @?= [(["T"], Malformed "index.yaml" GroupName)]
             ]
         , testGroup
             "assembling"
@@ -374,17 +384,13 @@ tests =
                 outcomes L0 @?= Just [("two", Just (OText "accepted")), ("three", Just (OText "accepted"))]
                 outcomes L1 @?= Just [("two", Just (OText "accepted")), ("three", Just (OText "rejected"))]
                 expectedResult c (level L2) @?= Nothing
-            , testCase "a topic's cases in its index's order" $
-                map
-                    (caseName . folderId)
-                    ( topicCaseOrder
-                        ( Topic
-                            "t"
-                            (Just "* [c](c/) - C\n* [a](a/) - A\n")
-                            [CaseFolder (CaseId "t" n) mempty | n <- ["a", "b", "c"]]
-                        )
-                    )
-                    @?= ["c", "a", "b"]
+            , testCase "the corpus's cases in its indexes' order, depth first" $ do
+                let cases g = [(n, EntryCase (CaseFolder (CaseId g n) mempty)) | n <- ["a", "b", "c"]]
+                    t = GroupFolder ["t"] (Just "title: T\nentries: [c, a]\n") (cases ["t"])
+                    u = GroupFolder ["u"] Nothing (cases ["u"])
+                    root = GroupFolder [] (Just "title: C\nentries: [u, t]\n") [("t", EntryGroup t), ("u", EntryGroup u)]
+                map (renderCaseId . folderId) (orderedCases root)
+                    @?= ["u/a", "u/b", "u/c", "t/c", "t/a", "t/b"]
             ]
         ]
   where

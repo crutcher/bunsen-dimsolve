@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { noCounts, strategiesAgree, TARGETS } from "../../core/src/testing/strategies.js";
 import { checkCorpus, corpusCounts } from "./check.js";
 import { loadCorpus } from "./corpus.js";
-import { assembleDocument, corpusTopics } from "./layout.js";
+import { assembleDocument, corpusCases, corpusTree } from "./layout.js";
 import { GUARANTEES, main, parseTarget } from "./main.js";
 import { formatText } from "./report.js";
 
@@ -22,7 +22,7 @@ describe("every strategy agrees over the conformance corpus", () => {
   it("on each instance's and each call's outcome, witness and shapes, and on reports, for every case within L5 with latent", () => {
     const counts = noCounts();
     let cases = 0;
-    for (const c of corpusTopics(loadCorpus(CORPUS)).flatMap((t) => t.cases)) {
+    for (const c of corpusCases(corpusTree(loadCorpus(CORPUS)))) {
       const tree = readCaseNode(assembleDocument(c.files));
       if (!tree.ok) continue;
       const r = resolveCase(tree.tree);

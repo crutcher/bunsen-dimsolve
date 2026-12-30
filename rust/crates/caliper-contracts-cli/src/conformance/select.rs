@@ -1,8 +1,9 @@
 //! Selectors: the cases, and the parts of each, that a check covers
 //! (`conformance/README.md`, The reference's check).
 //!
-//! A [`Selector`] is a [`Glob`] over case ids, `<topic>/<name>`, and, after a
-//! colon, one [`Part`] of each case it matches.
+//! A [`Selector`] is a [`Glob`] over case ids, each a case's path from the
+//! corpus's folder, such as `l0/rounds`, and, after a colon, one [`Part`] of
+//! each case it matches.
 
 use std::fmt;
 

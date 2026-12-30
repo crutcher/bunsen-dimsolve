@@ -2,21 +2,23 @@
 Module      : Caliper.Corpus
 Description : The conformance corpus's layout: a folder per case, its form, and the documents assembled from it
 
-The corpus (@spec/format.md@, The corpus) is a folder of topics, each a folder
-of cases, ordered by the topic's @INDEX.md@. A case is a folder of files:
+The corpus (@spec/format.md@, The corpus) is a tree of groups and cases: a
+folder with a @contract.yaml@ is a case, and any other a group, ordered by its
+@index.yaml@, at most two deep. A case is a folder of files:
 
 * @contract.yaml@ and @instances.yaml@, written by hand;
 * a test a file, @tests/\<name\>.yaml@, ordered by an optional
-  @tests/INDEX.md@: its @name@, @label@, @description@, @instance@ and
+  @tests/index.yaml@: its @name@, @label@, @description@, @instance@ and
   @given@ by hand, its @resolved@ by bless, and its @expect@ and @except@ by
   hand or bless;
 * @normalized.yaml@, @resolved.yaml@ and @compiled.yaml@, written by bless.
 
-'readCorpus' reads the files under a directory, a 'Topic' at a time, each
-case as a 'CaseFolder' of texts. 'loadCase' reads a folder's files into a
-'CaseFiles', and checks the corpus's own form, apart from any implementation:
-a folder that breaks it is a malformed corpus ('Malformed'). 'checkTopic'
-holds a topic's @INDEX.md@ to its cases.
+'readCorpus' reads the files under a directory, a 'GroupFolder' at a time,
+each case as a 'CaseFolder' of texts, and 'orderedCases' gives its cases in the
+indexes' order. 'loadCase' reads a folder's files into a 'CaseFiles', and
+checks the corpus's own form, apart from any implementation: a folder that
+breaks it is a malformed corpus ('Malformed'). 'checkGroups' holds each
+group's @index.yaml@ to its entries.
 
 From a case's files, 'caseDocument' assembles the case document, its tests
 as its invocations; 'expectedCompiled' a pinned profile's result, less its
@@ -37,11 +39,12 @@ module Caliper.Corpus (
     -- * Reading the corpus
     CaseId (..),
     renderCaseId,
-    Topic (..),
+    GroupFolder (..),
+    GroupEntry (..),
     CaseFolder (..),
     readCorpus,
     readCaseFolder,
-    topicCaseOrder,
+    orderedCases,
 
     -- * A case's files
     CaseFiles (..),
@@ -61,9 +64,7 @@ module Caliper.Corpus (
     Problem (..),
     renderMalformed,
     blessable,
-    checkTopic,
-    caseIndex,
-    testIndex,
+    checkGroups,
 
     -- * Assembling
     caseDocument,
@@ -89,6 +90,7 @@ module Caliper.Corpus (
 import Caliper.Compare (compareResults)
 import Caliper.Corpus.Index
 import Caliper.Diagnostic (Code (Yaml), Diagnostic (..))
+import Caliper.Expr (mkName)
 import Caliper.Path (docRoot, inDocument)
 import Caliper.Profile
 import Caliper.Syntax (mkDescription, mkLabel)
@@ -104,13 +106,13 @@ import Caliper.Yaml (
 import Control.Monad (filterM, forM)
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
+import Data.Either (isLeft)
 import Data.List (sortOn)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
-import Data.Text.Encoding (decodeUtf8')
 import System.Directory (doesDirectoryExist, doesFileExist, listDirectory)
 import System.FilePath (dropExtension, takeExtension, (</>))
 
@@ -173,32 +175,41 @@ profileOrder p = (profileLevel p, length es, es)
 
 -- * Reading the corpus
 
--- | A case's id: its topic, and its folder's name, which is its contract's.
+-- | A case's id, its path: the groups it is in, outermost first, and its folder's name, which is its contract's.
 data CaseId = CaseId
-    { caseTopic :: Text
-    -- ^ The topic.
+    { caseGroups :: [Text]
+    -- ^ The groups, outermost first.
     , caseName :: Text
     -- ^ The case's folder.
     }
     deriving stock (Eq, Ord, Show)
 
-{- | A case's id, as selectors and reports write it: @\<topic\>/\<name\>@.
+{- | A case's id, as selectors and reports write it: its path, @/@ between
+folders.
 
->>> renderCaseId (CaseId "l0" "rounds")
-"l0/rounds"
+>>> renderCaseId (CaseId ["levels", "l0"] "rounds")
+"levels/l0/rounds"
 -}
 renderCaseId :: CaseId -> Text
-renderCaseId (CaseId t n) = t <> "/" <> n
+renderCaseId (CaseId gs n) = T.intercalate "/" (gs <> [n])
 
--- | A topic's folder, as read: its name, its @INDEX.md@'s text, and its cases, in their folders' names' order.
-data Topic = Topic
-    { topicName :: Text
-    -- ^ The topic's folder.
-    , topicIndex :: Maybe ByteString
-    -- ^ @INDEX.md@'s text, where there is one.
-    , topicCases :: [CaseFolder]
-    -- ^ Its cases.
+-- | A group's folder, as read: its path, its @index.yaml@'s text, and its entries, in their folders' names' order.
+data GroupFolder = GroupFolder
+    { groupPath :: [Text]
+    -- ^ The group's path, outermost first; empty for the corpus's own folder.
+    , groupIndex :: Maybe ByteString
+    -- ^ @index.yaml@'s text, where there is one.
+    , groupEntries :: [(Text, GroupEntry)]
+    -- ^ Its entries, each by its folder's name.
     }
+    deriving stock (Eq, Show)
+
+-- | An entry of a group: a case, or a group.
+data GroupEntry
+    = -- | A folder with a @contract.yaml@.
+      EntryCase CaseFolder
+    | -- | Any other folder.
+      EntryGroup GroupFolder
     deriving stock (Eq, Show)
 
 -- | A case's folder, as read: each file's text, by its path in the folder.
@@ -210,16 +221,21 @@ data CaseFolder = CaseFolder
     }
     deriving stock (Eq, Show)
 
--- | The topics under a corpus's directory, in their names' order: every folder in it.
-readCorpus :: FilePath -> IO [Topic]
-readCorpus dir = do
-    topics <- foldersIn dir
-    forM topics $ \t -> do
-        let path = dir </> t
-        index <- maybeFile (path </> "INDEX.md")
-        cases <- foldersIn path
-        Topic (T.pack t) index
-            <$> traverse (\c -> readCaseFolder (CaseId (T.pack t) (T.pack c)) (path </> c)) cases
+-- | The corpus under a directory: its own folder, as a group, and every folder under it.
+readCorpus :: FilePath -> IO GroupFolder
+readCorpus = readGroup []
+
+readGroup :: [Text] -> FilePath -> IO GroupFolder
+readGroup path dir = do
+    index <- maybeFile (dir </> "index.yaml")
+    folders <- foldersIn dir
+    entries <- forM folders $ \f -> do
+        isCase <- doesFileExist (dir </> f </> "contract.yaml")
+        (T.pack f,)
+            <$> if isCase
+                then EntryCase <$> readCaseFolder (CaseId path (T.pack f)) (dir </> f)
+                else EntryGroup <$> readGroup (path <> [T.pack f]) (dir </> f)
+    pure (GroupFolder path index entries)
 
 -- | A case's folder: its own files, and those in @tests/@.
 readCaseFolder :: CaseId -> FilePath -> IO CaseFolder
@@ -245,21 +261,33 @@ maybeFile f = do
     present <- doesFileExist f
     if present then Just <$> B.readFile f else pure Nothing
 
-{- | A topic's cases in its index's order: those it lists, then the rest, by name.
+{- | Every case of the corpus, in its indexes' order: each group's entries in
+its index's order, then those it doesn't name, by name, a group's cases where
+the group is.
 
->>> map (caseName . folderId) (topicCaseOrder (Topic "t" (Just "* [b](b/) - B\n") [CaseFolder (CaseId "t" n) mempty | n <- ["a", "b"]]))
+>>> let g = GroupFolder ["t"] (Just "title: T\nentries: [b]\n") [(n, EntryCase (CaseFolder (CaseId ["t"] n) mempty)) | n <- ["a", "b"]]
+>>> map (caseName . folderId) (orderedCases (GroupFolder [] Nothing [("t", EntryGroup g)]))
 ["b","a"]
 -}
-topicCaseOrder :: Topic -> [CaseFolder]
-topicCaseOrder t =
-    mapMaybe
-        (\n -> lookup n [(caseName (folderId c), c) | c <- topicCases t])
-        (indexOrder (map (caseName . folderId) (topicCases t)) entries)
+orderedCases :: GroupFolder -> [CaseFolder]
+orderedCases g =
+    concat
+        [ case e of
+            EntryCase c -> [c]
+            EntryGroup sub -> orderedCases sub
+        | n <- indexOrder (map fst (groupEntries g)) entries
+        , Just e <- [lookup n (groupEntries g)]
+        ]
   where
-    entries = maybe [] (snd . parseIndex caseIndex . utf8) (topicIndex t)
+    entries = maybe [] (\(_, _, es) -> es) (readIndex GroupIndex <$> groupIndex g)
 
-utf8 :: ByteString -> Text
-utf8 = either (const "") id . decodeUtf8'
+-- | Every group of the corpus, the corpus's own first, then each group's in its index's order.
+corpusGroups :: GroupFolder -> [GroupFolder]
+corpusGroups g = g : concat [corpusGroups sub | (_, EntryGroup sub) <- ordered]
+  where
+    entries = maybe [] (\(_, _, es) -> es) (readIndex GroupIndex <$> groupIndex g)
+    ordered =
+        [(n, e) | n <- indexOrder (map fst (groupEntries g)) entries, Just e <- [lookup n (groupEntries g)]]
 
 -- * A case's files
 
@@ -385,8 +413,14 @@ data Problem
       WrongName Text Text
     | -- | A @label@ or a @description@ that breaks the text rules: which.
       BrokenText Text
-    | -- | An @INDEX.md@ disagrees with its items.
+    | -- | An @index.yaml@ breaks its form, or disagrees with its items.
       IndexDisagrees IndexProblem
+    | -- | The corpus's own folder holds a case, by its name: the corpus's entries are groups.
+      CaseAtRoot Text
+    | -- | A group more than two deep.
+      GroupTooDeep
+    | -- | A group whose name breaks the rules of a name.
+      GroupName
     | -- | A test runs at a pinned profile, and has no @expect@.
       ExpectMissing
     | -- | A test runs at no pinned profile, and has an @expect@.
@@ -429,9 +463,10 @@ renderMalformed (Malformed file problem) = case problem of
     UnknownField k -> (k, "no such key", "the key")
     WrongName expected got -> ("name", expected, got)
     BrokenText k -> (k, "text by the text rules", "text that breaks them")
-    IndexDisagrees p ->
-        let (line, expected, got) = renderIndexProblem (if file == "INDEX.md" then caseIndex else testIndex) p
-         in (maybe "" (\n -> "line " <> T.pack (show n)) line, expected, got)
+    IndexDisagrees p -> renderIndexProblem (if file == "index.yaml" then "case or group" else "test") p
+    CaseAtRoot name -> ("entries", "groups only, in the corpus's own folder", "case " <> name)
+    GroupTooDeep -> ("", "a group at most two deep", "a deeper group")
+    GroupName -> ("", "a name by the rules of a name", "another")
     ExpectMissing -> ("expect", "the test's outcome, since it runs at a pinned profile", "none")
     ExpectStray -> ("expect", "none, since the test runs at no pinned profile", "an outcome")
     ResolvedMissing -> ("resolved", "the invocation as resolve gives it, since the case resolves", "none")
@@ -456,28 +491,31 @@ blessable (Malformed file problem) =
     file `elem` ["normalized.yaml", "resolved.yaml", "compiled.yaml"]
         || problem `elem` [ExpectMissing, ResolvedMissing, ResolvedStray]
 
--- | A topic's index: of cases, each line linking the case's folder.
-caseIndex :: IndexOf
-caseIndex = IndexOf "case" (<> "/")
+{- | Where each group breaks the corpus's form, by its path: its @index.yaml@
+is missing, breaks its form, or disagrees with its entries; the corpus's own
+folder holds a case; a group is more than two deep, or its name breaks the
+rules of a name. Groups are in the indexes' order.
 
--- | A case's index of tests, each line linking the test's file.
-testIndex :: IndexOf
-testIndex = IndexOf "test" (<> ".yaml")
-
-{- | Where a topic's @INDEX.md@ and its cases disagree, given each case's
-folder name and its contract's label, where it is held to the text rules: a
-topic must have one, and it must list every case once, and only its cases,
-each line with the case's label.
-
->>> checkTopic (Just "* [a](a/) - A\n") [("a", Just "A"), ("b", Nothing)]
-[Malformed {malformedFile = "INDEX.md", malformedProblem = IndexDisagrees (Unlisted "b")}]
+>>> let g = GroupFolder [] (Just "title: C\nentries: [a]\n") [("a", EntryGroup (GroupFolder ["a"] Nothing []))]
+>>> checkGroups g
+[(["a"],Malformed {malformedFile = "index.yaml", malformedProblem = MissingFile})]
 -}
-checkTopic :: Maybe ByteString -> [(Text, Maybe Text)] -> [Malformed]
-checkTopic index cases = case index of
-    Nothing -> [Malformed "INDEX.md" MissingFile]
-    Just text ->
-        let (bad, entries) = parseIndex caseIndex (utf8 text)
-         in map (Malformed "INDEX.md" . IndexDisagrees) (bad <> checkIndex caseIndex cases entries)
+checkGroups :: GroupFolder -> [([Text], Malformed)]
+checkGroups root = concatMap one (corpusGroups root)
+  where
+    one g =
+        map (groupPath g,) $
+            [Malformed "index.yaml" GroupName | Just n <- [lastMaybe (groupPath g)], isLeft (mkName n)]
+                <> [Malformed "index.yaml" GroupTooDeep | length (groupPath g) > 2]
+                <> [Malformed "index.yaml" (CaseAtRoot n) | null (groupPath g), (n, EntryCase _) <- groupEntries g]
+                <> case groupIndex g of
+                    Nothing -> [Malformed "index.yaml" MissingFile]
+                    Just text ->
+                        let (bad, _, entries) = readIndex GroupIndex text
+                         in map
+                                (Malformed "index.yaml" . IndexDisagrees)
+                                (bad <> checkEntries (map fst (groupEntries g)) entries)
+    lastMaybe xs = if null xs then Nothing else Just (last xs)
 
 -- | The keys a test's file may have, in their order.
 testKeys :: [Text]
@@ -493,7 +531,7 @@ to the corpus's form either.
 
 >>> let ok = "name: ground\nlabel: Ground\ndescription: A case.\nfor_some: {}\nyields: {y: [1]}\n"
 >>> let files = Map.fromList [("contract.yaml", ok), ("normalized.yaml", "contract: {}\n")]
->>> snd (loadCase (CaseFolder (CaseId "l0" "ground") files))
+>>> snd (loadCase (CaseFolder (CaseId ["l0"] "ground") files))
 [Malformed {malformedFile = "resolved.yaml", malformedProblem = MissingFile},Malformed {malformedFile = "compiled.yaml", malformedProblem = MissingFile}]
 -}
 loadCase :: CaseFolder -> (CaseFiles, [Malformed])
@@ -568,6 +606,7 @@ loadCase (CaseFolder cid files) = (caseFiles, problems)
         | (f, text) <- Map.toList files
         , take 6 f == "tests/"
         , takeExtension f == ".yaml"
+        , f /= "tests/index.yaml"
         ]
     readTests =
         [ case readYaml text of
@@ -584,13 +623,13 @@ loadCase (CaseFolder cid files) = (caseFiles, problems)
             <> maybe [] (descriptionProblems f) (lookup "description" es)
     unordered = [t | Right (t, _, _) <- readTests]
     testProblems = concat [ps | Left ps <- readTests] <> concat [ps | Right (_, _, ps) <- readTests]
-    testLabels = [(testName t, textOf =<< lookup "label" (testFields t)) | t <- unordered]
-    (indexEntries, indexProblems) = case Map.lookup "tests/INDEX.md" files of
+    testNames = [n | (n, _, _) <- testFiles]
+    (indexEntries, indexProblems) = case Map.lookup "tests/index.yaml" files of
         Nothing -> ([], [])
         Just text ->
-            let (bad, entries) = parseIndex testIndex (utf8 text)
+            let (bad, _, entries) = readIndex TestIndex text
              in ( entries
-                , map (Malformed "tests/INDEX.md" . IndexDisagrees) (bad <> checkIndex testIndex testLabels entries)
+                , map (Malformed "tests/index.yaml" . IndexDisagrees) (bad <> checkEntries testNames entries)
                 )
     tests =
         mapMaybe
@@ -849,7 +888,7 @@ left out.
 
 >>> let compiled = "level: L0\noutcome: valid\nsignature: {params: {}, rules: [], requires: []}\nprofiles:\n  L0:\n    determination: {outcome: solvable}\n    template: {implied: [], determinacy: [], call: []}\n"
 >>> let test = "name: three\nlabel: Three\ngiven: {x: [3]}\nexpect: {outcome: accepted}\n"
->>> let (c, _) = loadCase (CaseFolder (CaseId "l0" "ground") (Map.fromList [("compiled.yaml", compiled), ("tests/three.yaml", test)]))
+>>> let (c, _) = loadCase (CaseFolder (CaseId ["l0"] "ground") (Map.fromList [("compiled.yaml", compiled), ("tests/three.yaml", test)]))
 >>> fmap (map fst) (entriesOf =<< expectedResult c (level L0))
 Just ["profile","outcome","signature","determination","template","invocations"]
 >>> expectedResult c (level L1)

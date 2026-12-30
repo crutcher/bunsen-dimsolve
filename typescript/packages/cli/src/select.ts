@@ -1,8 +1,8 @@
 /**
  * Case selectors (conformance/README.md, The reference's check): which cases, and which parts of each, a check
- * covers. A selector is a glob over case ids, `<topic>/<name>`, and, after a colon, one part of each case:
- * `normalized`; `resolved`, with each test's `resolved`; `compiled`, or `compiled/<label>` for what the results share
- * and one profile's entry; `tests`, or `tests/<glob>` for the tests whose names match.
+ * covers. A selector is a glob over case ids, each a case's path, `l0/rounds`, and, after a colon, one part of each
+ * case: `normalized`; `resolved`, with each test's `resolved`; `compiled`, or `compiled/<label>` for what the results
+ * share and one profile's entry; `tests`, or `tests/<glob>` for the tests whose names match.
  *
  * In a glob, `*` matches any text, `/` included, `?` one character, and `{a,b}` either alternative.
  *

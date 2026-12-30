@@ -1,0 +1,3 @@
+# What read keeps, and what it refuses
+
+What read keeps and what it refuses: a contract's name, label and description, kept for a reader and left out of the solve (`pad`); integers as YAML 1.2 reads them (`integers`); the name rules and the reserved words (`name_rules`); the text rules for a contract's own name, label and description (`long_label`, `control_characters`); a problem in each kind of position (`malformed_positions`) and in each term (`malformed_terms`); a membership's words, and a `let` map with no `domain` (`membership_keys`); a number written past the bound (`numbers_past_bound`); an integer past YAML's limit (`integer_past_limit`); a key written twice (`duplicate_key`).

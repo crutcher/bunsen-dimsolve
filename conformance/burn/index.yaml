@@ -1,0 +1,9 @@
+title: "Burn's tensor operations"
+entries:
+  - flatten
+  - matmul
+  - narrow
+  - reshape
+  - unfold
+  - conv2d
+  - conv_transpose2d

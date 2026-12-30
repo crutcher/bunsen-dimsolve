@@ -46,6 +46,8 @@ use super::{
         CaseFolder,
         Compiled,
         Corpus,
+        Entry,
+        Group,
         Pin,
         TestFile,
         profile_doc,
@@ -107,8 +109,9 @@ pub struct Report {
     pub findings: Vec<Finding>,
     /// Each case checked, with its state, in the corpus's order.
     pub cases: Vec<(String, CaseState)>,
-    /// The topics checked whose `INDEX.md` breaks the form.
-    pub topic_indexes_malformed: usize,
+    /// The groups checked that break the form: their `index.yaml`, their
+    /// names, or their entries' places in the tree.
+    pub groups_malformed: usize,
     /// The pinned profiles skipped.
     pub skipped: Vec<Skip>,
 }
@@ -152,7 +155,7 @@ impl Report {
     /// Whether the check passed: no difference reported, and the corpus well
     /// formed.
     pub fn ok(&self) -> bool {
-        self.findings.is_empty() && self.malformed() == 0 && self.topic_indexes_malformed == 0
+        self.findings.is_empty() && self.malformed() == 0 && self.groups_malformed == 0
     }
 
     /// The header: the profile, the guarantees compared under, and the target
@@ -173,7 +176,7 @@ impl Report {
         ]
     }
 
-    /// The counts, on two lines: the cases, the topic indexes and the
+    /// The counts, on two lines: the cases, the groups malformed and the
     /// profiles skipped; then the differences, by kind.
     fn counts(&self) -> Vec<String> {
         let kinds: Vec<String> = Kind::ALL
@@ -182,14 +185,14 @@ impl Report {
             .collect();
         vec![
             format!(
-                "{} cases: {} passed, {} differ, {} malformed, {} skipped; {} topic indexes \
+                "{} cases: {} passed, {} differ, {} malformed, {} skipped; {} groups \
                  malformed; {} profiles skipped",
                 self.cases.len(),
                 self.passed(),
                 self.differ(),
                 self.malformed(),
                 self.skipped_cases(),
-                self.topic_indexes_malformed,
+                self.groups_malformed,
                 self.skipped.len()
             ),
             format!("differences: {}", kinds.join(", ")),
@@ -278,7 +281,8 @@ impl fmt::Display for Report {
 /// let root = std::env::temp_dir().join(format!("caliper-check-doc-{}", std::process::id()));
 /// let problems = "outcome: invalid\nproblems: [{at: for_some.b, code: wrong_kind}]\n";
 /// for (path, text) in [
-///     ("t/INDEX.md", "* [bad](bad/) - A wrong kind\n"),
+///     ("index.yaml", "title: The corpus\nentries: [t]\n"),
+///     ("t/index.yaml", "title: A group\nentries: [bad]\n"),
 ///     (
 ///         "t/bad/contract.yaml",
 ///         "name: bad\nlabel: A wrong kind\ndescription: x\nfor_some: {b: [int]}\naccepts: {x: [b]}\n",
@@ -326,72 +330,112 @@ pub fn check(
         only: options.only.clone(),
         findings: Vec::new(),
         cases: Vec::new(),
-        topic_indexes_malformed: 0,
+        groups_malformed: 0,
         skipped: Vec::new(),
     };
-    let reported = |f: &Finding| options.only.is_empty() || options.only.contains(&f.kind);
-    for topic in &corpus.topics {
-        let selected: Vec<(&CaseFolder, Vec<&Part>)> = topic
-            .cases
+    check_group(&corpus.group, options, &mut report);
+    Ok(report)
+}
+
+/// Whether a difference is of a kind the options report.
+fn reported(
+    options: &Options,
+    f: &Finding,
+) -> bool {
+    options.only.is_empty() || options.only.contains(&f.kind)
+}
+
+/// The parts of a case the selectors name: none, for the whole case, when
+/// there are no selectors; `None` when they don't select it.
+fn selected<'o>(
+    options: &'o Options,
+    id: &str,
+) -> Option<Vec<&'o Part>> {
+    let parts: Vec<&Part> = options
+        .selectors
+        .iter()
+        .filter(|s| s.cases.matches(id))
+        .map(|s| &s.part)
+        .collect();
+    (options.selectors.is_empty() || !parts.is_empty()).then_some(parts)
+}
+
+/// Checks a group: its own form, where a case in it is selected, then each
+/// entry in its order.
+fn check_group(
+    group: &Group,
+    options: &Options,
+    report: &mut Report,
+) {
+    if options.selectors.is_empty()
+        || group
+            .cases()
             .iter()
-            .filter_map(|c| {
-                let parts: Vec<&Part> = options
-                    .selectors
-                    .iter()
-                    .filter(|s| s.cases.matches(&c.id))
-                    .map(|s| &s.part)
-                    .collect();
-                (options.selectors.is_empty() || !parts.is_empty()).then_some((c, parts))
-            })
-            .collect();
-        if options.selectors.is_empty() || !selected.is_empty() {
-            if !topic.index.is_empty() {
-                report.topic_indexes_malformed += 1;
-            }
-            report
-                .findings
-                .extend(topic.index.iter().filter(|f| reported(f)).cloned());
+            .any(|c| selected(options, &c.id).is_some())
+    {
+        if !group.index.is_empty() {
+            report.groups_malformed += 1;
         }
-        for (case, parts) in selected {
-            let parts = if parts.is_empty() {
-                vec![&Part::All]
-            } else {
-                parts
-            };
-            let state = match &case.files {
-                Err(findings) => {
-                    report
-                        .findings
-                        .extend(findings.iter().filter(|f| reported(f)).cloned());
-                    CaseState::Malformed
+        report
+            .findings
+            .extend(group.index.iter().filter(|f| reported(options, f)).cloned());
+    }
+    for entry in &group.entries {
+        match entry {
+            Entry::Group(g) => check_group(g, options, report),
+            Entry::Case(case) => {
+                if let Some(parts) = selected(options, &case.id) {
+                    check_folder(case, parts, options, report);
                 }
-                Ok(files) => {
-                    let (compared, findings) = check_case(
-                        &case.id,
-                        files,
-                        &parts,
-                        &options.target,
-                        &mut report.skipped,
-                    );
-                    let findings: Vec<Finding> = findings
-                        .into_iter()
-                        .filter(|f| reported(f) && parts.iter().any(|p| covers(p, f)))
-                        .collect();
-                    let state = if !findings.is_empty() {
-                        CaseState::Differ
-                    } else if compared {
-                        CaseState::Passed
-                    } else {
-                        CaseState::Skipped
-                    };
-                    report.findings.extend(findings);
-                    state
-                }
-            };
-            report.cases.push((case.id.clone(), state));
+            }
         }
     }
-    Ok(report)
+}
+
+/// Checks a selected case's folder: its form, then, where it keeps it, the
+/// parts selected.
+fn check_folder(
+    case: &CaseFolder,
+    parts: Vec<&Part>,
+    options: &Options,
+    report: &mut Report,
+) {
+    let parts = if parts.is_empty() {
+        vec![&Part::All]
+    } else {
+        parts
+    };
+    let state = match &case.files {
+        Err(findings) => {
+            report
+                .findings
+                .extend(findings.iter().filter(|f| reported(options, f)).cloned());
+            CaseState::Malformed
+        }
+        Ok(files) => {
+            let (compared, findings) = check_case(
+                &case.id,
+                files,
+                &parts,
+                &options.target,
+                &mut report.skipped,
+            );
+            let findings: Vec<Finding> = findings
+                .into_iter()
+                .filter(|f| reported(options, f) && parts.iter().any(|p| covers(p, f)))
+                .collect();
+            let state = if !findings.is_empty() {
+                CaseState::Differ
+            } else if compared {
+                CaseState::Passed
+            } else {
+                CaseState::Skipped
+            };
+            report.findings.extend(findings);
+            state
+        }
+    };
+    report.cases.push((case.id.clone(), state));
 }
 
 /// Whether a part covers a difference.
@@ -813,9 +857,9 @@ mod tests {
             ["index contract.yaml: name: expected tiny, got tin"]
         );
         assert!(!report.ok());
-        // A topic's index is counted apart from its cases.
-        let report = run(&edit(tiny(), "t/INDEX.md", None), &Options::default());
-        assert_eq!((report.passed(), report.topic_indexes_malformed), (1, 1));
+        // A group's index is counted apart from its cases.
+        let report = run(&edit(tiny(), "t/index.yaml", None), &Options::default());
+        assert_eq!((report.passed(), report.groups_malformed), (1, 1));
         assert!(!report.ok());
     }
 
@@ -924,5 +968,49 @@ mod tests {
         let s = Scratch::with(&files);
         let corpus = Corpus::load(s.path()).unwrap();
         assert!(check(&corpus, &with(&["u/*"])).is_err());
+    }
+
+    #[test]
+    fn a_groups_form_is_checked_where_a_case_in_it_is() {
+        // Two groups below the corpus's own, `t` and `t/u`, with `t/u`'s
+        // index naming nothing, and a second case, `v/tiny`, beside them.
+        let mut files: Vec<(String, String)> = tiny()
+            .into_iter()
+            .map(|(p, t)| match p.strip_prefix("t/tiny/") {
+                Some(rest) => (format!("t/u/tiny/{rest}"), t),
+                None => (p, t),
+            })
+            .collect();
+        for (p, t) in tiny() {
+            if let Some(rest) = p.strip_prefix("t/") {
+                files.push((format!("v/{rest}"), t));
+            }
+        }
+        let files = edit(files, "index.yaml", Some("title: T\nentries: [t, v]\n"));
+        let files = edit(files, "t/index.yaml", Some("title: T\nentries: [u]\n"));
+        let files = edit(files, "t/u/index.yaml", Some("title: U\nentries: []\n"));
+        let with = |sels: &[&str]| Options {
+            selectors: sels
+                .iter()
+                .map(|s| Selector::try_parse(s).unwrap())
+                .collect(),
+            ..Options::default()
+        };
+        let report = run(&files, &Options::default());
+        assert_eq!(
+            (report.passed(), report.groups_malformed, lines(&report)),
+            (
+                2,
+                1,
+                vec!["index index.yaml: entries: expected tiny named, got not named".to_string()]
+            )
+        );
+        assert_eq!(report.findings[0].case, "t/u");
+        assert!(report.to_string().contains("1 groups malformed"));
+        let report = run(&files, &with(&["t/u/*"]));
+        assert_eq!((report.passed(), report.groups_malformed), (1, 1));
+        let report = run(&files, &with(&["v/*"]));
+        assert_eq!((report.passed(), report.groups_malformed), (1, 0));
+        assert!(report.ok());
     }
 }

@@ -18,5 +18,5 @@ export function docsCase(name: string): CaseFolder {
     if (path.startsWith(`${PREFIX}${name}/`)) own.set(path.slice(PREFIX.length + name.length + 1), text);
   }
   if (!own.has("contract.yaml")) throw new Error(`no corpus case docs/${name}: conformance/docs/${name}/contract.yaml`);
-  return { topic: "docs", name, id: `docs/${name}`, files: own };
+  return { groups: ["docs"], name, id: `docs/${name}`, files: own };
 }

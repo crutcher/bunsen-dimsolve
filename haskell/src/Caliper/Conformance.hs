@@ -15,7 +15,7 @@ assembled from it, are "Caliper.Corpus"'s.
   past that reach, at the reference's own. A 'Scope' ("Caliper.Corpus.Select") narrows the
   parts compared; the kinds of 'Settings' narrow the items reported.
 * 'checkCorpus' checks every case under a directory that the selectors
-  cover, in topic order, and each topic's @INDEX.md@.
+  cover, in the indexes' order, and each group's @index.yaml@.
 * 'blessFolder' gives the files bless writes for one case: @normalized.yaml@,
   @resolved.yaml@ and @compiled.yaml@, each test's @resolved@, and a new
   test's @expect@ and @except@. It rewrites a report inside an existing claim,
@@ -76,14 +76,14 @@ import Caliper.Yaml (Mark (..), Node (..), Scalar (..), Value (..), readYaml)
 import Control.Monad ((<=<))
 import Data.ByteString (ByteString)
 import Data.ByteString qualified as B
-import Data.List (nub, sortOn)
+import Data.List (isPrefixOf, nub, sortOn)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
 import Data.Text (Text)
 import Data.Text qualified as T
 import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import System.Directory (createDirectoryIfMissing, removeFile)
-import System.FilePath (takeDirectory, (</>))
+import System.FilePath (joinPath, takeDirectory, (</>))
 
 {- $setup
 >>> import Data.Map.Strict qualified as Map
@@ -136,13 +136,13 @@ parseKind t = lookup t [(kindName k, k) | k <- [minBound ..]]
 -- | A difference between the corpus and what an implementation gives, or a file that breaks the corpus's form.
 data Item = Item
     { itemCase :: Text
-    -- ^ The case's id; or, for a topic's @INDEX.md@, the topic.
+    -- ^ The case's id; or, for a group's @index.yaml@, the group's path, or @.@ for the corpus's own.
     , itemTest :: Maybe Text
     -- ^ The test, where it is one's.
     , itemKind :: ItemKind
     -- ^ Its kind.
     , itemFile :: FilePath
-    -- ^ The file, by its path in the case's folder, or the topic's.
+    -- ^ The file, by its path in the case's folder, or the group's.
     , itemProfile :: Maybe Profile
     -- ^ The pinned profile it is at, where it is at one.
     , itemPath :: Text
@@ -190,7 +190,7 @@ that holds, what this implementation gives against its files.
 >>> let compiled = "level: L0\noutcome: valid\nsignature: {params: {}, rules: [], requires: []}\nprofiles:\n  L0:\n    determination: {outcome: solvable}\n    template: {implied: [], determinacy: [], call: []}\n"
 >>> let test = "name: three\nlabel: Three\ngiven: {x: [3]}\nresolved: {shapes: {x: [3]}}\nexpect: {outcome: accepted, witness: {b: 4}, shapes: {x: [3]}}\n"
 >>> let files = Map.fromList [("contract.yaml", contract), ("compiled.yaml", compiled), ("tests/three.yaml", test), ("normalized.yaml", "contract: {}"), ("resolved.yaml", "{outcome: valid, system: {}}")]
->>> let check = checkFolder defaultSettings{settingsGuarantees = []} fullScope (loadCase (CaseFolder (CaseId "l0" "ground") files))
+>>> let check = checkFolder defaultSettings{settingsGuarantees = []} fullScope (loadCase (CaseFolder (CaseId ["l0"] "ground") files))
 >>> mapM_ (\i -> T.putStrLn (T.unwords [kindName (itemKind i), T.pack (itemFile i), itemPath i, itemExpected i, itemGot i])) (caseItems check)
 outcome tests/three.yaml expect.witness.b 4 3
 -}
@@ -481,15 +481,15 @@ scalarNode = Node (Mark 1 1) . Scalar . YStr
 -- | What checking the corpus gives.
 data CorpusCheck = CorpusCheck
     { corpusItems :: [Item]
-    -- ^ Every item, case by case, in topic order.
+    -- ^ Every item: the groups', then case by case, in the indexes' order.
     , corpusCases :: Int
     -- ^ The cases checked.
     , corpusPassed :: Int
     -- ^ The cases with no item.
     , corpusMalformed :: Int
     -- ^ The cases that break the corpus's form.
-    , corpusTopicsMalformed :: Int
-    -- ^ The topics whose @INDEX.md@ breaks the corpus's form.
+    , corpusGroupsMalformed :: Int
+    -- ^ The groups that break the corpus's form.
     , corpusSkipped :: [(Text, Profile)]
     -- ^ Each case's pinned profiles beyond this implementation's.
     , corpusLevelsUpTo :: [(Text, Profile)]
@@ -498,47 +498,39 @@ data CorpusCheck = CorpusCheck
     deriving stock (Eq, Show)
 
 {- | Checks the corpus under a directory, under settings, in the cases and
-parts the selectors cover: each topic's @INDEX.md@, where it covers a case of
-the topic, and each case it covers, in topic order.
+parts the selectors cover: each group under which a case is covered, and each
+case covered, in the indexes' order.
 -}
 checkCorpus :: Settings -> [Selector] -> FilePath -> IO CorpusCheck
 checkCorpus settings selectors dir = do
-    topics <- readCorpus dir
+    root <- readCorpus dir
     let checked =
-            [ ( t
-              , [ (folder, scope, loadCase folder)
-                | folder <- topicCaseOrder t
-                , let scope = scopeOf selectors (renderCaseId (folderId folder))
-                , inScope scope
-                ]
-              )
-            | t <- topics
+            [ (folder, scope, loadCase folder)
+            | folder <- orderedCases root
+            , let scope = scopeOf selectors (renderCaseId (folderId folder))
+            , inScope scope
             ]
-        topicItems (t, cases) =
-            [ malformedItem (topicName t) m
-            | not (null cases)
-            , m <-
-                checkTopic
-                    (topicIndex t)
-                    [(caseName (folderId f), filesLabel files) | f <- topicCases t, let (files, _) = loadCase f]
+        coveredIds = [folderId f | (f, _, _) <- checked]
+        covers' path = null selectors || any ((path `isPrefixOf`) . caseGroups) coveredIds
+        groupItems =
+            [ malformedItem (groupId path) m
+            | (path, m) <- checkGroups root
+            , covers' path
             ]
         keep = filter (\i -> null (settingsKinds settings) || itemKind i `elem` settingsKinds settings)
-        results =
-            [ (topicItems tc, [(folderId f, checkFolder settings scope loaded) | (f, scope, loaded) <- snd tc])
-            | tc <- checked
-            ]
-        caseChecks = concatMap snd results
-        topicProblems = concatMap fst results
+        caseChecks = [(folderId f, checkFolder settings scope loaded) | (f, scope, loaded) <- checked]
     pure
         CorpusCheck
-            { corpusItems = concat [keep ti <> concatMap (caseItems . snd) cs | (ti, cs) <- results]
+            { corpusItems = keep groupItems <> concatMap (caseItems . snd) caseChecks
             , corpusCases = length caseChecks
             , corpusPassed = length [() | (_, k) <- caseChecks, null (caseItems k), not (caseMalformed k)]
             , corpusMalformed = length [() | (_, k) <- caseChecks, caseMalformed k]
-            , corpusTopicsMalformed = length (nub (map itemCase topicProblems))
+            , corpusGroupsMalformed = length (nub (map itemCase groupItems))
             , corpusSkipped = [(renderCaseId cid, p) | (cid, k) <- caseChecks, p <- caseSkipped k]
             , corpusLevelsUpTo = [(renderCaseId cid, p) | (cid, k) <- caseChecks, Just p <- [caseLevelUpTo k]]
             }
+  where
+    groupId path = if null path then "." else T.intercalate "/" path
 
 -- * Blessing
 
@@ -568,7 +560,7 @@ gives it from the case document, and nothing for a file that matches.
 
 >>> let contract = "name: ground\nlabel: Ground\ndescription: A case.\nfor_some: {b: {domain: int}}\naccepts: {x: [b]}\n"
 >>> let files = Map.fromList [("contract.yaml", contract), ("tests/three.yaml", "name: three\nlabel: Three\ngiven: {x: [3]}\n")]
->>> let blessing = blessFolder [] fullScope (loadCase (CaseFolder (CaseId "l0" "ground") files))
+>>> let blessing = blessFolder [] fullScope (loadCase (CaseFolder (CaseId ["l0"] "ground") files))
 >>> map (\w -> (writeFile' w, writeWhat w)) (blessWrites blessing)
 [("normalized.yaml","the file"),("resolved.yaml","the file"),("compiled.yaml","the file, pinned at L0"),("tests/three.yaml","resolved, expect")]
 >>> mapM_ (\w -> maybe (pure ()) (T.putStr . either (const "") id . decodeUtf8') (writeText w)) (drop 3 (blessWrites blessing))
@@ -915,11 +907,10 @@ decoded = either (const Nothing) Just . decodeUtf8'
 -- | Blesses the corpus under a directory, in the cases the selectors cover, for the kinds given, or all: writes each file, and gives what it wrote and what it left.
 blessCorpus :: [ItemKind] -> [Selector] -> FilePath -> IO [(Text, Blessing)]
 blessCorpus kinds selectors dir = do
-    topics <- readCorpus dir
+    root <- readCorpus dir
     let blessed =
             [ (folderId f, blessFolder kinds scope (loadCase f))
-            | t <- topics
-            , f <- topicCaseOrder t
+            | f <- orderedCases root
             , let scope = scopeOf selectors (renderCaseId (folderId f))
             , inScope scope
             ]
@@ -928,7 +919,7 @@ blessCorpus kinds selectors dir = do
             mapM_
                 ( \w ->
                     writeOne
-                        (dir </> T.unpack (caseTopic cid) </> T.unpack (caseName cid) </> writeFile' w)
+                        (dir </> joinPath (map T.unpack (caseGroups cid <> [caseName cid])) </> writeFile' w)
                         (writeText w)
                 )
                 (blessWrites b)

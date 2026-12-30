@@ -1,17 +1,23 @@
 //! The corpus's folders: loaded, checked for their own form, and assembled
 //! into case documents and results (`spec/format.md`, The corpus).
 //!
-//! [`Corpus::load`] reads a corpus directory as [`Topic`]s, each with its
-//! `INDEX.md` checked against its case folders, and each case folder as a
-//! [`CaseFolder`]: its files, [`CaseFiles`], when the folder keeps the form
-//! (`spec/format.md`, Checking the corpus), or the [`Finding`]s of kind
-//! `index` that say how it breaks it. A case that keeps the form assembles
-//! its case document ([`CaseFiles::case_document`]) and, at each profile it
-//! is pinned at, its expected result ([`CaseFiles::expected`]).
+//! [`Corpus::load`] reads a corpus directory as a tree of [`Group`]s and
+//! cases (`spec/format.md`, Groups): a folder that holds a `contract.yaml` is
+//! a case, and any other folder a group, the corpus's own folder its root.
+//! Each group's `index.yaml` is checked against its folders, and orders its
+//! [`Entry`]s; each case's folder is read as a [`CaseFolder`]: its files,
+//! [`CaseFiles`], when the folder keeps the form (`spec/format.md`, Checking
+//! the corpus), or the [`Finding`]s of kind `index` that say how it breaks
+//! it. A case that keeps the form assembles its case document
+//! ([`CaseFiles::case_document`]) and, at each profile it is pinned at, its
+//! expected result ([`CaseFiles::expected`]).
 //!
-//! The form is checked from the files alone, apart from any implementation.
-//! `normalized.yaml` and `resolved.yaml` are read only for what the form
-//! needs of them: whether read and resolve have problems, and where.
+//! A group's own findings, those of its `index.yaml`, its name and its
+//! entries' places in the tree, are the group's ([`Group::index`]); a case's
+//! are its folder's. The form is checked from the files alone, apart from any
+//! implementation. `normalized.yaml` and `resolved.yaml` are read only for
+//! what the form needs of them: whether read and resolve have problems, and
+//! where.
 
 use std::{
     collections::BTreeSet,
@@ -29,6 +35,7 @@ use caliper_contracts::{
         Label,
     },
     doc::Doc,
+    expr::is_name,
     profile::{
         Extension,
         Level,
@@ -44,40 +51,71 @@ use caliper_contracts::{
 
 use super::finding::Finding;
 
-/// The corpus: its topics, in name order.
+/// How deep groups nest below the corpus's own: a case is at
+/// `<group>/<name>` or `<group>/<group>/<name>`.
+pub const MAX_GROUP_DEPTH: usize = 2;
+
+/// The id of the corpus's own group.
+pub const ROOT_ID: &str = ".";
+
+/// The corpus: its tree of groups and cases.
 #[derive(Clone, Debug)]
 pub struct Corpus {
     /// The corpus's directory.
     pub root: PathBuf,
-    /// Its topics, in name order.
-    pub topics: Vec<Topic>,
+    /// The corpus's own group: its folder's.
+    pub group: Group,
 }
 
-/// A topic: a folder of cases, listed by its `INDEX.md`.
+/// A group: a folder of cases and groups, ordered by its `index.yaml`.
 #[derive(Clone, Debug)]
-pub struct Topic {
-    /// The topic's name: its folder's.
-    pub name: String,
-    /// Its cases: in its `INDEX.md`'s order, then those it doesn't list, in
-    /// name order.
-    pub cases: Vec<CaseFolder>,
-    /// How its `INDEX.md` breaks the form, if it does.
+pub struct Group {
+    /// The group's path from the corpus's folder, `/`-joined, such as
+    /// `levels/l3`; [`ROOT_ID`] for the corpus's own.
+    pub id: String,
+    /// The group's folder.
+    pub dir: PathBuf,
+    /// Its title, where its `index.yaml` has one that keeps the text rules.
+    pub title: Option<String>,
+    /// Its cases and groups: in its index's order, then those the index
+    /// doesn't name, in their names' order. A group nested deeper than
+    /// [`MAX_GROUP_DEPTH`] is not read, and is not among them.
+    pub entries: Vec<Entry>,
+    /// How the group breaks the form, if it does: its `index.yaml`, its name,
+    /// and its entries' places in the tree.
     pub index: Vec<Finding>,
+}
+
+/// An entry of a group.
+#[derive(Clone, Debug)]
+pub enum Entry {
+    /// A case.
+    Case(CaseFolder),
+    /// A group.
+    Group(Group),
+}
+
+impl Entry {
+    /// The entry's name: its folder's.
+    pub fn name(&self) -> String {
+        file_name(match self {
+            Entry::Case(c) => &c.dir,
+            Entry::Group(g) => &g.dir,
+        })
+    }
 }
 
 /// A case's folder: its files, or how it breaks the form.
 #[derive(Clone, Debug)]
 pub struct CaseFolder {
-    /// The case's id, `<topic>/<name>`.
+    /// The case's id: its path from the corpus's folder, `/`-joined, such as
+    /// `l0/rounds`.
     pub id: String,
     /// The case's folder.
     pub dir: PathBuf,
     /// The case's files, when the folder keeps the form; otherwise how it
     /// breaks it, kind `index`.
     pub files: Result<CaseFiles, Vec<Finding>>,
-    /// The contract's label, where it is held to the form: the topic's index
-    /// agrees with it.
-    pub label: Option<String>,
 }
 
 /// A case's files, read: what assembles its case document and its results.
@@ -315,6 +353,9 @@ fn profile_key(p: &Profile) -> (Level, usize, Vec<Extension>) {
     (p.level(), extensions.len(), extensions)
 }
 
+/// A case's tests' index, in its `tests/` folder.
+const TEST_INDEX: &str = "index.yaml";
+
 /// The keys a test may hold.
 const TEST_KEYS: [&str; 8] = [
     "name",
@@ -328,27 +369,135 @@ const TEST_KEYS: [&str; 8] = [
 ];
 
 impl Corpus {
-    /// Reads the corpus under a directory: each folder is a topic, and each
-    /// folder of a topic a case. Files beside the topics, such as a
-    /// `README.md`, are not part of it.
+    /// Reads the corpus under a directory: a tree of groups and cases, the
+    /// directory its root group (`spec/format.md`, Groups). Files the layout
+    /// doesn't name, such as a group's `README.md`, are not read.
     ///
     /// # Errors
     ///
-    /// An I/O error when a directory can't be listed.
+    /// An I/O error when a directory can't be listed, or a file read.
     pub fn load(root: &Path) -> io::Result<Corpus> {
-        let mut topics = Vec::new();
-        for dir in subdirs(root)? {
-            topics.push(Topic::load(&dir)?);
-        }
         Ok(Corpus {
             root: root.to_path_buf(),
-            topics,
+            group: Group::load(root, ROOT_ID.to_string(), 0)?,
         })
     }
 
-    /// Every case, in the topics' order and each topic's.
+    /// Every case, in the corpus's order: each group's entries in its order,
+    /// a group's cases where the group is.
     pub fn cases(&self) -> impl Iterator<Item = &CaseFolder> {
-        self.topics.iter().flat_map(|t| &t.cases)
+        self.group.cases().into_iter()
+    }
+
+    /// Every group, the corpus's own first, each before its entries, in the
+    /// corpus's order.
+    pub fn groups(&self) -> Vec<&Group> {
+        let mut out = Vec::new();
+        self.group.walk(&mut out, &mut Vec::new());
+        out
+    }
+}
+
+/// A child's id: its parent's, then its name.
+fn child_id(
+    parent: &str,
+    name: &str,
+) -> String {
+    if parent == ROOT_ID {
+        name.to_string()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+impl Group {
+    /// The cases in the group, and in the groups in it, in the corpus's
+    /// order.
+    pub fn cases(&self) -> Vec<&CaseFolder> {
+        let mut out = Vec::new();
+        self.walk(&mut Vec::new(), &mut out);
+        out
+    }
+
+    /// Gathers the group, the groups in it and its cases, each in the
+    /// corpus's order.
+    fn walk<'a>(
+        &'a self,
+        groups: &mut Vec<&'a Group>,
+        cases: &mut Vec<&'a CaseFolder>,
+    ) {
+        groups.push(self);
+        for e in &self.entries {
+            match e {
+                Entry::Case(c) => cases.push(c),
+                Entry::Group(g) => g.walk(groups, cases),
+            }
+        }
+    }
+
+    /// Reads a group's folder, `depth` groups below the corpus's own: its
+    /// `index.yaml`, and each case's and group's folder in it.
+    fn load(
+        dir: &Path,
+        id: String,
+        depth: usize,
+    ) -> io::Result<Group> {
+        let mut c = Checker {
+            id: &id,
+            findings: Vec::new(),
+        };
+        let mut names: Vec<String> = Vec::new();
+        let mut entries: Vec<Entry> = Vec::new();
+        for sub in subdirs(dir)? {
+            let name = file_name(&sub);
+            // A finding about an entry's folder is the group's, at the folder.
+            let at = format!("{name}/");
+            if sub.join("contract.yaml").exists() {
+                if depth == 0 {
+                    c.add(
+                        &at,
+                        None,
+                        "a group, the corpus's entries being groups",
+                        "a case",
+                    );
+                }
+                entries.push(Entry::Case(CaseFolder::load(child_id(&id, &name), &sub)?));
+            } else {
+                if !is_name(&name) {
+                    c.add(
+                        &at,
+                        None,
+                        "a group's name, by the rules of a name",
+                        name.clone(),
+                    );
+                }
+                if depth >= MAX_GROUP_DEPTH {
+                    c.add(
+                        &at,
+                        None,
+                        format!("a case, groups nesting at most {MAX_GROUP_DEPTH} deep"),
+                        "a group",
+                    );
+                } else {
+                    entries.push(Entry::Group(Group::load(
+                        &sub,
+                        child_id(&id, &name),
+                        depth + 1,
+                    )?));
+                }
+            }
+            names.push(name);
+        }
+        let (title, order) = c.index(dir, "index.yaml", true, &names, "a case or group")?;
+        entries.sort_by_key(|e| order.iter().position(|o| *o == e.name()));
+        let index = c.findings;
+        Ok(Group {
+            id,
+            dir: dir.to_path_buf(),
+            title,
+            entries,
+            index,
+        })
     }
 }
 
@@ -365,129 +514,59 @@ fn subdirs(dir: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(out)
 }
 
+/// A file's name, less its extension.
+fn file_stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
 fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_default()
 }
 
-/// A line of an index: `* [<name>](<name><suffix>) - <label>`.
-fn index_line<'a>(
-    line: &'a str,
-    suffix: &str,
-) -> Option<(&'a str, &'a str)> {
-    let rest = line.strip_prefix("* [")?;
-    let (name, rest) = rest.split_once("](")?;
-    let label = rest
-        .strip_prefix(name)?
-        .strip_prefix(suffix)?
-        .strip_prefix(") - ")?;
-    Some((name, label))
-}
-
-/// An index's lines, each with its number, counted from 1; blank lines left
-/// out.
-fn index_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, l)| !l.trim().is_empty())
-        .map(|(i, l)| (i + 1, l))
-}
-
-/// Checks an index against what it lists, both ways: every line is a line of
-/// the form, names an entry, and once; every entry is listed; and each line's
-/// label is its entry's, where the entry's label is held to the form. Gives
-/// the names in the index's order, then those it leaves out, and the
-/// findings.
-fn check_index(
-    case: &str,
+/// Where an index's entries and its items disagree (`spec/format.md`,
+/// Checking the corpus): each entry that is not a name, names no item, or
+/// names one an earlier entry names, at its place in `entries`; then each
+/// item no entry names. `what` says what an item is, for the findings.
+/// Gives the items in the index's order, then those it doesn't name, in
+/// their own order.
+fn check_entries(
+    c: &mut Checker,
     file: &str,
-    text: &str,
-    suffix: &str,
-    entries: &[(String, Option<String>)],
-) -> (Vec<String>, Vec<Finding>) {
-    let mut findings = Vec::new();
+    entries: &[Node],
+    items: &[String],
+    what: &str,
+) -> Vec<String> {
     let mut order: Vec<String> = Vec::new();
-    for (n, line) in index_lines(text) {
-        let at = Some(format!("line {n}"));
-        let Some((name, label)) = index_line(line, suffix) else {
-            findings.push(Finding::index(
-                case,
-                file,
-                at,
-                format!("* [<name>](<name>{suffix}) - <label>"),
-                line,
-            ));
+    for (i, entry) in entries.iter().enumerate() {
+        let at = format!("entries[{i}]");
+        let Some(name) = node_str(entry) else {
+            c.add(file, Some(&at), "a name", "not a string");
             continue;
         };
-        let Some((_, own)) = entries.iter().find(|(e, _)| e == name) else {
-            findings.push(Finding::index(
-                case,
+        if !items.iter().any(|n| n == name) {
+            c.add(file, Some(&at), format!("{what} in this folder"), name);
+        } else if order.iter().any(|o| o == name) {
+            c.add(
                 file,
-                at,
-                "a name in this folder",
-                name,
-            ));
-            continue;
-        };
-        if order.iter().any(|o| o == name) {
-            findings.push(Finding::index(
-                case,
-                file,
-                at,
-                format!("{name} listed once"),
-                format!("{name} listed again"),
-            ));
-            continue;
+                Some(&at),
+                format!("{name} named once"),
+                format!("{name} named again"),
+            );
+        } else {
+            order.push(name.to_string());
         }
-        if let Some(own) = own
-            && own != label
-        {
-            findings.push(Finding::index(case, file, at, own.clone(), label));
-        }
-        order.push(name.to_string());
     }
-    for (name, _) in entries {
+    for name in items {
         if !order.contains(name) {
-            findings.push(Finding::index(
-                case,
-                file,
-                None,
-                format!("{name} listed"),
-                "not listed",
-            ));
+            c.add(file, Some("entries"), format!("{name} named"), "not named");
             order.push(name.clone());
         }
     }
-    (order, findings)
-}
-
-impl Topic {
-    /// Reads a topic's folder: its `INDEX.md` and each case's folder.
-    fn load(dir: &Path) -> io::Result<Topic> {
-        let name = file_name(dir);
-        let mut cases: Vec<CaseFolder> = Vec::new();
-        for case in subdirs(dir)? {
-            cases.push(CaseFolder::load(&name, &case)?);
-        }
-        // Each case's label, where it is held to the form.
-        let entries: Vec<(String, Option<String>)> = cases
-            .iter()
-            .map(|c| (file_name(&c.dir), c.label.clone()))
-            .collect();
-        let index = match fs::read_to_string(dir.join("INDEX.md")) {
-            Ok(text) => {
-                let (order, findings) = check_index(&name, "INDEX.md", &text, "/", &entries);
-                cases.sort_by_key(|c| order.iter().position(|o| *o == file_name(&c.dir)));
-                findings
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                vec![Finding::index(&name, "INDEX.md", None, "a file", "none")]
-            }
-            Err(e) => return Err(e),
-        };
-        Ok(Topic { name, cases, index })
-    }
+    order
 }
 
 /// A file of a case's folder, read as YAML: `None` when it is absent,
@@ -559,6 +638,78 @@ impl Checker<'_> {
                 None
             }
         })
+    }
+
+    /// An index, `file` in `dir` (`spec/format.md`, Checking the corpus): a
+    /// map with only `entries`, and, where `titled`, a `title`, one line by
+    /// the text rules; its entries agree with `items` both ways. A group's
+    /// index, `titled`, is required; a case's tests' is optional. Gives the
+    /// title, where it keeps the rules, and the items in the index's order,
+    /// or in their own where the index has no list of entries.
+    fn index(
+        &mut self,
+        dir: &Path,
+        file: &str,
+        titled: bool,
+        items: &[String],
+        what: &str,
+    ) -> io::Result<(Option<String>, Vec<String>)> {
+        let unordered = Ok((None, items.to_vec()));
+        let node = match yaml_file(&dir.join(file))? {
+            Some(Ok(node)) => node,
+            Some(Err(e)) => {
+                self.add(file, None, "YAML", e);
+                return unordered;
+            }
+            None => {
+                if titled {
+                    self.add(file, None, "a file", "none");
+                }
+                return unordered;
+            }
+        };
+        let Node::Map(keys) = &node else {
+            self.add(file, None, "a map", "not a map");
+            return unordered;
+        };
+        let allowed: &[&str] = if titled {
+            &["title", "entries"]
+        } else {
+            &["entries"]
+        };
+        for (k, _) in keys {
+            if !allowed.contains(&k.text.as_str()) {
+                self.add(file, Some(&k.text), "no such key", "a key");
+            }
+        }
+        let mut title = None;
+        if titled {
+            match node_get(&node, "title").map(node_str) {
+                Some(Some(t)) => match Label::try_new(t) {
+                    Ok(_) => title = Some(t.to_string()),
+                    Err(e) => self.add(
+                        file,
+                        Some("title"),
+                        "a title by the text rules",
+                        e.to_string(),
+                    ),
+                },
+                Some(None) => self.add(file, Some("title"), "a string", "not a string"),
+                None => self.add(file, Some("title"), "a title", "none"),
+            }
+        }
+        let order = match node_get(&node, "entries") {
+            Some(Node::Seq(entries)) => check_entries(self, file, entries, items, what),
+            Some(_) => {
+                self.add(file, Some("entries"), "a list of names", "not a list");
+                items.to_vec()
+            }
+            None => {
+                self.add(file, Some("entries"), "a list of names", "none");
+                items.to_vec()
+            }
+        };
+        Ok((title, order))
     }
 
     /// A `name` that must be `own`, and a `label` and a `description` that
@@ -756,10 +907,7 @@ impl Checker<'_> {
         path: &Path,
         resolves: Option<bool>,
     ) -> io::Result<Option<TestFile>> {
-        let name = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let name = file_stem(path);
         let file = format!("tests/{name}.yaml");
         let node = match yaml_file(path)? {
             Some(Ok(node)) => node,
@@ -858,11 +1006,10 @@ impl Checker<'_> {
 impl CaseFolder {
     /// Reads a case's folder, and checks its form.
     fn load(
-        topic: &str,
+        id: String,
         dir: &Path,
     ) -> io::Result<CaseFolder> {
         let name = file_name(dir);
-        let id = format!("{topic}/{name}");
         let mut c = Checker {
             id: &id,
             findings: Vec::new(),
@@ -926,35 +1073,28 @@ impl CaseFolder {
 
         let mut tests: Vec<TestFile> = Vec::new();
         let tests_dir = dir.join("tests");
-        let mut test_index = None;
         if tests_dir.is_dir() {
             let mut paths: Vec<PathBuf> = Vec::new();
             for entry in fs::read_dir(&tests_dir)? {
                 let path = entry?.path();
-                if path.extension().is_some_and(|e| e == "yaml") && path.is_file() {
+                if path.extension().is_some_and(|e| e == "yaml")
+                    && path.is_file()
+                    && file_name(&path) != TEST_INDEX
+                {
                     paths.push(path);
                 }
             }
-            // The names' order, by code point.
-            paths.sort_by_key(|p| file_name(p));
+            // The names' order, by code point, unless the index gives one.
+            let mut names: Vec<String> = paths.iter().map(|p| file_stem(p)).collect();
+            names.sort();
+            paths.sort_by_key(|p| file_stem(p));
             for path in paths {
                 if let Some(t) = c.test(&path, resolves)? {
                     tests.push(t);
                 }
             }
-            match fs::read_to_string(tests_dir.join("INDEX.md")) {
-                Ok(text) => test_index = Some(text),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
-        }
-        if let Some(text) = test_index {
-            let entries: Vec<(String, Option<String>)> = tests
-                .iter()
-                .map(|t| (t.name.clone(), Some(t.label.clone())))
-                .collect();
-            let (order, findings) = check_index(&id, "tests/INDEX.md", &text, ".yaml", &entries);
-            c.findings.extend(findings);
+            let (_, order) =
+                c.index(dir, &format!("tests/{TEST_INDEX}"), false, &names, "a test")?;
             tests.sort_by_key(|t| order.iter().position(|o| *o == t.name));
         }
 
@@ -964,12 +1104,6 @@ impl CaseFolder {
             c.claims(&tests, compiled);
         }
 
-        let label = match &contract {
-            Some(Ok(node)) if !read_problems.as_ref().is_some_and(|p| p.contains("label")) => {
-                node_get(node, "label").and_then(node_str).map(String::from)
-            }
-            _ => None,
-        };
         let findings = c.findings;
         let files = match compiled {
             Some(compiled) if findings.is_empty() => Ok(CaseFiles {
@@ -984,7 +1118,6 @@ impl CaseFolder {
             id,
             dir: dir.to_path_buf(),
             files,
-            label,
         })
     }
 }
@@ -1012,23 +1145,41 @@ mod tests {
         (s, corpus)
     }
 
-    /// The form's findings for the files: the topic's index's, then the
-    /// case's, each as `file: path`.
+    /// The form's findings for the files, in the corpus's order: a group's,
+    /// as `<group> <file>: <path>`, then its entries'; a case's, as
+    /// `<file>: <path>`.
     fn findings(files: &[(String, String)]) -> Vec<String> {
-        let (_s, corpus) = load(files);
-        let topic = &corpus.topics[0];
-        let mut out: Vec<&Finding> = topic.index.iter().collect();
-        for c in &topic.cases {
-            if let Err(f) = &c.files {
-                out.extend(f);
+        fn walk(
+            group: &Group,
+            out: &mut Vec<String>,
+        ) {
+            out.extend(
+                group
+                    .index
+                    .iter()
+                    .map(|f| format!("{} {}", f.case, place(f))),
+            );
+            for e in &group.entries {
+                match e {
+                    Entry::Group(g) => walk(g, out),
+                    Entry::Case(c) => {
+                        if let Err(f) = &c.files {
+                            out.extend(f.iter().map(place));
+                        }
+                    }
+                }
             }
         }
-        out.iter()
-            .map(|f| match &f.path {
+        fn place(f: &Finding) -> String {
+            match &f.path {
                 Some(p) => format!("{}: {p}", f.file),
                 None => f.file.clone(),
-            })
-            .collect()
+            }
+        }
+        let (_s, corpus) = load(files);
+        let mut out = Vec::new();
+        walk(&corpus.group, &mut out);
+        out
     }
 
     fn assert_finds(
@@ -1038,16 +1189,37 @@ mod tests {
         assert_eq!(findings(&files), want);
     }
 
+    /// The files with every path under `from` moved under `to`.
+    fn moved(
+        files: Vec<(String, String)>,
+        from: &str,
+        to: &str,
+    ) -> Vec<(String, String)> {
+        files
+            .into_iter()
+            .map(|(p, t)| match p.strip_prefix(from) {
+                Some(rest) => (format!("{to}{rest}"), t),
+                None => (p, t),
+            })
+            .collect()
+    }
+
+    /// The first case's files.
+    fn first(corpus: &Corpus) -> &CaseFiles {
+        corpus.cases().next().unwrap().files.as_ref().unwrap()
+    }
+
     #[test]
     fn the_tiny_corpus_keeps_the_form() {
         let (_s, corpus) = load(&tiny());
-        assert_eq!(corpus.topics.len(), 1);
-        let topic = &corpus.topics[0];
-        assert_eq!(topic.name, "t");
-        assert!(topic.index.is_empty(), "{:?}", topic.index);
-        let case = &topic.cases[0];
+        let groups = corpus.groups();
+        let ids: Vec<&str> = groups.iter().map(|g| g.id.as_str()).collect();
+        assert_eq!(ids, [".", "t"]);
+        let titles: Vec<Option<&str>> = groups.iter().map(|g| g.title.as_deref()).collect();
+        assert_eq!(titles, [Some("The corpus"), Some("Tiny cases")]);
+        assert!(groups.iter().all(|g| g.index.is_empty()), "{groups:?}");
+        let case = corpus.cases().next().unwrap();
         assert_eq!(case.id, "t/tiny");
-        assert_eq!(case.label.as_deref(), Some("One variable"));
         let files = case.files.as_ref().unwrap();
         let names: Vec<&str> = files.tests.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["fits", "low", "unrun"]);
@@ -1056,7 +1228,7 @@ mod tests {
     #[test]
     fn the_case_document_is_assembled_from_the_files() {
         let (_s, corpus) = load(&tiny());
-        let files = corpus.topics[0].cases[0].files.as_ref().unwrap();
+        let files = first(&corpus);
         let want = yaml::read(
             "\
 contract:
@@ -1081,7 +1253,7 @@ invocations:
     #[test]
     fn the_result_is_assembled_from_the_files() {
         let (_s, corpus) = load(&tiny());
-        let files = corpus.topics[0].cases[0].files.as_ref().unwrap();
+        let files = first(&corpus);
         let expected = files.expected(&implemented_profile());
         assert_eq!(expected.len(), 1);
         let (pin, doc) = &expected[0];
@@ -1101,19 +1273,20 @@ invocations:
     fn a_tests_index_orders_the_tests() {
         let files = edit(
             tiny(),
-            "t/tiny/tests/INDEX.md",
-            Some(
-                "* [unrun](unrun.yaml) - unrun\n\n* [fits](fits.yaml) - fits\n* [low](low.yaml) - x[0] is no dim\n",
-            ),
+            "t/tiny/tests/index.yaml",
+            Some("entries: [unrun, fits, low]\n"),
         );
         let (_s, corpus) = load(&files);
-        let files = corpus.topics[0].cases[0].files.as_ref().unwrap();
-        let names: Vec<&str> = files.tests.iter().map(|t| t.name.as_str()).collect();
+        let names: Vec<&str> = first(&corpus)
+            .tests
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect();
         assert_eq!(names, ["unrun", "fits", "low"]);
     }
 
-    #[test]
-    fn a_topics_index_orders_its_cases() {
+    /// `tiny()`, with a second case, `t/also`, beside `t/tiny`.
+    fn two_cases() -> Vec<(String, String)> {
         let mut files = tiny();
         for (p, t) in tiny() {
             if let Some(rest) = p.strip_prefix("t/tiny/") {
@@ -1123,60 +1296,162 @@ invocations:
                 ));
             }
         }
+        files
+    }
+
+    #[test]
+    fn a_groups_index_orders_its_entries() {
         let files = edit(
-            files,
-            "t/INDEX.md",
-            Some("* [tiny](tiny/) - One variable\n* [also](also/) - One variable\n"),
+            two_cases(),
+            "t/index.yaml",
+            Some("title: Two\nentries: [tiny, also]\n"),
         );
         let (_s, corpus) = load(&files);
         let ids: Vec<&str> = corpus.cases().map(|c| c.id.as_str()).collect();
         assert_eq!(ids, ["t/tiny", "t/also"]);
+        // An index that names no case keeps the names' order.
+        let files = edit(two_cases(), "t/index.yaml", None);
+        let (_s, corpus) = load(&files);
+        let ids: Vec<&str> = corpus.cases().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["t/also", "t/tiny"]);
     }
 
     #[test]
-    fn a_topic_index_breaks_the_form() {
-        assert_finds(edit(tiny(), "t/INDEX.md", None), &["INDEX.md"]);
+    fn a_groups_index_breaks_the_form() {
+        let i = "t/index.yaml";
+        assert_finds(edit(tiny(), i, None), &["t index.yaml"]);
+        assert_finds(edit(tiny(), "index.yaml", None), &[". index.yaml"]);
+        assert_finds(edit(tiny(), i, Some("entries: [tiny")), &["t index.yaml"]);
+        assert_finds(edit(tiny(), i, Some("[tiny]\n")), &["t index.yaml"]);
         assert_finds(
-            edit(tiny(), "t/INDEX.md", Some("# Cases\n")),
-            &["INDEX.md: line 1", "INDEX.md"],
+            edit(tiny(), i, Some("entries: [tiny]\n")),
+            &["t index.yaml: title"],
         );
         assert_finds(
             edit(
                 tiny(),
-                "t/INDEX.md",
-                Some("* [tiny](tiny/) - One variable\n* [gone](gone/) - Gone\n"),
+                i,
+                Some("title: \"Tiny\\ncases\"\nentries: [tiny]\n"),
             ),
-            &["INDEX.md: line 2"],
+            &["t index.yaml: title"],
         );
         assert_finds(
-            edit(
-                tiny(),
-                "t/INDEX.md",
-                Some("* [tiny](tiny/) - One variable\n* [tiny](tiny/) - One variable\n"),
-            ),
-            &["INDEX.md: line 2"],
+            edit(tiny(), i, Some("title: [Tiny]\nentries: [tiny]\n")),
+            &["t index.yaml: title"],
         );
         assert_finds(
-            edit(
-                tiny(),
-                "t/INDEX.md",
-                Some("* [tiny](tiny/) - Two variables\n"),
-            ),
-            &["INDEX.md: line 1"],
+            edit(tiny(), i, Some("title: T\nentries: [tiny]\ncolour: red\n")),
+            &["t index.yaml: colour"],
         );
         assert_finds(
-            edit(
-                tiny(),
-                "t/INDEX.md",
-                Some("* [tiny](tiny.yaml) - One variable\n"),
-            ),
-            &["INDEX.md: line 1", "INDEX.md"],
+            edit(tiny(), i, Some("title: T\n")),
+            &["t index.yaml: entries"],
         );
+        assert_finds(
+            edit(tiny(), i, Some("title: T\nentries: tiny\n")),
+            &["t index.yaml: entries"],
+        );
+    }
+
+    #[test]
+    fn a_groups_index_agrees_with_its_folders_both_ways() {
+        let i = "t/index.yaml";
+        // An entry that names no folder, and one that names a folder again.
+        assert_finds(
+            edit(tiny(), i, Some("title: T\nentries: [tiny, gone]\n")),
+            &["t index.yaml: entries[1]"],
+        );
+        assert_finds(
+            edit(tiny(), i, Some("title: T\nentries: [tiny, tiny]\n")),
+            &["t index.yaml: entries[1]"],
+        );
+        assert_finds(
+            edit(tiny(), i, Some("title: T\nentries: [3, tiny]\n")),
+            &["t index.yaml: entries[0]"],
+        );
+        // A folder no entry names.
+        assert_finds(
+            edit(tiny(), i, Some("title: T\nentries: []\n")),
+            &["t index.yaml: entries"],
+        );
+        assert_finds(two_cases(), &["t index.yaml: entries"]);
+        assert_finds(
+            edit(tiny(), "index.yaml", Some("title: T\nentries: [t, u]\n")),
+            &[". index.yaml: entries[1]"],
+        );
+    }
+
+    #[test]
+    fn a_case_at_the_root_breaks_the_form() {
+        let files = moved(edit(tiny(), "t/index.yaml", None), "t/tiny/", "tiny/");
+        let files = edit(files, "index.yaml", Some("title: T\nentries: [tiny]\n"));
+        assert_finds(files.clone(), &[". tiny/"]);
+        // The case is still read, by its path.
+        let (_s, corpus) = load(&files);
+        let ids: Vec<&str> = corpus.cases().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["tiny"]);
+    }
+
+    /// `tiny()`, its case moved two groups deep, to `t/u/tiny`.
+    fn two_deep() -> Vec<(String, String)> {
+        let files = moved(tiny(), "t/tiny/", "t/u/tiny/");
+        let files = edit(files, "t/index.yaml", Some("title: T\nentries: [u]\n"));
+        edit(files, "t/u/index.yaml", Some("title: U\nentries: [tiny]\n"))
+    }
+
+    #[test]
+    fn groups_nest_two_deep() {
+        assert_finds(two_deep(), &[]);
+        let (_s, corpus) = load(&two_deep());
+        let ids: Vec<&str> = corpus.groups().iter().map(|g| g.id.as_str()).collect();
+        assert_eq!(ids, [".", "t", "t/u"]);
+        let ids: Vec<&str> = corpus.cases().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["t/u/tiny"]);
+        assert_eq!(first(&corpus).tests.len(), 3);
+    }
+
+    #[test]
+    fn a_group_three_deep_breaks_the_form() {
+        let files = moved(two_deep(), "t/u/tiny/", "t/u/v/tiny/");
+        let files = edit(files, "t/u/index.yaml", Some("title: U\nentries: [v]\n"));
+        let files = edit(
+            files,
+            "t/u/v/index.yaml",
+            Some("title: V\nentries: [tiny]\n"),
+        );
+        assert_finds(files.clone(), &["t/u v/"]);
+        // What is in it is not read.
+        let (_s, corpus) = load(&files);
+        assert_eq!(corpus.cases().count(), 0);
+        assert_eq!(corpus.groups().len(), 3);
+    }
+
+    #[test]
+    fn a_groups_name_keeps_the_rules_of_a_name() {
+        let files = moved(tiny(), "t/", "T-1/");
+        let files = edit(files, "index.yaml", Some("title: T\nentries: [T-1]\n"));
+        assert_finds(files.clone(), &[". T-1/"]);
+        let (_s, corpus) = load(&files);
+        assert_eq!(corpus.cases().next().unwrap().id, "T-1/tiny");
+    }
+
+    #[test]
+    fn a_groups_readme_and_other_files_are_not_read() {
+        let files = edit(tiny(), "t/README.md", Some("# [\n"));
+        let files = edit(files, "README.md", Some("not: [yaml\n"));
+        let files = edit(files, "t/.hidden/x.yaml", Some("["));
+        assert_finds(files, &[]);
     }
 
     #[test]
     fn a_required_file_is_missing() {
-        for file in ["contract", "normalized", "compiled"] {
+        // Without its `contract.yaml`, a folder is a group: one with no
+        // index, holding a group, `tests`, three deep.
+        assert_finds(
+            edit(tiny(), "t/tiny/contract.yaml", None),
+            &["t/tiny tests/", "t/tiny index.yaml"],
+        );
+        for file in ["normalized", "compiled"] {
             let path = format!("t/tiny/{file}.yaml");
             assert_finds(
                 edit(tiny(), &path, None),
@@ -1218,7 +1493,7 @@ invocations:
                 "label: One variable",
                 "label: \"One\\tvariable\"",
             ),
-            &["INDEX.md: line 1", "contract.yaml: label"],
+            &["contract.yaml: label"],
         );
         assert_finds(
             replace(tiny(), c, "label: One variable\n", ""),
@@ -1248,9 +1523,8 @@ invocations:
             "label: One variable",
             &format!("label: {label}"),
         );
-        assert_finds(files.clone(), &["INDEX.md: line 1", "contract.yaml: label"]);
-        // With read's problem at the label, neither the contract nor the
-        // index is held to it.
+        assert_finds(files.clone(), &["contract.yaml: label"]);
+        // With read's problem at the label, the contract is not held to it.
         let files = edit(
             files,
             "t/tiny/normalized.yaml",
@@ -1289,8 +1563,8 @@ invocations:
             .filter(|(p, _)| !p.contains("/tests/"))
             .collect();
         let (_s, corpus) = load(&files);
-        let case = &corpus.topics[0].cases[0];
-        assert!(corpus.topics[0].index.is_empty());
+        let case = corpus.cases().next().unwrap();
+        assert!(corpus.groups().iter().all(|g| g.index.is_empty()));
         let files = case.files.as_ref().unwrap();
         assert_eq!(files.case_document(), None);
     }
@@ -1325,35 +1599,35 @@ invocations:
 
     #[test]
     fn a_tests_index_breaks_the_form() {
-        let i = "t/tiny/tests/INDEX.md";
+        let i = "t/tiny/tests/index.yaml";
+        // A test no entry names, an entry that names no test, and one that
+        // names a test again.
         assert_finds(
-            edit(
-                tiny(),
-                i,
-                Some("* [fits](fits.yaml) - fits\n* [low](low.yaml) - x[0] is no dim\n"),
-            ),
-            &["tests/INDEX.md"],
+            edit(tiny(), i, Some("entries: [fits, low]\n")),
+            &["tests/index.yaml: entries"],
         );
         assert_finds(
-            edit(
-                tiny(),
-                i,
-                Some(
-                    "* [fits](fits.yaml) - fit\n* [low](low.yaml) - x[0] is no dim\n* [unrun](unrun.yaml) - unrun\n",
-                ),
-            ),
-            &["tests/INDEX.md: line 1"],
+            edit(tiny(), i, Some("entries: [fits, low, unrun, gone]\n")),
+            &["tests/index.yaml: entries[3]"],
         );
         assert_finds(
-            edit(
-                tiny(),
-                i,
-                Some(
-                    "* [fits](fits.yaml) - fits\n* [low](low.yaml) - x[0] is no dim\n* [unrun](unrun.yaml) - unrun\n* [gone](gone.yaml) - gone\n",
-                ),
-            ),
-            &["tests/INDEX.md: line 4"],
+            edit(tiny(), i, Some("entries: [fits, low, fits, unrun]\n")),
+            &["tests/index.yaml: entries[2]"],
         );
+        // A test's index has no title.
+        assert_finds(
+            edit(tiny(), i, Some("title: T\nentries: [fits, low, unrun]\n")),
+            &["tests/index.yaml: title"],
+        );
+        assert_finds(
+            edit(tiny(), i, Some("{}\n")),
+            &["tests/index.yaml: entries"],
+        );
+        assert_finds(
+            edit(tiny(), i, Some("entries: [fits")),
+            &["tests/index.yaml"],
+        );
+        assert_finds(edit(tiny(), i, Some("[fits]\n")), &["tests/index.yaml"]);
     }
 
     #[test]
@@ -1504,7 +1778,6 @@ invocations:
     #[derive(Clone, Debug)]
     struct Old {
         name: String,
-        label: String,
         contract: Doc,
         instances: Option<Vec<String>>,
         instance_values: Doc,
@@ -1653,7 +1926,6 @@ invocations:
                     };
                     Old {
                         name,
-                        label,
                         contract: Doc::Map(contract),
                         instance_values: Doc::Map(
                             names
@@ -1780,10 +2052,14 @@ invocations:
         /// The case's folder, its files by path, in the corpus's layout.
         fn files(&self) -> Vec<(String, String)> {
             let dir = format!("t/{}", self.name);
+            let index = |names: Vec<Doc>| {
+                Doc::map([("title", Doc::str("T")), ("entries", Doc::List(names))]).to_yaml()
+            };
             let mut files = vec![
+                ("index.yaml".to_string(), index(vec![Doc::str("t")])),
                 (
-                    "t/INDEX.md".to_string(),
-                    format!("* [{0}]({0}/) - {1}\n", self.name, self.label),
+                    "t/index.yaml".to_string(),
+                    index(vec![Doc::str(&self.name)]),
                 ),
                 (format!("{dir}/contract.yaml"), self.contract.to_yaml()),
             ];
@@ -1863,12 +2139,9 @@ invocations:
                 files.push((format!("{dir}/tests/{name}.yaml"), Doc::map(doc).to_yaml()));
             }
             if self.indexed && !self.tests.is_empty() {
-                let lines: String = self
-                    .tests
-                    .iter()
-                    .map(|(n, l, _, _)| format!("* [{n}]({n}.yaml) - {l}\n"))
-                    .collect();
-                files.push((format!("{dir}/tests/INDEX.md"), lines));
+                let entries = self.tests.iter().map(|(n, _, _, _)| Doc::str(n)).collect();
+                let index = Doc::map([("entries", Doc::List(entries))]);
+                files.push((format!("{dir}/tests/index.yaml"), index.to_yaml()));
             } else {
                 // Without an index, the tests are in their names' order.
                 assert!(self.tests.windows(2).all(|w| w[0].0 < w[1].0));
@@ -1898,7 +2171,7 @@ invocations:
             let files = old.files();
             invalid += usize::from(matches!(old.compiled, OldCompiled::Invalid(_)));
             instances += usize::from(old.instances.as_ref().is_some_and(|i| !i.is_empty()));
-            indexed += usize::from(files.iter().any(|(p, _)| p.ends_with("tests/INDEX.md")));
+            indexed += usize::from(files.iter().any(|(p, _)| p.ends_with("tests/index.yaml")));
             except += usize::from(files.iter().any(|(_, t)| t.contains("except:")));
             not_run += usize::from(
                 old.results()
@@ -1919,9 +2192,9 @@ invocations:
         #[test]
         fn a_folder_assembles_the_old_documents(old in old()) {
             let (_s, corpus) = load(&old.files());
-            let topic = &corpus.topics[0];
-            prop_assert!(topic.index.is_empty(), "{:?}", topic.index);
-            let case = &topic.cases[0];
+            let groups = corpus.groups();
+            prop_assert!(groups.iter().all(|g| g.index.is_empty()), "{:?}", groups);
+            let case = corpus.cases().next().unwrap();
             let files = match &case.files {
                 Ok(f) => f,
                 Err(f) => return Err(TestCaseError::fail(format!("{f:?}"))),

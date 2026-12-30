@@ -25,11 +25,11 @@ import System.FilePath ((</>))
 corpusDir :: FilePath
 corpusDir = "../conformance"
 
--- | A case's files, by its id, @\<topic\>/\<name\>@.
+-- | A case's files, by its id, its path in the corpus.
 caseFiles :: FilePath -> IO CaseFiles
 caseFiles cid = do
-    let (topic, name) = drop 1 <$> break (== '/') cid
-    fst . loadCase <$> readCaseFolder (CaseId (T.pack topic) (T.pack name)) (corpusDir </> cid)
+    let parts = T.splitOn "/" (T.pack cid)
+    fst . loadCase <$> readCaseFolder (CaseId (init parts) (last parts)) (corpusDir </> cid)
 
 -- | A case's document, by its id, as YAML text.
 corpusCase :: FilePath -> IO ByteString
@@ -48,14 +48,13 @@ corpusResult cid label = do
 written :: Node -> ByteString
 written = encodeUtf8 . renderOut . fromNode
 
--- | Every case of the corpus, in topic order: its id, what read gives for it, and the profiles it is pinned at.
+-- | Every case of the corpus, in the indexes' order: its id, what read gives for it, and the profiles it is pinned at.
 corpusCases :: IO [(Text, Either [Diagnostic] Case, [Profile])]
 corpusCases = do
-    topics <- readCorpus corpusDir
+    root <- readCorpus corpusDir
     pure
         [ (renderCaseId (filesId c), readCaseNode =<< caseDocument c, pinned c)
-        | t <- topics
-        , folder <- topicCaseOrder t
+        | folder <- orderedCases root
         , let c = fst (loadCase folder)
         ]
   where

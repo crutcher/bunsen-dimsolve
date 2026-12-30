@@ -74,15 +74,17 @@ def key_block(text, key):
 
 
 def test_order(folder):
-    """The tests' names, in tests/INDEX.md's order, or else their names' order."""
+    """The tests' names, in tests/index.yaml's order, or else their names' order."""
     tests = os.path.join(folder, "tests")
     if not os.path.isdir(tests):
         return []
-    index = os.path.join(tests, "INDEX.md")
+    index = os.path.join(tests, "index.yaml")
     if os.path.exists(index):
         with open(index, encoding="utf-8") as f:
-            return [m.group(1) for m in re.finditer(r"^\* \[([^\]]+)\]", f.read(), re.M)]
-    return sorted(f[:-5] for f in os.listdir(tests) if f.endswith(".yaml") and not f.startswith("."))
+            return [str(n) for n in (yaml.safe_load(f) or {}).get("entries") or []]
+    return sorted(
+        f[:-5] for f in os.listdir(tests) if f.endswith(".yaml") and not f.startswith(".") and f != "index.yaml"
+    )
 
 
 def assemble(folder):

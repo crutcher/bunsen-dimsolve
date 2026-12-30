@@ -50,8 +50,10 @@ import {
 import {
   type CorpusCase,
   type CorpusFile,
-  checkTopicIndex,
-  corpusTopics,
+  checkGroup,
+  corpusCases,
+  corpusGroups,
+  corpusTree,
   type ExpectedResult,
   expectedResult,
   type IndexIssue,
@@ -85,7 +87,7 @@ export function isKind(word: string): word is Kind {
 export interface Finding {
   /** Its kind. */
   readonly kind: Kind;
-  /** The file, relative to its case's folder, or its topic's. */
+  /** The file, relative to its case's folder, or its group's. */
   readonly file: string;
   /** Where in the file. */
   readonly place: string;
@@ -109,7 +111,7 @@ export interface Skip {
 
 /** What became of one case. */
 export interface CaseCheck {
-  /** The case's id, `<topic>/<name>`. */
+  /** The case's id, its path: `l0/rounds`. */
   readonly id: string;
   /** `malformed` where its folder breaks the form; else `differ` where there is a finding, or `passed`. */
   readonly status: "passed" | "differ" | "malformed";
@@ -119,11 +121,11 @@ export interface CaseCheck {
   readonly skipped: readonly Skip[];
 }
 
-/** What became of a topic's `INDEX.md`. */
-export interface TopicCheck {
-  /** The topic. */
-  readonly topic: string;
-  /** Whether its `INDEX.md` breaks the form, whatever kinds are reported. */
+/** What became of a group's form: its name, its depth, and its `index.yaml`. */
+export interface GroupCheck {
+  /** The group's id: its path, or `.` for the corpus's own folder. */
+  readonly group: string;
+  /** Whether the group breaks the form, whatever kinds are reported. */
   readonly malformed: boolean;
   /** Its findings, each kind `index`. */
   readonly findings: readonly Finding[];
@@ -139,9 +141,9 @@ export interface CorpusCheck {
   readonly target: TargetConfig;
   /** The kinds reported: every kind, or those `--only` names. */
   readonly kinds: readonly Kind[];
-  /** Each topic whose cases were checked, by name. */
-  readonly topics: readonly TopicCheck[];
-  /** Each case checked, by id. */
+  /** Each group checked: every group, or, under selectors, each that holds a case checked; in the indexes' order. */
+  readonly groups: readonly GroupCheck[];
+  /** Each case checked, in the indexes' order. */
   readonly cases: readonly CaseCheck[];
   /** The selectors that named no case. */
   readonly unmatched: readonly string[];
@@ -397,15 +399,21 @@ function checkCase(c: CorpusCase, sel: Selection, o: Required<Omit<CheckOptions,
   return { findings, skipped };
 }
 
+/** Whether `path` is `groups` or one of its outer groups. */
+function within(path: readonly string[], groups: readonly string[]): boolean {
+  return path.length <= groups.length && path.every((p, i) => groups[i] === p);
+}
+
 /**
- * Checks a corpus: each selected case's folder's form, and its topic's `INDEX.md`; then each well-formed case, by
- * stages under `stages`, at each pinned profile within the implemented one, for a target config, under the
- * guarantees; and gives every finding, by topic and by case.
+ * Checks a corpus: the form of each group that holds a selected case, every group where there are no selectors, and
+ * each selected case's folder's; then each well-formed case, by stages under `stages`, at each pinned profile within
+ * the implemented one, for a target config, under the guarantees; and gives every finding, by group and by case, in
+ * the indexes' order.
  *
  * @example
  * ```ts
  * const check = checkCorpus(files, { implemented: IMPLEMENTED, guarantees: GUARANTEES });
- * corpusCounts(check); // { cases: 158, passed: 158, differ: 0, malformed: 0, … }
+ * corpusCounts(check); // { cases: 158, passed: 158, differ: 0, malformed: 0, groupsMalformed: 0, … }
  * ```
  */
 export function checkCorpus(files: readonly CorpusFile[], options: CheckOptions): CorpusCheck {
@@ -417,35 +425,31 @@ export function checkCorpus(files: readonly CorpusFile[], options: CheckOptions)
     target: options.target ?? DEFAULT_TARGET,
   };
   const shown = (f: Finding) => kinds.includes(f.kind);
-  const topics: TopicCheck[] = [];
-  const cases: CaseCheck[] = [];
+  const root = corpusTree(files);
+  const selected = corpusCases(root).flatMap((folder) => {
+    const sel = selectionFor(folder.id, selectors);
+    return sel === undefined ? [] : [{ folder, sel }];
+  });
   const matched = new Set<string>();
+  for (const s of selectors) if (selected.some((x) => s.cases.test(x.folder.id))) matched.add(s.text);
 
-  for (const topic of corpusTopics(files)) {
-    const selected = topic.cases.flatMap((folder) => {
-      const sel = selectionFor(folder.id, selectors);
-      return sel === undefined ? [] : [{ folder, sel }];
+  const groups: GroupCheck[] = corpusGroups(root)
+    .filter((g) => selectors.length === 0 || selected.some((x) => within(g.path, x.folder.groups)))
+    .map((g) => {
+      const issues = checkGroup(g).map(issueFinding);
+      return { group: g.id, malformed: issues.length > 0, findings: issues.filter(shown) };
     });
-    if (selected.length === 0) continue;
-    for (const s of selectors) if (selected.some((x) => s.cases.test(x.folder.id))) matched.add(s.text);
-    const loaded = new Map(topic.cases.map((f) => [f.name, loadCase(f)]));
-    const labels = new Map([...loaded].map(([name, l]) => [name, l.label]));
-    const issues = checkTopicIndex(topic, labels).map(issueFinding);
-    topics.push({ topic: topic.name, malformed: issues.length > 0, findings: issues.filter(shown) });
-    for (const { folder, sel } of selected) {
-      const l = loaded.get(folder.name);
-      if (l?.loaded === undefined) {
-        const findings = (l?.issues ?? []).map(issueFinding).filter(shown);
-        cases.push({ id: folder.id, status: "malformed", findings, skipped: [] });
-        continue;
-      }
-      const r = checkCase(l.loaded, sel, o);
-      const findings = r.findings.filter(shown);
-      cases.push({ id: folder.id, status: findings.length > 0 ? "differ" : "passed", findings, skipped: r.skipped });
+  const cases: CaseCheck[] = selected.map(({ folder, sel }) => {
+    const l = loadCase(folder);
+    if (l.loaded === undefined) {
+      return { id: folder.id, status: "malformed", findings: l.issues.map(issueFinding).filter(shown), skipped: [] };
     }
-  }
+    const r = checkCase(l.loaded, sel, o);
+    const findings = r.findings.filter(shown);
+    return { id: folder.id, status: findings.length > 0 ? "differ" : "passed", findings, skipped: r.skipped };
+  });
   const unmatched = selectors.filter((s) => !matched.has(s.text)).map((s) => s.text);
-  return { ...o, kinds, topics, cases, unmatched };
+  return { ...o, kinds, groups, cases, unmatched };
 }
 
 /** A check's counts. */
@@ -458,8 +462,8 @@ export interface CorpusCounts {
   readonly differ: number;
   /** The malformed cases. */
   readonly malformed: number;
-  /** The topics whose `INDEX.md` has a finding. */
-  readonly topicsMalformed: number;
+  /** The groups that break the form. */
+  readonly groupsMalformed: number;
   /** The pinned profiles skipped. */
   readonly skipped: number;
   /** The findings of each kind. */
@@ -467,7 +471,7 @@ export interface CorpusCounts {
 }
 
 /**
- * A check's counts: of cases by status, of malformed topic indexes, of profiles skipped, and of findings by kind.
+ * A check's counts: of cases by status, of malformed groups, of profiles skipped, and of findings by kind.
  *
  * @example
  * ```ts
@@ -476,21 +480,21 @@ export interface CorpusCounts {
  */
 export function corpusCounts(c: CorpusCheck): CorpusCounts {
   const kinds = Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>;
-  for (const f of [...c.topics.flatMap((t) => t.findings), ...c.cases.flatMap((x) => x.findings)]) kinds[f.kind]++;
+  for (const f of [...c.groups.flatMap((g) => g.findings), ...c.cases.flatMap((x) => x.findings)]) kinds[f.kind]++;
   const status = (s: CaseCheck["status"]) => c.cases.filter((x) => x.status === s).length;
   return {
     cases: c.cases.length,
     passed: status("passed"),
     differ: status("differ"),
     malformed: status("malformed"),
-    topicsMalformed: c.topics.filter((t) => t.malformed).length,
+    groupsMalformed: c.groups.filter((g) => g.malformed).length,
     skipped: c.cases.reduce((n, x) => n + x.skipped.length, 0),
     kinds,
   };
 }
 
 /**
- * Whether a check passes: no finding of a kind it reports, no malformed case and no malformed topic index.
+ * Whether a check passes: no finding of a kind it reports, no malformed case and no malformed group.
  *
  * @example
  * ```ts
@@ -499,5 +503,5 @@ export function corpusCounts(c: CorpusCheck): CorpusCounts {
  */
 export function checkPassed(c: CorpusCheck): boolean {
   const n = corpusCounts(c);
-  return n.differ === 0 && n.malformed === 0 && n.topicsMalformed === 0;
+  return n.differ === 0 && n.malformed === 0 && n.groupsMalformed === 0;
 }
